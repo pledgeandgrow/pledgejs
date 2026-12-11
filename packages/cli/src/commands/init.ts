@@ -26,6 +26,15 @@ export interface InitOptions {
 export type PackageManager = 'pnpm' | 'yarn' | 'bun' | 'npm';
 
 /**
+ * Binary name to spawn for a package manager — no shell involved.
+ * On Windows pnpm/yarn/npm resolve via their .cmd shim; bun ships a real .exe.
+ */
+export function pmCommand(pm: PackageManager): string {
+  if (process.platform !== 'win32' || pm === 'bun') return pm;
+  return `${pm}.cmd`;
+}
+
+/**
  * Detects the project's package manager from its lockfile, falling back to the
  * `packageManager` field of package.json and finally npm.
  */
@@ -46,8 +55,8 @@ export async function detectPackageManager(rootDir: string): Promise<PackageMana
 
 function runInstall(pm: PackageManager, cwd: string): Promise<number> {
   return new Promise((resolve) => {
-    // shell:true so pnpm.cmd / npm.cmd resolve on Windows; the command is a fixed literal.
-    const child = spawn(`${pm} install`, { cwd, stdio: 'inherit', shell: true });
+    // Fixed executable + argv — no shell, so no command-line reinterpretation.
+    const child = spawn(pmCommand(pm), ['install'], { cwd, stdio: 'inherit' });
     child.on('error', () => resolve(1));
     child.on('close', (code) => resolve(code ?? 1));
   });

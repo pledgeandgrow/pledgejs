@@ -1,9 +1,27 @@
 import { createRequire } from 'node:module';
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { spawn } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
+
+/**
+ * SECURITY-100 H-80: minimum pledgepack package version the npm-resolved
+ * binary may come from. Releases below this floor predate the binary-trust
+ * fixes (verbatim-path handling, manifest signing) — refuse to execute them
+ * rather than silently running a known-vulnerable bundler.
+ */
+export const MIN_PLEDGEPACK_VERSION = '0.4.2';
+
+function versionBelow(version: string, floor: string): boolean {
+  const a = version.split('.').map((n) => parseInt(n, 10) || 0);
+  const b = floor.split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] < b[i];
+  }
+  return false;
+}
 
 /**
  * Resolves the native pledgepack binary for the current platform.
@@ -22,6 +40,23 @@ export function resolveBinary(): string | null {
     if (!existsSync(override)) {
       throw new Error(`PLEDGEPACK_BINARY is set to "${override}" but that file does not exist.`);
     }
+    // SECURITY-100 G-64: this override bypasses the npm-verified resolution
+    // path — surface it loudly, and when PLEDGEPACK_BINARY_SHA256 is set,
+    // verify the binary's digest before trusting it (fail closed).
+    const expectedSha = process.env.PLEDGEPACK_BINARY_SHA256?.toLowerCase();
+    if (expectedSha) {
+      const actual = createHash('sha256').update(readFileSync(override)).digest('hex');
+      if (actual !== expectedSha) {
+        throw new Error(
+          `PLEDGEPACK_BINARY sha256 mismatch — expected ${expectedSha}, got ${actual}. ` +
+            'Refusing to execute an unverified bundler binary.',
+        );
+      }
+    }
+    console.warn(
+      `[pledgestack] PLEDGEPACK_BINARY override in use: ${override}` +
+        (expectedSha ? ' (sha256 verified)' : ' — set PLEDGEPACK_BINARY_SHA256 to pin its digest'),
+    );
     return override;
   }
 
@@ -46,6 +81,25 @@ export function resolveBinary(): string | null {
       const pkgPath = require.resolve(resolvePath);
       const pledgepackDir = dirname(pkgPath);
 
+      // H-80: the npm-verified path is only trustworthy if the package itself
+      // is new enough. Read the resolved package's version and refuse floors
+      // below MIN_PLEDGEPACK_VERSION — an npm account compromise or stale
+      // lockfile could otherwise land a known-vulnerable binary. Tagged so the
+      // catch below can rethrow it instead of mistaking it for a resolution
+      // miss and continuing to the next (less-verified) path.
+      if (resolvePath === 'pledgepack/package.json' || pkgPath.endsWith('package.json')) {
+        const pkgVersion = (JSON.parse(readFileSync(pkgPath, 'utf-8')) as { version?: string }).version;
+        if (pkgVersion && versionBelow(pkgVersion, MIN_PLEDGEPACK_VERSION)) {
+          throw Object.assign(
+            new Error(
+              `pledgepack@${pkgVersion} is below the minimum trusted version ${MIN_PLEDGEPACK_VERSION}. ` +
+                'Upgrade the pledgepack dependency — refusing to execute a known-vulnerable binary.',
+            ),
+            { pledgeVersionFloor: true },
+          );
+        }
+      }
+
       // Check bin/pledgepack or bin/pledgepack.exe
       const localBinary = join(pledgepackDir, 'bin', 'pledgepack');
       if (existsSync(localBinary)) return localBinary;
@@ -65,8 +119,10 @@ export function resolveBinary(): string | null {
       const rootBinaryName = platform === 'win32' ? 'pledge.exe' : 'pledge';
       const rootBinary = join(pledgepackDir, rootBinaryName);
       if (existsSync(rootBinary)) return rootBinary;
-    } catch {
-      // Try next resolve path
+    } catch (err) {
+      // Version-floor violations must propagate — only genuine resolution
+      // misses fall through to the next candidate path.
+      if ((err as { pledgeVersionFloor?: boolean }).pledgeVersionFloor) throw err;
     }
   }
 
@@ -74,9 +130,12 @@ export function resolveBinary(): string | null {
 }
 
 /**
- * Runs the pledgepack binary with the given arguments.
+ * Runs the pledgepack binary with the given arguments. `opts.env` merges
+ * over the parent environment (used for the PLEDGE_SECURITY_PRESET
+ * passthrough — the binary's own env vars like PLEDGE_DIST_SIGN_KEY flow
+ * through inheritance either way).
  */
-export function runPledgepack(args: string[] = []): Promise<void> {
+export function runPledgepack(args: string[] = [], opts?: { env?: Record<string, string> }): Promise<void> {
   const binary = resolveBinary();
   if (!binary) {
     throw new Error(
@@ -88,6 +147,7 @@ export function runPledgepack(args: string[] = []): Promise<void> {
   const child = spawn(binary, args, {
     stdio: 'inherit',
     cwd: process.cwd(),
+    env: { ...process.env, ...opts?.env },
   });
 
   return new Promise((resolve, reject) => {

@@ -3,4 +3,19 @@ import { defineConfig } from 'pledgestack';
 export default defineConfig({
   rsc: true,
   tailwind: true,
+
+  // Revocable, encrypted sessions — consumed by
+  // `createSessionManager(config.session)` in app/api/session/route.ts.
+  // `store: 'memory'` is per-process: switch to 'redis' (or
+  // `{ url: process.env.REDIS_URL }` + `npm i ioredis`) for multi-instance
+  // deployments. The signing secret comes from PLEDGE_SESSION_SECRET.
+  session: {
+    store: 'memory',
+    encrypt: true,
+    cookie: { sameSite: 'lax' },
+  },
+
+  // High-security deployments: hard-fails on disabled protections and
+  // forces supplyChain: 'strict'. See docs/security.md.
+  // security: 'strict',
 });

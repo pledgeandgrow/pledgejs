@@ -12,10 +12,118 @@ vi.mock('./binary-resolver', () => ({
   runPledgepack: vi.fn(() => { throw new Error('pledgepack binary not found (mocked)'); }),
 }));
 
-import { pledgepackAdapter, pledgepackAliasArgs, buildPledgepackAliasMap, forwardFiltered } from './index';
+import { pledgepackAdapter, pledgepackAliasArgs, buildPledgepackAliasMap, forwardFiltered, collectServerEntryFiles, waitForServer } from './index';
 import { runPledgepack } from './binary-resolver';
 import { readFile } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
+import { createServer as createHttpServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+function listen(server: Server): Promise<number> {
+  return new Promise((resolve) => {
+    server.on('listening', () => resolve((server.address() as AddressInfo).port));
+    server.listen(0, '127.0.0.1');
+  });
+}
+
+describe('collectServerEntryFiles (server entry graph)', () => {
+  let dir: string;
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'pledge-entries-'));
+    const app = join(dir, 'app');
+    // Route conventions — these are the real entries.
+    await mkdir(join(app, 'blog', '[slug]'), { recursive: true });
+    await mkdir(join(app, 'api', 'users'), { recursive: true });
+    await mkdir(join(app, 'components'), { recursive: true });
+    await writeFile(join(app, 'page.tsx'), '');
+    await writeFile(join(app, 'layout.tsx'), '');
+    await writeFile(join(app, 'loading.tsx'), '');
+    await writeFile(join(app, 'error.tsx'), '');
+    await writeFile(join(app, 'not-found.tsx'), '');
+    await writeFile(join(app, 'blog', '[slug]', 'page.tsx'), '');
+    await writeFile(join(app, 'api', 'users', 'route.ts'), '');
+    await writeFile(join(app, 'middleware.ts'), '');
+    await writeFile(join(app, 'head.tsx'), '');
+    await writeFile(join(app, 'opengraph-image.tsx'), '');
+    // Top-level modules the server loads by path.
+    await writeFile(join(app, 'instrumentation.ts'), '');
+    await writeFile(join(app, 'feed.ts'), '');
+    // Non-convention files — must NOT be entries (bundled via imports).
+    await writeFile(join(app, 'utils.ts'), '');
+    await writeFile(join(app, 'components', 'button.tsx'), '');
+    await writeFile(join(app, 'blog', '[slug]', 'helpers.ts'), '');
+    await writeFile(join(app, 'page.test.ts'), '');
+    await writeFile(join(app, 'page.stories.tsx'), '');
+    await writeFile(join(app, 'types.d.ts'), '');
+    // Hidden/vendor dirs skipped.
+    await mkdir(join(app, '.hidden'), { recursive: true });
+    await writeFile(join(app, '.hidden', 'page.tsx'), '');
+  });
+
+  afterAll(async () => {
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+  });
+
+  it('collects every route convention plus instrumentation/feed', async () => {
+    const files = await collectServerEntryFiles(join(dir, 'app'));
+    const rel = files.map((f) => f.replace(join(dir, 'app'), '').replace(/^[\\/]+/, '').replace(/\\/g, '/')).sort();
+    expect(rel).toEqual([
+      'api/users/route.ts',
+      'blog/[slug]/page.tsx',
+      'error.tsx',
+      'feed.ts',
+      'head.tsx',
+      'instrumentation.ts',
+      'layout.tsx',
+      'loading.tsx',
+      'middleware.ts',
+      'not-found.tsx',
+      'opengraph-image.tsx',
+      'page.tsx',
+    ]);
+  });
+});
+
+describe('waitForServer (dev-server handshake contract)', () => {
+  let server: Server | null = null;
+
+  afterAll(async () => {
+    if (server) await new Promise<void>((r) => server!.close(() => r()));
+  });
+
+  async function stubBundler(headers: Record<string, string> = {}): Promise<number> {
+    server = createHttpServer((_req, res) => {
+      res.writeHead(200, headers);
+      res.end('{}');
+    });
+    return listen(server);
+  }
+
+  it('resolves once the dev server answers /__pledge_router', async () => {
+    const port = await stubBundler();
+    const requests: string[] = [];
+    server!.on('request', (req) => requests.push(req.url ?? ''));
+    await expect(waitForServer('127.0.0.1', port, 2000)).resolves.toBeUndefined();
+    expect(requests).toContain('/__pledge_router');
+  });
+
+  it('warns on an X-Pledgepack-Schema-Version mismatch but still resolves', async () => {
+    const port = await stubBundler({ 'X-Pledgepack-Schema-Version': '99' });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await expect(waitForServer('127.0.0.1', port, 2000)).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('schema version 99'));
+    warn.mockRestore();
+  });
+
+  it('rejects with an actionable error when nothing listens', async () => {
+    // Find a free port, then close it so connections refuse.
+    const probe = createHttpServer();
+    const port = await listen(probe);
+    await new Promise<void>((r) => probe.close(() => r()));
+    await expect(waitForServer('127.0.0.1', port, 400)).rejects.toThrow(/did not start within 400ms/);
+  });
+});
 
 describe('forwardFiltered (dev console output)', () => {
   it('drops the pledgepack startup banner but forwards everything else', async () => {
@@ -100,6 +208,26 @@ describe('pledgepack adapter', () => {
       expect(() => pledgepackAdapter.resolveProductionPath!(join(dir, 'app', 'missing', 'page.tsx'), config)).toThrow(
         /Production module not found[\s\S]*Did you run "pledge build"/,
       );
+    });
+
+    it('warns when the manifest schema_version is newer than the adapter understands', async () => {
+      await new Promise((r) => setTimeout(r, 10)); // force a distinct mtime so the manifest cache invalidates
+      await mkdir(join(dir, '.pledge', 'server', 'sv'), { recursive: true });
+      const built = join(dir, '.pledge', 'server', 'sv', 'page.js');
+      await writeFile(built, 'export default 1');
+      const manifestPath = join(dir, '.pledge', '__pledge_ps_manifest.json');
+      await writeFile(
+        manifestPath,
+        JSON.stringify({ schema_version: 99, frontend: [{ file: 'sv/page.tsx' }], api: [], backend: [] }),
+      );
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        expect(pledgepackAdapter.resolveProductionPath!(join(dir, 'app', 'sv', 'page.tsx'), config)).toBe(built);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('schema_version 99'));
+      } finally {
+        warn.mockRestore();
+        await rm(manifestPath);
+      }
     });
   });
 

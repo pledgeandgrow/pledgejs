@@ -101,6 +101,10 @@
       "types": "./dist/privacy.d.ts",
       "import": "./dist/privacy.js"
     },
+    "./server-only": {
+      "types": "./dist/server-only.d.ts",
+      "import": "./dist/server-only.js"
+    },
     "./package.json": "./package.json"
   },
   "bin": {

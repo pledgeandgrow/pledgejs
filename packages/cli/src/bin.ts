@@ -369,6 +369,24 @@ async function main() {
       const { loadConfig } = await import('./config-loader');
       const config = await loadConfig();
       const target = values.target as 'cloudflare' | 'vercel' | 'netlify' | 'auto' | undefined;
+      // G-67 strict path: when a signed SBOM ships with the build, verify
+      // provenance before deploying. No signature = no provenance claim —
+      // signing is opt-in (PLEDGE_SBOM_SIGN); a present-but-unverifiable
+      // signature under strict mode fails the deploy.
+      if (config.security === 'strict') {
+        const { verifySbomSignature } = await import('pledgestack-server');
+        const { existsSync } = await import('node:fs');
+        const { join } = await import('node:path');
+        for (const name of ['bom.cdx.json', 'bom.spdx.json']) {
+          const sbomPath = join(config.rootDir, config.outDir, name);
+          if (!existsSync(`${sbomPath}.sig`)) continue;
+          if (!verifySbomSignature(sbomPath)) {
+            console.error(`\n  ✖ SBOM signature verification failed for ${name} — strict deploy refuses unprovenanced artifacts.`);
+            process.exit(1);
+          }
+          console.log(`  ✓ SBOM provenance verified (${name})`);
+        }
+      }
       const result = await deploy(config, {
         target,
         dryRun: values['dry-run'] as boolean | undefined,
@@ -392,6 +410,11 @@ async function main() {
         collection: positionals[2],
         verbose: values.verbose as boolean | undefined,
       });
+      break;
+    }
+    case 'auth': {
+      const { authCommand } = await import('./commands/auth');
+      await authCommand({ subcommand: positionals[1] });
       break;
     }
     default:
@@ -453,6 +476,7 @@ function printHelp() {
     docker   Generate Dockerfile, .dockerignore, docker-compose.yml
     deploy   Build and deploy to Cloudflare Pages, Vercel, or Netlify
     content  Index, list, and validate content collections
+    auth     Auth/session maintenance (pledge auth rotate-secret)
 
   Options:
     -p, --port <number>      Server port (default: 3000)

@@ -16,8 +16,8 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { execSync } from 'node:child_process';
-import { detectPackageManager } from './init';
+import { execFileSync } from 'node:child_process';
+import { detectPackageManager, pmCommand } from './init';
 
 interface UpgradeOptions {
   /** Check for updates without applying */
@@ -55,21 +55,14 @@ async function getCurrentVersion(rootDir: string): Promise<string> {
  * `pledge upgrade --force` write "^0.0.0" into package.json.
  */
 export function getLatestVersion(): string | null {
+  const opts = { encoding: 'utf-8' as const, timeout: 10000, stdio: ['pipe', 'pipe', 'pipe'] as ['pipe', 'pipe', 'pipe'] };
   try {
-    const output = execSync('npm view pledgestack version', {
-      encoding: 'utf-8',
-      timeout: 10000,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    }).trim();
+    const output = execFileSync(pmCommand('npm'), ['view', 'pledgestack', 'version'], opts).trim();
     return output || null;
   } catch {
     // npm not available or package not found — check local monorepo
     try {
-      const output = execSync('pnpm view pledgestack version', {
-        encoding: 'utf-8',
-        timeout: 10000,
-        stdio: ['pipe', 'pipe', 'pipe'],
-      }).trim();
+      const output = execFileSync(pmCommand('pnpm'), ['view', 'pledgestack', 'version'], opts).trim();
       return output || null;
     } catch {
       return null;
@@ -173,6 +166,13 @@ export async function upgradeCommand(opts: UpgradeOptions = {}): Promise<void> {
   const updateAvailable = compareVersions(latest, current) > 0;
   console.log(`  Latest version:  ${latest}\n`);
 
+  // SECURITY-100 G-66: npm's `dist.integrity` guarantees tarball bytes match
+  // the packument; `dist.attestations` carries sigstore provenance when the
+  // package was published with `npm publish --provenance`. Missing
+  // attestations can't fail the upgrade (not all registries emit them), but
+  // the operator should know the release isn't provenance-signed.
+  warnIfUnprovenanced(latest);
+
   if (!updateAvailable && !opts.force) {
     console.log('  ✓ You are on the latest version!\n');
     return;
@@ -211,7 +211,7 @@ export async function upgradeCommand(opts: UpgradeOptions = {}): Promise<void> {
     console.log('  → Installing dependencies...');
     try {
       const pm = await detectPackageManager(rootDir);
-      execSync(`${pm} install`, { cwd: rootDir, stdio: 'inherit', timeout: 120000 });
+      execFileSync(pmCommand(pm), ['install'], { cwd: rootDir, stdio: 'inherit', timeout: 120000 });
       console.log('    ✓ Dependencies installed\n');
     } catch {
       console.log('    ⚠ Failed to install dependencies automatically');
@@ -242,4 +242,29 @@ export async function upgradeCommand(opts: UpgradeOptions = {}): Promise<void> {
   console.log('    1. Review the package.json changes with `git diff`');
   console.log('    2. Run `pledge build` to verify the upgrade');
   console.log('    3. Run `pledge dev` to test in development\n');
+}
+
+/**
+ * G-66: warn when the target release lacks npm provenance attestations.
+ * Tarball integrity is still verified by the package manager's own
+ * dist.integrity check at install — this only signals whether sigstore
+ * provenance exists for extra assurance. Registry unreachable/unparseable
+ * is silently skipped (the upgrade itself must not fail on a probe).
+ */
+function warnIfUnprovenanced(latest: string): void {
+  try {
+    const raw = execFileSync(pmCommand('npm'), ['view', `pledgestack@${latest}`, '--json'], {
+      encoding: 'utf-8',
+      timeout: 15000,
+    });
+    const meta = JSON.parse(raw) as { dist?: { attestations?: unknown; integrity?: string } };
+    if (!meta.dist?.attestations) {
+      console.log(
+        '  ⚠ This release has no npm provenance attestations — tarball bytes are still\n' +
+          '    integrity-checked by your package manager, but the release is not sigstore-signed.\n',
+      );
+    }
+  } catch {
+    // Probe failure must never block the upgrade.
+  }
 }

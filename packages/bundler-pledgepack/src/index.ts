@@ -1,10 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { join, extname, relative } from 'node:path';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { FILE_CONVENTIONS } from 'pledgestack-shared';
 import type {
   BundlerAdapter,
   BuildResult,
@@ -16,6 +18,8 @@ import type {
 import type { PledgeConfig } from 'pledgestack-shared';
 import { resolveBinary, runPledgepack } from './binary-resolver';
 export { resolveBinary, runPledgepack };
+import { EXPECTED_MANIFEST_SCHEMA_VERSION, isSafeManifestFile, resolveContained } from './manifest';
+export { EXPECTED_MANIFEST_SCHEMA_VERSION, isSafeManifestFile, resolveContained, validateManifestFile, validateRouteManifest } from './manifest';
 import { PLEDGEPACK_DEFAULT_PORT } from './transforms';
 import type { Plugin as EsbuildPlugin, PluginBuild } from 'esbuild';
 
@@ -74,6 +78,18 @@ export function forwardFiltered(stream: NodeJS.ReadableStream | null, out: NodeJ
  * error mapping, HMR notification, println! bridge, and incremental
  * compilation state). The server's version has all of those features.
  */
+/**
+ * PJ-76 ⇄ PP-98: `security: "strict"` in pledge.config propagates to every
+ * spawned PledgePack process via `PLEDGE_SECURITY_PRESET=strict`. PledgePack
+ * treats the env var as raise-only — it can tighten a deployment to strict
+ * but can never weaken a strict file config. One switch, both sides
+ * enforced (strict refuses unsigned plugins, insecure remote cache,
+ * sourcesContent maps, inline event handlers, entropy-tier secret hits).
+ */
+export function securityPresetEnv(config: PledgeConfig): Record<string, string> {
+  return config.security === 'strict' ? { PLEDGE_SECURITY_PRESET: 'strict' } : {};
+}
+
 export const pledgepackAdapter: BundlerAdapter = {
   name: 'pledgepack',
 
@@ -81,7 +97,9 @@ export const pledgepackAdapter: BundlerAdapter = {
     const start = Date.now();
     try {
       const aliasArgs = await pledgepackAliasArgs(config);
-      await runPledgepack([...aliasArgs, 'build', '--out-dir', config.outDir]);
+      await runPledgepack([...aliasArgs, 'build', '--out-dir', config.outDir], {
+        env: securityPresetEnv(config),
+      });
       // PledgePack only emits client chunks — bundle each route module into
       // .pledge/server/ for SSG/SSR, matching the layout every other adapter
       // produces and resolveProductionPath expects.
@@ -134,6 +152,14 @@ export const pledgepackAdapter: BundlerAdapter = {
 
     const aliasArgs = await pledgepackAliasArgs(config);
     const spawnArgs = [...aliasArgs, 'dev', '--port', String(port), '--host', hostname];
+    // Access token for the internal PledgePack dev server. PledgePack reads
+    // PLEDGEPACK_DEV_TOKEN (consumed-and-removed on its side, so it can't be
+    // inlined into client modules) and requires it on every request; this
+    // process reads the same env var to attach X-Pledge-Token on the dev
+    // proxy, WS upgrade, and server-side transform fetches. Browsers never
+    // see it — all bundler traffic goes through the Node proxy.
+    const devToken = randomBytes(16).toString('hex');
+    process.env.PLEDGEPACK_DEV_TOKEN = devToken;
     // PledgePack is an internal backend of `pledge dev`: its INFO tracing and
     // its own "server running at :3001" banner duplicated PledgeStack's output
     // and advertised the wrong URL. Keep warnings/errors, drop the rest —
@@ -141,7 +167,12 @@ export const pledgepackAdapter: BundlerAdapter = {
     const spawnOpts = {
       stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'],
       cwd: config.rootDir,
-      env: { ...process.env, RUST_LOG: process.env.RUST_LOG ?? 'warn' },
+      env: {
+        ...process.env,
+        ...securityPresetEnv(config),
+        PLEDGEPACK_DEV_TOKEN: devToken,
+        RUST_LOG: process.env.RUST_LOG ?? 'warn',
+      },
     };
     const spawnQuiet = () => {
       const child = spawn(binary, spawnArgs, spawnOpts);
@@ -279,9 +310,11 @@ export const pledgepackAdapter: BundlerAdapter = {
       const allRoutes = manifest;
       const relSource = sourcePath.replace(join(config.rootDir, config.appDir), '').replace(/^[\\/]+/, '');
       const match = allRoutes.find((r: { file?: string }) => r.file?.replace(/\\/g, '/') === relSource);
-      if (match) {
-        const manifestOutPath = join(serverOutDir, match.file!.replace(/\.[^.]+$/, '.js'));
-        if (existsSync(manifestOutPath)) return manifestOutPath;
+      if (match && typeof match.file === 'string') {
+        // resolveContained keeps a tampered manifest's `file` from escaping
+        // serverOutDir (manifest files are attacker-writable build output).
+        const manifestOutPath = resolveContained(serverOutDir, match.file.replace(/\.[^.]+$/, '.js'));
+        if (manifestOutPath && existsSync(manifestOutPath)) return manifestOutPath;
       }
     }
 
@@ -312,10 +345,36 @@ export const pledgepackAdapter: BundlerAdapter = {
 // ── Helpers ──────────────────────────────────────────────────────────
 
 /**
- * Recursively collects route source files under the app directory — same
- * convention as the other adapters' collectRouteFiles.
+ * Basenames that are server build entries: the route conventions
+ * (`FILE_CONVENTIONS` — page/layout/route/middleware/…) plus the
+ * non-convention modules the server loads directly by path
+ * (`instrumentation.ts`, `feed.ts`).
  */
-async function collectRouteFiles(dir: string): Promise<string[]> {
+const SERVER_ENTRY_NAMES = new Set<string>([
+  ...Object.keys(FILE_CONVENTIONS),
+  'instrumentation',
+  'feed',
+]);
+
+/** Extensions that can carry a server entry module. */
+const SERVER_ENTRY_EXTS = new Set([
+  '.ts', '.tsx', '.js', '.jsx', '.mjs',
+  '.psx', '.ps', '.vue', '.svelte', '.mdx',
+]);
+
+/**
+ * Recursively collects server build entries under the app directory — route
+ * convention files ONLY, a real entry graph. Non-convention files
+ * (co-located components, utils, `*.test.*`, `*.d.ts`) are deliberately not
+ * entries: esbuild pulls them into each entry's bundle through the import
+ * graph, and the module loader never resolves a helper file to a standalone
+ * output. Previously every source file under app/ was compiled as its own
+ * entry — a wasted esbuild pass per helper that also emitted orphaned
+ * `server/*.js` artifacts nothing routes to. (`page.d.ts` → base `page.d`,
+ * `error.test.ts` → `error.test`, so declarations and tests are excluded
+ * for free by the convention check.)
+ */
+export async function collectServerEntryFiles(dir: string): Promise<string[]> {
   const files: string[] = [];
   if (!existsSync(dir)) return files;
 
@@ -326,17 +385,12 @@ async function collectRouteFiles(dir: string): Promise<string[]> {
       if (entry.isDirectory()) {
         if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
         await walk(fullPath);
-      } else if (
-        entry.name.endsWith('.ts') ||
-        entry.name.endsWith('.tsx') ||
-        entry.name.endsWith('.jsx') ||
-        entry.name.endsWith('.psx') ||
-        entry.name.endsWith('.ps') ||
-        entry.name.endsWith('.vue') ||
-        entry.name.endsWith('.svelte') ||
-        entry.name.endsWith('.mdx')
-      ) {
-        files.push(fullPath);
+      } else {
+        const ext = extname(entry.name);
+        if (!SERVER_ENTRY_EXTS.has(ext)) continue;
+        if (SERVER_ENTRY_NAMES.has(entry.name.slice(0, -ext.length))) {
+          files.push(fullPath);
+        }
       }
     }
   }
@@ -354,7 +408,7 @@ async function collectRouteFiles(dir: string): Promise<string[]> {
  */
 async function buildServerModules(config: PledgeConfig): Promise<void> {
   const appDir = join(config.rootDir, config.appDir);
-  const routeFiles = await collectRouteFiles(appDir);
+  const routeFiles = await collectServerEntryFiles(appDir);
   if (routeFiles.length === 0) return;
 
   const serverOutDir = join(config.rootDir, config.outDir, 'server');
@@ -651,7 +705,7 @@ export { resolveRouteChain, installSpaNavigation, navigate } from 'pledgestack-c
  * in sync (see goal 87) — bump this by hand when that constant bumps.
  * PRODUCTION-READINESS-100.md goal 81.
  */
-const EXPECTED_MANIFEST_SCHEMA_VERSION = 1;
+// EXPECTED_MANIFEST_SCHEMA_VERSION lives in ./manifest (imported above).
 
 /**
  * Loads and caches the route manifest. The manifest is read from disk once
@@ -731,7 +785,11 @@ function loadManifest(manifestPath: string): Array<{ file?: string }> | null {
           `frontend/api/backend array fields — treating missing fields as empty rather than failing outright.`,
       );
     }
-    const routes: Array<{ file?: string }> = [...frontend, ...api, ...backend];
+    // Entries with unsafe `file` paths are dropped before they can reach a
+    // join() — a tampered manifest is attacker-writable build output.
+    const routes: Array<{ file?: string }> = [...frontend, ...api, ...backend].filter(
+      (r): r is { file?: string } => typeof r === 'object' && r !== null && (!('file' in r) || isSafeManifestFile((r as { file?: unknown }).file)),
+    );
 
     cachedManifest = { routes, manifestPath, mtime: stat.mtimeMs };
     return routes;
@@ -778,7 +836,7 @@ function checkPortAvailable(hostname: string, port: number): Promise<void> {
  * `getStartupFailure` lets the caller inject "the process already died" as
  * an immediate failure instead of retrying uselessly until the timeout.
  */
-function waitForServer(
+export function waitForServer(
   hostname: string,
   port: number,
   timeoutMs: number,

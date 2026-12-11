@@ -67,12 +67,16 @@ export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<v
 
   console.log('\n  PledgeStack — Building for production...\n');
 
+  // Bundler policy (1.0 contract): PledgePack is the production bundler.
+  // Enforced before plugin hooks so a rejected build never runs user code.
+  const bundlerName = config.bundler ?? 'pledgepack';
+  assertProductionBundler(bundlerName, process.env, config.security);
+
   // Run plugin buildStart hooks
   const pluginRunner = new PluginRunner(config.plugins ?? []);
   await pluginRunner.runBuildStart(config);
 
   // 1. Run the configured bundler
-  const bundlerName = config.bundler ?? 'pledgepack';
   console.log(`  → Running ${bundlerName} bundler...`);
   const adapter = await resolveBundlerAdapter(bundlerName);
   const result = await adapter.build(config);
@@ -150,7 +154,7 @@ export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<v
     for (const url of findExternalAssetsWithoutIntegrity(html)) {
       unprotectedExternalAssets.add(url);
     }
-    return applyScriptSecurity(html, { assetIntegrity });
+    return applyScriptSecurity(html, { assetIntegrity, strict: config.security === 'strict' });
   };
 
   if (config.output === 'export') {
@@ -238,11 +242,24 @@ export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<v
   // Run plugin buildEnd hooks
   await pluginRunner.runBuildEnd(config);
 
-  // Generate SBOM for supply chain security
+  // Generate SBOM for supply chain security (+ sha256 sidecar so deploy
+  // pipelines can pin the artifact — SECURITY-100 G-67; full sigstore
+  // signing rides the ⇄ PP-84 contract).
   try {
     const { writeSBOM } = await import('pledgestack-server');
     const sbomPath = writeSBOM(config.rootDir, join(config.rootDir, config.outDir));
-    console.log(`  ✓ SBOM written to ${sbomPath}`);
+    const { createHash } = await import('node:crypto');
+    const { readFileSync, writeFileSync } = await import('node:fs');
+    const sha = createHash('sha256').update(readFileSync(sbomPath)).digest('hex');
+    writeFileSync(`${sbomPath}.sha256`, `${sha}  ${sbomPath.split(/[\\/]/).pop()}\n`);
+    console.log(`  ✓ SBOM written to ${sbomPath} (+ .sha256)`);
+    // G-67: opt-in sigstore signing (PLEDGE_SBOM_SIGN=1, cosign on PATH).
+    const { signSbom } = await import('pledgestack-server');
+    if (process.env.PLEDGE_SBOM_SIGN === '1') {
+      const signed = signSbom(sbomPath);
+      if (signed) console.log(`  ✓ SBOM signed → ${signed.signaturePath}`);
+      else console.warn('  ⚠ PLEDGE_SBOM_SIGN=1 but cosign signing failed — is cosign installed?');
+    }
   } catch (err) {
     console.warn(`  ⚠ SBOM generation failed: ${err}`);
   }
@@ -329,6 +346,41 @@ export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<v
   }
 
   console.log('\n  Build complete!\n');
+}
+
+/**
+ * Bundler policy: PledgePack is the only supported production bundler.
+ * The Vite adapter remains supported for `pledge dev` (JS-only
+ * environments where the native PledgePack binary can't run) and for
+ * single-file transforms, but `pledge build` output must come from
+ * PledgePack — the route manifest (__pledge_ps_manifest.json), the
+ * server-module layout, and the client asset pipeline are only emitted by
+ * the PledgePack path; a Vite build has no manifest coverage to verify
+ * against. Set PLEDGE_ALLOW_VITE_BUILD=1 to force an unsupported Vite
+ * build (CI / debugging only). Under `security: 'strict'` the escape hatch
+ * is closed — an env var alone must not weaken a high-security deployment.
+ */
+export function assertProductionBundler(
+  bundler: string,
+  env: NodeJS.ProcessEnv = process.env,
+  security?: 'standard' | 'strict',
+): void {
+  if (bundler !== 'vite') return;
+  if (env.PLEDGE_ALLOW_VITE_BUILD === '1' && security !== 'strict') return;
+  if (env.PLEDGE_ALLOW_VITE_BUILD === '1' && security === 'strict') {
+    console.error('\n  ✖ security: "strict" forbids the PLEDGE_ALLOW_VITE_BUILD escape hatch.');
+    console.error('    A Vite production build cannot be forced — remove security: "strict"');
+    console.error('    or build with the PledgePack bundler.\n');
+    process.exit(1);
+  }
+  console.error('\n  ✖ bundler: "vite" is not a supported production bundler.');
+  console.error('    PledgePack is the production bundler for PledgeStack — the route');
+  console.error('    manifest, server-module layout, and asset pipeline depend on it.');
+  console.error('    Options:');
+  console.error('      • Remove bundler: "vite" from pledge.config.ts (pledgepack is the default)');
+  console.error('      • Keep bundler: "vite" for `pledge dev` only');
+  console.error('      • Force an unsupported build: PLEDGE_ALLOW_VITE_BUILD=1 pledge build\n');
+  process.exit(1);
 }
 
 async function copyPublicDir(config: PledgeConfig): Promise<void> {

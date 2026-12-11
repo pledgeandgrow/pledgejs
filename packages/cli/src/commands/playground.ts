@@ -328,9 +328,12 @@ export async function playgroundCommand(opts: PlaygroundOptions = {}): Promise<v
 
     if (opts.open !== false) {
       try {
-        const { exec } = require('node:child_process');
-        const openCmd = process.platform === 'win32' ? 'start' : process.platform === 'darwin' ? 'open' : 'xdg-open';
-        exec(`${openCmd} http://localhost:${port}`);
+        const { execFile } = require('node:child_process');
+        const url = `http://localhost:${port}`;
+        // `start` is a cmd.exe builtin — it needs cmd to host it, but the URL
+        // stays a literal argv entry (no shell parsing of the value itself).
+        if (process.platform === 'win32') execFile('cmd', ['/c', 'start', '""', url]);
+        else execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url]);
       } catch {
         // Ignore — user can open manually
       }
@@ -497,24 +500,45 @@ export default function Page() {
       renderTab();
     }
 
+    // Built with DOM APIs + textContent — parsed .psx names/types are
+    // attacker-controlled strings and must never reach innerHTML.
     function renderTab() {
       const output = document.getElementById('output');
+      output.textContent = '';
       if (activeTab === 'parsed' && parsedData) {
-        output.innerHTML = '<span class="info">Functions: ' + parsedData.functions.length + '</span>\\n' +
-          '<span class="info">Structs: ' + parsedData.structs.length + '</span>\\n\\n' +
-          JSON.stringify(parsedData, null, 2);
+        const fSpan = document.createElement('span');
+        fSpan.className = 'info';
+        fSpan.textContent = 'Functions: ' + parsedData.functions.length;
+        const sSpan = document.createElement('span');
+        sSpan.className = 'info';
+        sSpan.textContent = 'Structs: ' + parsedData.structs.length;
+        output.append(fSpan, '\\n', sSpan, '\\n\\n', JSON.stringify(parsedData, null, 2));
       } else if (activeTab === 'rust' && parsedData) {
         output.textContent = parsedData.rustSource || '// No Rust found';
       } else if (activeTab === 'tsx' && parsedData) {
         output.textContent = parsedData.tsxContent || '// No TSX found';
       } else if (activeTab === 'functions' && parsedData) {
-        output.innerHTML = '<ul class="fn-list">' +
-          parsedData.functions.map(f => '<li onclick="executeFn(\\'' + f.name + '\\')">' +
-            '<span style="color:#10b981">fn</span> ' +
-            '<span style="color:#6c5ce7">' + f.name + '</span>' +
-            '<span class="fn-params">(' + f.params.map(p => p.name + ': ' + p.type).join(', ') + ')</span>' +
-            '<span class="fn-return"> -> ' + f.returnType + '</span>' +
-            '</li>').join('') + '</ul>';
+        const ul = document.createElement('ul');
+        ul.className = 'fn-list';
+        parsedData.functions.forEach(function (f) {
+          const li = document.createElement('li');
+          li.addEventListener('click', function () { executeFn(f.name); });
+          const kw = document.createElement('span');
+          kw.style.color = '#10b981';
+          kw.textContent = 'fn';
+          const name = document.createElement('span');
+          name.style.color = '#6c5ce7';
+          name.textContent = f.name;
+          const params = document.createElement('span');
+          params.className = 'fn-params';
+          params.textContent = '(' + f.params.map(function (p) { return p.name + ': ' + p.type; }).join(', ') + ')';
+          const ret = document.createElement('span');
+          ret.className = 'fn-return';
+          ret.textContent = ' -> ' + f.returnType;
+          li.append(kw, ' ', name, params, ret);
+          ul.append(li);
+        });
+        output.append(ul);
       } else if (activeTab === 'output') {
         output.textContent = outputLog || 'No output yet.';
       } else {

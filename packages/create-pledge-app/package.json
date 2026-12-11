@@ -42,7 +42,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc --build",
+    "build": "tsc --build && node scripts/gen-integrity.mjs",
     "dev": "tsc --watch",
     "prepublishOnly": "pnpm run build",
     "clean": "rimraf dist tsconfig.tsbuildinfo"

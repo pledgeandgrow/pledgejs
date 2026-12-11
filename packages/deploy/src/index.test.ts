@@ -13,6 +13,7 @@ import {
   netlifyAdapter,
   detectTarget,
   deploy,
+  deployEnv,
   type DeployTarget,
 } from './index';
 import type { PledgeConfig } from 'pledgestack-shared';
@@ -184,5 +185,30 @@ describe('Deploy Adapters', () => {
       expect(result.success).toBe(true);
       expect(result.target).toBe('netlify');
     });
+  });
+});
+
+describe('G-65: deployEnv never leaks unrelated process env', () => {
+  it('keeps base plumbing + adapter prefixes, drops secrets', () => {
+    const SECRET_KEY = 'PLEDGE_TEST_SECRET_DEPLOYENV';
+    process.env[SECRET_KEY] = 'hunter2';
+    process.env.CLOUDFLARE_API_TOKEN = 'cf-token';
+    try {
+      const env = deployEnv(['CLOUDFLARE_']);
+      expect(env.CLOUDFLARE_API_TOKEN).toBe('cf-token');
+      expect(env[SECRET_KEY]).toBeUndefined();
+      // Plumbing survives
+      expect(env.PATH ?? env.Path ?? env.path).toBeDefined();
+    } finally {
+      delete process.env[SECRET_KEY];
+      delete process.env.CLOUDFLARE_API_TOKEN;
+    }
+  });
+
+  it('extra overrides land explicitly', () => {
+    const env = deployEnv([], { CI: 'true', VERCEL_ORG_ID: 'org_1' });
+    expect(env.CI).toBe('true');
+    expect(env.VERCEL_ORG_ID).toBe('org_1');
+    expect(Object.keys(env).every((k) => k === 'CI' || k === 'VERCEL_ORG_ID' || ['PATH','PATHEXT','SYSTEMROOT','SYSTEMDRIVE','WINDIR','HOME','USERPROFILE','TMP','TEMP','TMPDIR','SHELL','TERM','LANG','LC_ALL','NPM_CONFIG_USERCONFIG','NPM_CONFIG_CACHE'].includes(k.toUpperCase()))).toBe(true);
   });
 });

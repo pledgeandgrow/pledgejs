@@ -59,8 +59,28 @@ export async function startCommand(options: { port?: number; hostname?: string }
   // when the app has no API routes: `pledge serve` is a static file server
   // and cannot execute route handlers.
   if (bundlerName === 'pledgepack') {
-    const { resolveBinary, runPledgepack } = await import('pledgestack-bundler-pledgepack');
+    const { resolveBinary, runPledgepack, validateManifestFile } = await import('pledgestack-bundler-pledgepack');
     const binary = resolveBinary();
+
+    // Validate the build manifest before serving anything. `.pledge/` is
+    // build output a compromised dependency or npm lifecycle script could
+    // have tampered with — a corrupt manifest is served fail-closed; a
+    // missing one (older/stale build) degrades to path-guessing with a loud
+    // warning. Signature verification rides PP-10 — not yet emitted.
+    const manifestPath = join(config.rootDir, config.outDir, '__pledge_ps_manifest.json');
+    if (existsSync(manifestPath)) {
+      const v = validateManifestFile(manifestPath, { strict: true });
+      for (const w of v.warnings) console.warn(`  ⚠ manifest: ${w}`);
+      if (!v.ok) {
+        console.error('\n  ✖ PledgePack route manifest failed validation — refusing to serve:\n');
+        for (const e of v.errors) console.error(`    - ${e}`);
+        console.error('\n  The build output may be corrupt or tampered with. Re-run "pledge build".\n');
+        process.exit(1);
+      }
+    } else {
+      console.warn('  ⚠ No __pledge_ps_manifest.json in the build output — module resolution will');
+      console.warn('    fall back to path-guessing. Re-run "pledge build" with a current PledgePack.\n');
+    }
 
     let hasApiRoutes = false;
     try {

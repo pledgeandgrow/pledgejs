@@ -52,6 +52,19 @@ export async function devCommand(options: { port?: number; hostname?: string } =
 
   const port = options.port ?? 3000;
   const hostname = options.hostname ?? 'localhost';
+
+  // SECURITY-100 G-70: a dev server bound off loopback exposes HMR, source
+  // maps, and the transform endpoint to the LAN. Warn loudly rather than
+  // silently serving on 0.0.0.0 / a NIC address.
+  const loopback = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || hostname.endsWith('.localhost');
+  if (!loopback) {
+    console.warn(
+      `\n  ⚠ Dev server binding to ${hostname} — exposed to the network.\n` +
+        '    HMR, source maps, and the transform endpoint will be reachable by\n' +
+        '    anyone who can route to this interface. Use localhost unless you\n' +
+        '    intend to share the dev server.\n',
+    );
+  }
   const bundlerPort = config.pledgepack?.devServer?.port ?? DEFAULT_BUNDLER_PORT;
 
   console.log('\n  PledgeStack — Starting dev server...\n');

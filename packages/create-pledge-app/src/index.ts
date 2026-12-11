@@ -1,7 +1,8 @@
-import { writeFileSync, existsSync, cpSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { writeFileSync, existsSync, cpSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import prompts from 'prompts';
 
 interface NpmRegistryResponse {
@@ -23,6 +24,16 @@ function ownChannel(): string {
   } catch {
     return 'latest';
   }
+}
+
+/**
+ * SECURITY-100 G-69: strip ANSI/terminal control sequences from strings we
+ * don't control (project names, paths) before echoing them — a hostile name
+ * could otherwise inject cursor tricks or forged output lines.
+ */
+export function sanitizeTerminal(value: string): string {
+  // eslint-disable-next-line no-control-regex -- intentional: terminal-hygiene strip
+  return value.replace(/[\x00-\x1f\x7f-\x9f]/g, '');
 }
 
 async function fetchLatestVersion(pkgName: string, tag = 'latest'): Promise<string | null> {
@@ -115,7 +126,10 @@ export async function createApp(): Promise<void> {
       name: 'name',
       message: 'What is your project named?',
       initial: 'my-pledge-app',
-      validate: (val: string) => (val.length > 0 ? true : 'Project name is required'),
+      validate: (val: string) => {
+        const err = validateProjectName(val);
+        return err === null ? true : err;
+      },
     });
   }
 
@@ -190,13 +204,42 @@ export async function createApp(): Promise<void> {
   await scaffold(options);
 }
 
+/**
+ * Project names must be a single clean directory name — anything else is
+ * rejected before it reaches `resolve(cwd, name)` (traversal) or `cd <name>`
+ * (terminal/shell confusion). Mirrors the pledgepack `create` rule.
+ */
+export function validateProjectName(name: string): string | null {
+  if (!name || name.length === 0) return 'Project name is required';
+  if (name.length > 64) return 'Project name must be 64 characters or fewer';
+  // Single segment only — separators (either OS), `..`, drive letters and
+  // absolute paths all disappear when the charset is this tight.
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) {
+    return 'Project name may only contain letters, numbers, "-", "_" and "." (no spaces or path separators)';
+  }
+  // Windows silently strips trailing dots/spaces — `evil.` and `evil` are
+  // the same directory; refuse the ambiguous form rather than collide.
+  if (name.endsWith('.') || name.endsWith(' ')) {
+    return 'Project name must not end with a dot or space';
+  }
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name)) {
+    return `"${name}" is a reserved Windows device name`;
+  }
+  return null;
+}
+
 export async function scaffold(options: CreateOptions): Promise<void> {
   const { name, framework, installDeps } = options;
   let { template } = options;
+  const nameError = validateProjectName(name);
+  if (nameError) {
+    console.error(`Invalid project name: ${nameError}`);
+    process.exit(1);
+  }
   const targetDir = resolve(process.cwd(), name);
 
   if (existsSync(targetDir)) {
-    console.error(`Directory "${name}" already exists.`);
+    console.error(`Directory "${sanitizeTerminal(name)}" already exists.`);
     process.exit(1);
   }
 
@@ -213,7 +256,7 @@ export async function scaffold(options: CreateOptions): Promise<void> {
     template = 'default';
   }
 
-  console.log(`\nCreating a new PledgeStack app in ${targetDir}\n`);
+  console.log(`\nCreating a new PledgeStack app in ${sanitizeTerminal(targetDir)}\n`);
   console.log(`  Framework: ${framework}\n`);
   console.log(`  Template: ${template}\n`);
 
@@ -224,6 +267,7 @@ export async function scaffold(options: CreateOptions): Promise<void> {
   const templateDir = (template === 'default' && framework !== 'react')
     ? getFrameworkTemplateDir(framework)
     : getTemplateDir(template);
+  verifyTemplateIntegrity(templateDir);
   cpSync(templateDir, targetDir, { recursive: true });
 
   // Stamp the health route with the resolved framework version. App code
@@ -269,12 +313,13 @@ export async function scaffold(options: CreateOptions): Promise<void> {
     console.log('Installing dependencies...\n');
     const pm = detectPackageManager();
     try {
-      execSync(`${pm} install`, { cwd: targetDir, stdio: 'inherit' });
+      // execFile — no shell between us and the package manager.
+      execFileSync(pmCommand(pm), ['install'], { cwd: targetDir, stdio: 'inherit' });
     } catch {
       // Only fall back to npm if pnpm didn't partially create node_modules
       if (!existsSync(join(targetDir, 'node_modules'))) {
         try {
-          execSync('npm install', { cwd: targetDir, stdio: 'inherit' });
+          execFileSync(pmCommand('npm'), ['install'], { cwd: targetDir, stdio: 'inherit' });
         } catch {
           console.warn(`Failed to install dependencies. Run \`${pm} install\` manually.`);
         }
@@ -286,9 +331,54 @@ export async function scaffold(options: CreateOptions): Promise<void> {
   }
 
   console.log('\nNext steps:\n');
-  console.log(`  cd ${name}`);
+  console.log(`  cd ${sanitizeTerminal(name)}`);
   if (!installDeps) console.log('  pnpm install');
   console.log('  pnpm dev\n');
+}
+
+/**
+ * SECURITY-100 G-63: verify template files against the sha256 manifest
+ * produced by scripts/gen-integrity.mjs at build time. A modified template
+ * in a packed/tampered install aborts scaffolding instead of silently
+ * shipping. A missing manifest (unbuilt dev checkout) warns and proceeds.
+ */
+export function verifyTemplateIntegrity(templateDir: string): void {
+  // Manifest lives at templates/.integrity.json with paths relative to the
+  // templates root (e.g. "default/package.json") — one manifest for all
+  // templates so the generator output stays single-file.
+  const manifestPath = join(templateDir, '..', '.integrity.json');
+  if (!existsSync(manifestPath)) {
+    console.warn('  ⚠ template integrity manifest missing — skipping verification (dev checkout?)');
+    return;
+  }
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { files: Record<string, string> };
+  const templateName = templateDir.replaceAll('\\', '/').split('/').pop() ?? '';
+  const failures: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir)) {
+      const p = join(dir, entry);
+      if (statSync(p).isDirectory()) {
+        walk(p);
+        continue;
+      }
+      const rel = relative(templateDir, p).replaceAll('\\', '/');
+      const expected = manifest.files[`${templateName}/${rel}`];
+      if (!expected) {
+        failures.push(`${rel} (not in manifest)`);
+        continue;
+      }
+      const actual = createHash('sha256').update(readFileSync(p)).digest('hex');
+      if (actual !== expected) failures.push(`${rel} (hash mismatch)`);
+    }
+  };
+  walk(templateDir);
+  if (failures.length > 0) {
+    throw new Error(
+      `Template integrity check failed — ${failures.length} file(s) differ from the published ` +
+        `manifest:\n  ${failures.slice(0, 10).join('\n  ')}\n` +
+        'The templates may have been tampered with; reinstall create-pledge-app.',
+    );
+  }
 }
 
 function getTemplateDir(template: Template): string {
@@ -394,11 +484,16 @@ function detectPackageManager(): 'pnpm' | 'npm' | 'yarn' {
   if (userAgent.startsWith('yarn')) return 'yarn';
   // Prefer pnpm if installed, even when scaffolded via npx (faster installs)
   try {
-    execSync('pnpm --version', { stdio: ['ignore', 'ignore', 'ignore'] });
+    execFileSync(pmCommand('pnpm'), ['--version'], { stdio: ['ignore', 'ignore', 'ignore'] });
     return 'pnpm';
   } catch {
     return 'npm';
   }
+}
+
+/** npm/pnpm/yarn resolve via their .cmd shim on Windows — never via a shell. */
+function pmCommand(pm: 'pnpm' | 'npm' | 'yarn'): string {
+  return process.platform === 'win32' ? `${pm}.cmd` : pm;
 }
 
 export function generateTsConfig(framework: Framework) {

@@ -3,6 +3,7 @@ import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   TEMPLATES,
   FRAMEWORKS,
@@ -11,6 +12,8 @@ import {
   generatePackageJson,
   generateTsConfig,
   generateGitignore,
+  sanitizeTerminal,
+  verifyTemplateIntegrity,
 } from './index';
 
 const versions = { pledgestack: '^0.2.0', pledgepack: '^0.4.2' };
@@ -167,5 +170,69 @@ describe('generatePackageJson name sanitisation', () => {
   });
   it('falls back to a default when nothing valid remains', () => {
     expect(genPkg('###', v, 'react').name).toBe('my-pledge-app');
+  });
+});
+
+import { validateProjectName } from './index';
+describe('validateProjectName (PJ-61)', () => {
+  it('accepts ordinary project names', () => {
+    for (const n of ['my-app', 'app_2', 'site.v3', 'MyApp']) {
+      expect(validateProjectName(n)).toBeNull();
+    }
+  });
+  it('rejects traversal and path separators', () => {
+    for (const n of ['..', '../x', 'a/b', 'a\\b', '../../etc', './x']) {
+      expect(validateProjectName(n)).toBeTypeOf('string');
+    }
+  });
+  it('rejects absolute paths and drive letters', () => {
+    for (const n of ['/etc/passwd', 'C:\\x', 'c:/x', '\\\\host\\share']) {
+      expect(validateProjectName(n)).toBeTypeOf('string');
+    }
+  });
+  it('rejects empty, dotted-edge and device names', () => {
+    for (const n of ['', 'trailing.', 'con', 'NUL', 'com1', 'aux']) {
+      expect(validateProjectName(n)).toBeTypeOf('string');
+    }
+  });
+  it('rejects scaffold() before touching the filesystem', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit'); }) as never);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(scaffold({ name: '../../etc/evil', template: 'default', framework: 'react', installDeps: false })).rejects.toThrow('exit');
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+});
+
+describe('G-69: sanitizeTerminal strips ANSI/control sequences', () => {
+  it('removes escape sequences and C0/C1 controls', () => {
+    expect(sanitizeTerminal('normal-name')).toBe('normal-name');
+    expect(sanitizeTerminal('[2J[H forged output')).toBe('[2J[H forged output');
+    expect(sanitizeTerminal('name\x07bell\x1bclear')).toBe('namebellclear');
+  });
+});
+
+describe('G-63: template integrity verification', () => {
+  it('passes on the shipped templates', () => {
+    expect(() =>
+      verifyTemplateIntegrity(fileURLToPath(new URL('../templates/default', import.meta.url))),
+    ).not.toThrow();
+  });
+
+  it('throws on a tampered or unmanifested file', async () => {
+    const { mkdtempSync, writeFileSync, mkdirSync, rmSync } = await import('node:fs');
+    const root = mkdtempSync(join(tmpdir(), 'tpl-int-'));
+    try {
+      mkdirSync(join(root, 't'));
+      writeFileSync(join(root, 't', 'a.txt'), 'good');
+      writeFileSync(
+        join(root, '.integrity.json'),
+        JSON.stringify({ files: { 't/a.txt': '0'.repeat(64) } }),
+      );
+      expect(() => verifyTemplateIntegrity(join(root, 't'))).toThrow(/integrity/i);
+      writeFileSync(join(root, 't', 'evil.txt'), 'injected');
+      expect(() => verifyTemplateIntegrity(join(root, 't'))).toThrow(/integrity/i);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

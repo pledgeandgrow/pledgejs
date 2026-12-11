@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { execSync, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { scanAppDir, resolveRoutes } from 'pledgestack-core';
 import { FILE_CONVENTIONS } from 'pledgestack-shared';
 import type { PledgeConfig, ResolvedRoute } from 'pledgestack-shared';
@@ -47,6 +47,10 @@ export async function doctorCommand(config: PledgeConfig, opts?: { production?: 
 
   // Check dependencies
   checkDependencies(config, diagnostics);
+
+  // Security posture (SECURITY-100 G-68): .env tracked? default/weak secrets?
+  // debug flags in prod? unverified binary overrides?
+  checkSecurityPosture(config, diagnostics);
 
   // Production-specific checks
   if (opts?.production) {
@@ -316,6 +320,68 @@ function checkEnvFiles(config: PledgeConfig, diags: Diagnostic[]): void {
   }
 }
 
+function checkSecurityPosture(config: PledgeConfig, diags: Diagnostic[]): void {
+  const root = config.rootDir;
+
+  // .env files must be gitignored — committed secrets are the classic leak.
+  const envExists = ['.env', '.env.local', '.env.production'].some((f) => existsSync(join(root, f)));
+  if (envExists) {
+    const gitignore = join(root, '.gitignore');
+    const ignored = existsSync(gitignore) && /^\.env/im.test(readFileSync(gitignore, 'utf8'));
+    diags.push(
+      ignored
+        ? { level: 'ok', category: 'Security', message: '.env files exist and .gitignore covers .env*' }
+        : {
+            level: 'warning',
+            category: 'Security',
+            message: '.env files exist but .gitignore does not ignore .env* — secrets could be committed',
+            fix: "Add '.env*' to .gitignore",
+          },
+    );
+  }
+
+  // Session/signing secrets must be set and non-trivial for production.
+  const secret = process.env.PLEDGE_SECRET ?? process.env.PLEDGE_SESSION_SECRET;
+  if (!secret) {
+    diags.push({
+      level: 'info',
+      category: 'Security',
+      message: 'No PLEDGE_SECRET / PLEDGE_SESSION_SECRET set — action tokens and sessions are unsigned (dev-only posture)',
+    });
+  } else if (secret.length < 32 || /^(secret|test|changeme|dev|password)/i.test(secret)) {
+    diags.push({
+      level: 'warning',
+      category: 'Security',
+      message: 'Configured secret looks weak or default — use a 256-bit random value in production',
+    });
+  } else {
+    diags.push({ level: 'ok', category: 'Security', message: 'Signing/session secret is configured' });
+  }
+
+  // Debug flags in a production context.
+  if (process.env.NODE_ENV === 'production') {
+    const debug = ['DEBUG', 'PLEDGE_DEBUG', 'PLEDGE_TRACE'].filter((k) => process.env[k]);
+    diags.push(
+      debug.length > 0
+        ? { level: 'warning', category: 'Security', message: `Debug flags set in production: ${debug.join(', ')}`, fix: 'Unset debug env vars in prod' }
+        : { level: 'ok', category: 'Security', message: 'No debug flags in production' },
+    );
+  }
+
+  // PLEDGEPACK_BINARY bypasses the npm-verified resolution path.
+  if (process.env.PLEDGEPACK_BINARY) {
+    diags.push(
+      process.env.PLEDGEPACK_BINARY_SHA256
+        ? { level: 'ok', category: 'Security', message: 'PLEDGEPACK_BINARY override is sha256-pinned' }
+        : {
+            level: 'warning',
+            category: 'Security',
+            message: 'PLEDGEPACK_BINARY override active without PLEDGEPACK_BINARY_SHA256 — binary is unverified',
+          },
+    );
+  }
+}
+
 function checkBuildOutput(config: PledgeConfig, diags: Diagnostic[]): void {
   const outPath = join(config.rootDir, config.outDir);
   // An existing out dir isn't proof of a build — stray files (logs, caches)
@@ -372,10 +438,10 @@ function checkDependencies(config: PledgeConfig, diags: Diagnostic[]): void {
 
 function checkRustToolchain(_config: PledgeConfig, diags: Diagnostic[]): void {
   try {
-    const rustcVersion = execSync('rustc --version', { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const rustcVersion = execFileSync('rustc', ['--version'], { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     diags.push({ level: 'ok', category: 'Production:Rust', message: `Rust toolchain: ${rustcVersion}` });
 
-    const cargoVersion = execSync('cargo --version', { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const cargoVersion = execFileSync('cargo', ['--version'], { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     diags.push({ level: 'ok', category: 'Production:Rust', message: `Cargo: ${cargoVersion}` });
 
     // Check for minimum Rust version (1.70+ recommended for PledgeStack)
@@ -417,7 +483,7 @@ function checkCargoLock(config: PledgeConfig, diags: Diagnostic[]): void {
 
   // Check if Cargo.lock is up to date
   try {
-    const output = execSync('cargo metadata --no-deps --format-version 1', {
+    const output = execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1'], {
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'ignore'],
       cwd: config.rootDir,

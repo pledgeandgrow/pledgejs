@@ -13,7 +13,7 @@ import {
   rustLibName,
 } from 'pledgestack-core';
 import type { RustBuildFn } from 'pledgestack-core';
-import { generateRustFallback, BoundedLRUMap, MAX_TRANSFORM_CACHE_ENTRIES } from 'pledgestack-shared';
+import { generateRustFallback, BoundedLRUMap, MAX_TRANSFORM_CACHE_ENTRIES, FILE_CONVENTIONS } from 'pledgestack-shared';
 import type {
   BundlerAdapter,
   BuildResult,
@@ -310,9 +310,23 @@ function buildAliasMap(config: PledgeConfig): Record<string, string> {
   return alias;
 }
 
-/** Source files under app/ that are build entries — not tests, stories or declarations. */
+/** Source files under app/ that could be build entries — not tests, stories or declarations. */
 const ENTRY_FILE = /.(?:[cm]?[jt]sx?|psx?)$/;
 const NON_ENTRY_FILE = /.(?:d.ts|test.[cm]?[jt]sx?|spec.[cm]?[jt]sx?|stories.[cm]?[jt]sx?)$/;
+
+/**
+ * Basenames that are build entries: the route conventions plus the
+ * non-convention modules the server loads by path (instrumentation.ts,
+ * feed.ts). Only these are entries — everything else under app/ is a
+ * helper pulled into the bundles through the import graph. Keeping every
+ * source file as an entry (the previous behavior) wasted build passes and
+ * emitted orphaned server/*.js files nothing routes to.
+ */
+const ENTRY_CONVENTIONS = new Set<string>([
+  ...Object.keys(FILE_CONVENTIONS),
+  'instrumentation',
+  'feed',
+]);
 
 async function collectRouteEntries(appDir: string): Promise<Record<string, string>> {
   const entries: Record<string, string> = {};
@@ -326,6 +340,7 @@ async function collectRouteEntries(appDir: string): Promise<Record<string, strin
       } else if (entry.isFile() && ENTRY_FILE.test(entry.name) && !NON_ENTRY_FILE.test(entry.name)) {
         // Entry name = route path without extension, always with forward slashes.
         const name = relative(appDir, full).split(sep).join('/').replace(ENTRY_FILE, '');
+        if (!ENTRY_CONVENTIONS.has(basename(name))) continue;
         entries[name] = full;
       }
     }
