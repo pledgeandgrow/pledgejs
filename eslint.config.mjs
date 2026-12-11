@@ -18,6 +18,9 @@ export default tseslint.config(
       '**/target/**',
       '**/*.d.ts',
       '**/*.min.js',
+      // Codemod fixtures are before/after source samples (Next.js-style
+      // input), not project code.
+      'packages/cli/test/fixtures/codemods/**',
     ],
   },
   eslint.configs.recommended,

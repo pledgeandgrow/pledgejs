@@ -7,10 +7,11 @@
  * 3. Update package.json dependencies and install
  * 4. Regenerate route types and sync aliases
  *
- * There is intentionally no automatic codemod step: PledgeStack has not
- * shipped a version-to-version breaking change that needs a source rewrite.
- * The Next.js-migration codemods live behind the explicit `pledge codemod`
- * command and must never run implicitly against user source on an upgrade.
+ * Breaking-change codemods (ROADMAP goal 88): when the upgrade crosses a
+ * release that introduced one (`UPGRADE_CODEMODS` in codemod.ts), it is
+ * applied to `pledge.config.*` only — never to user source. `--check`
+ * reports them without writing; `--skip-codemods` skips them. The Next.js
+ * migration codemods stay behind the explicit `pledge codemod` command.
  */
 
 import { readFile, writeFile } from 'node:fs/promises';
@@ -18,11 +19,12 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { detectPackageManager, pmCommand } from './init';
+import { applyUpgradeCodemods } from './codemod';
 
 interface UpgradeOptions {
   /** Check for updates without applying */
   check?: boolean;
-  /** @deprecated No-op: `pledge upgrade` no longer runs codemods. Kept so existing scripts don't break. */
+  /** Skip the breaking-change config codemods. */
   skipCodemods?: boolean;
   /** Skip dependency installation */
   skipInstall?: boolean;
@@ -179,6 +181,8 @@ export async function upgradeCommand(opts: UpgradeOptions = {}): Promise<void> {
   }
 
   if (opts.check) {
+    const pending = await applyUpgradeCodemods(rootDir, current, latest, compareVersions, { dryRun: true });
+    for (const a of pending) console.log(`  Would apply codemod ${a.codemod} to ${a.file} (${a.changes} change(s))`);
     console.log('  Update available! Run `pledge upgrade` (without --check) to apply.\n');
     return;
   }
@@ -203,7 +207,11 @@ export async function upgradeCommand(opts: UpgradeOptions = {}): Promise<void> {
   console.log();
 
   if (opts.skipCodemods) {
-    console.log('  Note: --skip-codemods is deprecated and has no effect (upgrade no longer runs codemods).\n');
+    console.log('  → Skipping breaking-change codemods (--skip-codemods).\n');
+  } else {
+    const applied = await applyUpgradeCodemods(rootDir, current, latest, compareVersions);
+    for (const a of applied) console.log(`  → Codemod ${a.codemod}: ${a.file} (${a.changes} change(s))`);
+    if (applied.length) console.log('    Review these edits with `git diff`.\n');
   }
 
   // 2. Install dependencies
