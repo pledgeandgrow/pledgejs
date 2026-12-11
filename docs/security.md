@@ -81,7 +81,7 @@ warning to scroll past.
 - **Authorization logic** — RBAC/ABAC primitives exist; correct policy is
   the app's.
 - **OAuth claim enforcement** — `email_verified` is surfaced, not enforced
-  (see `docs/limitations.md`).
+  (see `docs/status/STATUS.md` (known limitations)).
 - **Secrets management** — `envSchema` validates presence at boot; storage,
   rotation cadence and KMS integration are operational concerns.
 - **Denial of service at L3/L4** — use a CDN/edge; framework rate limits
@@ -192,7 +192,7 @@ compatibility but do NOT touch the store. With a store configured, use the
 
 ## 7. Known residual risks
 
-See `docs/limitations.md` — currently: SAML C14N is a subset (use a
+See `docs/status/STATUS.md` (known limitations) — currently: SAML C14N is a subset (use a
 dedicated library at highest assurance), `email_verified` not enforced,
 release signing exercised in rehearsal only, and the PSX Rust integrations
 run JS fallbacks (no compiled crates shipped yet).

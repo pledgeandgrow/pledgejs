@@ -1,0 +1,43 @@
+# Client portals
+
+```sh
+npx create-pledge-app my-portal --template portal
+```
+
+A portal is where your customers sign in to see their own data: invoices,
+documents, tickets. The risk is one customer seeing another's data, so the
+starter is built on tenant scoping.
+
+## Sign-in
+
+`defineAuth` from `pledgestack-auth` turns configuration into the auth stack:
+OAuth providers from `OAUTH_PRESETS`, passkeys, MFA (TOTP) and password reset
+tokens. Sessions are stored server-side and revocable; over HTTPS the session cookie uses the `__Host-` prefix.
+
+## Each customer sees only their data
+
+Give every customer-owned schema a `tenantColumn` and query through
+`createRepository(db, schema)` with `tenantScope(user.orgId)`. A repository
+call without a tenant scope throws `TenantScopeError`; there is no unscoped
+query to forget.
+
+## Documents and uploads
+
+`createUploader` enforces a size limit and checks the real file type from its
+first bytes (a renamed `.exe` is not a PDF). Files are stored under validated
+storage keys that cannot leave the storage root, and downloads use `signDownloadUrl` links that expire.
+
+## Notifications
+
+`defineEmail` + `createMailer` send templated mail through a queue
+(`job()` with retries and backoff). In development, `devInbox()` keeps mail in
+memory so nothing leaves the machine.
+
+## Privacy
+
+Mark personal fields with `.pii()`. `schemaDataCollector` wires the GDPR
+export and deletion operations to your schemas. Logs keep request IDs and
+truncated IP addresses, and analytics stay off until you configure them with
+a consent check.
+
+Before launch: the [ops hardening checklist](../ops-hardening.md).

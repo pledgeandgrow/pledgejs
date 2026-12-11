@@ -67,7 +67,7 @@ disagree.
 
 See [`docs/security.md`](docs/security.md) for the framework threat model,
 the list of primitives implemented in-house (and the policy governing them),
-and the residual-risk register in [`docs/limitations.md`](docs/limitations.md).
+and the residual-risk register in [`docs/status/STATUS.md`](docs/status/STATUS.md#known-limitations) (generated from ROADMAP.md).
 
 ## Scope notes
 
@@ -82,4 +82,4 @@ and the residual-risk register in [`docs/limitations.md`](docs/limitations.md).
   blocked.
 - SAML verification implements a practical subset of exclusive C14N and is
   fail-closed; for highest-assurance SSO we recommend a dedicated,
-  externally audited XML-DSig library (see `docs/limitations.md`).
+  externally audited XML-DSig library (see `docs/status/STATUS.md`, known limitations).

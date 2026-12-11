@@ -13,7 +13,7 @@ the changelogs. Versions are plain semver `0.x.y`, published under the
 `latest` dist-tag.
 
 The detailed per-goal history of the September 2026 hardening pass is kept in
-[production-readiness-log.md](./production-readiness-log.md).
+[production-readiness-log.md](./archive/production-readiness-log.md).
 
 ## [Unreleased]
 
@@ -62,7 +62,7 @@ First unified release. Every public package is now on the same version.
 - Vitest and `@vitest/coverage-v8` upgraded to 4.1.11, clearing the two
   moderate advisories (`pnpm audit` reports no known vulnerabilities).
 - `docs/changelog.md` is now a real changelog; the old content moved to
-  `docs/production-readiness-log.md`.
+  `docs/archive/production-readiness-log.md`.
 - `pledge upgrade` compares prerelease versions correctly.
 - `createDevtoolsMiddleware()` no longer injects a `<script>` for a
   `/__pledge/devtools` route that nothing serves; pass `{ scriptUrl }` to opt in.
@@ -89,7 +89,7 @@ First unified release. Every public package is now on the same version.
   never true); `--skip-codemods` is now an accepted no-op.
 - **Bundler HMR**: webpack `reloadAll()` sent Vite's `full-reload` message;
   it now sends the webpack-dev-server `content-changed` message. Remaining
-  limits are documented in `docs/limitations.md`.
+  limits are documented in `docs/archive/limitations.md`.
 - **Vue renderer** now emits `window.__PLEDGE_ROUTE__` and hydrates with the
   server's real params (dynamic routes hydrated with empty props).
 - **`pledgestack-eslint-plugin`**: file-name rules match Windows paths and no
@@ -110,7 +110,7 @@ First unified release. Every public package is now on the same version.
   stripped from SVG input.
 - Dependency advisories: no known vulnerabilities (`pnpm audit`).
 
-### Known limitations (see [limitations.md](./limitations.md))
+### Known limitations (see [limitations.md](./archive/limitations.md))
 
 - 13 of the 15 PSX Rust integrations are JavaScript-fallback stubs without a
   compiled crate; Sea-ORM and ML inference require a `driver` / `executor`.
@@ -121,7 +121,7 @@ First unified release. Every public package is now on the same version.
 ## Earlier releases
 
 Versions 0.0.6 to 0.1.12 predate this changelog. Their history is in the git
-tags (`v0.0.6` ... `v0.1.12`), [production-readiness-log.md](./production-readiness-log.md)
+tags (`v0.0.6` ... `v0.1.12`), [production-readiness-log.md](./archive/production-readiness-log.md)
 and [archive/SESSION-LOG.md](./archive/SESSION-LOG.md).
 
 [Unreleased]: https://github.com/pledgeandgrow/pledgejs/compare/v0.1.12...HEAD

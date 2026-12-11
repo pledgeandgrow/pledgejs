@@ -45,6 +45,7 @@ export {
   type EmailMessage, type EmailTemplate, type EmailTransport, type SmtpClient, type MailerOptions,
 } from './email';
 export {
+  sql,
   postgresAdapter, sqliteAdapter, openPostgres, openSqlite, toSqlitePlaceholders, SqlQueryError,
   type SqlQuery, type Database, type PgQueryable, type PgPoolLike, type SqliteLike, type SqliteStatementLike,
 } from './db';

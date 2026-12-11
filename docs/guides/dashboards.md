@@ -1,0 +1,72 @@
+# Admin dashboards
+
+```sh
+npx create-pledge-app my-admin --template dashboard
+```
+
+A dashboard is a list of resources that staff read and change. The starter
+(`packages/create-pledge-app/templates/dashboard`) shows the whole loop for an
+`orders` resource; `pledge add resource <name>` generates the same files for
+your own resources.
+
+## 1. One schema per resource
+
+`defineSchema` from `@pledgestack/kit` describes a table once. The same
+definition gives the database row type, form fields, server validation, the
+API type and the URL filters. Mark personal data with `.pii()`: it is redacted
+in logs and the audit log, and covered by GDPR export and deletion.
+
+```ts
+export const Order = defineSchema('orders', {
+  id: f.id(),
+  customer: f.string({ min: 2, max: 120 }).label('Customer'),
+  email: f.email().pii(),
+  total: f.money('USD'),
+  status: f.enum(['pending', 'paid', 'refunded'] as const).default('pending'),
+}, { tenantColumn: 'tenant_id' });
+```
+
+`f.money` stores integer minor units through the `Money` type; floats are
+rejected. `tenantColumn` makes every query carry a tenant scope: a query
+without one throws, so a cross-tenant read cannot happen by omission.
+
+## 2. Permissions, checked on the server
+
+```ts
+export const permissions = definePermissions({
+  permissions: ['orders.read', 'orders.create', 'orders.refund', 'audit.read'],
+  roles: { admin: ['*'], support: ['orders.read', 'orders.refund'], viewer: ['orders.read'] },
+});
+```
+
+Pages call `permissions.assert(user, 'orders.read')` (403 otherwise). Use
+`permissions.can()` or the `<Can>` component only to hide buttons; the server
+check is what protects the data.
+
+## 3. Actions: CSRF, validation, permission and audit in one definition
+
+```ts
+export const refundOrder = action(
+  { name: 'orders.refund', input: RefundInput, permission: 'orders.refund', permissions,
+    revalidate: ['orders'], audit: { log: auditLog, target: (i) => `orders/${i.id}` } },
+  async (input, ctx) => { /* ... */ },
+);
+```
+
+Forms post without JavaScript (plain POST with a CSRF token, then a redirect),
+and with JavaScript the `<Form>` component adds pending state and a
+double-submit guard. Every action writes who changed what to the audit log.
+
+## 4. Tables with state in the URL
+
+`tableParams` + `loadTable` + `<DataTable>` give server-side pagination,
+sorting, filtering and CSV export. Sort columns are checked against the
+schema, so a URL cannot inject an `ORDER BY`. Typed page parameters come from
+`defineSearchParams`.
+
+## 5. Ship it
+
+- Declare capabilities per route: `export const capabilities = ['db'] as const`.
+- `pledge build` reports each page's JavaScript against its budget.
+- `pledge audit` lists every escape hatch; `pledge doctor` checks the setup.
+- Follow the [ops hardening checklist](../ops-hardening.md).

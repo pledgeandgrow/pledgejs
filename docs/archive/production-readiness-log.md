@@ -1,3 +1,7 @@
+> **Archived 2026-12-11 (ROADMAP goal 20).** Historical document: its figures and
+> claims predate the React-only shrink and are not maintained. Current status:
+> [docs/status/STATUS.md](../status/STATUS.md) (generated) and [ROADMAP.md](../../ROADMAP.md).
+
 # Production-Readiness Log — the 50 goals (historical)
 
 > Moved from `docs/changelog.md` on 2026-09-20. This is the per-goal work log of the
