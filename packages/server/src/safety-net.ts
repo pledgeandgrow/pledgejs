@@ -2,7 +2,7 @@
  * Developer safety net — bot detection, brute force protection,
  * error boundary telemetry, development security warnings.
  *
- * Items 170, 171, 175, 176 of the PledgeStack roadmap.
+ * SECURITY-100 Section C (auth, sessions & identity) for brute-force limits.
  */
 
 import { existsSync, readdirSync } from 'node:fs';
@@ -12,7 +12,7 @@ import { escapeHtml, type PledgeConfig } from 'pledgestack-shared';
 
 
 // ---------------------------------------------------------------------------
-// 170. Bot detection — heuristic UA/pattern/CAPTCHA
+// Bot detection — heuristic UA/pattern/CAPTCHA
 // ---------------------------------------------------------------------------
 
 export interface BotDetectionResult {
@@ -126,7 +126,7 @@ export function captchaChallengePage(action: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// 171. Brute force protection — exponential backoff, lockout, CAPTCHA
+// Brute force protection — exponential backoff, lockout, CAPTCHA
 // ---------------------------------------------------------------------------
 
 interface FailedAttempt {
@@ -332,7 +332,7 @@ export async function getBruteForceState(identifier: string): Promise<FailedAtte
 }
 
 // ---------------------------------------------------------------------------
-// 175. Error boundary telemetry — auto capture in error.tsx
+// Error boundary telemetry — auto capture in error.tsx
 // ---------------------------------------------------------------------------
 
 export interface ErrorBoundaryTelemetryConfig {
@@ -423,7 +423,7 @@ export async function reportBoundaryError(
 }
 
 // ---------------------------------------------------------------------------
-// 176. Development security warnings — console warnings in dev mode
+// Development security warnings — console warnings in dev mode
 // ---------------------------------------------------------------------------
 
 export interface SecurityWarning {

@@ -3,14 +3,14 @@
  * OpenTelemetry-compatible output, error tracking, slow request detection,
  * cache hit/miss logging, and dev profiler.
  *
- * Items 93, 157, 160, 164, 165, 166 of the PledgeStack roadmap.
+ * Privacy defaults for logging: ROADMAP.md goal 58.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { performance } from 'node:perf_hooks';
 
 // ---------------------------------------------------------------------------
-// 157. Structured JSON logging — OTel-compatible output
+// Structured JSON logging — OTel-compatible output
 // ---------------------------------------------------------------------------
 
 export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
@@ -223,7 +223,7 @@ export function createRequestLogger(requestContext: {
 }
 
 // ---------------------------------------------------------------------------
-// 160. Error tracking — Sentry/Bugsnag adapter
+// Error tracking — Sentry/Bugsnag adapter
 // ---------------------------------------------------------------------------
 
 export type ErrorTrackerType = 'sentry' | 'bugsnag' | 'custom' | 'none';
@@ -410,7 +410,7 @@ export function getErrorBuffer(): ErrorReport[] {
 }
 
 // ---------------------------------------------------------------------------
-// 164. Slow request detection — threshold logging
+// Slow request detection — threshold logging
 // ---------------------------------------------------------------------------
 
 export interface SlowRequestConfig {
@@ -467,7 +467,7 @@ export function recordRequestDuration(
 }
 
 // ---------------------------------------------------------------------------
-// 165. Cache hit/miss logging — debug-level
+// Cache hit/miss logging — debug-level
 // ---------------------------------------------------------------------------
 
 export interface CacheLogEntry {

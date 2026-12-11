@@ -196,3 +196,29 @@ describe('SECURITY-100 #91/#92: orphaned modules and JS fallbacks are gone, not 
     expect(hits).toEqual([]);
   });
 });
+
+describe('ROADMAP goal 17: source comments cite live roadmap numbers only', () => {
+  it('no package source references a deleted roadmap file or the old "Items N of the PledgeStack roadmap" numbering', () => {
+    for (const f of ['docs/roadmap.md', 'docs/roadmap-issues.md', 'docs/seo-geo-roadmap.md']) {
+      expect(existsSync(join(repoRoot, f)), f).toBe(false);
+    }
+    const r = spawnSync(
+      'git',
+      ['grep', '-n', '-i', '-E', 'docs/roadmap|roadmap-issues|seo-geo-roadmap|items? [0-9][0-9, –-]* of the pledgestack roadmap|roadmap item #?[0-9]',
+        '--', 'packages/*/src/*.ts', 'packages/*/src/**/*.ts', 'packages/*/src/*.tsx', 'packages/*/src/**/*.tsx'],
+      { cwd: repoRoot, encoding: 'utf-8' },
+    );
+    const hits = r.stdout.split('\n').filter((l) => l && !/\.test\.tsx?:/.test(l));
+    expect(hits).toEqual([]);
+  });
+});
+
+describe('ROADMAP goal 15: SESSION-LOG.md is archived as historical', () => {
+  it('lives under docs/archive/ with a historical-figures header, and nothing links the old root path', () => {
+    expect(existsSync(join(repoRoot, 'SESSION-LOG.md'))).toBe(false);
+    const log = read('docs', 'archive', 'SESSION-LOG.md');
+    expect(log.slice(0, 400)).toMatch(/Archived 2026-12-11.*historical record/s);
+    const r = spawnSync('git', ['grep', '-n', '-E', '\\]\\((\\.\\./|\\./)?SESSION-LOG\\.md', '--', '*.md'], { cwd: repoRoot, encoding: 'utf-8' });
+    expect(r.stdout.split('\n').filter(Boolean)).toEqual([]);
+  });
+});

@@ -2,7 +2,7 @@
  * Supply chain security — SBOM, license compliance, pinned deps,
  * provenance attestation, Sigstore signing, dependency allowlist, secret scanning.
  *
- * Items 140-146 of the PledgeStack roadmap.
+ * SECURITY-100 Section J (supply chain); SBOM signing is ROADMAP.md goal 55.
  */
 
 import { readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 
 // ---------------------------------------------------------------------------
-// 140. SBOM — Software Bill of Materials (CycloneDX / SPDX)
+// SBOM — Software Bill of Materials (CycloneDX / SPDX)
 // ---------------------------------------------------------------------------
 
 export type SBOMFormat = 'cyclonedx' | 'spdx';
@@ -211,7 +211,7 @@ export function writeSBOM(rootDir: string, outDir: string, format: SBOMFormat = 
 }
 
 // ---------------------------------------------------------------------------
-// 141. License compliance check
+// License compliance check
 // ---------------------------------------------------------------------------
 
 export type LicenseCategory = 'permissive' | 'copyleft' | 'restricted' | 'unknown';
@@ -303,7 +303,7 @@ export function checkLicenseCompliance(
 }
 
 // ---------------------------------------------------------------------------
-// 142. Pinned dependency versions enforcement
+// Pinned dependency versions enforcement
 // ---------------------------------------------------------------------------
 
 export interface PinnedDepsResult {
@@ -353,7 +353,7 @@ export function checkPinnedVersions(rootDir: string): PinnedDepsResult {
 }
 
 // ---------------------------------------------------------------------------
-// 143. Provenance attestation — SLSA Level 3
+// Provenance attestation — SLSA Level 3
 // ---------------------------------------------------------------------------
 
 export interface ProvenanceAttestation {
@@ -442,7 +442,7 @@ export function verifyProvenance(attestation: ProvenanceAttestation): { valid: b
 }
 
 // ---------------------------------------------------------------------------
-// 144. Sigstore signing
+// Sigstore signing
 // ---------------------------------------------------------------------------
 
 export interface SigstoreSigningResult {
@@ -502,7 +502,7 @@ export function verifySigstoreSignature(packageName: string, version: string): S
 }
 
 // ---------------------------------------------------------------------------
-// 145. Dependency allowlist
+// Dependency allowlist
 // ---------------------------------------------------------------------------
 
 export interface AllowlistConfig {
@@ -575,7 +575,7 @@ export function checkDependencyAllowlist(
 }
 
 // ---------------------------------------------------------------------------
-// 146. Secret scanning in CI
+// Secret scanning in CI
 // ---------------------------------------------------------------------------
 
 export interface SecretScanFinding {

@@ -122,7 +122,7 @@ First unified release. Every public package is now on the same version.
 
 Versions 0.0.6 to 0.1.12 predate this changelog. Their history is in the git
 tags (`v0.0.6` ... `v0.1.12`), [production-readiness-log.md](./production-readiness-log.md)
-and [../SESSION-LOG.md](../SESSION-LOG.md).
+and [archive/SESSION-LOG.md](./archive/SESSION-LOG.md).
 
 [Unreleased]: https://github.com/pledgeandgrow/pledgejs/compare/v0.1.12...HEAD
 [0.2.0]: https://github.com/pledgeandgrow/pledgejs/releases/tag/v0.2.0

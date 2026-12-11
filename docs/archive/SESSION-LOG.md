@@ -1,9 +1,14 @@
+> **Archived 2026-12-11.** This log is a historical record. Its test counts,
+> package counts, coverage figures, release modes and "open" items describe the
+> repo at the date of each entry and are not current. For the live state see
+> [ROADMAP.md](../../ROADMAP.md) and [AUDIT-STATUS.md](../../AUDIT-STATUS.md).
+
 # Session Log
 
 A running log of work done on this repo, one entry per work session, **newest
 first**. Each entry follows the same shape: why the session happened, what was
 fixed/changed, what was verified, and what's still open going into the next
-session. See [ROADMAP.md](./ROADMAP.md) for the live,
+session. See [ROADMAP.md](../../ROADMAP.md) for the live,
 un-fixed backlog — this file is the historical record of what was *done*.
 
 ---
@@ -48,7 +53,7 @@ Nothing was committed, tagged or published.
 
 ### Open
 
-See [AUDIT-STATUS.md](./AUDIT-STATUS.md).
+See [AUDIT-STATUS.md](../../AUDIT-STATUS.md).
 
 ---
 
@@ -217,7 +222,7 @@ subcommand, typecheck was red, and one test was flaky.
 
 ### Still open going into next session
 
-See [ROADMAP.md](./ROADMAP.md) — updated to reflect the
+See [ROADMAP.md](../../ROADMAP.md) — updated to reflect the
 current verified state. The previously-listed critical/security blockers
 (server actions, hydration, PKCE, SAML, edge-JWT, image, ISR, state) are
 fixed in source. Remaining items are the stub layer (15 PSX integrations
@@ -352,7 +357,7 @@ Bugs found *while* fixing the above (not in the original audit):
 
 A follow-up audit pass targeting packages this session didn't touch (state,
 seo, a11y, sitemap, api, font, the create-pledge-app templates, vscode-psx)
-found new, unfixed bugs — see [ROADMAP.md](./ROADMAP.md) for
+found new, unfixed bugs — see [ROADMAP.md](../../ROADMAP.md) for
 the full, current list. Highlights: a real state-corruption bug in
 `pledgestack-state`'s `setValue`, a JSON-LD XSS in `pledgestack-seo`, and a
 non-functional `create-pledge-app` `api` template.

@@ -1,7 +1,7 @@
 /**
  * Selective hydration — prioritizes visible components for hydration.
  *
- * Item 19 of the PledgeStack roadmap.
+ * Related: ROADMAP.md goal 79 (islands and per-page JS budget).
  * Extends the pledge system with viewport-aware priority scheduling.
  *
  * Components above the fold are hydrated first (priority: 'high'),

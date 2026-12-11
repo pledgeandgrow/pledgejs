@@ -1,7 +1,7 @@
 /**
  * Error boundary telemetry — client-side HOC for automatic error capture.
  *
- * Item 175 of the PledgeStack roadmap.
+ * Server-side counterpart: `safety-net.ts`.
  * Wraps error.tsx boundary components to automatically report errors.
  */
 

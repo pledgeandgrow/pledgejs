@@ -1,7 +1,7 @@
 /**
  * Edge & Runtime Security — Secrets, rate limiting, auth, CSP, geo, bot, cold start, timeout.
  *
- * Items 177-184 of the PledgeStack roadmap.
+ * SECURITY-100 Section I (edge, adapters & WebSocket).
  * These utilities run at the edge (Cloudflare Workers, Vercel Edge, Deno Deploy)
  * without Node.js builtins.
  */
@@ -9,7 +9,7 @@
 import type { EdgeTarget } from './index';
 
 // ---------------------------------------------------------------------------
-// 177. Edge secrets management
+// Edge secrets management
 // ---------------------------------------------------------------------------
 
 export interface EdgeSecretsConfig {
@@ -143,7 +143,7 @@ export function createEdgeSecretProvider(config: EdgeSecretsConfig): EdgeSecretP
 }
 
 // ---------------------------------------------------------------------------
-// 178. Edge rate limiting
+// Edge rate limiting
 // ---------------------------------------------------------------------------
 
 export interface EdgeRateLimitConfig {
@@ -248,7 +248,7 @@ export function getRateLimitIdentifier(req: Request, config: EdgeRateLimitConfig
 }
 
 // ---------------------------------------------------------------------------
-// 179. Edge auth validation — JWT verification at edge
+// Edge auth validation — JWT verification at edge
 // ---------------------------------------------------------------------------
 
 export interface EdgeJwtConfig {
@@ -434,7 +434,7 @@ export async function verifyEdgeJwt(
 }
 
 // ---------------------------------------------------------------------------
-// 180. Edge CSP generation — per-request nonce
+// Edge CSP generation — per-request nonce
 // ---------------------------------------------------------------------------
 
 export interface EdgeCspConfig {
@@ -501,7 +501,7 @@ export function edgeCspHeaders(config: EdgeCspConfig): { headers: Record<string,
 }
 
 // ---------------------------------------------------------------------------
-// 181. Edge geo-restriction
+// Edge geo-restriction
 // ---------------------------------------------------------------------------
 
 export interface GeoRestrictionConfig {
@@ -557,7 +557,7 @@ export function geoBlockResponse(config: GeoRestrictionConfig): Response {
 }
 
 // ---------------------------------------------------------------------------
-// 182. Edge bot mitigation
+// Edge bot mitigation
 // ---------------------------------------------------------------------------
 
 const BOT_USER_AGENTS = [
@@ -616,7 +616,7 @@ export function botChallengePage(): string {
 }
 
 // ---------------------------------------------------------------------------
-// 183. Cold start optimization
+// Cold start optimization
 // ---------------------------------------------------------------------------
 
 export interface ColdStartConfig {
@@ -674,7 +674,7 @@ export function analyzeColdStart(
 }
 
 // ---------------------------------------------------------------------------
-// 184. Edge timeout enforcement
+// Edge timeout enforcement
 // ---------------------------------------------------------------------------
 
 export interface EdgeTimeoutConfig {
