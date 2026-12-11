@@ -1,10 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { join, relative, sep, isAbsolute, extname } from 'node:path';
+import { join, relative, sep, extname } from 'node:path';
 import { readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import type { PledgeConfig, RendererAdapter, ClientScriptOptions, PledgeAssetManifest } from 'pledgestack-shared';
-import { FILE_CONVENTIONS, getRendererRegistry, devImportMapScript } from 'pledgestack-shared';
+import { FILE_CONVENTIONS, getRendererRegistry, devImportMapScript, trySafePath } from 'pledgestack-shared';
 
 /** Cache-Control for content-hashed assets — safe to cache forever. */
 const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
@@ -156,10 +156,8 @@ function contentTypeForExt(ext: string): string {
 /** Resolve the source image path within publicDir, rejecting traversal. */
 function resolveImageSource(config: PledgeConfig, imagePath: string): string | null {
   const publicDir = join(config.rootDir, config.publicDir);
-  const full = join(publicDir, imagePath.replace(/^\/+/, ''));
-  const rel = relative(publicDir, full);
-  if (rel.startsWith('..') || isAbsolute(rel)) return null;
-  return full;
+  // ROADMAP goal 37: SafePath containment (also rejects symlink escapes).
+  return trySafePath(publicDir, imagePath.replace(/^\/+/, ''));
 }
 
 async function serveOptimizedImage(

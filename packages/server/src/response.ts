@@ -1,4 +1,5 @@
-import type { MiddlewareResult } from 'pledgestack-shared';
+import type { MiddlewareResult, SafeHtml, RedirectTarget } from 'pledgestack-shared';
+import { assertSafeHtml, toLocation } from 'pledgestack-shared';
 
 /**
  * PledgeResponse — NextResponse-style API for middleware and route handlers.
@@ -27,13 +28,18 @@ export class PledgeResponse {
     return new PledgeResponse(status, { 'Content-Type': 'application/json' }, JSON.stringify(data));
   }
 
-  /** Create a redirect response */
-  static redirect(destination: string, status = 307): PledgeResponse {
-    return new PledgeResponse(status, { Location: destination }, null);
+  /**
+   * Create a redirect response. ROADMAP goal 35: the destination is a
+   * `SafeUrl` (from `safeUrl()`) or a same-origin path literal — a raw
+   * `string` (e.g. `?next=` from the request) is a type error, and an
+   * absolute/protocol-relative string throws at runtime.
+   */
+  static redirect(destination: RedirectTarget, status = 307): PledgeResponse {
+    return new PledgeResponse(status, { Location: toLocation(destination) }, null);
   }
 
   /** Create a permanent redirect (308) */
-  static permanentRedirect(destination: string): PledgeResponse {
+  static permanentRedirect(destination: RedirectTarget): PledgeResponse {
     return PledgeResponse.redirect(destination, 308);
   }
 
@@ -68,9 +74,13 @@ export class PledgeResponse {
     return new PledgeResponse(status, { 'Content-Type': 'text/plain; charset=utf-8' }, text);
   }
 
-  /** Create an HTML response */
-  static html(html: string, status = 200): PledgeResponse {
-    return new PledgeResponse(status, { 'Content-Type': 'text/html; charset=utf-8' }, html);
+  /**
+   * Create an HTML response. ROADMAP goal 34: the body must be `SafeHtml`
+   * (the `html` tagged template or `unsafeHtml`); a raw string is a type
+   * error and throws at runtime.
+   */
+  static html(html: SafeHtml, status = 200): PledgeResponse {
+    return new PledgeResponse(status, { 'Content-Type': 'text/html; charset=utf-8' }, assertSafeHtml(html, 'PledgeResponse.html()'));
   }
 
   /** Create a 204 No Content response */

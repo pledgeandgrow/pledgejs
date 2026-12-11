@@ -10,8 +10,9 @@
  *
  * Only framework call sites use `trustedHtml` — each one either feeds an
  * inert parser (DOMParser) or markup already scrubbed by
- * `sanitizeNavigationMarkup`. Application code that needs HTML goes through
- * `safeHtml`/`SafeHtml` (pledgestack-shared), which sanitizes first.
+ * `sanitizeNavigationMarkup`. Application code that needs HTML builds a
+ * `SafeHtml` with the `html` tagged template (pledgestack-shared), which
+ * escapes every interpolation.
  */
 
 interface TrustedTypePolicyLike {

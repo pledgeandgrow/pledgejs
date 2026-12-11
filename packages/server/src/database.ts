@@ -4,7 +4,26 @@
  * Provides a unified interface for connecting to databases in PledgeStack
  * applications. Each adapter wraps the ORM's client with request-scoped
  * lifecycle management and graceful shutdown support.
+ *
+ * ROADMAP goal 36: raw SQL goes through `adapter.query(sql\`...\`)`, which
+ * accepts only a `SqlQuery` from the `sql` tagged template — interpolations
+ * become bind parameters, and passing a string is a type error (and a
+ * runtime `TypeError` for JavaScript callers).
  */
+
+import { assertSqlQuery, type SqlQuery, type SqlDialect } from 'pledgestack-shared';
+
+/** Compiles a `SqlQuery` for a dialect, refusing raw strings. */
+function compileFor(q: SqlQuery, dialect: SqlDialect): { text: string; values: unknown[] } {
+  return assertSqlQuery(q, 'DatabaseAdapter.query()').compile(dialect);
+}
+
+function dialectOfUrl(url: string | undefined): SqlDialect {
+  if (!url) return 'postgres';
+  if (url.startsWith('mysql:')) return 'mysql';
+  if (url.startsWith('file:') || url.endsWith('.db') || url.endsWith('.sqlite')) return 'sqlite';
+  return 'postgres';
+}
 
 export interface DatabaseAdapter<T = unknown> {
   /** The ORM client instance */
@@ -17,6 +36,12 @@ export interface DatabaseAdapter<T = unknown> {
   healthCheck(): Promise<boolean>;
   /** Adapter name */
   name: string;
+  /**
+   * Runs a parameterized query built with the `sql` tagged template and
+   * returns its rows. Only `SqlQuery` is accepted — never a string.
+   * Implemented by every built-in adapter; optional for custom adapters.
+   */
+  query?<R = Record<string, unknown>>(q: SqlQuery): Promise<R[]>;
 }
 
 export interface PrismaAdapterOptions {
@@ -50,10 +75,17 @@ export async function createPrismaAdapter(options?: PrismaAdapterOptions): Promi
   }
 
   const client = new mod.PrismaClient(clientConfig);
+  const prismaDialect = dialectOfUrl(url);
 
   return {
     name: 'prisma',
     client,
+    async query<R>(q: SqlQuery): Promise<R[]> {
+      const { text, values } = compileFor(q, prismaDialect);
+      // Bind parameters travel separately from the text; `text` holds only
+      // the template's static SQL and placeholders.
+      return (client as { $queryRawUnsafe: (sql: string, ...v: unknown[]) => Promise<R[]> }).$queryRawUnsafe(text, ...values);
+    },
     async connect() {
       await (client as { $connect: () => Promise<void> }).$connect();
     },
@@ -100,6 +132,11 @@ export async function createDrizzleAdapter(options?: DrizzleAdapterOptions): Pro
     return {
       name: 'drizzle-postgres',
       client,
+      async query<R>(q: SqlQuery): Promise<R[]> {
+        const { text, values } = compileFor(q, 'postgres');
+        const res = await pool.query(text, values);
+        return res.rows as R[];
+      },
       async connect() {
         // Verify connectivity, then hand the connection straight back to the pool
         // (holding it forever leaked one pooled connection per connect()).
@@ -129,6 +166,11 @@ export async function createDrizzleAdapter(options?: DrizzleAdapterOptions): Pro
     return {
       name: 'drizzle-mysql',
       client,
+      async query<R>(q: SqlQuery): Promise<R[]> {
+        const { text, values } = compileFor(q, 'mysql');
+        const [rows] = await conn.query(text, values);
+        return (Array.isArray(rows) ? rows : []) as R[];
+      },
       async connect() {
         await conn.ping();
       },
@@ -155,6 +197,13 @@ export async function createDrizzleAdapter(options?: DrizzleAdapterOptions): Pro
   return {
     name: 'drizzle-sqlite',
     client,
+    async query<R>(q: SqlQuery): Promise<R[]> {
+      const { text, values } = compileFor(q, 'sqlite');
+      const stmt = db.prepare(text);
+      if (stmt.reader) return stmt.all(...values) as R[];
+      stmt.run(...values);
+      return [];
+    },
     async connect() {
       // SQLite opens on first query
     },
@@ -170,6 +219,16 @@ export async function createDrizzleAdapter(options?: DrizzleAdapterOptions): Pro
       }
     },
   };
+}
+
+/** Runs a `SqlQuery` through Kysely's executor as a compiled raw query. */
+async function kyselyQuery<R>(client: unknown, q: SqlQuery, dialect: SqlDialect): Promise<R[]> {
+  const { text, values } = compileFor(q, dialect);
+  const { CompiledQuery } = await import('kysely');
+  const res = await (client as { executeQuery: (c: unknown) => Promise<{ rows: unknown[] }> }).executeQuery(
+    CompiledQuery.raw(text, values),
+  );
+  return res.rows as R[];
 }
 
 /** Runs `SELECT 1` through Kysely's `sql` tag — the query builder has no `eb.sql`. */
@@ -207,6 +266,7 @@ export async function createKyselyAdapter(options?: KyselyAdapterOptions): Promi
     return {
       name: 'kysely-postgres',
       client,
+      query: <R>(q: SqlQuery) => kyselyQuery<R>(client, q, 'postgres'),
       async connect() {
         // The pool connects lazily. (This used to call destroy(), tearing the
         // pool down the moment the app connected.)
@@ -234,6 +294,7 @@ export async function createKyselyAdapter(options?: KyselyAdapterOptions): Promi
     return {
       name: 'kysely-mysql',
       client,
+      query: <R>(q: SqlQuery) => kyselyQuery<R>(client, q, 'mysql'),
       async connect() {
         // Connection pool handles this
       },
@@ -260,6 +321,7 @@ export async function createKyselyAdapter(options?: KyselyAdapterOptions): Promi
   return {
     name: 'kysely-sqlite',
     client,
+    query: <R>(q: SqlQuery) => kyselyQuery<R>(client, q, 'sqlite'),
     async connect() {
       // SQLite opens on first query
     },

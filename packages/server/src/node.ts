@@ -1,8 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server, request as httpRequest } from 'node:http';
-import { join, extname, sep } from 'node:path';
+import { join, extname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { timingSafeEqualStr, inlineScriptHashes } from 'pledgestack-shared';
+import { timingSafeEqualStr, inlineScriptHashes, trySafePath } from 'pledgestack-shared';
 import type { PledgeConfig, BundlerAdapter } from 'pledgestack-shared';
 import { createRequestHandler } from './handler';
 import { tryServePledgeVirtual, tryServeRouterModule } from './virtual-modules';
@@ -591,9 +591,10 @@ async function tryServeStatic(
   }
 
   const publicDir = join(config.rootDir, config.publicDir);
-  const filePath = join(publicDir, pathname);
-
-  if (!filePath.startsWith(publicDir + sep) && filePath !== publicDir) return false;
+  // ROADMAP goal 37: only a SafePath (contained in public/, no symlink
+  // escape, no drive letters/NUL) reaches readFile.
+  const filePath = trySafePath(publicDir, pathname.replace(/^\/+/, ''));
+  if (!filePath) return false;
 
   try {
     const content = await readFile(filePath);

@@ -5,6 +5,8 @@
  * schemes, and enforces relative paths or same-origin redirects only.
  */
 
+import { unsafeUrl, type SafeUrl } from 'pledgestack-shared';
+
 /** Schemes that are always blocked in redirects */
 const BLOCKED_SCHEMES = ['javascript:', 'data:', 'vbscript:', 'file:'];
 
@@ -115,4 +117,23 @@ export function safeRedirect(
     status,
     headers: { Location: safe },
   });
+}
+
+/**
+ * ROADMAP goal 35: `validateRedirect` as a `SafeUrl` minter, for code that
+ * already configures `RedirectValidationOptions` (allowedHosts/origin).
+ * Returns null for a dangerous URL. Prefer `safeUrl(input, { base,
+ * allowedOrigins })` from pledgestack-shared in new code; both feed
+ * `redirect()` / `PledgeResponse.redirect()`.
+ */
+export function toSafeRedirectUrl(url: string, options: RedirectValidationOptions = {}): SafeUrl | null {
+  const safe = validateRedirect(url, options);
+  if (!safe) return null;
+  try {
+    // SAFETY: `safe` passed validateRedirect (scheme, host allowlist, CTLs, backslashes).
+    return unsafeUrl(safe, 'validated by validateRedirect');
+  } catch {
+    // e.g. an allow-listed protocol-relative "//host" — not a SafeUrl shape.
+    return null;
+  }
 }

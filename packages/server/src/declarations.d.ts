@@ -14,7 +14,7 @@ declare module 'pg' {
   export class Pool {
     constructor(config?: { connectionString?: string });
     connect(): Promise<unknown>;
-    query(sql: string): Promise<{ rowCount: number }>;
+    query(sql: string, values?: unknown[]): Promise<{ rowCount: number; rows: unknown[] }>;
     end(): Promise<void>;
   }
 }
@@ -23,6 +23,7 @@ declare module 'mysql2/promise' {
   export function createConnection(url: string): Promise<{
     ping(): Promise<void>;
     end(): Promise<void>;
+    query(sql: string, values?: unknown[]): Promise<[unknown, unknown]>;
   }>;
   export function createPool(url: string): unknown;
 }
@@ -30,7 +31,12 @@ declare module 'mysql2/promise' {
 declare module 'better-sqlite3' {
   const Database: {
     new (path: string): {
-      prepare(sql: string): { get(): unknown };
+      prepare(sql: string): {
+        get(...values: unknown[]): unknown;
+        all(...values: unknown[]): unknown[];
+        run(...values: unknown[]): unknown;
+        reader: boolean;
+      };
       close(): void;
     };
   };
@@ -52,5 +58,6 @@ declare module 'kysely' {
   export class SqliteDialect {
     constructor(opts: unknown);
   }
+  export const CompiledQuery: { raw(sql: string, parameters?: readonly unknown[]): unknown };
   export const sql: (strings: TemplateStringsArray, ...values: unknown[]) => { execute(db: unknown): Promise<unknown> };
 }

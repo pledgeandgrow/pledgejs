@@ -1,0 +1,23 @@
+{
+  // Compile-fail tests for the typed sinks (ROADMAP goals 34-37, 40). Every
+  // `@ts-expect-error` line must still be an error, or tsc reports TS2578
+  // ("Unused '@ts-expect-error' directive") and `pnpm typecheck` fails.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "types": ["node"]
+  },
+  "include": ["./**/*.ts"],
+  // References redirect the path-aliased imports to each package's built
+  // dist/*.d.ts (like packages/cli), so this needs `pnpm build:packages`.
+  "references": [
+    { "path": "../packages/shared" },
+    { "path": "../packages/core" },
+    { "path": "../packages/server" },
+    { "path": "../packages/api" }
+  ]
+}

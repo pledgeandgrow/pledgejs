@@ -51,6 +51,9 @@ const PROJECTS = [
   'packages/eslint-plugin-pledge/tsconfig.json',
   'packages/create-pledge-app/tsconfig.json',
   'packages/vscode-extension/tsconfig.json',
+  // Compile-fail tests for the typed sinks (ROADMAP goals 34-37, 40): every
+  // `@ts-expect-error` there must still be an error (TS2578 otherwise).
+  'typetests/tsconfig.json',
 ];
 
 let failed = false;

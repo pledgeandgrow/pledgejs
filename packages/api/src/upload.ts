@@ -1,5 +1,6 @@
 import { writeFile, mkdir } from 'node:fs/promises';
-import { join, dirname } from 'node:path';
+import { dirname } from 'node:path';
+import { safePath } from 'pledgestack-shared';
 import { randomBytes } from 'node:crypto';
 
 /**
@@ -197,7 +198,9 @@ export async function handleUpload(
       filename = file.name.replace(/[/\\]/g, '_').replace(/\.\./g, '_');
     }
 
-    const filepath = join(uploadDir, filename);
+    // ROADMAP goal 37: the write target is a SafePath inside uploadDir
+    // (throws PathEscapeError rather than writing outside it).
+    const filepath = safePath(uploadDir, filename);
     await mkdir(dirname(filepath), { recursive: true });
 
     await writeFile(filepath, buffer);
