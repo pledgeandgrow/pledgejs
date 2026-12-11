@@ -1,0 +1,394 @@
+{
+  "before": {
+    "packages": 33,
+    "sourceFiles": 367,
+    "sourceLoc": 87361,
+    "testFiles": 234,
+    "publicExports": 1934,
+    "perPackage": {
+      "a11y": {
+        "sourceFiles": 6,
+        "sourceLoc": 470,
+        "testFiles": 2,
+        "publicExports": 16
+      },
+      "adapters": {
+        "sourceFiles": 7,
+        "sourceLoc": 1507,
+        "testFiles": 6,
+        "publicExports": 36
+      },
+      "api": {
+        "sourceFiles": 15,
+        "sourceLoc": 2326,
+        "testFiles": 11,
+        "publicExports": 65
+      },
+      "auth": {
+        "sourceFiles": 29,
+        "sourceLoc": 6673,
+        "testFiles": 24,
+        "publicExports": 202
+      },
+      "bundler-pledgepack": {
+        "sourceFiles": 6,
+        "sourceLoc": 2071,
+        "testFiles": 7,
+        "publicExports": 62
+      },
+      "bundler-vite": {
+        "sourceFiles": 1,
+        "sourceLoc": 574,
+        "testFiles": 2,
+        "publicExports": 3
+      },
+      "cli": {
+        "sourceFiles": 53,
+        "sourceLoc": 7544,
+        "testFiles": 16,
+        "publicExports": 15
+      },
+      "client": {
+        "sourceFiles": 26,
+        "sourceLoc": 6122,
+        "testFiles": 11,
+        "publicExports": 172
+      },
+      "content": {
+        "sourceFiles": 1,
+        "sourceLoc": 875,
+        "testFiles": 1,
+        "publicExports": 27
+      },
+      "core": {
+        "sourceFiles": 110,
+        "sourceLoc": 33349,
+        "testFiles": 68,
+        "publicExports": 717
+      },
+      "create-pledge-app": {
+        "sourceFiles": 1,
+        "sourceLoc": 538,
+        "testFiles": 1,
+        "publicExports": 14
+      },
+      "deploy": {
+        "sourceFiles": 1,
+        "sourceLoc": 426,
+        "testFiles": 3,
+        "publicExports": 10
+      },
+      "eslint-plugin-pledge": {
+        "sourceFiles": 1,
+        "sourceLoc": 330,
+        "testFiles": 2,
+        "publicExports": 3
+      },
+      "font": {
+        "sourceFiles": 1,
+        "sourceLoc": 252,
+        "testFiles": 2,
+        "publicExports": 9
+      },
+      "image": {
+        "sourceFiles": 3,
+        "sourceLoc": 265,
+        "testFiles": 1,
+        "publicExports": 15
+      },
+      "mdx": {
+        "sourceFiles": 1,
+        "sourceLoc": 146,
+        "testFiles": 1,
+        "publicExports": 6
+      },
+      "og": {
+        "sourceFiles": 1,
+        "sourceLoc": 214,
+        "testFiles": 1,
+        "publicExports": 5
+      },
+      "overlay": {
+        "sourceFiles": 7,
+        "sourceLoc": 1103,
+        "testFiles": 1,
+        "publicExports": 17
+      },
+      "privacy": {
+        "sourceFiles": 10,
+        "sourceLoc": 1631,
+        "testFiles": 2,
+        "publicExports": 38
+      },
+      "renderer-react": {
+        "sourceFiles": 6,
+        "sourceLoc": 1250,
+        "testFiles": 2,
+        "publicExports": 2
+      },
+      "renderer-solid": {
+        "sourceFiles": 1,
+        "sourceLoc": 307,
+        "testFiles": 1,
+        "publicExports": 1
+      },
+      "renderer-svelte": {
+        "sourceFiles": 1,
+        "sourceLoc": 301,
+        "testFiles": 1,
+        "publicExports": 1
+      },
+      "renderer-vue": {
+        "sourceFiles": 1,
+        "sourceLoc": 339,
+        "testFiles": 1,
+        "publicExports": 1
+      },
+      "rss": {
+        "sourceFiles": 1,
+        "sourceLoc": 202,
+        "testFiles": 2,
+        "publicExports": 5
+      },
+      "secret": {
+        "sourceFiles": 1,
+        "sourceLoc": 128,
+        "testFiles": 1,
+        "publicExports": 6
+      },
+      "seo": {
+        "sourceFiles": 4,
+        "sourceLoc": 234,
+        "testFiles": 1,
+        "publicExports": 13
+      },
+      "server": {
+        "sourceFiles": 43,
+        "sourceLoc": 12534,
+        "testFiles": 52,
+        "publicExports": 296
+      },
+      "shared": {
+        "sourceFiles": 13,
+        "sourceLoc": 2750,
+        "testFiles": 7,
+        "publicExports": 130
+      },
+      "sitemap": {
+        "sourceFiles": 1,
+        "sourceLoc": 210,
+        "testFiles": 1,
+        "publicExports": 6
+      },
+      "state": {
+        "sourceFiles": 10,
+        "sourceLoc": 763,
+        "testFiles": 2,
+        "publicExports": 25
+      },
+      "vscode-extension": {
+        "sourceFiles": 1,
+        "sourceLoc": 168,
+        "testFiles": 0,
+        "publicExports": 0
+      },
+      "vscode-psx": {
+        "sourceFiles": 2,
+        "sourceLoc": 1302,
+        "testFiles": 0,
+        "publicExports": 0
+      },
+      "ws": {
+        "sourceFiles": 2,
+        "sourceLoc": 457,
+        "testFiles": 1,
+        "publicExports": 16
+      }
+    },
+    "commit": "c83d4b2"
+  },
+  "after": {
+    "packages": 29,
+    "sourceFiles": 277,
+    "sourceLoc": 53604,
+    "testFiles": 176,
+    "publicExports": 1393,
+    "perPackage": {
+      "a11y": {
+        "sourceFiles": 6,
+        "sourceLoc": 470,
+        "testFiles": 2,
+        "publicExports": 16
+      },
+      "adapters": {
+        "sourceFiles": 7,
+        "sourceLoc": 1492,
+        "testFiles": 6,
+        "publicExports": 36
+      },
+      "api": {
+        "sourceFiles": 15,
+        "sourceLoc": 2326,
+        "testFiles": 11,
+        "publicExports": 65
+      },
+      "auth": {
+        "sourceFiles": 29,
+        "sourceLoc": 6673,
+        "testFiles": 24,
+        "publicExports": 202
+      },
+      "bundler-pledgepack": {
+        "sourceFiles": 6,
+        "sourceLoc": 2004,
+        "testFiles": 7,
+        "publicExports": 58
+      },
+      "bundler-vite": {
+        "sourceFiles": 1,
+        "sourceLoc": 299,
+        "testFiles": 1,
+        "publicExports": 2
+      },
+      "cli": {
+        "sourceFiles": 37,
+        "sourceLoc": 3793,
+        "testFiles": 12,
+        "publicExports": 14
+      },
+      "client": {
+        "sourceFiles": 25,
+        "sourceLoc": 5572,
+        "testFiles": 11,
+        "publicExports": 155
+      },
+      "content": {
+        "sourceFiles": 1,
+        "sourceLoc": 875,
+        "testFiles": 1,
+        "publicExports": 27
+      },
+      "core": {
+        "sourceFiles": 45,
+        "sourceLoc": 7831,
+        "testFiles": 20,
+        "publicExports": 218
+      },
+      "create-pledge-app": {
+        "sourceFiles": 1,
+        "sourceLoc": 446,
+        "testFiles": 1,
+        "publicExports": 15
+      },
+      "deploy": {
+        "sourceFiles": 1,
+        "sourceLoc": 426,
+        "testFiles": 3,
+        "publicExports": 10
+      },
+      "eslint-plugin-pledge": {
+        "sourceFiles": 1,
+        "sourceLoc": 330,
+        "testFiles": 2,
+        "publicExports": 3
+      },
+      "font": {
+        "sourceFiles": 1,
+        "sourceLoc": 252,
+        "testFiles": 2,
+        "publicExports": 9
+      },
+      "image": {
+        "sourceFiles": 3,
+        "sourceLoc": 265,
+        "testFiles": 1,
+        "publicExports": 15
+      },
+      "mdx": {
+        "sourceFiles": 1,
+        "sourceLoc": 146,
+        "testFiles": 1,
+        "publicExports": 6
+      },
+      "og": {
+        "sourceFiles": 1,
+        "sourceLoc": 213,
+        "testFiles": 1,
+        "publicExports": 5
+      },
+      "overlay": {
+        "sourceFiles": 7,
+        "sourceLoc": 1103,
+        "testFiles": 1,
+        "publicExports": 17
+      },
+      "privacy": {
+        "sourceFiles": 10,
+        "sourceLoc": 1631,
+        "testFiles": 2,
+        "publicExports": 38
+      },
+      "renderer-react": {
+        "sourceFiles": 4,
+        "sourceLoc": 988,
+        "testFiles": 2,
+        "publicExports": 2
+      },
+      "rss": {
+        "sourceFiles": 1,
+        "sourceLoc": 202,
+        "testFiles": 2,
+        "publicExports": 5
+      },
+      "secret": {
+        "sourceFiles": 1,
+        "sourceLoc": 128,
+        "testFiles": 1,
+        "publicExports": 6
+      },
+      "seo": {
+        "sourceFiles": 4,
+        "sourceLoc": 234,
+        "testFiles": 1,
+        "publicExports": 13
+      },
+      "server": {
+        "sourceFiles": 42,
+        "sourceLoc": 11701,
+        "testFiles": 50,
+        "publicExports": 288
+      },
+      "shared": {
+        "sourceFiles": 13,
+        "sourceLoc": 2603,
+        "testFiles": 7,
+        "publicExports": 122
+      },
+      "sitemap": {
+        "sourceFiles": 1,
+        "sourceLoc": 210,
+        "testFiles": 1,
+        "publicExports": 6
+      },
+      "state": {
+        "sourceFiles": 10,
+        "sourceLoc": 763,
+        "testFiles": 2,
+        "publicExports": 25
+      },
+      "vscode-extension": {
+        "sourceFiles": 1,
+        "sourceLoc": 168,
+        "testFiles": 0,
+        "publicExports": 0
+      },
+      "ws": {
+        "sourceFiles": 2,
+        "sourceLoc": 460,
+        "testFiles": 1,
+        "publicExports": 15
+      }
+    }
+  },
+  "measuredAt": "3b6afe5"
+}
