@@ -25,6 +25,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # ROADMAP goal 4: every [x] goal in docs/SECURITY-100.md must name an
+      # existing *.test.ts — fails the run otherwise.
+      - name: Security goals name a regression test
+        run: node scripts/check-security-tests.mjs
+
       # Build must precede typecheck: the package tsconfigs use composite
       # project references, so cross-package imports resolve to the
       # referenced packages' dist/*.d.ts (TS6305 on a clean checkout).
@@ -71,30 +76,60 @@ jobs:
       - name: Coverage floors (server/auth/api)
         run: node scripts/check-coverage-floors.mjs
 
+  # ROADMAP goal 18: pack → scaffold → install → build → serve on Linux and
+  # Windows for every PR. Builds need pledgepack >= MIN_PLEDGEPACK_VERSION
+  # (bundler-pledgepack/src/binary-resolver.ts), which npm does not ship yet,
+  # so the binary is built from the sibling repo (as in contract.yml) and
+  # handed over through PLEDGEPACK_BINARY.
   e2e-smoke:
-    name: E2E Smoke (pack → scaffold → build → serve)
-    runs-on: ubuntu-latest
+    name: E2E Smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v5
+        with:
+          path: pledgestack
+
+      - name: Checkout pledgepack (sibling repo)
+        uses: actions/checkout@v5
+        with:
+          repository: pledgeandgrow/pledgepack
+          path: pledgepack
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
+        with:
+          package_json_file: pledgestack/package.json
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
           node-version: "22"
           cache: pnpm
+          cache-dependency-path: pledgestack/pnpm-lock.yaml
+
+      - name: Build pledgepack release binary
+        working-directory: pledgepack
+        run: cargo build --release --bin pledge
 
       - name: Install dependencies
+        working-directory: pledgestack
         run: pnpm install --frozen-lockfile
 
       - name: Build packages
+        working-directory: pledgestack
         run: pnpm build:packages
 
       - name: Build create-pledge-app
+        working-directory: pledgestack
         run: pnpm --filter create-pledge-app run build
 
       - name: E2E smoke test
+        working-directory: pledgestack
+        env:
+          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge${{ runner.os == 'Windows' && '.exe' || '' }}
         run: node scripts/e2e-smoke.mjs
-        timeout-minutes: 15
+        timeout-minutes: 20

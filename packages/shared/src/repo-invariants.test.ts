@@ -230,3 +230,38 @@ describe('ROADMAP goal 12: lint warnings fail CI', () => {
     expect(jobBlock(read('.github', 'workflows', 'ci.yml'), 'lint-and-typecheck')).toMatch(/run:\s*pnpm lint\s*$/m);
   });
 });
+
+describe('ROADMAP goal 4: security-test checker runs in CI', () => {
+  it('ci.yml runs scripts/check-security-tests.mjs without softening', () => {
+    expect(existsSync(join(repoRoot, 'scripts', 'check-security-tests.mjs'))).toBe(true);
+    const job = jobBlock(read('.github', 'workflows', 'ci.yml'), 'lint-and-typecheck');
+    expect(job).toMatch(/run:\s*node scripts\/check-security-tests\.mjs\s*$/m);
+    expect(job).not.toMatch(/continue-on-error:\s*true|\|\|\s*true/);
+  });
+});
+
+describe('ROADMAP goal 18: e2e smoke runs on Linux and Windows for every PR', () => {
+  const ci = read('.github', 'workflows', 'ci.yml');
+  const job = jobBlock(ci, 'e2e-smoke');
+
+  it('the job runs e2e-smoke.mjs on an ubuntu + windows matrix, triggered on pull_request', () => {
+    expect(yamlBlock(ci, 'on')).toMatch(/^\s{2}pull_request:/m);
+    expect(job).toMatch(/os:\s*\[[^\]]*ubuntu-latest[^\]]*\]/);
+    expect(job).toMatch(/os:\s*\[[^\]]*windows-latest[^\]]*\]/);
+    expect(job).toMatch(/runs-on:\s*\$\{\{\s*matrix\.os\s*\}\}/);
+    expect(job).toMatch(/run:\s*node scripts\/e2e-smoke\.mjs\s*$/m);
+    expect(job).not.toMatch(/continue-on-error:\s*true/);
+  });
+
+  it('builds pledgepack from the sibling repo and hands it over via PLEDGEPACK_BINARY', () => {
+    expect(job).toMatch(/repository:\s*pledgeandgrow\/pledgepack/);
+    expect(job).toMatch(/run:\s*cargo build --release --bin pledge\s*$/m);
+    expect(job).toMatch(/PLEDGEPACK_BINARY:.*pledgepack\/target\/release\/pledge/);
+  });
+
+  it('e2e-smoke.mjs passes the environment (and PLEDGEPACK_BINARY) through to the CLI it spawns', () => {
+    const smoke = read('scripts', 'e2e-smoke.mjs');
+    expect(smoke).toMatch(/env:\s*\{\s*\.\.\.process\.env/);
+    expect(smoke).toMatch(/process\.env\.PLEDGEPACK_BINARY/);
+  });
+});
