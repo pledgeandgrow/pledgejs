@@ -98,6 +98,17 @@ export interface PledgeConfig {
      * fetches — `security: 'strict'` uses this by default.
      */
     methods?: string[];
+    /**
+     * Shared limiter store (ROADMAP goal 77) — e.g. `redisRateLimitStore`
+     * from pledgestack-server. Without one, limits are per process.
+     */
+    store?: RateLimitStoreLike;
+    /**
+     * Accept the per-process memory store in production deliberately
+     * (single-instance deployments). Otherwise `pledge start` refuses it
+     * under `security: 'strict'` and warns under 'standard'.
+     */
+    allowPerProcessStore?: boolean;
   };
   /**
    * Forensics hook for the server-action/RPC endpoint: invoked once per
@@ -225,6 +236,17 @@ export interface UnsafeOptOuts {
   csrf?: false;
   /** Disable the default security headers (replaces `securityHeaders: false`). */
   securityHeaders?: false;
+}
+
+/** A rate-limit store shared across instances (ROADMAP goal 77). */
+export interface RateLimitStoreLike {
+  /** True when the store is shared across processes/instances (e.g. Redis). */
+  readonly shared: boolean;
+  hit(
+    key: string,
+    maxTokens: number,
+    refillRate: number,
+  ): { allowed: boolean; remaining: number; retryAfterMs: number } | Promise<{ allowed: boolean; remaining: number; retryAfterMs: number }>;
 }
 
 /**
@@ -677,6 +699,10 @@ export function validateConfig(config: PledgeConfig): string[] {
       }
       if (config.rateLimit.refillRate !== undefined && (typeof config.rateLimit.refillRate !== 'number' || config.rateLimit.refillRate <= 0)) {
         errors.push('config.rateLimit.refillRate must be a positive number');
+      }
+      const store = config.rateLimit.store as { hit?: unknown } | undefined;
+      if (store !== undefined && (typeof store !== 'object' || store === null || typeof store.hit !== 'function')) {
+        errors.push('config.rateLimit.store must be an object with a hit(key, maxTokens, refillRate) method');
       }
     } else if (typeof config.rateLimit !== 'boolean') {
       errors.push('config.rateLimit must be a boolean or an object with maxTokens/refillRate');

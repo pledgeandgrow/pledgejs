@@ -9,6 +9,7 @@ import {
   installEgressAllowlist,
   nodePermissionArgs,
   underNodePermission,
+  rateLimitStorePolicy,
   type RuntimeCsp,
 } from 'pledgestack-server';
 import { resolveBundlerAdapter } from '../bundler-resolver';
@@ -104,6 +105,15 @@ export async function startCommand(options: { port?: number; hostname?: string; 
   // ROADMAP goal 51: every disabled protection is said out loud at startup.
   if (process.env.PLEDGE_SANDBOXED !== '1') {
     for (const optOut of listSecurityOptOuts(config)) console.warn(`  ⚠ security opt-out: ${optOut}`);
+  }
+
+  // ROADMAP goal 77: production rate limiting needs a shared store.
+  const rlPolicy = rateLimitStorePolicy(config);
+  if (rlPolicy.level === 'error') {
+    console.error(`\n  ✖ ${rlPolicy.message}\n`);
+    process.exit(1);
+  } else if (rlPolicy.level === 'warn' && process.env.PLEDGE_SANDBOXED !== '1') {
+    console.warn(`  ⚠ ${rlPolicy.message}`);
   }
 
   const bundlerName = config.bundler ?? 'pledgepack';
