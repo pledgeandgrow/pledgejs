@@ -57,6 +57,10 @@ export async function loadConfig(rootDir?: string): Promise<PledgeConfig> {
     : baseConfig;
 
   const resolved = resolveConfig({ ...mergedConfig, rootDir: root });
+  // `pledge verify` rebuilds into a sibling out dir (ROADMAP goal 96).
+  if (process.env.PLEDGE_OUT_DIR && /^\.?[\w.-]+$/.test(process.env.PLEDGE_OUT_DIR)) {
+    resolved.outDir = process.env.PLEDGE_OUT_DIR;
+  }
 
   // Validate config and throw with helpful error messages if invalid
   const errors = validateConfig(resolved);

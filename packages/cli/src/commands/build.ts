@@ -30,6 +30,11 @@ export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<v
 
   loadEnv(config.rootDir, 'production');
 
+  // CONTRACT §7: reproducible output. Timestamps come from SOURCE_DATE_EPOCH;
+  // default it to the last commit time so two builds of one commit match.
+  const { ensureSourceDateEpoch } = await import('./verify');
+  ensureSourceDateEpoch(config.rootDir);
+
   // Fail-loud on production-unsafe config (disabled CSRF/headers, wildcard
   // CORS with credentials, …). Warnings only — never blocks the build.
   reportProductionPosture(config);
@@ -256,8 +261,11 @@ export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<v
     const sha = createHash('sha256').update(readFileSync(sbomPath)).digest('hex');
     writeFileSync(`${sbomPath}.sha256`, `${sha}  ${sbomPath.split(/[\\/]/).pop()}\n`);
     console.log(`  ✓ SBOM written to ${sbomPath} (+ .sha256)`);
+    // ROADMAP goal 55: Ed25519 signature when PLEDGE_SBOM_SIGN_KEY is set.
+    const { signSbom, signSbomEd25519 } = await import('pledgestack-server');
+    const edSigned = signSbomEd25519(sbomPath);
+    if (edSigned) console.log(`  ✓ SBOM signed (ed25519 ${edSigned.publicKey.slice(0, 16)}…) → ${edSigned.signaturePath}`);
     // G-67: opt-in sigstore signing (PLEDGE_SBOM_SIGN=1, cosign on PATH).
-    const { signSbom } = await import('pledgestack-server');
     if (process.env.PLEDGE_SBOM_SIGN === '1') {
       const signed = signSbom(sbomPath);
       if (signed) console.log(`  ✓ SBOM signed → ${signed.signaturePath}`);

@@ -47,6 +47,8 @@ const { values, positionals } = parseArgs({
     output: { type: 'string', short: 'o' },
     help: { type: 'boolean', short: 'h' },
     static: { type: 'boolean' },
+    dist: { type: 'string' },
+    keep: { type: 'boolean' },
   },
 });
 
@@ -411,6 +413,11 @@ async function main() {
         collection: positionals[2],
         verbose: values.verbose as boolean | undefined,
       });
+      break;
+    }
+    case 'verify': {
+      const { verifyCommand } = await import('./commands/verify');
+      await verifyCommand({ dist: values.dist as string | undefined, keep: values.keep as boolean | undefined });
       break;
     }
     case 'auth': {

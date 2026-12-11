@@ -996,9 +996,11 @@ export async function pledgepackAliasArgs(config: PledgeConfig): Promise<string[
     resolve: { ...resolve, alias: { ...((resolve.alias as Record<string, string>) ?? {}), ...alias } },
   };
 
-  const outDir = join(config.rootDir, config.outDir);
-  await mkdir(outDir, { recursive: true });
-  const configPath = join(outDir, 'pledgepack.alias.config.json');
+  // Outside the out dir: the file holds absolute paths, and build output
+  // must not (reproducible builds, CONTRACT §6–§7).
+  const cacheDir = join(config.rootDir, '.pledge-cache');
+  await mkdir(cacheDir, { recursive: true });
+  const configPath = join(cacheDir, 'pledgepack.alias.config.json');
   await writeFile(configPath, JSON.stringify(merged, null, 2), 'utf-8');
   return ['--root', config.rootDir, '--config', configPath];
 }

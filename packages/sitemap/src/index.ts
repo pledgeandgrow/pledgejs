@@ -159,7 +159,7 @@ export function routesToSitemapEntries(
         loc: `${siteUrl}${route === '/' ? '' : route}`,
         changefreq: custom?.changefreq ?? changefreq,
         priority: custom?.priority ?? priority,
-        lastmod: custom?.lastmod ?? new Date().toISOString().split('T')[0],
+        lastmod: custom?.lastmod ?? (process.env.SOURCE_DATE_EPOCH && /^\d+$/.test(process.env.SOURCE_DATE_EPOCH) ? new Date(Number(process.env.SOURCE_DATE_EPOCH) * 1000) : new Date()).toISOString().split('T')[0],
       };
     });
 }
