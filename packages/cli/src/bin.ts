@@ -77,10 +77,13 @@ async function main() {
       break;
     }
     case 'add': {
-      // Reserved for the `pledge add resource|auth|payments` generators.
-      // (The old Rust-crate `pledge add` went away with PSX.)
-      console.error('pledge add resource <name> | auth | payments — coming soon');
-      process.exit(1);
+      // Generators: resource / auth / payments (ROADMAP goals 81–82).
+      const { addCommand } = await import('./commands/add');
+      const code = addCommand(positionals.slice(1), {
+        force: values.force as boolean | undefined,
+        dryRun: values['dry-run'] as boolean | undefined,
+      });
+      if (code !== 0) process.exit(code);
       break;
     }
     case 'clean': {

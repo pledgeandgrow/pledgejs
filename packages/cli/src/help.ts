@@ -11,7 +11,7 @@ export const COMMANDS: ReadonlyArray<readonly [string, string]> = [
   ['dev', 'Start the development server'],
   ['build', 'Build for production'],
   ['start', 'Start the production server (Node — first-class self-hosting target)'],
-  ['add', 'Generators: pledge add resource <name> | auth | payments (coming soon)'],
+  ['add', 'Generators: pledge add resource <name> [field:type…] | auth | payments'],
   ['verify', 'Rebuild into a sibling dir and compare byte for byte with the build output'],
   ['doctor', 'Diagnose common issues (--production for prod checks)'],
   ['upgrade', 'Check for a newer version, update package.json and install'],
