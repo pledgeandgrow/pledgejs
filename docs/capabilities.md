@@ -9,7 +9,11 @@ bundler's own dev server) it is qualified below and in [limitations.md](./limita
 ## Authentication & Security
 
 ### Session Management
-- Stateless HMAC-signed cookie sessions
+- Stateless HMAC-signed cookie sessions (default)
+- Optional server-side session store (`SecurityKeyValueStore` — memory/Redis/custom) for real revocation: `revokeSession`, `revokeAllForUser`, `destroySession`, `regenerateSessionAsync`
+- AES-256-GCM encrypted session payloads (`encrypt: true`)
+- Signing-key rotation via `previousSecrets`
+- `createSessionManager` factory wired to the `session` pledge.config block (resolves `PLEDGE_SESSION_SECRET`)
 - Session regeneration (anti-fixation)
 - Configurable cookie options (httpOnly, secure, sameSite, maxAge)
 
@@ -23,7 +27,7 @@ bundler's own dev server) it is qualified below and in [limitations.md](./limita
 - Authorization Code + PKCE flow
 - State generation and verification with expiry
 - Redirect URL allowlist validation
-- `email_verified` claim extraction
+- `email_verified` claim extraction + optional enforcement (`requireEmailVerified`)
 - Token exchange and refresh
 
 ### JWT
@@ -40,6 +44,8 @@ bundler's own dev server) it is qualified below and in [limitations.md](./limita
 ### Enterprise SSO
 - SAML 2.0 (IdP-initiated + SP-initiated)
 - XML injection prevention
+- Fail-closed signature verification over a practical exclusive-C14N subset
+- `signatureVerifier` delegation hook for external XML-DSig libraries (xml-crypto, @node-saml) at highest assurance
 
 ### Authorization
 - RBAC (role-based access control)
@@ -61,6 +67,8 @@ bundler's own dev server) it is qualified below and in [limitations.md](./limita
 - Permissions-Policy
 - API key rotation
 - Audit logging
+- `security: 'strict'` config profile — hard-fails on disabled protections, forces `supplyChain: 'strict'`, mutations-scoped rate limiting, closes the Vite-build escape hatch (see [security.md](./security.md))
+- `security.txt` served from `public/.well-known/` (dot-paths otherwise blocked)
 
 ## Server Runtime
 

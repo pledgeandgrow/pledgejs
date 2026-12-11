@@ -88,13 +88,31 @@ HMR is only as real as the underlying bundler's dev server:
 | Bundler | Dev server | Live update |
 |---|---|---|
 | pledgepack (default) | the native `pledgepack` binary | Provided by the binary |
-| vite (pure-JS fallback) | Vite's own (`hmr: true`) | Yes. `handle.reload(id)` invalidates the module and sends `full-reload`; `.psx`/`.ps` changes trigger a full reload |
+| vite (pure-JS dev fallback) | Vite's own (`hmr: true`) | Yes. `handle.reload(id)` invalidates the module and sends `full-reload`; `.psx`/`.ps` changes trigger a full reload |
 
 `pledge dev` runs PledgeStack's own SSR server next to the bundler dev
 server; it invalidates server modules on file change (`createHMRWatcher`) but
 does not push browser updates through the fallback servers. `handle.reload` /
 `handle.reloadAll` are optional on `DevServerHandle` and nothing in the CLI
 calls them today.
+
+The PledgeStack half of the dev contract is pinned by contract tests:
+`packages/server/src/dev-proxy.test.ts` (which requests proxy to the bundler
+port vs. which stay local — including the `/__pledge_hmr` and `/__vite_hmr`
+WebSocket upgrades), `packages/server/src/hmr.test.ts` (the SSR-invalidation
+watcher: debounce, file-type filter, `.pledge-cache` exclusion), and the
+`waitForServer` handshake tests in
+`packages/bundler-pledgepack/src/adapter.test.ts` (the
+`X-Pledgepack-Schema-Version` compatibility check from CONNECTION.md). What
+is NOT tested here is the binary's own HMR behavior — that lives in the
+pledgepack repo (see CONNECTION.md "Cross-Repo CI", still open).
+
+**Production bundler policy (1.0):** PledgePack is the only supported
+production bundler. `pledge build` refuses `bundler: 'vite'` unless
+`PLEDGE_ALLOW_VITE_BUILD=1` is set (unsupported escape hatch) — the
+`__pledge_ps_manifest.json` route manifest, server-module layout, and client
+asset pipeline are only emitted by the PledgePack path. The Vite adapter
+remains supported for `pledge dev` and single-file transforms.
 
 ## `pledge upgrade`
 
@@ -236,46 +254,60 @@ failed logins should call `recordFailedAttempt()` themselves.
 
 **File:** `packages/auth/src/saml.ts`
 
-The SAML XML injection fix (goal #10) addresses XML injection by escaping
-user-controlled values. However, **SAML signature canonicalization** (XML
-Canonicalization / C14N) is not implemented. Full SAML security requires:
+The SAML module now implements a **practical subset of exclusive C14N** — a
+source-offset-tracking XML parser that canonicalizes `SignedInfo` and the
+assertion (with the `Signature` element stripped per the enveloped-signature
+transform) before digest/signature checks. Verification is fail-closed:
+anything it cannot positively verify is rejected.
 
-1. ✅ XML injection prevention (done)
-2. ❌ Canonicalization of signed XML (C14N)
-3. ❌ Signature verification against canonicalized form
+**Impact:** Signature verification is bound to canonicalized bytes rather
+than raw extracted text, which covers the common canonicalization-attack
+surface (attribute reordering, whitespace, namespace aliasing). Edge cases
+of the full C14N spec (exotic namespace rewrite, unusual transform chains)
+may still reject valid responses or, worse, be an audit finding.
 
-**Impact:** SAML responses are generated correctly but signature
-verification may not be fully secure against canonicalization attacks.
-
-**Recommendation:** Use a dedicated SAML library for production SSO that
-implements full C14N (e.g. `saml2-js` or `@node-saml/passport-saml`).
+**Recommendation:** For production SSO at the highest assurance level,
+prefer a dedicated, externally audited XML-DSig library (e.g.
+`@node-saml/passport-saml` or `xml-crypto`). The built-in module remains
+suitable for development and moderate-assurance deployments.
 
 ## Session Regeneration Semantics
 
 **File:** `packages/auth/src/index.ts`
 
-Session regeneration was added (goal #1), but `SessionManager` uses
-stateless HMAC-signed cookies. "Regeneration" in a stateless design means
-issuing a new cookie with new random material — the old cookie remains
-cryptographically valid until it expires.
+`SessionManager` defaults to stateless HMAC-signed cookies; with
+`store` configured (`AuthConfig.store`, a `SecurityKeyValueStore`), sessions
+carry a `jti` recorded server-side and become genuinely revocable:
+`issueSession`/`issueSessionCookie` record the session,
+`verifySessionAsync`/`getSessionAsync` check the record,
+`revokeSession`/`revokeAllForUser`/`destroySession`/`regenerateSessionAsync`
+invalidate it.
 
-**Impact:** True session invalidation requires a server-side session store
-or a token blocklist. The current implementation rotates the session ID but
-can't revoke the old cookie if the client retains it.
+**Impact:** Without a `store`, "regeneration" still only rotates the cookie —
+an old cookie remains valid until expiry. With a `store`, revocation is real
+but the sync helpers (`verifySession`, `getSession`, `regenerateSession`)
+do not check the record — use the async variants on the request path.
 
-**Workaround:** Use short session expiry and rotate the signing key to
-invalidate all outstanding sessions if needed.
+**Also available:** `previousSecrets` for zero-downtime signing-key rotation
+and `encrypt: true` for AES-256-GCM encrypted session payloads.
 
 ## OAuth Email Verification Enforcement
 
 **File:** `packages/auth/src/oauth.ts`
 
-The `normalizeUserInfo` function now extracts `email_verified` (goal #3),
-but **enforcement** (rejecting unverified emails) is left to the application.
-The framework surfaces the claim; the app must check it.
+`normalizeUserInfo` extracts `email_verified` (goal #3) and `OAuthManager`
+now supports `requireEmailVerified: true`, which rejects the login when the
+IdP explicitly reports `email_verified: false`. It is enforced **only when
+the IdP returns the claim** — providers that omit it (e.g. GitHub) are
+unaffected, so the application still needs its own policy for those.
 
-**Impact:** An app that doesn't check `email_verified` will accept users
-with unverified emails from the IdP.
+The older limitation stands for apps that don't opt in: **enforcement is
+off by default** — the claim is surfaced but not checked unless
+`requireEmailVerified` is set.
+
+**Impact:** An app that doesn't check `email_verified` (or set
+`requireEmailVerified`) will accept users with unverified emails from the
+IdP.
 
 **Recommendation:** Check `user.emailVerified` in your auth callback and
 restrict access for unverified users.
@@ -354,13 +386,17 @@ The following are documented gaps (not part of the 50 goals):
   numbers are real either way, but without the addon there is no Rust-vs-JS
   comparison.
 - **Release provenance:** SBOM generation (CycloneDX/SPDX) is wired into
-  `pledge build` (`packages/server/src/supply-chain.ts`), but release
-  provenance attestation / Sigstore signing of published artifacts is not
-  yet implemented.
-- **Build manifests:** Not yet emitted by the bundler adapters
-  (vite); the `__pledge_ps_manifest.json` route manifest
-  consumed by `bundler-pledgepack` comes from PledgePack itself, not these
-  adapters.
+  `pledge build` (`packages/server/src/supply-chain.ts`). The PledgePack
+  release workflow signs binaries with Sigstore/cosign keyless signing and
+  publishes `.sha256` sidecars — the npm postinstall verifies the checksum
+  fail-closed (cosign verification when `cosign` is installed) and npm
+  publishes run with `--provenance`. Signing/provenance exist but have only
+  been exercised in dry-run rehearsal so far.
+- **Build manifests:** The `__pledge_ps_manifest.json` route manifest
+  consumed by `bundler-pledgepack` comes from PledgePack itself and is not
+  emitted by the Vite adapter — which is exactly why `pledge build` refuses
+  `bundler: 'vite'` without `PLEDGE_ALLOW_VITE_BUILD=1` (see "Bundler HMR"
+  above).
 - **Stable hydration IDs:** Still uses import-order counters (goal was
   identified but not yet implemented — see `packages/client/src/pledge.ts`)
 - **Per-framework client bindings:** SPA navigation itself is

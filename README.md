@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/pledgestack.svg)](https://www.npmjs.com/package/pledgestack)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A full-stack **multi-framework** web framework with file-based routing, SSR/SSG/ISR, React Server Components, API routes, middleware, edge runtime support, and Rust native addons for rendering, compression, search, rate limiting, and more. Supports **React, Vue, Solid, and Svelte** via pluggable renderer adapters. Uses PledgePack (Rust+Zig bundler) to build user apps.
+A full-stack **multi-framework** web framework with file-based routing, SSR/SSG/ISR, React Server Components, API routes, middleware, edge runtime support, and a secure-by-default posture (auto-applied CSP/security headers, CSRF, brute-force protection, `security: 'strict'` profile). Optional Rust NAPI addons accelerate hot paths with automatic JS fallbacks. Supports **React, Vue, Solid, and Svelte** via pluggable renderer adapters. Uses PledgePack (Rust+Zig bundler) to build user apps.
 
 > **194 test files · 1644 tests · 32 packages (30 published)** — 1638 passing, 6 skipped, 0 failing (2026-09-25). Current version: **0.2.0** (the 29 framework packages are versioned together and published under the `latest` dist-tag; `create-pledge-app` versions independently). `pnpm typecheck` runs a real `tsc --noEmit -p` sweep across every package (see `scripts/typecheck-workspace.mjs`).
 
@@ -137,7 +137,8 @@ npx pledge start    # Start production server
 ### Security & Privacy
 
 - **Security Headers** — CSP (with custom directives support), CORS (configurable origins/methods), X-Frame-Options, X-Content-Type-Options, X-XSS-Protection, Referrer-Policy, Permissions-Policy, HSTS (HTTPS only). Auto-applied to all responses; user/middleware headers take precedence.
-- **Auth Package** — OAuth 2.1, JWT, TOTP/2FA, WebAuthn, RBAC, ABAC, API keys, SAML SSO, session management, audit log
+- **Strict Security Profile** — `security: 'strict'` in `pledge.config.ts` hard-fails on disabled protections, forces `supplyChain: 'strict'`, scopes rate limiting to mutations, and closes the `PLEDGE_ALLOW_VITE_BUILD` escape hatch. See [docs/security.md](./docs/security.md) for the threat model, cryptographic policy, and deployment checklist; vulnerability reports: [SECURITY.md](./SECURITY.md).
+- **Auth Package** — OAuth 2.1 (PKCE, optional `email_verified` enforcement), JWT, TOTP/2FA, WebAuthn, RBAC, ABAC, API keys, SAML SSO (C14N-subset verification or delegated external verifier), session management with optional server-side revocation + AES-GCM encryption + key rotation, audit log
 - **Vulnerability Protection** — XSS sanitization (API route responses), CSRF token validation (POST/PUT/DELETE/PATCH), path traversal prevention (static file serving), SSRF protection (server-side fetch), open redirect validation (middleware redirects), ReDoS, prototype pollution, clickjacking, DNS rebinding protection
 - **Privacy Package** — GDPR, CCPA, PII redaction, encryption, consent management, data retention, compliance docs
 - **Safety Net** — Input validation, output serialization, rate limiting (token bucket), bot detection with challenge response, brute force protection with periodic store cleanup, body limits

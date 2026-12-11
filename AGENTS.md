@@ -136,6 +136,13 @@ Contract: `pledgepack/docs/CONNECTION.md` (in the sibling pledgepack repo).
 - `pledge start` prefers the Rust `pledge serve` static server, but falls back
   to the Node.js server automatically when the app has API routes (`route.ts`)
   — the Rust server cannot execute route handlers.
+- Bundler policy (1.0): PledgePack is the only supported production bundler.
+  `pledge build` refuses `bundler: 'vite'` unless `PLEDGE_ALLOW_VITE_BUILD=1`
+  (unsupported escape hatch). The Vite adapter stays supported for
+  `pledge dev` and single-file transforms. Server build entries are route
+  conventions only (`collectServerEntryFiles`) — helpers reach bundles via
+  the import graph. Dev-proxy/HMR + watcher contract is pinned by
+  `packages/server/src/dev-proxy.test.ts` and `hmr.test.ts`.
 
 ## Docker
 

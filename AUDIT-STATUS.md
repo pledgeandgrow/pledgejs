@@ -114,6 +114,28 @@ Legend: 🔴 blocks a working app · 🟠 security · 🟡 feature · ⚪ stub/u
 - 📄 README/architecture/capabilities counts, roadmap status, changelog,
   limitations and this file were reconciled on 2026-09-20.
 
+### Bundler contract pass (2026-10-20)
+- 🟡 **Real entry graph for server builds.** Both adapters now collect only
+  route-convention files (`page`/`layout`/`route`/`middleware`/… from
+  `FILE_CONVENTIONS`, plus `instrumentation` and `feed`) as build entries —
+  previously every source file under `app/` (helpers, components,
+  `.d.ts`, tests) was compiled as its own entry, wasting passes and
+  emitting orphaned `server/*.js` nothing routes to. Helpers reach each
+  bundle via the import graph. (`collectServerEntryFiles` in
+  bundler-pledgepack, `ENTRY_CONVENTIONS` in bundler-vite; also fixes
+  plain `.js` route files being skipped by the old extension list.)
+- 🟡 **Dev/HMR contract tests.** `packages/server/src/dev-proxy.test.ts`
+  pins which requests proxy to the bundler port vs. stay local (including
+  `/__pledge_hmr` + `/__vite_hmr` WS upgrades, against a stub bundler);
+  `packages/server/src/hmr.test.ts` pins the SSR-invalidation watcher;
+  `waitForServer` handshake tests (`X-Pledgepack-Schema-Version`) in
+  bundler-pledgepack's adapter.test.ts.
+- 🟡 **Production bundler policy.** `pledge build` refuses
+  `bundler: 'vite'` unless `PLEDGE_ALLOW_VITE_BUILD=1` — PledgePack is the
+  only supported production bundler (manifest, server-module layout, asset
+  pipeline). Vite remains supported for `pledge dev`/transforms.
+  `assertProductionBundler` in `packages/cli/src/commands/build.ts`.
+
 ---
 
 ## ⏳ Open (known, documented, not blocking an RC)
@@ -126,17 +148,16 @@ Details and workarounds are in [docs/limitations.md](./docs/limitations.md).
 | ⚪ Native addons | The 17 crates in `packages/core/native/` are not compiled or shipped in the npm packages; all paths fall back to JavaScript |
 | ⚪ Orphaned PSX modules | `multi-region`, `monitoring-dashboard`, `lambda-psx`, `serverless-cold-start`, `edge-durable-objects`, `worker-pool`, `rollback`, `canary`, `dead-code`, `cross-compile`, `sccache`, `jit-templates` are exported and unit-tested but not wired to any command or request path (left exported: removing them would be a breaking API change) |
 | ⚪ jit-templates (native) | `native/rust-jit-templates/src/lib.rs` profiling logic only compares the previous render's hash (first render can look like a repeat); the crate is not built by default |
-| 🟡 Bundler HMR | Provided by the PledgePack binary's dev server, or Vite's own dev server (`bundler: 'vite'` fallback). `reload()`/`reloadAll()` are optional on `DevServerHandle` and not called by `pledge dev` |
-| 🟡 Bundler entry collection | `collectRouteFiles` compiles every `.ts` under `app/` as an entry in all adapters |
+| 🟡 Bundler HMR | Provided by the PledgePack binary's dev server, or Vite's own dev server (`bundler: 'vite'` fallback). `reload()`/`reloadAll()` are optional on `DevServerHandle` and not called by `pledge dev`. PledgeStack-side proxy/SSR-invalidation contract now covered by tests (see Fixed, 2026-10-20); the binary's own HMR is untested here — cross-repo CI still open |
 | 🟡 OG images | Flexbox subset only; custom font bytes are not embedded; approximate text wrapping; requires `sharp` or the native addon |
 | � Asset fingerprinting | `pledge build` emits content-hashed copies (`client.<hash>.js`/`client.<hash>.css`/`rsc-client.<hash>.js`) plus `__pledge__/asset-manifest.json`; renderers resolve the stable URLs through `pledgeAssetUrl`, and hashed paths serve with `immutable` caching |
 | 🟡 Scaffolding | Vue, Solid and Svelte only have the `default` template; the React-only content templates fall back to it with a warning (`pledge create` delegates to `create-pledge-app`, so both behave identically) |
 | 🟡 Stable hydration IDs | Still import-order counters (`packages/client/src/pledge.ts`) |
-| 🟡 Build manifests | `__pledge_ps_manifest.json` comes from PledgePack only, not from the other adapters |
-| 🟠 SAML | XML canonicalization (C14N) is not implemented — use a dedicated SAML library for production SSO |
-| 🟠 Sessions | Stateless HMAC cookies: "regeneration" rotates the cookie but cannot revoke a retained old one |
-| 🟠 OAuth | `email_verified` is surfaced, not enforced — the app must check it |
-| 🟠 Supply chain | SBOMs are generated; release provenance/signing is only configured through npm provenance in the release workflow (not yet exercised) |
+| 🟡 Build manifests | `__pledge_ps_manifest.json` comes from PledgePack only — which is why `pledge build` now refuses `bundler: 'vite'` without `PLEDGE_ALLOW_VITE_BUILD=1` |
+| 🟠 SAML | Verification implements a practical exclusive-C14N subset (fail-closed) — a dedicated XML-DSig library is still recommended for highest-assurance SSO |
+| 🟠 Sessions | Stateless HMAC cookies by default; real revocation requires `AuthConfig.store` + the `*Async` session APIs (added 2026-11-16: `issueSession`, `revokeSession`, `revokeAllForUser`, `regenerateSessionAsync`, plus `previousSecrets` rotation and `encrypt` AES-GCM) |
+| 🟠 OAuth | `email_verified` surfaced; opt-in enforcement via `OAuthManager({ requireEmailVerified: true })` — claim-absent providers still need an app-side policy |
+| 🟠 Supply chain | SBOMs generated; pledgepack binaries ship `.sha256` sidecars (verified fail-closed by postinstall) + cosign keyless signatures — signing exercised in dry-run rehearsal only so far |
 | 🟡 Platforms | The PledgePack native binary is downloaded by the `pledgepack` package postinstall (GitHub Releases); the pnpm build script must be allowed (`allowBuilds`) |
 | 🟢 PledgePack on Windows | `pledgepack@0.3.3` failed `pledge build` on Windows (`Cannot resolve module: ./__pledge_router` — verbatim-path `/.` handling); fixed upstream and published in `pledgepack@0.4.0` (verified: fresh Windows build, 24 modules, no overrides). `PLEDGEPACK_BINARY=<path>` remains available for testing a locally-built binary |
 | 📄 Lint | 76 pre-existing `pnpm lint` warnings (unused vars, `prefer-const`, `no-unsafe-fetch` suggestions) |

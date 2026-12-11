@@ -1,0 +1,72 @@
+name: PledgePack Contract
+
+# PJ-77: drift between this repo and pledgepack breaks both — the manifest
+# schema, the dev-token env channel, and the canonical-JSON signature
+# payload are cross-repo contracts. This workflow checks out the sibling
+# repo and runs the constant-parity check plus the contract test files.
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  # Re-check whenever a pledgepack release lands — the pinned binary
+  # version bumping is exactly when drift matters.
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      pledgepack_ref:
+        description: "PledgePack ref to check against (default: main)"
+        required: false
+        default: "main"
+
+jobs:
+  contract:
+    name: Cross-repo contract check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: pledgestack
+
+      - name: Checkout pledgepack (sibling repo)
+        uses: actions/checkout@v5
+        with:
+          repository: pledgeandgrow/pledgepack
+          ref: ${{ inputs.pledgepack_ref || 'main' }}
+          path: pledgepack
+          # Public repo — GITHUB_TOKEN suffices for read-only checkout.
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: pledgestack/pnpm-lock.yaml
+
+      - name: Install dependencies
+        working-directory: pledgestack
+        run: pnpm install --frozen-lockfile
+
+      - name: Contract constant parity (no Rust build needed)
+        working-directory: pledgestack
+        run: node scripts/check-contract.mjs ../pledgepack
+
+      - name: Contract test files (manifest signature, env token, dev proxy)
+        working-directory: pledgestack
+        run: |
+          npx vitest run \
+            packages/bundler-pledgepack/src/manifest.test.ts \
+            packages/bundler-pledgepack/src/env-contract.test.ts \
+            packages/bundler-pledgepack/src/adapter.test.ts \
+            packages/server/src/dev-proxy.test.ts
+
+      - name: Rust-side contract tests (token consume-remove, manifest signing)
+        working-directory: pledgepack
+        run: |
+          cargo test -p pledgepack-cli dev_token_env_contract
+          cargo test -p pledgepack-adapter-pledgestack write_manifest

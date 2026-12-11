@@ -75,6 +75,11 @@ jobs:
       - name: Run tests
         run: npx vitest run --coverage
 
+      # PJ-95: aggregate per-package coverage floors for the security-critical
+      # packages (vitest glob thresholds are per-file, not per-package).
+      - name: Coverage floors (server/auth/api)
+        run: node scripts/check-coverage-floors.mjs
+
   e2e-smoke:
     name: E2E Smoke (pack → scaffold → build → serve)
     runs-on: ubuntu-latest

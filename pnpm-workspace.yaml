@@ -6,6 +6,11 @@ allowBuilds:
   esbuild: true
   pledgepack: true
   puppeteer: true
+# Require dependencies to have been published for at least 24h before
+# pnpm will resolve them — blocks installing a just-published malicious
+# release before the registry/community can yank it. pledgepack is exempt:
+# it's our own package released in lockstep with this repo.
+minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
   - pledgepack@0.4.2
 overrides:
