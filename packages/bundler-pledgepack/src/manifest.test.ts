@@ -31,8 +31,22 @@ describe('isSafeManifestFile (PJ-73)', () => {
   });
 });
 
+/** The v2-only fields (CONTRACT §5), valid. */
+const V2_FIELDS = {
+  pledgepack_version: '0.5.0',
+  routes: [{ path: '/', file: 'app/page.tsx', client_assets: [], js_bytes: 0, capabilities: [] }],
+  csp: { script_hashes: [], style_hashes: [] },
+  build: {
+    inputs_hash: 'sha256-n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg=',
+    reproducible: true,
+    policy_hash: 'sha256-LCa0a2j/xo/5m0U8HTBBNBNCLXBkg7+g+YpeiGJm564=',
+  },
+  capabilities_report: {},
+};
+
 describe('validateRouteManifest (PJ-73)', () => {
   const good = {
+    ...V2_FIELDS,
     schema_version: EXPECTED_MANIFEST_SCHEMA_VERSION,
     frontend: [{ file: 'app/page.tsx', path: '/' }],
     api: [{ file: 'app/api/x/route.ts', path: '/api/x' }],
@@ -74,12 +88,16 @@ describe('validateRouteManifest (PJ-73)', () => {
     const strict = validateRouteManifest({ ...good, schema_version: 99 }, { strict: true });
     expect(strict.ok).toBe(false);
     expect(strict.errors[0]).toContain('newer');
-    // Older/missing versions still warn, never error.
-    const older = validateRouteManifest({ ...good, schema_version: 0 }, { strict: true });
-    expect(older.ok).toBe(true);
+    // CONTRACT §1: pledgejs requires manifest v2 — strict refuses v1/missing;
+    // runtime (non-strict) resolution only warns.
+    const older = validateRouteManifest({ ...good, schema_version: 1 }, { strict: true });
+    expect(older.ok).toBe(false);
+    expect(older.errors[0]).toContain('older than required');
+    expect(validateRouteManifest({ ...good, schema_version: 1 }).ok).toBe(true);
     const missing = validateRouteManifest({ frontend: [], api: [], backend: [] });
     expect(missing.ok).toBe(true);
     expect(missing.warnings.some((w) => w.includes('schema_version'))).toBe(true);
+    expect(validateRouteManifest({ frontend: [], api: [], backend: [] }, { strict: true }).ok).toBe(false);
   });
 
   it('errors when a signature field is malformed', () => {
@@ -97,6 +115,7 @@ describe('manifest signature verification (PP-10)', () => {
   ).toString('hex');
 
   const goodDoc = () => ({
+    ...structuredClone(V2_FIELDS),
     schema_version: EXPECTED_MANIFEST_SCHEMA_VERSION,
     frontend: [{ path: '/', file: 'app/page.js' }],
     api: [],
@@ -176,7 +195,7 @@ describe('validateManifestFile + resolveContained (PJ-73)', () => {
       expect(bad.ok).toBe(false);
       expect(bad.errors[0]).toContain('not valid JSON');
 
-      writeFileSync(p, JSON.stringify({ schema_version: 1, frontend: [], api: [], backend: [] }));
+      writeFileSync(p, JSON.stringify({ ...V2_FIELDS, schema_version: 2, frontend: [], api: [], backend: [] }));
       const ok = validateManifestFile(p);
       expect(ok.ok).toBe(true);
       expect(ok.manifest).toBeDefined();

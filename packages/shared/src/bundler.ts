@@ -48,6 +48,16 @@ export interface BuildResult {
   warnings?: string[];
   /** Duration of the build in milliseconds */
   durationMs?: number;
+  /**
+   * PledgePack policy diagnostics (CONTRACT §4) — present when the bundler
+   * reported any. `exitCode: 3` means the build was refused for policy
+   * violations; the CLI renders `rendered` and exits with the same code.
+   */
+  diagnostics?: {
+    exitCode?: number;
+    rendered: string;
+    items: Array<{ code: string; severity: 'error' | 'warning'; message: string; module?: string; route?: string; capability?: string; import_chain?: string[] }>;
+  };
 }
 
 /** Dev server handle returned by startDevServer */

@@ -3,16 +3,19 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { spawn } from 'node:child_process';
+import { DIAGNOSTICS_EXIT_CODE, PledgepackDiagnosticsError, readDiagnostics } from './diagnostics';
 
 const require = createRequire(import.meta.url);
 
 /**
- * SECURITY-100 H-80: minimum pledgepack package version the npm-resolved
- * binary may come from. Releases below this floor predate the binary-trust
- * fixes (verbatim-path handling, manifest signing) — refuse to execute them
- * rather than silently running a known-vulnerable bundler.
+ * SECURITY-100 H-80 / ROADMAP goal 19 / CONTRACT §1: minimum pledgepack
+ * package version the npm-resolved binary may come from. 0.5.0 is the first
+ * release that speaks contract v2 (`--framework`, `--policy`, diagnostics,
+ * manifest v2) and carries the HTML-injection fix (PP-1). Older releases are
+ * refused rather than silently run. Until 0.5.0 is on npm, point
+ * `PLEDGEPACK_BINARY` at a local `pledgepack/target/release/pledge[.exe]`.
  */
-export const MIN_PLEDGEPACK_VERSION = '0.4.2';
+export const MIN_PLEDGEPACK_VERSION = '0.5.0';
 
 function versionBelow(version: string, floor: string): boolean {
   const a = version.split('.').map((n) => parseInt(n, 10) || 0);
@@ -135,7 +138,10 @@ export function resolveBinary(): string | null {
  * passthrough — the binary's own env vars like PLEDGE_DIST_SIGN_KEY flow
  * through inheritance either way).
  */
-export function runPledgepack(args: string[] = [], opts?: { env?: Record<string, string> }): Promise<void> {
+export function runPledgepack(
+  args: string[] = [],
+  opts?: { env?: Record<string, string>; cwd?: string },
+): Promise<void> {
   const binary = resolveBinary();
   if (!binary) {
     throw new Error(
@@ -146,14 +152,18 @@ export function runPledgepack(args: string[] = [], opts?: { env?: Record<string,
 
   const child = spawn(binary, args, {
     stdio: 'inherit',
-    cwd: process.cwd(),
+    cwd: opts?.cwd ?? process.cwd(),
     env: { ...process.env, ...opts?.env },
   });
 
   return new Promise((resolve, reject) => {
     child.on('close', (code) => {
       if (code === 0) resolve(undefined);
-      else reject(new Error(`pledgepack exited with code ${code}`));
+      else if (code === DIAGNOSTICS_EXIT_CODE) {
+        // CONTRACT §4: exit 3 = policy violations, listed in the diagnostics file.
+        const diagnostics = readDiagnostics(opts?.cwd ?? process.cwd()) ?? { schema_version: 1 as const, diagnostics: [] };
+        reject(new PledgepackDiagnosticsError(diagnostics));
+      } else reject(new Error(`pledgepack exited with code ${code}`));
     });
     child.on('error', reject);
   });

@@ -65,9 +65,9 @@ describe('SECURITY-100 #64: PLEDGEPACK_BINARY override trust', () => {
 });
 
 describe('SECURITY-100 #80: npm-resolved pledgepack version floor', () => {
-  it('pins the floor at 0.4.2', async () => {
+  it('pins the floor at 0.5.0 (contract v2, ROADMAP goal 19)', async () => {
     const { MIN_PLEDGEPACK_VERSION } = await import('./binary-resolver');
-    expect(MIN_PLEDGEPACK_VERSION).toBe('0.4.2');
+    expect(MIN_PLEDGEPACK_VERSION).toBe('0.5.0');
   });
 
   it('refuses a resolved package below the floor, past the candidate-fallback catch', async () => {
@@ -85,11 +85,23 @@ describe('SECURITY-100 #80: npm-resolved pledgepack version floor', () => {
       };
     });
     const { resolveBinary } = await import('./binary-resolver');
-    expect(() => resolveBinary()).toThrow(/below the minimum trusted version 0\.4\.2/);
+    expect(() => resolveBinary()).toThrow(/below the minimum trusted version 0\.5\.0/);
   });
 
-  it('does not trip the floor for the installed (>= floor) package', async () => {
+  it('does not trip the floor for a package at the floor', async () => {
     vi.resetModules();
+    vi.doMock('node:fs', async (importOriginal) => {
+      const real = await importOriginal<typeof import('node:fs')>();
+      return {
+        ...real,
+        readFileSync: ((p: unknown, ...rest: unknown[]) => {
+          if (typeof p === 'string' && /[\\/]pledgepack[\\/]package\.json$/.test(p)) {
+            return JSON.stringify({ name: 'pledgepack', version: '0.5.0' });
+          }
+          return (real.readFileSync as (...a: unknown[]) => unknown)(p, ...rest);
+        }) as typeof real.readFileSync,
+      };
+    });
     const { resolveBinary } = await import('./binary-resolver');
     expect(() => resolveBinary()).not.toThrow();
   });

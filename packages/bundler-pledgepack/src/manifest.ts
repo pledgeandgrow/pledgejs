@@ -26,7 +26,121 @@ import { createPublicKey, verify as cryptoVerify } from 'node:crypto';
  *   - strict mode + trusted keys configured + manifest unsigned → error.
  */
 
-export const EXPECTED_MANIFEST_SCHEMA_VERSION = 1;
+/** CONTRACT §1/§5: pledgejs requires route manifest v2 (pledgepack ≥ 0.5.0). */
+export const EXPECTED_MANIFEST_SCHEMA_VERSION = 2;
+
+/** CONTRACT §5 additions over v1. */
+export interface ManifestClientAsset {
+  file: string;
+  integrity: string;
+  bytes: number;
+  kind: string;
+}
+export interface ManifestRouteV2 {
+  path: string;
+  file: string;
+  client_assets: ManifestClientAsset[];
+  js_bytes: number;
+  capabilities: string[];
+}
+export interface ManifestV2 {
+  schema_version: 2;
+  pledgepack_version?: string;
+  routes: ManifestRouteV2[];
+  csp: { script_hashes: string[]; style_hashes: string[] };
+  build: { inputs_hash: string; reproducible: boolean; policy_hash: string };
+  capabilities_report: Record<string, string[]>;
+  [v1Field: string]: unknown;
+}
+
+/** SRI value: `sha256|sha384|sha512-<base64>`. */
+const SRI_RE = /^sha(256|384|512)-[A-Za-z0-9+/]+={0,2}$/;
+/** CSP hash source as written in the manifest (without quotes). */
+const CSP_HASH_RE = /^sha(256|384|512)-[A-Za-z0-9+/]+={0,2}$/;
+const CAPABILITY_RE = /^(fs(:(read|write)(:.+)?)?|net(:[^\s:]+(:\d{1,5})?)?|process|env|eval|db)$/;
+
+/** Validates the v2-only fields (§5); pushes into errors. */
+function checkV2Fields(m: Record<string, unknown>, errors: string[]): void {
+  if (m.pledgepack_version !== undefined && typeof m.pledgepack_version !== 'string') {
+    errors.push('"pledgepack_version" must be a string');
+  }
+  const routes = m.routes;
+  if (!Array.isArray(routes)) {
+    errors.push('manifest v2 requires a "routes" array');
+  } else {
+    routes.forEach((r, i) => {
+      if (typeof r !== 'object' || r === null) { errors.push(`"routes"[${i}] is not an object`); return; }
+      const e = r as Record<string, unknown>;
+      if (typeof e.path !== 'string' || !e.path.startsWith('/')) errors.push(`"routes"[${i}].path must be an absolute URL path`);
+      if (!isSafeManifestFile(e.file)) errors.push(`"routes"[${i}].file is not a safe relative path: ${JSON.stringify(e.file)?.slice(0, 120)}`);
+      if (!Number.isInteger(e.js_bytes) || (e.js_bytes as number) < 0) errors.push(`"routes"[${i}].js_bytes must be a non-negative integer`);
+      if (!Array.isArray(e.capabilities) || !e.capabilities.every((c) => typeof c === 'string' && CAPABILITY_RE.test(c))) {
+        errors.push(`"routes"[${i}].capabilities must be an array of contract capabilities`);
+      }
+      if (!Array.isArray(e.client_assets)) {
+        errors.push(`"routes"[${i}].client_assets must be an array`);
+      } else {
+        e.client_assets.forEach((a, j) => {
+          const at = `"routes"[${i}].client_assets[${j}]`;
+          if (typeof a !== 'object' || a === null) { errors.push(`${at} is not an object`); return; }
+          const x = a as Record<string, unknown>;
+          if (!isSafeManifestFile(x.file)) errors.push(`${at}.file is not a safe relative path`);
+          if (typeof x.integrity !== 'string' || !SRI_RE.test(x.integrity)) errors.push(`${at}.integrity is not an SRI hash`);
+          if (!Number.isInteger(x.bytes) || (x.bytes as number) < 0) errors.push(`${at}.bytes must be a non-negative integer`);
+          if (typeof x.kind !== 'string') errors.push(`${at}.kind must be a string`);
+        });
+      }
+    });
+  }
+  const csp = m.csp as Record<string, unknown> | undefined;
+  if (typeof csp !== 'object' || csp === null) {
+    errors.push('manifest v2 requires a "csp" object');
+  } else {
+    for (const k of ['script_hashes', 'style_hashes'] as const) {
+      const list = csp[k];
+      if (!Array.isArray(list) || !list.every((h) => typeof h === 'string' && CSP_HASH_RE.test(h))) {
+        errors.push(`"csp".${k} must be an array of sha256/384/512 hash sources`);
+      }
+    }
+  }
+  const build = m.build as Record<string, unknown> | undefined;
+  if (typeof build !== 'object' || build === null) {
+    errors.push('manifest v2 requires a "build" object');
+  } else {
+    if (typeof build.inputs_hash !== 'string' || !CSP_HASH_RE.test(build.inputs_hash)) errors.push('"build".inputs_hash must be a sha256-… hash');
+    if (typeof build.policy_hash !== 'string' || !CSP_HASH_RE.test(build.policy_hash)) errors.push('"build".policy_hash must be a sha256-… hash');
+    if (typeof build.reproducible !== 'boolean') errors.push('"build".reproducible must be a boolean');
+  }
+  const report = m.capabilities_report;
+  if (typeof report !== 'object' || report === null || Array.isArray(report)) {
+    errors.push('manifest v2 requires a "capabilities_report" object');
+  } else {
+    for (const [k, v] of Object.entries(report)) {
+      if (!Array.isArray(v) || !v.every((c) => typeof c === 'string' && CAPABILITY_RE.test(c))) {
+        errors.push(`"capabilities_report"[${JSON.stringify(k).slice(0, 80)}] must be an array of capabilities`);
+      }
+    }
+  }
+}
+
+/**
+ * CSP sources from a validated v2 manifest, quoted for a header
+ * (`'sha256-…'`). ROADMAP goal 38/56, CONTRACT §6.
+ */
+export function manifestCspSources(manifest: Pick<ManifestV2, 'csp'>): { scriptHashes: string[]; styleHashes: string[] } {
+  const q = (h: string) => `'${h}'`;
+  return {
+    scriptHashes: (manifest.csp?.script_hashes ?? []).filter((h) => CSP_HASH_RE.test(h)).map(q),
+    styleHashes: (manifest.csp?.style_hashes ?? []).filter((h) => CSP_HASH_RE.test(h)).map(q),
+  };
+}
+
+/** Every capability any route was built with (ROADMAP goals 46–47). */
+export function manifestCapabilities(manifest: Pick<ManifestV2, 'routes'>): string[] {
+  const all = new Set<string>();
+  for (const r of manifest.routes ?? []) for (const c of r.capabilities ?? []) all.add(c);
+  return [...all].sort();
+}
 
 /** Shared trust env with pledgepack's `verify-dist` (DIST_TRUSTED_KEYS_ENV). */
 export const MANIFEST_TRUSTED_KEYS_ENV = 'PLEDGE_DIST_TRUSTED_KEYS';
@@ -159,10 +273,11 @@ export function validateRouteManifest(raw: unknown, opts: { strict?: boolean } =
 
   const schemaVersion = m.schema_version;
   if (schemaVersion === undefined) {
-    warnings.push(
-      'no schema_version field — likely produced by a PledgePack older than ' +
-        'schema versioning; consider upgrading PledgePack',
-    );
+    const msg =
+      'no schema_version field — produced by a PledgePack older than contract v2; ' +
+      'pledgejs requires manifest v2 (pledgepack >= 0.5.0)';
+    if (opts.strict) errors.push(msg);
+    else warnings.push(msg);
   } else if (typeof schemaVersion !== 'number' || !Number.isInteger(schemaVersion) || schemaVersion < 0) {
     errors.push(`schema_version must be a non-negative integer, got ${JSON.stringify(schemaVersion)}`);
   } else if (schemaVersion > EXPECTED_MANIFEST_SCHEMA_VERSION) {
@@ -173,10 +288,13 @@ export function validateRouteManifest(raw: unknown, opts: { strict?: boolean } =
     if (opts.strict) errors.push(msg);
     else warnings.push(`${msg}; proceeding cautiously`);
   } else if (schemaVersion < EXPECTED_MANIFEST_SCHEMA_VERSION) {
-    warnings.push(
-      `schema_version ${schemaVersion} is older than expected (${EXPECTED_MANIFEST_SCHEMA_VERSION}) — ` +
-        'your PledgePack binary may be out of date',
-    );
+    const msg =
+      `schema_version ${schemaVersion} is older than required (${EXPECTED_MANIFEST_SCHEMA_VERSION}) — ` +
+      'rebuild with pledgepack >= 0.5.0';
+    if (opts.strict) errors.push(msg);
+    else warnings.push(msg);
+  } else {
+    checkV2Fields(m, errors);
   }
 
   for (const field of ['frontend', 'api', 'backend', 'middleware'] as const) {

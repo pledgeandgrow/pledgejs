@@ -21,6 +21,23 @@ export { resolveBinary, runPledgepack };
 import { EXPECTED_MANIFEST_SCHEMA_VERSION, isSafeManifestFile, resolveContained } from './manifest';
 export { EXPECTED_MANIFEST_SCHEMA_VERSION, isSafeManifestFile, resolveContained, validateManifestFile, validateRouteManifest } from './manifest';
 import { PLEDGEPACK_DEFAULT_PORT } from './transforms';
+import { contractArgs, createBuildPolicy, writeBuildPolicy } from './policy';
+import { PledgepackDiagnosticsError, formatDiagnostics, readDiagnostics } from './diagnostics';
+export * from './policy';
+export * from './diagnostics';
+export { manifestCapabilities, manifestCspSources, MANIFEST_TRUSTED_KEYS_ENV, canonicalJson } from './manifest';
+export type { ManifestV2, ManifestRouteV2, ManifestClientAsset, ManifestValidation } from './manifest';
+export { MIN_PLEDGEPACK_VERSION } from './binary-resolver';
+
+/**
+ * CONTRACT §2–§3: write `.pledge/build-policy.json` for this config and
+ * return the global flags (`--framework pledgestack --policy <path>`) every
+ * pledgepack invocation must carry.
+ */
+export function preparePolicyArgs(config: PledgeConfig, opts: { dev?: boolean } = {}): string[] {
+  const policyPath = writeBuildPolicy(config.rootDir, createBuildPolicy(config, opts));
+  return contractArgs(policyPath);
+}
 import type { Plugin as EsbuildPlugin, PluginBuild } from 'esbuild';
 
 /**
@@ -96,10 +113,14 @@ export const pledgepackAdapter: BundlerAdapter = {
   async build(config: PledgeConfig): Promise<BuildResult> {
     const start = Date.now();
     try {
+      const policyArgs = preparePolicyArgs(config);
       const aliasArgs = await pledgepackAliasArgs(config);
-      await runPledgepack([...aliasArgs, 'build', '--out-dir', config.outDir], {
+      await runPledgepack([...policyArgs, ...aliasArgs, 'build', '--out-dir', config.outDir], {
         env: securityPresetEnv(config),
+        cwd: config.rootDir,
       });
+      // Warnings (budgets, CSP in standard mode) arrive in the same file.
+      const warnings = readDiagnostics(config.rootDir);
       // PledgePack only emits client chunks — bundle each route module into
       // .pledge/server/ for SSG/SSR, matching the layout every other adapter
       // produces and resolveProductionPath expects.
@@ -113,8 +134,24 @@ export const pledgepackAdapter: BundlerAdapter = {
         outDir: join(config.rootDir, config.outDir),
         success: true,
         durationMs: Date.now() - start,
+        ...(warnings && warnings.diagnostics.length
+          ? { diagnostics: { rendered: formatDiagnostics(warnings, { color: process.stdout.isTTY }), items: warnings.diagnostics } }
+          : {}),
       };
     } catch (err) {
+      if (err instanceof PledgepackDiagnosticsError) {
+        return {
+          outDir: join(config.rootDir, config.outDir),
+          success: false,
+          error: err.message,
+          durationMs: Date.now() - start,
+          diagnostics: {
+            exitCode: err.exitCode,
+            rendered: formatDiagnostics(err.diagnostics, { color: process.stdout.isTTY }),
+            items: err.diagnostics.diagnostics,
+          },
+        };
+      }
       return {
         outDir: join(config.rootDir, config.outDir),
         success: false,
@@ -151,7 +188,7 @@ export const pledgepackAdapter: BundlerAdapter = {
     await checkPortAvailable(hostname, port);
 
     const aliasArgs = await pledgepackAliasArgs(config);
-    const spawnArgs = [...aliasArgs, 'dev', '--port', String(port), '--host', hostname];
+    const spawnArgs = [...preparePolicyArgs(config, { dev: true }), ...aliasArgs, 'dev', '--port', String(port), '--host', hostname];
     // Access token for the internal PledgePack dev server. PledgePack reads
     // PLEDGEPACK_DEV_TOKEN (consumed-and-removed on its side, so it can't be
     // inlined into client modules) and requires it on every request; this

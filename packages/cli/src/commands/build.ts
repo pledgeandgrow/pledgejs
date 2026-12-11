@@ -82,8 +82,11 @@ export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<v
   const result = await adapter.build(config);
   if (!result.success) {
     console.error(`  ✗ ${bundlerName} build failed: ${result.error}`);
-    process.exit(1);
+    if (result.diagnostics) console.error(`\n${result.diagnostics.rendered}\n`);
+    // CONTRACT §4: policy violations keep pledgepack's exit code 3.
+    process.exit(result.diagnostics?.exitCode ?? 1);
   }
+  if (result.diagnostics?.items.length) console.warn(`\n${result.diagnostics.rendered}\n`);
   console.log(`  ✓ Bundle complete (${result.durationMs}ms)\n`);
 
   // 2. Scan routes
