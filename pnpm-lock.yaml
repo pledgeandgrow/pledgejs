@@ -491,6 +491,34 @@ importers:
         specifier: ^5.7.0
         version: 5.9.3
 
+  packages/kit:
+    dependencies:
+      pledgestack-auth:
+        specifier: workspace:*
+        version: link:../auth
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.2.17
+      '@types/react-dom':
+        specifier: ^19.0.0
+        version: 19.2.3(@types/react@19.2.17)
+      react:
+        specifier: ^19.0.0
+        version: 19.2.8
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.2.8(react@19.2.8)
+      rimraf:
+        specifier: ^6.0.0
+        version: 6.1.3
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+
   packages/mdx:
     dependencies:
       pledgestack-shared:

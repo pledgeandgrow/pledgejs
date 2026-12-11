@@ -1,0 +1,60 @@
+/**
+ * @pledgestack/kit — the PledgeStack app toolkit (ROADMAP section E).
+ * React components live in `@pledgestack/kit/react`.
+ */
+
+export { Money, MoneyError, parseMoney, currencyExponent } from './money';
+export {
+  defineSchema, f, Field, Schema, quoteIdent,
+  type FieldKind, type FieldConfig, type FieldResult, type InferRow, type InferInput, type ValidationErrors,
+  type ParseResult, type FormFieldDescriptor, type SqlDialect, type SchemaOptions,
+} from './schema';
+export {
+  defineSearchParams, sp,
+  type SearchParam, type SearchParamsDef, type InferSearchParams, type SearchInput, type NumberParamOpts,
+} from './search-params';
+export {
+  definePermissions, createCan, permissionMatches, httpErrorResponse,
+  HttpError, ForbiddenError, UnauthorizedError,
+  type Actor, type Permissions, type PermissionsConfig,
+} from './permissions';
+export {
+  createAuditLog, auditDiff, getDefaultAuditLog, setDefaultAuditLog, MemoryAuditSink, REDACTED,
+  type AuditEvent, type AuditSink, type AuditLog,
+} from './audit';
+export {
+  action, formResponse, issueCsrfToken, parseCookies,
+  CSRF_COOKIE, CSRF_FIELD, CSRF_HEADER, SUBMISSION_FIELD, FORM_FETCH_HEADER,
+  type Action, type ActionContext, type ActionDefinition, type ActionResult,
+} from './action';
+export {
+  sniffContentType, createUploader, localDiskStorage, memoryStorage, isValidStorageKey,
+  signDownloadUrl, verifyDownloadUrl, downloadHandler, UploadError,
+  type SniffedType, type StorageDriver, type StoredObject, type UploadOptions, type IncomingFile,
+} from './uploads';
+export {
+  webhook, stripeScheme, genericHmacScheme, memoryIdempotencyStore, stripeSignatureHeader, genericSignatureHeaders, WebhookError,
+  type IdempotencyStore, type WebhookEvent, type WebhookScheme, type WebhookOptions,
+} from './webhooks';
+export {
+  createQueue, job, getDefaultQueue, memoryJobBackend, backoffDelay,
+  type JobBackend, type JobRecord, type JobHandle, type RetryPolicy, type QueueOptions, type Queue,
+} from './jobs';
+export {
+  createMailer, defineEmail, devInbox, fileTransport, smtpTransport, html, escapeHtml,
+  type EmailMessage, type EmailTemplate, type EmailTransport, type SmtpClient, type MailerOptions,
+} from './email';
+export {
+  postgresAdapter, sqliteAdapter, openPostgres, openSqlite, toSqlitePlaceholders, SqlQueryError,
+  type SqlQuery, type Database, type PgQueryable, type PgPoolLike, type SqliteLike, type SqliteStatementLike,
+} from './db';
+export { runMigrations, loadMigrations, migrationChecksum, MIGRATIONS_TABLE, type Migration, type MigrationResult } from './migrations';
+export {
+  tenantScope, GLOBAL_SCOPE, isTenantScope, createRepository, TenantScopeError, MAX_PAGE_SIZE,
+  type TenantScope, type GlobalScope, type Scope, type Repository, type ListOptions,
+} from './tenancy';
+export {
+  tableParams, toCsv, csvResponse, loadTable, formatCell, MAX_EXPORT_ROWS,
+  type TableParams, type TableState, type TableColumn,
+} from './data-table';
+export { createQueryClient, hashKey, type QueryClient, type QueryKey, type QueryOptions } from './query-cache';

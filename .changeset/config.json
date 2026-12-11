@@ -4,6 +4,7 @@
   "commit": false,
   "fixed": [
     [
+      "@pledgestack/kit",
       "@pledgestack/secret",
       "pledgestack",
       "pledgestack-a11y",

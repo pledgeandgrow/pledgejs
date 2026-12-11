@@ -41,6 +41,8 @@
       "pledgestack-adapters/*": ["./packages/adapters/src/*"],
       "pledgestack-privacy": ["./packages/privacy/src/index.ts"],
       "@pledgestack/secret": ["./packages/secret/src/index.ts"],
+      "@pledgestack/kit": ["./packages/kit/src/index.ts"],
+      "@pledgestack/kit/react": ["./packages/kit/src/react.tsx"],
       "pledgestack-privacy/*": ["./packages/privacy/src/*"],
       "pledgestack-bundler-pledgepack": ["./packages/bundler-pledgepack/src/index.ts"],
       "pledgestack-bundler-vite": ["./packages/bundler-vite/src/index.ts"],
