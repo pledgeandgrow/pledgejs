@@ -1,6 +1,5 @@
 {
   "version": 1,
-  "generated": "2026-12-11T18:58:53.362Z",
   "files": {
     "api/app/api/items/route.ts": "feaca3245c84df23901ce9a49a4c67154cfe7daeb607a3b8003fedb1d4ed1d18",
     "api/app/api/items/store.ts": "98ddf847f88c0b69d0a5b110d8fed61a5ca18e021e6c1ede29d7f23c828fe189",

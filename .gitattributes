@@ -1,0 +1,4 @@
+# Templates are hashed into templates/.integrity.json; keep LF on every
+# platform so a Windows checkout (core.autocrlf=true) still verifies.
+packages/create-pledge-app/templates/** text eol=lf
+*.sh text eol=lf

@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest';
+// Static import: jsdom's first load is slow under v8 coverage instrumentation;
+// loading it at collection time keeps it outside the per-test timeout (ROADMAP goal 2).
+import { JSDOM } from 'jsdom';
 import { classifyNavigation, sanitizeNavigationMarkup } from './navigation';
 import { WebVitalsMonitor } from './web-vitals';
 
@@ -94,7 +97,6 @@ describe('F-54: web-vitals route values are scrubbed of query/hash', () => {
 
 describe('F-52: navigation markup is sanitized before DOM injection', () => {
   it('strips scriptable residue from a hostile fetched document', async () => {
-    const { JSDOM } = await import('jsdom');
     const hostile = `<div id="__pledge_root__">
       <p onclick="steal()">hi</p>
       <img src="x" onerror="steal()">

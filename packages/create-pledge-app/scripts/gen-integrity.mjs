@@ -28,6 +28,6 @@ for (const file of walk(root)) {
 
 writeFileSync(
   join(root, MANIFEST),
-  JSON.stringify({ version: 1, generated: new Date().toISOString(), files }, null, 2) + '\n',
+  JSON.stringify({ version: 1, files }, null, 2) + '\n',
 );
 console.log(`integrity manifest: ${Object.keys(files).length} template files hashed`);
