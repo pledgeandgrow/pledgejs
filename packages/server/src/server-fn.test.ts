@@ -110,12 +110,12 @@ describe('Server Functions (createServerFn)', () => {
 
   describe('type inference', () => {
     it('InferServerFnInput extracts the input type', () => {
-      const fn = createServerFn()
+      const _fn = createServerFn()
         .validator((input: { id: string }) => input)
         .handler(async ({ data }) => ({ name: data.id }));
 
-      type Input = InferServerFnInput<typeof fn>;
-      type Output = InferServerFnOutput<typeof fn>;
+      type Input = InferServerFnInput<typeof _fn>;
+      type Output = InferServerFnOutput<typeof _fn>;
 
       // Type-level assertions (compile-time only)
       const _input: Input = { id: 'test' };

@@ -87,6 +87,7 @@ async function waitForServer(cmd, args, cwd, url, { timeoutMs = 120_000, env = {
       );
     }
     try {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
       const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
       return { child, res };
     } catch (e) {
@@ -217,6 +218,7 @@ async function main() {
       { env: { NODE_ENV: 'production' } },
     );
     const homeHtml = await start.res.text();
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
     const health = await fetch(`http://127.0.0.1:${START_PORT}/api/health`).catch(() => null);
     await killTree(start.child);
     assertContains(homeHtml, 'Build faster with PledgeStack', 'GET / (start)');

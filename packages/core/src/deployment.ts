@@ -21,6 +21,7 @@ export async function checkRegionHealth(
 ): Promise<{ healthy: boolean; latency: number }> {
   const start = Date.now();
   try {
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: region.url is deployment config, never request input
     const res = await fetch(`${region.url}${healthEndpoint}`, {
       signal: AbortSignal.timeout(5000),
     });

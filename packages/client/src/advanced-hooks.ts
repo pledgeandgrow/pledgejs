@@ -129,6 +129,7 @@ export function useInfiniteQuery<T = unknown>(
     setIsFetchingMore(true);
     try {
       const url = getUrl(cursor);
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: browser-side fetch of an app-supplied URL; runs with the user's own credentials, not a server-side SSRF vector
       const res = await fetch(url, fetchOptions);
       if (!res.ok) throw new Error(`Fetch failed: ${res.status}`);
       const data = (await res.json()) as T[];
@@ -533,6 +534,7 @@ export async function prefetchQuery<T = unknown>(
   }
 
   // Fetch the data
+  // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: browser-side prefetch of an app-supplied URL; not a server-side SSRF vector
   const res = await fetch(url);
   if (!res.ok) throw new Error(`prefetchQuery failed: ${res.status}`);
   const data = (await res.json()) as T;

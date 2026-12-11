@@ -495,7 +495,7 @@ export interface ConnectionState {
 
 export function connection(): ConnectionState {
   getRequest();
-  let _open = true;
+  const _open = true;
   let _streaming = false;
 
   return {

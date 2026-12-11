@@ -230,6 +230,7 @@ export async function exchangeCodeForTokens(
     code_verifier: codeVerifier,
   });
 
+  // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: tokenUrl is the developer-configured OAuth provider endpoint, never request input
   const response = await fetch(provider.tokenUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -265,6 +266,7 @@ export async function refreshAccessToken(
     client_secret: provider.clientSecret,
   });
 
+  // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: tokenUrl is the developer-configured OAuth provider endpoint, never request input
   const response = await fetch(provider.tokenUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -296,6 +298,7 @@ export async function fetchUserInfo(
     throw new Error(`Provider ${provider.name} does not have a userinfo endpoint`);
   }
 
+  // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: userinfoUrl is the developer-configured OAuth provider endpoint, never request input
   const response = await fetch(provider.userinfoUrl, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });

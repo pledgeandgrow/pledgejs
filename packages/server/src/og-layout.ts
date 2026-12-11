@@ -230,7 +230,7 @@ function serializeInlineSvg(el: RawElement): string {
 // ---------------------------------------------------------------------------
 
 function glyphWidth(ch: string, fontSize: number, weight: number): number {
-  const base = /[A-Z0-9MW@%]/.test(ch) ? 0.66 : /[ilj.,:;'|!()\[\] ]/.test(ch) ? 0.3 : /[mw]/.test(ch) ? 0.8 : 0.55;
+  const base = /[A-Z0-9MW@%]/.test(ch) ? 0.66 : /[ilj.,:;'|!()[\] ]/.test(ch) ? 0.3 : /[mw]/.test(ch) ? 0.8 : 0.55;
   const wide = /[⺀-￿]/.test(ch) ? 1 : base;
   return wide * fontSize * (weight >= 600 ? 1.06 : 1);
 }

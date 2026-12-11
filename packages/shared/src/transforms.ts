@@ -120,6 +120,7 @@ export async function fetchFromPledgepack(
   // PLEDGEPACK_DEV_TOKEN is set by the bundler adapter when it spawns the dev
   // server; PledgePack then requires X-Pledge-Token on every request.
   const devToken = process.env.PLEDGEPACK_DEV_TOKEN;
+  // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: the local dev server (host/port from the bundler adapter); path segments are encodeURIComponent-ed
   const response = await fetch(url, {
     headers: devToken ? { 'X-Pledge-Token': devToken } : undefined,
   });

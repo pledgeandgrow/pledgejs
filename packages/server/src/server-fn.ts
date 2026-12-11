@@ -361,6 +361,7 @@ function createCallable<TInput, TData, TOutput>(
     }
 
     // Client-side: POST to RPC endpoint
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: ACTION_ENDPOINT is a same-origin framework constant
     const response = await fetch(ACTION_ENDPOINT, {
       method: 'POST',
       // F-53: credentials must never fan out to a cross-origin proxy that

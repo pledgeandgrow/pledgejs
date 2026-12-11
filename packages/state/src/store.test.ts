@@ -94,7 +94,7 @@ describe('applySelectorUpdate (useStore setValue core)', () => {
     const next = applySelectorUpdate(
       prev,
       (s) => s.user,
-      (u) => ({ name: 'b' }),
+      () => ({ name: 'b' }),
       false,
     );
     expect(next).toEqual({ user: { name: 'b', age: 1 }, count: 0 });

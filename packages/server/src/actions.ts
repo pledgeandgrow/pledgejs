@@ -60,6 +60,7 @@ export function serverAction<TArgs extends unknown[], TReturn>(
 
   // Client-side: return a proxy that POSTs to the action endpoint
   const clientFn = async (...args: TArgs): Promise<TReturn> => {
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: ACTION_ENDPOINT is a same-origin framework constant
     const response = await fetch(ACTION_ENDPOINT, {
       method: 'POST',
       // F-53: credentials must never fan out to a cross-origin proxy that

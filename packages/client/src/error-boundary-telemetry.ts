@@ -56,6 +56,7 @@ async function reportError(error: Error, context?: ErrorTelemetryContext): Promi
 
   if (config.endpoint) {
     try {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: endpoint is the app's telemetry config, set by the developer
       await fetch(config.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

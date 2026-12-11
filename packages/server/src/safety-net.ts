@@ -411,6 +411,7 @@ export async function reportBoundaryError(
 
   if (telemetryConfig.endpoint) {
     try {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: endpoint is the app's telemetry config, set by the developer
       await fetch(telemetryConfig.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

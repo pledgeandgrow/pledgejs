@@ -222,3 +222,11 @@ describe('ROADMAP goal 15: SESSION-LOG.md is archived as historical', () => {
     expect(r.stdout.split('\n').filter(Boolean)).toEqual([]);
   });
 });
+
+describe('ROADMAP goal 12: lint warnings fail CI', () => {
+  it('the root lint script passes --max-warnings 0 and ci.yml runs it', () => {
+    const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
+    expect(pkg.scripts.lint).toMatch(/eslint \. --max-warnings 0\b/);
+    expect(jobBlock(read('.github', 'workflows', 'ci.yml'), 'lint-and-typecheck')).toMatch(/run:\s*pnpm lint\s*$/m);
+  });
+});

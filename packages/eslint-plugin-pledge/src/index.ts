@@ -216,11 +216,11 @@ const noNewFunc: Rule.RuleModule = {
 };
 
 /** True for `{{ __html: fn(...) }}` where the callee's name contains "sanitize". */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+ 
 function isSanitizedHtml(value: any): boolean {
   const obj = value?.type === 'JSXExpressionContainer' ? value.expression : undefined;
   if (obj?.type !== 'ObjectExpression') return false;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+   
   const html = obj.properties.find((p: any) => p.type === 'Property' && (p.key?.name === '__html' || p.key?.value === '__html'));
   const call = html?.value;
   if (call?.type !== 'CallExpression') return false;
@@ -238,7 +238,7 @@ const noDangerouslySetInnerHTML: Rule.RuleModule = {
   },
   create(context) {
     return {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+       
       JSXAttribute(node: any) {
         const name = node.name as { type: string; name?: string };
         if (name.type === 'JSXIdentifier' && name.name === 'dangerouslySetInnerHTML') {

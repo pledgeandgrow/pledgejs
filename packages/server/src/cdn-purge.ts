@@ -74,6 +74,7 @@ async function purgeCloudflare(urls: string[], options: CdnPurgeOptions): Promis
   const { token, zoneId } = options;
   requireProviderId(zoneId, 'zoneId', 'Cloudflare');
 
+  // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: fixed api.cloudflare.com origin; zoneId is checked by requireProviderId above
   const res = await fetch(`https://api.cloudflare.com/client/v4/zones/${zoneId}/purge_cache`, {
     method: 'POST',
     headers: {
@@ -90,6 +91,7 @@ async function purgeFastly(urls: string[], options: CdnPurgeOptions): Promise<{ 
   const { token, zoneId: serviceId } = options;
   requireProviderId(serviceId, 'serviceId', 'Fastly');
 
+  // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: fixed provider API origin; ids are checked by requireProviderId above
   const res = await fetch(`https://api.fastly.com/service/${serviceId}/purge`, {
     method: 'POST',
     headers: {
@@ -104,6 +106,7 @@ async function purgeFastly(urls: string[], options: CdnPurgeOptions): Promise<{ 
 
 async function purgeVercel(urls: string[], token: string): Promise<{ success: boolean; purged: number }> {
   for (const url of urls) {
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: fixed api.vercel.com origin; the purged URL is encodeURIComponent-ed into the query
     await fetch(`https://api.vercel.com/v2/deploys?url=${encodeURIComponent(url)}`, {
       method: 'DELETE',
       headers: { 'Authorization': `Bearer ${token}` },

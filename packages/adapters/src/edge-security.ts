@@ -324,6 +324,7 @@ export async function getJwks(config: EdgeJwtConfig, forceRefresh = false): Prom
     return cached.keys;
   }
 
+  // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: jwksUri is deployment config (the IdP JWKS endpoint), never request input
   const response = await fetch(config.jwksUri);
   // Reject non-2xx responses instead of trying to JSON.parse an HTML error page
   // (which throws and forces a refetch on every subsequent request).

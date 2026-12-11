@@ -9,7 +9,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { createElement } from 'react';
-import { escapeJsonForScript, scriptSafeStringLiteral, applyScriptSecurity } from 'pledgestack-shared';
+import { scriptSafeStringLiteral } from 'pledgestack-shared';
 import { createMetadataInjectorScript } from './streaming-metadata';
 import { renderOgImage } from './og-image';
 
@@ -20,13 +20,6 @@ const HOSTILE = [
   "';alert('x')//",
   'a&b"c\'d<e>f',
 ] as const;
-
-
-function scriptBody(html: string, id: string): string {
-  const m = new RegExp(`<script id="${id}"[^>]*>([\\s\\S]*?)</script>`).exec(html);
-  expect(m, `script #${id} present`).toBeTruthy();
-  return m![1];
-}
 
 describe('scriptSafeStringLiteral embed corpus', () => {
   it('flight payloads embedded via .push(<literal>) cannot break out', () => {

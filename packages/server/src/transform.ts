@@ -159,7 +159,7 @@ export function compileMDX(source: string, moduleName: string): string {
   // Extract frontmatter before compiling so --- blocks never render as
   // page content; the parsed data is exported for metadata resolution.
   const fmMatch = source.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
-  let frontmatter: Record<string, unknown> = {};
+  const frontmatter: Record<string, unknown> = {};
   let body = source;
   if (fmMatch) {
     body = source.slice(fmMatch[0].length);
@@ -241,7 +241,7 @@ export function compileMDX(source: string, moduleName: string): string {
       // Skip empty lines
     } else {
       // Paragraph — handle inline formatting
-      let html = trimmed
+      const html = trimmed
         .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
         .replace(/\*(.+?)\*/g, '<em>$1</em>')
         .replace(/`(.+?)`/g, '<code>$1</code>')

@@ -38,7 +38,9 @@ export function sanitizeTerminal(value: string): string {
 
 async function fetchLatestVersion(pkgName: string, tag = 'latest'): Promise<string | null> {
   try {
-    const res = await fetch(`https://registry.npmjs.org/${pkgName}/${tag}`);
+    // Origin pinned by the URL base; name and tag (`--channel`, user input)
+    // are encoded path segments, so neither can redirect the request.
+    const res = await fetch(new URL(`${encodeURIComponent(pkgName)}/${encodeURIComponent(tag)}`, 'https://registry.npmjs.org/'));
     if (!res.ok) return null;
     const data = (await res.json()) as NpmRegistryResponse;
     return data.version ?? null;

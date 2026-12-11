@@ -101,7 +101,7 @@ export function decodeFlight(encoded: string): FlightPayload {
  */
 export function createFlightEncoder() {
   const chunks: FlightChunk[] = [];
-  let moduleMap: Record<string, string> = {};
+  const moduleMap: Record<string, string> = {};
 
   return {
     addModule(id: number, moduleId: string, chunkPath: string): void {

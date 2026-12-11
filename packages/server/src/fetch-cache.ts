@@ -98,6 +98,7 @@ export async function serverCachedFetch(url: string | URL, options: FetchOptions
   }
 
   if (cacheMode === 'no-store') {
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: url passed isSafeUrl() above (private/internal addresses are blocked)
     return fetch(url, stripPledgeOptions(options));
   }
 
@@ -107,6 +108,7 @@ export async function serverCachedFetch(url: string | URL, options: FetchOptions
   // cache key still isolates entries per credential.
   const carriesCredentials = hasCredentialHeaders(options.headers);
   if (carriesCredentials && cacheMode === 'default') {
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: url passed isSafeUrl() above (private/internal addresses are blocked)
     return fetch(url, stripPledgeOptions(options));
   }
 
@@ -135,6 +137,7 @@ export async function serverCachedFetch(url: string | URL, options: FetchOptions
     }
   }
 
+  // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: url passed isSafeUrl() above (private/internal addresses are blocked)
   const response = await fetch(url, stripPledgeOptions(options));
 
   // Never serve stale errors or replay personalized/session-establishing
@@ -235,6 +238,7 @@ async function revalidateInBackground(
   tags: string[],
 ): Promise<void> {
   try {
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: only called from serverCachedFetch with a url that passed isSafeUrl()
     const response = await fetch(url, stripPledgeOptions(options));
     if (!response.ok || response.headers.has('set-cookie') || isPrivateCacheControl(response.headers.get('cache-control'))) {
       return;

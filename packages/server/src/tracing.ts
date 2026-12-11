@@ -268,6 +268,7 @@ export async function flushTraces(): Promise<void> {
     }
   } else if (exporter === 'otlp' && currentConfig.endpoint) {
     try {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: endpoint is the developer-configured OTLP collector
       const response = await fetch(currentConfig.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

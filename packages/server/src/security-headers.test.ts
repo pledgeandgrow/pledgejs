@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applySecurityHeaders, DEFAULT_SECURITY_HEADERS } from './security-headers';
+import { applySecurityHeaders } from './security-headers';
 import { inlineScriptHashes } from 'pledgestack-shared';
 import type { PledgeConfig } from 'pledgestack-shared';
 

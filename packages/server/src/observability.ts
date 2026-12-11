@@ -349,6 +349,7 @@ async function reportToSentry(report: ErrorReport): Promise<void> {
       JSON.stringify(event),
     ].join('\n');
 
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: dsn.url is derived from the developer-configured Sentry DSN, never request input
     await fetch(dsn.url, {
       method: 'POST',
       headers: {

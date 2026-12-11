@@ -211,6 +211,7 @@ export class WebVitalsMonitor {
     if (this.config.endpoint && typeof navigator !== 'undefined' && navigator.sendBeacon) {
       navigator.sendBeacon(this.config.endpoint, JSON.stringify(metric));
     } else if (this.config.endpoint && typeof fetch !== 'undefined') {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: endpoint is the app's web-vitals config, set by the developer
       fetch(this.config.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -224,6 +225,7 @@ export class WebVitalsMonitor {
     if (this.config.endpoint && typeof navigator !== 'undefined' && navigator.sendBeacon) {
       navigator.sendBeacon(this.config.endpoint, JSON.stringify({ metrics }));
     } else if (this.config.endpoint && typeof fetch !== 'undefined') {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: endpoint is the app's web-vitals config, set by the developer
       fetch(this.config.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

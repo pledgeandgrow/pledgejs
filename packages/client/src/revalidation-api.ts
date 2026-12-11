@@ -84,6 +84,7 @@ export async function revalidate(
 export async function mutate<T = unknown>(url: string, options: MutateOptions = {}): Promise<T> {
   const { revalidateTags, revalidatePaths, ...fetchOptions } = options;
 
+  // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: browser-side mutation to an app-supplied URL; not a server-side SSRF vector
   const res = await fetch(url, fetchOptions);
   if (!res.ok) {
     throw new Error(`Mutation failed: ${res.status} ${res.statusText}`);
@@ -107,6 +108,7 @@ export async function mutate<T = unknown>(url: string, options: MutateOptions = 
  * Useful for preloading data before navigation.
  */
 export async function prefetch(url: string): Promise<void> {
+  // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: browser-side prefetch of an app-supplied URL; not a server-side SSRF vector
   await fetch(url, {
     headers: { 'X-Pledge-Prefetch': '1' },
   });

@@ -60,7 +60,7 @@ ESLint uses `eslint.config.mjs` (flat config). It registers the local plugin
 
 The plugin enforces framework conventions (default export in `page.tsx`/
 `layout.tsx`, no `use client` in server files, no `eval`/secret leaks in client
-components, SSRF hints). Warnings do not fail CI; errors do. If you hit a
+components, SSRF hints). Warnings fail CI too (`pnpm lint` passes `--max-warnings 0`). If you hit a
 legitimate rule violation (e.g. a deliberate `\x00` sentinel regex), add a
 targeted `// eslint-disable-next-line <rule> -- reason` comment rather than
 weakening the config.

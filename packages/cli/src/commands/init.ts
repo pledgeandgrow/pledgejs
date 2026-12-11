@@ -64,7 +64,8 @@ function runInstall(pm: PackageManager, cwd: string): Promise<number> {
 
 async function fetchLatestVersion(pkgName: string): Promise<string> {
   try {
-    const res = await fetch(`https://registry.npmjs.org/${pkgName}/latest`);
+    // Origin pinned by the URL base; the name is one encoded path segment.
+    const res = await fetch(new URL(`${encodeURIComponent(pkgName)}/latest`, 'https://registry.npmjs.org/'));
     if (!res.ok) return 'latest';
     const data = (await res.json()) as { version?: string };
     return data.version ? `^${data.version}` : 'latest';
