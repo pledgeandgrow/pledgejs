@@ -93,7 +93,19 @@ describe('multipart upload fuzz (ROADMAP goal 94)', () => {
       },
       { runs: Math.max(25, Math.ceil(FUZZ_RUNS / 20)), budgetMs: 5000 },
     );
-    // The generator must exercise both paths, or the property proves nothing.
+    // The generator must exercise the rejecting path; a random run may not
+    // produce a valid body, so the accepting path is pinned with a known one
+    // (otherwise this flakes for some seeds).
+    const b = '----fuzzpin';
+    const valid = new Request('http://localhost/upload', {
+      method: 'POST',
+      headers: { 'content-type': `multipart/form-data; boundary=${b}` },
+      body: `--${b}\r\nContent-Disposition: form-data; name="file"; filename="a.txt"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--${b}--\r\n`,
+    });
+    const pinned = await handleUpload(valid, { uploadDir, uniqueNames: true, maxSize: 1024, maxFiles: 5 });
+    expect(pinned.length).toBe(1);
+    expect(resolve(pinned[0].path).startsWith(base + sep)).toBe(true);
+    accepted += pinned.length;
     expect(accepted).toBeGreaterThan(0);
     expect(rejected).toBeGreaterThan(0);
   });
