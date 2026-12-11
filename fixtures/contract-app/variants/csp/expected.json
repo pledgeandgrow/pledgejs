@@ -1,0 +1,1 @@
+{ "description": "an inline <script> in the HTML template (strict: error)", "exitCode": 3, "codes": ["PP-CSP-001"] }

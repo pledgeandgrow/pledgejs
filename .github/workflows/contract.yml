@@ -56,14 +56,34 @@ jobs:
         working-directory: pledgestack
         run: node scripts/check-contract.mjs ../pledgepack
 
-      - name: Contract test files (manifest signature, env token, dev proxy)
+      - name: Golden files are in sync with pledgepack (CONTRACT §9)
+        run: diff -r pledgepack/tests/fixtures/contract pledgestack/packages/bundler-pledgepack/test/fixtures/contract
+
+      - name: Contract test files (policy, diagnostics, manifest v2, env token, dev proxy, HMR)
         working-directory: pledgestack
         run: |
           npx vitest run \
+            packages/bundler-pledgepack/src/contract.test.ts \
+            packages/bundler-pledgepack/src/contract-fixtures.test.ts \
             packages/bundler-pledgepack/src/manifest.test.ts \
             packages/bundler-pledgepack/src/env-contract.test.ts \
             packages/bundler-pledgepack/src/adapter.test.ts \
-            packages/server/src/dev-proxy.test.ts
+            packages/server/src/dev-proxy.test.ts \
+            packages/server/src/hmr.test.ts
+
+      - name: Build pledgepack release binary
+        working-directory: pledgepack
+        run: cargo build --release --bin pledge
+
+      - name: Build pledgejs packages
+        working-directory: pledgestack
+        run: pnpm build:packages
+
+      - name: Contract e2e — every fixture variant through the real binary (CONTRACT §9)
+        working-directory: pledgestack
+        env:
+          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
+        run: node scripts/contract-e2e.mjs --require-binary
 
       - name: Rust-side contract tests (token consume-remove, manifest signing)
         working-directory: pledgepack
