@@ -146,10 +146,12 @@ function runVitest(rootDir: string, files: string[]): Map<string, boolean> {
   const dir = mkdtempSync(join(tmpdir(), 'pledge-qualify-'));
   const outFile = join(dir, 'vitest.json');
   try {
-    const args = ['vitest', 'run', ...files, '--reporter=json', `--outputFile=${outFile}`, '--maxWorkers=2'];
-    const r = process.platform === 'win32'
-      ? spawnSync(['npx', ...args].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' '), { cwd: rootDir, stdio: 'ignore', shell: true })
-      : spawnSync('npx', args, { cwd: rootDir, stdio: 'ignore' });
+    // Run vitest's own entry with this Node binary: argv only, no shell
+    // (SECURITY-100 #62), and no reliance on npx .cmd shims on Windows.
+    const entry = join(rootDir, 'node_modules', 'vitest', 'vitest.mjs');
+    if (!existsSync(entry)) throw new Error(`vitest not installed in ${rootDir} — run pnpm install, or use pledge qualify without --run`);
+    const args = [entry, 'run', ...files, '--reporter=json', `--outputFile=${outFile}`, '--maxWorkers=2'];
+    const r = spawnSync(process.execPath, args, { cwd: rootDir, stdio: 'ignore' });
     if (!existsSync(outFile)) {
       throw new Error(`vitest did not produce a JSON report (exit ${r.status ?? 'signal'})`);
     }
