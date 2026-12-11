@@ -21,6 +21,30 @@ export function devBindWarning(hostname: string): string | null {
   );
 }
 
+/** Last day `bundler: 'vite'` is supported for `pledge dev` (ROADMAP goal 29). */
+export const VITE_DEV_END_DATE = '2027-06-30';
+
+let viteWarningPrinted = false;
+
+/**
+ * The one-time deprecation notice for `bundler: 'vite'` in `pledge dev`, or
+ * null for any other bundler / after it has been printed once per process.
+ */
+export function viteDevWarning(bundler: string | undefined): string | null {
+  if (bundler !== 'vite' || viteWarningPrinted) return null;
+  viteWarningPrinted = true;
+  return (
+    `\n  ⚠ bundler: 'vite' is a dev-only fallback, supported until ${VITE_DEV_END_DATE}.\n` +
+    '    `pledge build` refuses it; PledgePack is the supported bundler. Remove\n' +
+    "    bundler: 'vite' from pledge.config.ts to use PledgePack in dev as well.\n"
+  );
+}
+
+/** Test helper: re-arm the once-per-process vite warning. */
+export function resetViteDevWarningForTests(): void {
+  viteWarningPrinted = false;
+}
+
 /**
  * Starts the development server.
  *
@@ -83,6 +107,8 @@ export async function devCommand(options: { port?: number; hostname?: string } =
 
   // Start the configured bundler's dev server
   const bundlerName = config.bundler ?? 'pledgepack';
+  const viteWarning = viteDevWarning(bundlerName);
+  if (viteWarning) console.warn(viteWarning);
   console.log(`  → Starting ${bundlerName} dev server...`);
 
   const adapter = await resolveBundlerAdapter(bundlerName);
