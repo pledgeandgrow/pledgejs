@@ -7,7 +7,7 @@
 import { Money } from './money';
 import { defineSearchParams, sp, type InferSearchParams, type SearchParamsDef } from './search-params';
 import type { Repository, Scope } from './tenancy';
-import type { Schema } from './schema';
+import type { AnySchema } from './schema';
 
 export function tableParams<const C extends readonly [string, ...string[]]>(
   sortable: C,
@@ -73,7 +73,7 @@ export const MAX_EXPORT_ROWS = 10_000;
  * Loads a table page (or, for `format=csv`, every row up to
  * MAX_EXPORT_ROWS) through a tenant-scoped repository.
  */
-export async function loadTable<S extends Schema>(
+export async function loadTable<S extends AnySchema>(
   repo: Repository<S>,
   scope: Scope,
   state: TableState,

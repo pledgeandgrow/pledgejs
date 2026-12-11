@@ -17,7 +17,7 @@
 import { generateCsrfToken, csrfCookie, validateCsrfToken } from 'pledgestack-auth';
 import { auditDiff, getDefaultAuditLog, type AuditLog } from './audit';
 import { HttpError, type Actor, type Permissions } from './permissions';
-import type { InferInput, Schema, ValidationErrors } from './schema';
+import type { AnySchema, InferInput, ValidationErrors } from './schema';
 import type { TenantScope } from './tenancy';
 
 import { CSRF_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, SUBMISSION_FIELD } from './constants';
@@ -33,7 +33,7 @@ export type ActionResult<R> =
   | { ok: true; data: R; revalidate: string[] }
   | { ok: false; status: number; error: string; errors?: ValidationErrors; values?: Record<string, string> };
 
-export interface ActionDefinition<S extends Schema | undefined, R, P extends string> {
+export interface ActionDefinition<S extends AnySchema | undefined, R, P extends string> {
   name: string;
   input?: S;
   permission?: P;
@@ -54,9 +54,9 @@ export interface ActionDefinition<S extends Schema | undefined, R, P extends str
       };
 }
 
-type ActionInput<S> = S extends Schema ? InferInput<S> : unknown;
+type ActionInput<S> = S extends AnySchema ? InferInput<S> : unknown;
 
-export interface Action<S extends Schema | undefined, R> {
+export interface Action<S extends AnySchema | undefined, R> {
   readonly name: string;
   readonly revalidate: readonly string[];
   /** Runs with already-parsed input (JSON or object); no CSRF check — call from trusted server code. */
@@ -118,7 +118,7 @@ function formValues(data: FormData): Record<string, string> {
   return out;
 }
 
-export function action<S extends Schema | undefined, R, P extends string = string>(
+export function action<S extends AnySchema | undefined, R, P extends string = string>(
   def: ActionDefinition<S, R, P>,
   handler: (input: ActionInput<S>, ctx: ActionContext) => Promise<R> | R,
 ): Action<S, R> {

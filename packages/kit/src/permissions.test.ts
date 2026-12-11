@@ -57,6 +57,12 @@ describe('permissions (ROADMAP goal 65)', () => {
     expect(can('orders.refund')).toBe(false);
   });
 
+  it('an explicit vocabulary rejects grants of unknown permissions', () => {
+    const p = definePermissions({ permissions: ['orders.read', 'orders.refund'], roles: { support: ['orders.*'], viewer: ['orders.read'] } });
+    expect(p.can({ role: 'support' }, 'orders.refund')).toBe(true);
+    expect(() => definePermissions({ permissions: ['orders.read'], roles: { x: ['orders.raed' as 'orders.read'] } })).toThrow(/unknown permission/);
+  });
+
   it('rejects malformed permission names at definition time', () => {
     expect(() => definePermissions({ roles: { x: ['orders refund' as 'a'] } })).toThrow(/invalid permission/);
   });

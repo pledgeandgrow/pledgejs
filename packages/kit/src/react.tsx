@@ -20,7 +20,7 @@ import { formatCell, type TableColumn, type TableParams, type TableState } from 
 import { Money } from './money';
 import { createCan } from './permissions';
 import { createQueryClient, hashKey, type QueryClient, type QueryKey, type QueryOptions } from './query-cache';
-import type { FormFieldDescriptor, Schema, ValidationErrors } from './schema';
+import type { AnySchema, FormFieldDescriptor, ValidationErrors } from './schema';
 
 // ── Permissions (UI hiding only; the server enforces) ──────────────────────
 
@@ -87,7 +87,7 @@ function nonce(): string {
 export interface FormProps {
   /** POST target — the plain HTML form posts here when JS is off. */
   action: string;
-  schema?: Schema;
+  schema?: AnySchema;
   /** Explicit fields (defaults to `schema.formFields()`). */
   fields?: FormFieldDescriptor[];
   /** CSRF token issued with the page (`issueCsrfToken()`); rendered as a hidden field. */
@@ -249,6 +249,8 @@ export interface DataTableProps<R extends Record<string, unknown>> {
   caption?: string;
   /** Show the CSV export link (default true). */
   exportable?: boolean;
+  /** Where the CSV export link points (default `basePath`) — e.g. an API route that returns `csvResponse`. */
+  exportPath?: string;
   /** Show the search box (default true). */
   searchable?: boolean;
 }
@@ -309,7 +311,7 @@ export function DataTable<R extends Record<string, unknown>>(p: DataTableProps<R
         <span>Page {Math.min(state.page, pages)} of {pages} ({p.total} total)</span>
         {state.page < pages ? <a rel="next" href={href({ page: state.page + 1 })}>Next</a> : <span aria-disabled="true">Next</span>}
       </nav>
-      {p.exportable !== false && <a href={href({ format: 'csv', page: 1 })} download>Export CSV</a>}
+      {p.exportable !== false && <a href={params.href(p.exportPath ?? basePath, { ...state, format: 'csv', page: 1 })} download>Export CSV</a>}
     </div>
   );
 }

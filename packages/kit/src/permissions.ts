@@ -57,6 +57,12 @@ export function permissionMatches(grant: string, perm: string): boolean {
 }
 
 export interface PermissionsConfig<P extends string> {
+  /**
+   * The full permission vocabulary. When given, `can()`/`guard()` only
+   * accept these names (typos are type errors) and role grants must be
+   * names from the list or wildcards.
+   */
+  permissions?: readonly P[];
   /** Role → granted permissions (wildcards `orders.*` and `*` allowed). */
   roles: Record<string, readonly (P | `${string}.*` | '*')[]>;
 }
@@ -80,9 +86,14 @@ export interface Permissions<P extends string> {
 }
 
 export function definePermissions<const P extends string>(config: PermissionsConfig<P>): Permissions<P> {
+  const known = config.permissions ? new Set<string>(config.permissions) : null;
+  for (const p of config.permissions ?? []) {
+    if (!PERM_RE.test(p) || p.includes('*')) throw new Error(`definePermissions: invalid permission name ${JSON.stringify(p)}`);
+  }
   for (const [role, grants] of Object.entries(config.roles)) {
     for (const g of grants) {
       if (!PERM_RE.test(g)) throw new Error(`definePermissions: invalid permission ${JSON.stringify(g)} for role ${role}`);
+      if (known && !g.includes('*') && !known.has(g)) throw new Error(`definePermissions: role ${role} grants unknown permission ${g}`);
     }
   }
   const grantsFor = (actor: Actor | null | undefined): string[] => {

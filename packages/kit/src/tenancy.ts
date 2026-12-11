@@ -12,7 +12,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Database, SqlQuery } from './db';
-import { quoteIdent, type InferInput, type InferRow, type Schema } from './schema';
+import { quoteIdent, type AnySchema, type InferInput, type InferRow } from './schema';
 
 const TENANT_BRAND: unique symbol = Symbol('pledge.tenantScope');
 const GLOBAL_BRAND: unique symbol = Symbol('pledge.globalScope');
@@ -63,7 +63,7 @@ export interface ListOptions {
   searchFields?: string[];
 }
 
-export interface Repository<S extends Schema> {
+export interface Repository<S extends AnySchema> {
   readonly schema: S;
   list(scope: Scope, opts?: ListOptions): Promise<{ rows: InferRow<S>[]; total: number; page: number; pageSize: number }>;
   get(scope: Scope, id: string): Promise<InferRow<S> | null>;
@@ -86,7 +86,7 @@ class Builder {
   }
 }
 
-export function createRepository<S extends Schema>(db: Database, schema: S): Repository<S> {
+export function createRepository<S extends AnySchema>(db: Database, schema: S): Repository<S> {
   const table = quoteIdent(schema.name);
   const tenantCol = schema.options.tenantColumn ? quoteIdent(schema.options.tenantColumn) : null;
   const pk = schema.primaryKey;

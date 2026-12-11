@@ -7,7 +7,7 @@ export { Money, MoneyError, parseMoney, currencyExponent } from './money';
 export {
   defineSchema, f, Field, Schema, quoteIdent,
   type FieldKind, type FieldConfig, type FieldResult, type InferRow, type InferInput, type ValidationErrors,
-  type ParseResult, type FormFieldDescriptor, type SqlDialect, type SchemaOptions,
+  type ParseResult, type FormFieldDescriptor, type SqlDialect, type SchemaOptions, type AnySchema,
 } from './schema';
 export {
   defineSearchParams, sp,

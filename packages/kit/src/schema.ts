@@ -310,19 +310,19 @@ export class Schema<F extends Fields = Fields> {
    * Validates untrusted JSON input (API bodies). Unknown keys are dropped;
    * generated fields are ignored unless `includeGenerated`.
    */
-  parse(input: unknown, opts: { partial?: boolean; includeGenerated?: boolean } = {}): ParseResult<InferInput<this>> {
+  parse(input: unknown, opts: { partial?: boolean; includeGenerated?: boolean } = {}): ParseResult<InferInput<Schema<F>>> {
     if (typeof input !== 'object' || input === null || Array.isArray(input)) {
       return { ok: false, errors: { _: 'Expected an object' } };
     }
     const o = input as Record<string, unknown>;
-    return this.run((k, field) => field.check(Object.hasOwn(o, k) ? o[k] : undefined), opts, (k) => Object.hasOwn(o, k)) as ParseResult<InferInput<this>>;
+    return this.run((k, field) => field.check(Object.hasOwn(o, k) ? o[k] : undefined), opts, (k) => Object.hasOwn(o, k)) as ParseResult<InferInput<Schema<F>>>;
   }
 
   /** Validates a form post (`FormData`, `URLSearchParams` or a plain record of strings). */
   parseForm(
     data: FormData | URLSearchParams | Record<string, string | undefined>,
     opts: { partial?: boolean } = {},
-  ): ParseResult<InferInput<this>> {
+  ): ParseResult<InferInput<Schema<F>>> {
     const get = (k: string): string | undefined => {
       if (typeof (data as URLSearchParams).get === 'function') {
         const v = (data as URLSearchParams).get(k);
@@ -335,7 +335,7 @@ export class Schema<F extends Fields = Fields> {
       (k, field) => field.checkString(get(k)),
       opts,
       (k) => get(k) !== undefined || this.fields[k].config.kind === 'boolean',
-    ) as ParseResult<InferInput<this>>;
+    ) as ParseResult<InferInput<Schema<F>>>;
   }
 
   /** Field descriptors for `<Form>` (generated fields omitted). */
@@ -409,7 +409,7 @@ export class Schema<F extends Fields = Fields> {
   }
 
   /** Converts a DB row back to typed values (money from minor units). */
-  fromRow(row: Record<string, unknown>): InferRow<this> {
+  fromRow(row: Record<string, unknown>): InferRow<Schema<F>> {
     const out: Record<string, unknown> = {};
     for (const name of this.fieldNames) {
       const v = row[name];
@@ -421,7 +421,7 @@ export class Schema<F extends Fields = Fields> {
       else if (c.kind === 'int' && typeof v === 'bigint') out[name] = Number(v);
       else out[name] = v;
     }
-    return out as InferRow<this>;
+    return out as InferRow<Schema<F>>;
   }
 
   /**
@@ -437,6 +437,12 @@ export class Schema<F extends Fields = Fields> {
     return defineSearchParams(spec) as unknown as SearchParamsDef<Record<K, SearchParam<string | number | undefined>>>;
   }
 }
+
+/**
+ * Any schema, for generic constraints. (`Schema<Fields>` would not accept a
+ * concrete `Schema<{ … }>`: `F` appears in parameter positions.)
+ */
+export type AnySchema = Schema<any>;
 
 export function defineSchema<F extends Fields>(name: string, fields: F, options?: SchemaOptions): Schema<F> {
   return new Schema(name, fields, options);
