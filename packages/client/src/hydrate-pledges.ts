@@ -13,6 +13,7 @@ import {
   type PledgeManifestEntry,
 } from 'pledgestack-shared';
 import { getPledgeRegistry } from './pledge';
+import { clearChildren } from './trusted-types';
 
 /**
  * Client-side pledge hydration runtime.
@@ -174,7 +175,7 @@ function hydratePledge(entry: PledgeManifestEntry, element: HTMLElement): void {
 
     if (entry.strategy === 'only') {
       // No SSR content — create fresh root
-      element.innerHTML = '';
+      clearChildren(element);
       const root = createRoot(element);
       root.render(createElement(Component, props));
       hydratedElements.set(element, root);

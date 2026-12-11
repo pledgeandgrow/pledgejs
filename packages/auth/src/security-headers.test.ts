@@ -6,7 +6,7 @@ describe('security-headers', () => {
     const headers = generateSecurityHeaders();
     expect(headers['X-Content-Type-Options']).toBe('nosniff');
     expect(headers['X-Frame-Options']).toBe('DENY');
-    expect(headers['Referrer-Policy']).toBe('strict-origin-when-cross-origin');
+    expect(headers['Referrer-Policy']).toBe('no-referrer');
   });
 
   it('includes HSTS by default', () => {

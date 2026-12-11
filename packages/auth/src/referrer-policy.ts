@@ -3,7 +3,7 @@
  *
  * Provides:
  * - Configurable Referrer-Policy per route
- * - Default strict-origin-when-cross-origin
+ * - Default no-referrer (ROADMAP goal 57)
  * - Per-route override support
  */
 
@@ -18,13 +18,13 @@ export type ReferrerPolicyValue =
   | 'unsafe-url';
 
 export interface ReferrerPolicyConfig {
-  /** Default policy (default: 'strict-origin-when-cross-origin') */
+  /** Default policy (default: 'no-referrer') */
   default?: ReferrerPolicyValue;
   /** Per-route overrides */
   routes?: Record<string, ReferrerPolicyValue>;
 }
 
-const DEFAULT_POLICY: ReferrerPolicyValue = 'strict-origin-when-cross-origin';
+const DEFAULT_POLICY: ReferrerPolicyValue = 'no-referrer';
 
 /**
  * Generate Referrer-Policy header for a route.

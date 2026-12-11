@@ -1,3 +1,4 @@
+import { clearChildren } from './trusted-types';
 /**
  * Dev-only error overlay for PledgeStack.
  * Listens for unhandled errors and unhandled promise rejections,
@@ -41,7 +42,7 @@ function renderError(info: ErrorInfo): void {
     document.body.appendChild(overlayEl);
   }
 
-  overlayEl.innerHTML = '';
+  clearChildren(overlayEl);
 
   const header = document.createElement('div');
   header.style.cssText = `

@@ -1,8 +1,56 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { startNodeServer, loadEnv, reportProductionPosture } from 'pledgestack-server';
+import { existsSync, realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { spawn } from 'node:child_process';
+import {
+  startNodeServer,
+  loadEnv,
+  reportProductionPosture,
+  egressDecision,
+  installEgressAllowlist,
+  nodePermissionArgs,
+  underNodePermission,
+  type RuntimeCsp,
+} from 'pledgestack-server';
 import { resolveBundlerAdapter } from '../bundler-resolver';
-import { assertEnv } from 'pledgestack-shared';
+import { assertEnv, listSecurityOptOuts, type PledgeConfig } from 'pledgestack-shared';
+
+/** Manifest-derived runtime security inputs (CONTRACT §5–§6). */
+interface RuntimeSecurity {
+  csp: RuntimeCsp;
+  capabilities: string[];
+}
+
+/**
+ * ROADMAP goal 47: re-executes `pledge start` under Node's permission model
+ * with filesystem access limited to the app and its declared paths. Returns
+ * true when the child was launched (the caller must stop).
+ */
+function relaunchUnderPermission(config: PledgeConfig, capabilities: string[]): boolean {
+  if (underNodePermission() || process.env.PLEDGE_SANDBOXED === '1') return false;
+  if (config.unsafe?.nodePermission === false) return false;
+  const entry = process.argv[1];
+  let frameworkDir: string | undefined;
+  try {
+    frameworkDir = dirname(dirname(realpathSync(entry)));
+  } catch {
+    frameworkDir = undefined;
+  }
+  const args = nodePermissionArgs({
+    rootDir: config.rootDir,
+    capabilities,
+    extraRead: frameworkDir ? [frameworkDir] : [],
+  });
+  if (!args) return false;
+  console.log(`  → Sandbox: Node permission model (${args.filter((a) => a.startsWith('--allow-fs-write')).length} writable path(s))\n`);
+  const child = spawn(process.execPath, [...args, ...process.execArgv, entry, ...process.argv.slice(2)], {
+    stdio: 'inherit',
+    // jiti's on-disk transform cache would need write access to node_modules.
+    env: { ...process.env, PLEDGE_SANDBOXED: '1', JITI_FS_CACHE: 'false' },
+  });
+  for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => child.kill(sig));
+  child.on('exit', (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
+  return true;
+}
 
 /**
  * Starts the production server.
@@ -15,7 +63,7 @@ import { assertEnv } from 'pledgestack-shared';
  * is not available, falls back to PledgeStack's Node.js server with the
  * configured bundler adapter for module resolution.
  */
-export async function startCommand(options: { port?: number; hostname?: string } = {}): Promise<void> {
+export async function startCommand(options: { port?: number; hostname?: string; static?: boolean } = {}): Promise<void> {
   const { loadConfig } = await import('../config-loader');
   let config;
   try {
@@ -51,9 +99,15 @@ export async function startCommand(options: { port?: number; hostname?: string }
     }
   }
 
-  console.log('\n  PledgeStack — Starting production server...\n');
+  if (process.env.PLEDGE_SANDBOXED !== '1') console.log('\n  PledgeStack — Starting production server...\n');
+
+  // ROADMAP goal 51: every disabled protection is said out loud at startup.
+  if (process.env.PLEDGE_SANDBOXED !== '1') {
+    for (const optOut of listSecurityOptOuts(config)) console.warn(`  ⚠ security opt-out: ${optOut}`);
+  }
 
   const bundlerName = config.bundler ?? 'pledgepack';
+  const runtime: RuntimeSecurity = { csp: {}, capabilities: [] };
 
   // For pledgepack, try the native Rust production server first — but only
   // when the app has no API routes: `pledge serve` is a static file server
@@ -70,13 +124,21 @@ export async function startCommand(options: { port?: number; hostname?: string }
     const manifestPath = join(config.rootDir, config.outDir, '__pledge_ps_manifest.json');
     if (existsSync(manifestPath)) {
       const v = validateManifestFile(manifestPath, { strict: true });
-      for (const w of v.warnings) console.warn(`  ⚠ manifest: ${w}`);
+      if (process.env.PLEDGE_SANDBOXED !== '1') for (const w of v.warnings) console.warn(`  ⚠ manifest: ${w}`);
       if (!v.ok) {
         console.error('\n  ✖ PledgePack route manifest failed validation — refusing to serve:\n');
         for (const e of v.errors) console.error(`    - ${e}`);
         console.error('\n  The build output may be corrupt or tampered with. Re-run "pledge build".\n');
         process.exit(1);
       }
+      const { manifestCspSources, manifestCapabilities } = await import('pledgestack-bundler-pledgepack');
+      const m = v.manifest as unknown as Parameters<typeof manifestCspSources>[0] & Parameters<typeof manifestCapabilities>[0];
+      const sources = manifestCspSources(m);
+      runtime.csp = { scriptHashes: sources.scriptHashes, styleHashes: sources.styleHashes };
+      runtime.capabilities = manifestCapabilities(m);
+    } else if (config.security === 'strict') {
+      console.error('\n  ✖ No __pledge_ps_manifest.json in the build output — security: \'strict\' requires a manifest v2 build.\n');
+      process.exit(1);
     } else {
       console.warn('  ⚠ No __pledge_ps_manifest.json in the build output — module resolution will');
       console.warn('    fall back to path-guessing. Re-run "pledge build" with a current PledgePack.\n');
@@ -95,7 +157,13 @@ export async function startCommand(options: { port?: number; hostname?: string }
       hasApiRoutes = true;
     }
 
-    if (binary && hasApiRoutes) {
+    // Decision (ROADMAP goals 46–47): the Node server is the default — it
+    // owns the security headers, CSP/Trusted Types, egress allowlist and the
+    // Node permission sandbox. The Rust static server is opt-in (--static)
+    // for apps without server routes.
+    if (!options.static) {
+      // Node server below.
+    } else if (binary && hasApiRoutes) {
       console.log('  → API routes detected — using Node.js server (PledgePack serve is static-only)\n');
     } else if (binary) {
       console.log('  → Using PledgePack Rust production server (axum/hyper)\n');
@@ -114,6 +182,22 @@ export async function startCommand(options: { port?: number; hostname?: string }
     console.log(`  → Using ${bundlerName} bundler with Node.js server\n`);
   }
 
+  if (relaunchUnderPermission(config, runtime.capabilities)) return;
+
+  // ROADMAP goal 46: outbound requests limited to declared hosts.
+  const egress = egressDecision({
+    capabilities: runtime.capabilities,
+    egress: config.egress,
+    unsafe: config.unsafe,
+  });
+  if (egress.enforce) {
+    installEgressAllowlist({
+      allow: egress.allow,
+      onDeny: (host) => console.warn(`  ⚠ egress blocked: ${host} (not a declared net:<host> capability)`),
+    });
+    console.log(`  → Egress allowlist: ${egress.allow.length ? egress.allow.join(', ') : '(no outbound hosts)'}\n`);
+  }
+
   // Resolve the adapter for module loading
   const adapter = await resolveBundlerAdapter(bundlerName);
 
@@ -123,5 +207,6 @@ export async function startCommand(options: { port?: number; hostname?: string }
     hostname,
     isDev: false,
     adapter,
+    runtimeCsp: runtime.csp,
   });
 }

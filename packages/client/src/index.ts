@@ -24,3 +24,4 @@ export * from './advanced-hooks';
 export * from './offline-hooks';
 export * from './rust-hooks';
 export * from './revalidation-api';
+export * from './trusted-types';

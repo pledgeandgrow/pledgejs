@@ -1,0 +1,247 @@
+/**
+ * Runtime enforcement of the capabilities PledgePack recorded in the route
+ * manifest (CONTRACT §3, "Host and path qualifiers are recorded in the
+ * manifest for pledgejs to enforce at run time").
+ *
+ * - ROADMAP goal 46: outbound network allowlist. `net:<host>` grants become
+ *   the only hosts server code may reach through `fetch`, `http(s).request`
+ *   and `http(s).get`. A bare `net` grant anywhere disables the allowlist
+ *   unless `egress.enforce` is set.
+ * - ROADMAP goal 47: Node permission model flags for `pledge start`, with
+ *   filesystem access limited to the app and the declared `fs:*:<path>`.
+ * - ROADMAP goal 51: no silent opt-outs — each `unsafe` key is reported.
+ */
+import { isAbsolute, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { syncBuiltinESMExports } from 'node:module';
+import http from 'node:http';
+import https from 'node:https';
+
+/** Thrown when server code reaches a host the app did not declare. */
+export class EgressDeniedError extends Error {
+  constructor(readonly host: string) {
+    super(
+      `Outbound request to "${host}" blocked: the host is not in the egress allowlist. ` +
+        `Declare it with a \`net:${host}\` capability or \`egress.allow\` in pledge.config.ts.`,
+    );
+    this.name = 'EgressDeniedError';
+  }
+}
+
+/** Extracts the allowed hosts from capability strings (`net:<host>`). */
+export function egressHostsFromCapabilities(capabilities: readonly string[]): { hosts: string[]; unrestricted: boolean } {
+  const hosts = new Set<string>();
+  let unrestricted = false;
+  for (const c of capabilities) {
+    if (c === 'net') unrestricted = true;
+    else if (c.startsWith('net:')) hosts.add(c.slice(4).toLowerCase());
+  }
+  return { hosts: [...hosts].sort(), unrestricted };
+}
+
+/** Whether `host` (optionally `host:port`) matches an allowlist entry (`*.x.com` wildcards). */
+export function hostAllowed(host: string, port: string | number | undefined, allow: readonly string[]): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  const withPort = port !== undefined && port !== '' ? `${h}:${port}` : h;
+  for (const raw of allow) {
+    const entry = raw.toLowerCase();
+    if (entry === h || entry === withPort) return true;
+    if (entry.startsWith('*.')) {
+      const suffix = entry.slice(1); // ".x.com"
+      if (h.endsWith(suffix) && h.length > suffix.length) return true;
+    }
+  }
+  return false;
+}
+
+export interface EgressOptions {
+  allow: readonly string[];
+  /** Called once per denied host (for logging). */
+  onDeny?: (host: string) => void;
+}
+
+interface Installed {
+  restore(): void;
+}
+
+let installed: Installed | null = null;
+
+function hostOf(input: unknown): { host: string; port?: string } | null {
+  try {
+    if (typeof input === 'string' || input instanceof URL) {
+      const u = new URL(String(input));
+      return { host: u.hostname, port: u.port };
+    }
+    if (input && typeof input === 'object') {
+      const o = input as { url?: string; hostname?: string; host?: string; port?: string | number };
+      if (typeof o.url === 'string') {
+        const u = new URL(o.url);
+        return { host: u.hostname, port: u.port };
+      }
+      const host = o.hostname ?? (typeof o.host === 'string' ? o.host.replace(/:\d+$/, '') : undefined);
+      if (host) return { host, port: o.port === undefined ? undefined : String(o.port) };
+      return { host: 'localhost', port: o.port === undefined ? undefined : String(o.port) };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Installs the allowlist on `globalThis.fetch`, `http.request/get` and
+ * `https.request/get` (ESM named imports are re-synced). Idempotent: a second
+ * call replaces the allowlist. Returns an uninstaller (tests).
+ */
+export function installEgressAllowlist(opts: EgressOptions): () => void {
+  installed?.restore();
+  const allow = [...opts.allow];
+  const denied = new Set<string>();
+  const check = (target: unknown): void => {
+    const t = hostOf(target);
+    if (!t) throw new EgressDeniedError('<unparseable>');
+    if (!hostAllowed(t.host, t.port, allow)) {
+      if (!denied.has(t.host)) {
+        denied.add(t.host);
+        opts.onDeny?.(t.host);
+      }
+      throw new EgressDeniedError(t.host);
+    }
+  };
+
+  const origFetch = globalThis.fetch;
+  const guardedFetch: typeof fetch = (input, init) => {
+    try {
+      check(input instanceof Request ? input.url : input);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    return origFetch(input, init);
+  };
+  globalThis.fetch = guardedFetch;
+
+  type Req = typeof http.request;
+  const wrap = (mod: typeof http | typeof https, defaultHost: string) => {
+    const origRequest = mod.request as Req;
+    const origGet = mod.get as Req;
+    const guard = (orig: Req): Req =>
+      ((...args: unknown[]) => {
+        const first = args[0];
+        check(typeof first === 'string' || first instanceof URL ? first : { hostname: defaultHost, ...(first as object) });
+        return (orig as (...a: unknown[]) => ReturnType<Req>)(...args);
+      }) as Req;
+    (mod as { request: Req }).request = guard(origRequest);
+    (mod as { get: Req }).get = guard(origGet);
+    return () => {
+      (mod as { request: Req }).request = origRequest;
+      (mod as { get: Req }).get = origGet;
+    };
+  };
+  const restoreHttp = wrap(http, 'localhost');
+  const restoreHttps = wrap(https, 'localhost');
+  syncBuiltinESMExports();
+
+  installed = {
+    restore() {
+      globalThis.fetch = origFetch;
+      restoreHttp();
+      restoreHttps();
+      syncBuiltinESMExports();
+    },
+  };
+  return () => {
+    installed?.restore();
+    installed = null;
+  };
+}
+
+export interface EgressDecisionInput {
+  capabilities: readonly string[];
+  egress?: { allow?: string[]; enforce?: boolean };
+  unsafe?: { egress?: false };
+  /** Hosts the server itself listens on (always allowed). */
+  selfHosts?: string[];
+}
+
+/**
+ * Decides whether and how to enforce egress. Enforced when `egress.enforce`
+ * is set, or when every network grant is host-qualified. `unsafe.egress:
+ * false` turns it off (and is reported by `listSecurityOptOuts`).
+ */
+export function egressDecision(input: EgressDecisionInput): { enforce: boolean; allow: string[] } {
+  if (input.unsafe?.egress === false) return { enforce: false, allow: [] };
+  const { hosts, unrestricted } = egressHostsFromCapabilities(input.capabilities);
+  const allow = [...new Set([...hosts, ...(input.egress?.allow ?? []).map((h) => h.toLowerCase()), ...(input.selfHosts ?? [])])].sort();
+  const enforce = input.egress?.enforce === true || (!unrestricted && input.capabilities.length > 0);
+  return { enforce, allow };
+}
+
+/** Node major/minor of the running process. */
+function nodeVersion(v = process.versions.node): [number, number] {
+  const [maj, min] = v.split('.').map((n) => parseInt(n, 10));
+  return [maj, min];
+}
+
+/**
+ * The permission-model flag: `--permission` from Node 22.13 / 23.5, the
+ * experimental flag on 20.x–22.12. Returns null when unsupported (< 20).
+ */
+export function permissionFlag(version = process.versions.node): string | null {
+  const [maj, min] = nodeVersion(version);
+  if (maj < 20) return null;
+  if (maj > 23 || (maj === 23 && min >= 5) || (maj === 22 && min >= 13)) return '--permission';
+  return '--experimental-permission';
+}
+
+export interface PermissionInput {
+  rootDir: string;
+  /** Capabilities from the manifest (routes + report). */
+  capabilities: readonly string[];
+  /** Extra readable paths (e.g. the installed framework if it lives outside rootDir). */
+  extraRead?: string[];
+  nodeVersionString?: string;
+}
+
+/**
+ * ROADMAP goal 47: the flags `pledge start` re-executes Node with.
+ * Reads: the app root (code, node_modules, build output) and the OS temp
+ * dir. Writes: only `fs:write:<path>` grants (a bare `fs`/`fs:write` grant
+ * opens the app root). Child processes and workers only with a `process`
+ * grant. Native addons stay disabled.
+ */
+export function nodePermissionArgs(input: PermissionInput): string[] | null {
+  const flag = permissionFlag(input.nodeVersionString);
+  if (!flag) return null;
+  const root = resolve(input.rootDir);
+  const abs = (p: string) => (isAbsolute(p) ? resolve(p) : resolve(root, p));
+  const read = new Set<string>([root, resolve(tmpdir()), ...(input.extraRead ?? []).map(abs)]);
+  const write = new Set<string>();
+  let processGrant = false;
+  for (const c of input.capabilities) {
+    if (c === 'fs' || c === 'fs:write') write.add(root);
+    else if (c.startsWith('fs:write:')) write.add(abs(c.slice('fs:write:'.length)));
+    else if (c.startsWith('fs:read:')) read.add(abs(c.slice('fs:read:'.length)));
+    else if (c === 'process') processGrant = true;
+  }
+  const args = [flag];
+  for (const p of [...read].sort()) args.push(`--allow-fs-read=${p}`);
+  for (const p of [...write].sort()) args.push(`--allow-fs-write=${p}`);
+  if (processGrant) args.push('--allow-child-process', '--allow-worker');
+  return args;
+}
+
+/** Whether this process already runs under the Node permission model. */
+export function underNodePermission(): boolean {
+  const p = (process as unknown as { permission?: { has?: (scope: string) => boolean } }).permission;
+  return typeof p?.has === 'function';
+}
+
+/** Runtime CSP inputs read from the manifest (ROADMAP goals 38, 56). */
+export interface RuntimeCsp {
+  /** `'sha…'` sources for pledgepack-emitted inline scripts (normally empty). */
+  scriptHashes?: string[];
+  /** `'sha…'` sources for pledgepack-emitted inline styles. */
+  styleHashes?: string[];
+  /** Trusted Types policy names; `false` disables enforcement (unsafe.trustedTypes). */
+  trustedTypesPolicies?: string[] | false;
+}

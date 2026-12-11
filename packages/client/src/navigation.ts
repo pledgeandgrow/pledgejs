@@ -10,6 +10,7 @@
  */
 
 import type { RouteChainData } from './route-chain';
+import { trustedHtml } from './trusted-types';
 
 /** Route data emitted by SSR into `window.__PLEDGE_ROUTE__`. */
 export type NavigationRouteData = RouteChainData;
@@ -188,7 +189,8 @@ export function sanitizeNavigationMarkup(root: Element): string {
 
 function extractRootContent(html: string): string | null {
   if (typeof DOMParser === 'undefined') return null;
-  const doc = new DOMParser().parseFromString(html, 'text/html');
+  // DOMParser is a Trusted Types sink; its output document is inert.
+  const doc = new DOMParser().parseFromString(trustedHtml(html), 'text/html');
   const root = doc.getElementById('__pledge_root__');
   if (!root) return null;
   return sanitizeNavigationMarkup(root);
@@ -229,7 +231,8 @@ function extractTitle(html: string): string | null {
 function swapRootContent(content: string): void {
   const root = document.getElementById('__pledge_root__');
   if (!root) return;
-  root.innerHTML = content;
+  // `content` was scrubbed by sanitizeNavigationMarkup (see fetchPage).
+  root.innerHTML = trustedHtml(content);
 }
 
 export interface RouteSwapContext {

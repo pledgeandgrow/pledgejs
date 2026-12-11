@@ -179,6 +179,75 @@ export interface PledgeConfig {
    * `DATABASE_URL` (or similar) is first accessed (#49).
    */
   envSchema?: Record<string, EnvVarSchema>;
+  /**
+   * Capability grants (ROADMAP goal 44, CONTRACT §3). Keys of `modules` are
+   * POSIX globs relative to the project root; values are capability strings
+   * (`fs`, `fs:read[:path]`, `fs:write[:path]`, `net`, `net:<host>`,
+   * `process`, `env`, `eval`, `db`). Routes can also declare their own
+   * with `export const capabilities = [...] as const`. PledgePack fails the
+   * build when a module reaches an ungranted capability (PP-CAP-001);
+   * `net:<host>` and `fs:*:<path>` qualifiers are enforced at run time by
+   * the egress allowlist and Node's permission model.
+   */
+  capabilities?: {
+    modules?: Record<string, string[]>;
+    packages?: Record<string, string[]>;
+    /** App-code default. Standard: ['db','env','net']; strict: []. */
+    defaultApp?: string[];
+    /** npm-package default (default: [] — supply-chain defence). */
+    defaultPackage?: string[];
+  };
+  /** Per-route client JS budgets in bytes (ROADMAP goal 79, PP-BUD-001). */
+  jsBudgets?: { default?: number; routes?: Record<string, number> };
+  /**
+   * Runtime outbound-network allowlist (ROADMAP goal 46). Hosts from route
+   * `net:<host>` capabilities are always included. Enforced when every
+   * grant is host-qualified or `enforce: true`.
+   */
+  egress?: { allow?: string[]; enforce?: boolean };
+  /**
+   * Explicit security opt-outs (ROADMAP goal 51). There is no other way to
+   * turn these protections off, and each one set here logs a warning at
+   * startup. Under `security: 'strict'` every key is refused.
+   */
+  unsafe?: UnsafeOptOuts;
+}
+
+/** ROADMAP goal 51: the only switches that weaken a default protection. */
+export interface UnsafeOptOuts {
+  /** Drop `require-trusted-types-for 'script'` from the default CSP. */
+  trustedTypes?: false;
+  /** Do not install the runtime egress allowlist. */
+  egress?: false;
+  /** Do not run `pledge start` under Node's permission model. */
+  nodePermission?: false;
+  /** Let pledgepack emit inline scripts (CSP inline_scripts: allow). */
+  inlineScripts?: 'allow';
+  /** Disable CSRF origin checks (replaces the legacy `csrf: false`). */
+  csrf?: false;
+  /** Disable the default security headers (replaces `securityHeaders: false`). */
+  securityHeaders?: false;
+}
+
+/**
+ * ROADMAP goal 51: lists every protection the config turns off, through
+ * `unsafe` or the legacy boolean switches. `pledge start`/`pledge dev`
+ * print each one as a warning; strict mode refuses them at resolve time.
+ */
+export function listSecurityOptOuts(config: Partial<PledgeConfig>): string[] {
+  const out: string[] = [];
+  const u = config.unsafe ?? {};
+  if (u.trustedTypes === false) out.push('unsafe.trustedTypes: Trusted Types are not enforced');
+  if (u.egress === false) out.push('unsafe.egress: outbound requests are not restricted to declared hosts');
+  if (u.nodePermission === false) out.push('unsafe.nodePermission: pledge start runs without the Node permission model');
+  if (u.inlineScripts === 'allow') out.push('unsafe.inlineScripts: inline <script> tags are allowed in build output');
+  if (u.csrf === false || config.csrf === false) out.push('CSRF origin checks are disabled');
+  if (u.securityHeaders === false || config.securityHeaders === false) out.push('default security headers are disabled');
+  if (config.cspReportOnly === true) out.push('CSP is report-only (not enforced)');
+  if (config.bruteForceProtection === false) out.push('brute-force protection is disabled');
+  if (config.rateLimit === false) out.push('rate limiting (including the action endpoint) is disabled');
+  if (config.supplyChain === 'off') out.push('the supply-chain audit is disabled');
+  return out;
 }
 
 /**
@@ -551,6 +620,8 @@ export function resolveConfig(userConfig: UserConfig): PledgeConfig {
       }
     }
   }
+  if (config.unsafe?.csrf === false) config.csrf = false;
+  if (config.unsafe?.securityHeaders === false) config.securityHeaders = false;
   applySecurityProfile(config, userConfig);
   return config;
 }
@@ -570,6 +641,9 @@ function applySecurityProfile(config: PledgeConfig, userConfig: UserConfig): voi
   if (userConfig.cspReportOnly === true) violations.push('cspReportOnly: true (strict enforces CSP, it does not only report)');
   if (userConfig.supplyChain === 'off') violations.push("supplyChain: 'off'");
   if (userConfig.rateLimit === false) violations.push('rateLimit: false');
+  for (const [key, value] of Object.entries(userConfig.unsafe ?? {})) {
+    if (value !== undefined) violations.push(`unsafe.${key}`);
+  }
   if (
     config.session !== undefined &&
     !config.session.secret &&

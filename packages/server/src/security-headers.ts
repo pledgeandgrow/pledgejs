@@ -6,7 +6,7 @@
  * - X-Content-Type-Options: nosniff
  * - X-Frame-Options: DENY
  * - X-XSS-Protection: 1; mode=block
- * - Referrer-Policy: strict-origin-when-cross-origin
+ * - Referrer-Policy: no-referrer
  * - X-DNS-Prefetch-Control: off
  * - Strict-Transport-Security: max-age=31536000; includeSubDomains (HTTPS only)
  * - Permissions-Policy: restrictive default
@@ -33,7 +33,9 @@ export const DEFAULT_SECURITY_HEADERS: Record<string, string> = {
   // protection is the CSP below; the header is still sent to disable the
   // auditor in browsers old enough to ship it.
   'X-XSS-Protection': '0',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  // ROADMAP goal 57 (privacy by default): no URL, path or origin leaks to
+  // other sites through the Referer header.
+  'Referrer-Policy': 'no-referrer',
   'X-DNS-Prefetch-Control': 'off',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), browsing-topics=()',
   // same-origin-allow-popups (not bare same-origin) so OAuth-style popup
@@ -82,6 +84,25 @@ export interface SecurityHeaderOptions {
    * alternative to 'unsafe-inline'. Computed from the final response body.
    */
   scriptHashes?: string[];
+  /**
+   * Hash sources from the PledgePack manifest (`csp.script_hashes`,
+   * CONTRACT §5/§6) for build-time inline scripts. Added to script-src in
+   * both the nonce and the hash policy.
+   */
+  manifestScriptHashes?: string[];
+  /**
+   * Hash sources from the manifest's `csp.style_hashes`. Under
+   * `security: 'strict'` they replace `'unsafe-inline'` for <style>
+   * elements (`style-src-elem`); style attributes keep 'unsafe-inline'
+   * through `style-src-attr` because React emits them.
+   */
+  styleHashes?: string[];
+  /**
+   * Trusted Types policy names (CONTRACT §6, ROADMAP goal 38). Defaults to
+   * `['pledge']`; `false` drops `require-trusted-types-for` (only via
+   * `unsafe.trustedTypes: false`).
+   */
+  trustedTypesPolicies?: string[] | false;
   /**
    * Emit the policy as Content-Security-Policy-Report-Only — the browser
    * reports violations without blocking. Used by config.cspReportOnly to
@@ -150,6 +171,24 @@ export function applySecurityHeaders(
     // Baseline directives shared by both generated policies. base-uri 'none'
     // matters specifically because the framework emits relative script srcs —
     // an injected <base href> would otherwise retarget them cross-origin.
+    // Trusted Types (ROADMAP goal 38): DOM XSS sinks (innerHTML, DOMParser,
+    // script src, eval) accept only values minted by a named policy. The
+    // framework's client runtime owns the 'pledge' policy; pledgepack's HMR
+    // client owns 'pledge#hmr' in dev.
+    const ttPolicies = options.trustedTypesPolicies === false || config.unsafe?.trustedTypes === false
+      ? null
+      : (options.trustedTypesPolicies ?? ['pledge']).filter((n) => /^[A-Za-z0-9\-#=_/@.%]+$/.test(n));
+    const trustedTypes = ttPolicies
+      ? [
+          `trusted-types ${[...ttPolicies, ...(ttPolicies.includes('pledge#hmr') ? ["'allow-duplicates'"] : [])].join(' ') || "'none'"}`,
+          "require-trusted-types-for 'script'",
+        ]
+      : [];
+    const manifestScripts = options.manifestScriptHashes ?? [];
+    const strictStyles = config.security === 'strict' && (options.styleHashes?.length ?? 0) > 0;
+    const styleDirectives = strictStyles
+      ? [`style-src-elem 'self' ${options.styleHashes!.join(' ')}`, "style-src-attr 'unsafe-inline'"]
+      : [`style-src 'self' 'unsafe-inline'`];
     const baseline = [
       "object-src 'none'",
       "base-uri 'none'",
@@ -172,18 +211,21 @@ export function applySecurityHeaders(
       // without 'unsafe-inline'. style-src keeps 'unsafe-inline' because
       // framework output (React style attributes, injected <style> tags)
       // legitimately needs it and style injection is far lower risk.
-      const scriptSrc = ["'self'", `'nonce-${options.cspNonce}'`, "'strict-dynamic'"];
+      const scriptSrc = ["'self'", `'nonce-${options.cspNonce}'`, "'strict-dynamic'", ...manifestScripts];
       if (options.allowEval) scriptSrc.push("'unsafe-eval'");
       if (options.scriptSrc) scriptSrc.push(...options.scriptSrc);
       const connectSrc = ["'self'", ...(options.connectSrc ?? [])];
       result[cspHeaderName] = [
         "default-src 'self'",
         `script-src ${scriptSrc.join(' ')}`,
-        "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: https:",
+        ...styleDirectives,
+        // ROADMAP goal 56: no third-party requests by default — images and
+        // fonts are self-hosted (pledgestack-image / pledgestack-font).
+        "img-src 'self' data: blob:",
         "font-src 'self' data:",
         `connect-src ${connectSrc.join(' ')}`,
         ...baseline,
+        ...trustedTypes,
         reportDirective,
       ].join('; ') + ';';
     } else {
@@ -193,10 +235,21 @@ export function applySecurityHeaders(
       // 'sha256-…' sources exact and stable. 'unsafe-inline' survives only
       // as the last resort when no hashes were computed (non-HTML bodies,
       // streaming paths that don't expose the payload).
-      const scriptSrc = options.scriptHashes?.length
-        ? `'self' ${options.scriptHashes.join(' ')}`
+      const hashes = [...(options.scriptHashes ?? []), ...manifestScripts];
+      const scriptSrc = hashes.length
+        ? `'self' ${hashes.join(' ')}`
         : "'self' 'unsafe-inline'";
-      result[cspHeaderName] = `default-src 'self'; script-src ${scriptSrc}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; ${baseline.join('; ')}; ${reportDirective};`;
+      result[cspHeaderName] = [
+        "default-src 'self'",
+        `script-src ${scriptSrc}`,
+        ...styleDirectives,
+        "img-src 'self' data: blob:",
+        "font-src 'self' data:",
+        "connect-src 'self'",
+        ...baseline,
+        ...trustedTypes,
+        reportDirective,
+      ].join('; ') + ';';
     }
   }
 

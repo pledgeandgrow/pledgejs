@@ -14,7 +14,7 @@ describe('Security Headers (#46)', () => {
     const result = applySecurityHeaders({}, config);
     expect(result['X-Content-Type-Options']).toBe('nosniff');
     expect(result['X-Frame-Options']).toBe('DENY');
-    expect(result['Referrer-Policy']).toBe('strict-origin-when-cross-origin');
+    expect(result['Referrer-Policy']).toBe('no-referrer');
   });
 
   it('applies HSTS on HTTPS', () => {

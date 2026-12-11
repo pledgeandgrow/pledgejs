@@ -47,7 +47,7 @@ describe('Security header validation (#114)', () => {
     it('includes Referrer-Policy', () => {
       const headers = generateSecurityHeaders();
       expect(headers['Referrer-Policy']).toBeDefined();
-      expect(headers['Referrer-Policy']).toBe('strict-origin-when-cross-origin');
+      expect(headers['Referrer-Policy']).toBe('no-referrer');
     });
 
     it('includes Permissions-Policy', () => {

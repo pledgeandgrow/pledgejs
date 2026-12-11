@@ -46,6 +46,7 @@ const { values, positionals } = parseArgs({
     project: { type: 'string' },
     output: { type: 'string', short: 'o' },
     help: { type: 'boolean', short: 'h' },
+    static: { type: 'boolean' },
   },
 });
 
@@ -79,7 +80,7 @@ async function main() {
     }
     case 'start': {
       const { startCommand } = await import('./commands/start');
-      await startCommand(opts);
+      await startCommand({ ...opts, static: values.static as boolean | undefined });
       break;
     }
     case 'create': {

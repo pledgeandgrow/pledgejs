@@ -16,6 +16,7 @@ import { isRemoteTrusted } from './trusted-proxy';
 import { setupGracefulShutdown } from './graceful-shutdown';
 import { createWsUpgradeHandler, type WsRouteHandler, type WsUpgradeOptions } from './ws-upgrade';
 import { createHMRWatcher, type HMRWatcher } from './hmr';
+import type { RuntimeCsp } from './runtime-security';
 
 export interface NodeServerOptions {
   config: PledgeConfig;
@@ -36,6 +37,12 @@ export interface NodeServerOptions {
   wsAuthenticate?: WsUpgradeOptions['authenticate'];
   /** @internal test hook: override the lazy `ws` loader. */
   wsLoader?: WsUpgradeOptions['loadWs'];
+  /**
+   * CSP inputs from the PledgePack manifest v2 (CONTRACT §5–§6): manifest
+   * script/style hashes and the Trusted Types policy names. `pledge start`
+   * fills this from `__pledge_ps_manifest.json`.
+   */
+  runtimeCsp?: RuntimeCsp;
 }
 
 /**
@@ -82,7 +89,9 @@ function writeError(
 }
 
 export function startNodeServer(options: NodeServerOptions) {
-  const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, adapter, wsRoutes = {}, wsAuthenticate, wsLoader } = options;
+  const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, adapter, wsRoutes = {}, wsAuthenticate, wsLoader, runtimeCsp = {} } = options;
+  // Dev adds pledgepack's HMR policy (CONTRACT §6).
+  const trustedTypesPolicies = runtimeCsp.trustedTypesPolicies ?? (isDev ? ['pledge', 'pledge#hmr'] : ['pledge']);
   const { handler, invalidate } = createRequestHandler({ config, isDev, pledgepackPort, adapter });
 
   // Dev-mode SSR invalidation: the handler's module loader caches transformed
@@ -239,6 +248,9 @@ export function startNodeServer(options: NodeServerOptions) {
         {
           cspNonce: response.cspNonce,
           scriptHashes,
+          manifestScriptHashes: runtimeCsp.scriptHashes,
+          styleHashes: runtimeCsp.styleHashes,
+          trustedTypesPolicies,
           reportOnly: config.cspReportOnly === true,
           reportUri: '/__pledge__/csp-report',
           ...cspExtras,

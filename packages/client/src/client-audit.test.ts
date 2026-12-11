@@ -48,10 +48,11 @@ describe('SECURITY-100 #8: error overlay renders untrusted error text inertly', 
     expect(overlay!.textContent).toContain('<img src=x');
   });
 
-  it('the only innerHTML write in the overlay is a clear', () => {
+  it('the overlay writes no HTML sink at all (clears via clearChildren)', () => {
     const src = readFileSync(join(clientSrc, 'error-overlay.ts'), 'utf-8');
     const writes = src.match(/\.innerHTML\s*=[^=][^;]*/g) ?? [];
-    expect(writes).toEqual([".innerHTML = ''"]);
+    expect(writes).toEqual([]);
+    expect(src).toContain('clearChildren(overlayEl)');
     expect(src).not.toMatch(/insertAdjacentHTML|outerHTML\s*=|document\.write/);
   });
 });

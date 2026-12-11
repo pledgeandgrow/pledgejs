@@ -1,3 +1,4 @@
+import { trustedHtml } from './trusted-types';
 /**
  * Dev Toolbar — Development-only toolbar for PledgeStack.
  *
@@ -136,7 +137,8 @@ function createToolbar(data: DevToolbarData): void {
     </div>
   `);
 
-  toolbarElement.innerHTML = sections.join('');
+  // Every interpolation above is escapeHtml'd (SECURITY-100 #9).
+  toolbarElement.innerHTML = trustedHtml(sections.join(''));
   document.body.appendChild(toolbarElement);
 
   // Add toggle button (always visible)
