@@ -178,6 +178,7 @@ describe('goal 62: Tor-friendly', () => {
     const uninstall = installEgressAllowlist({ allow: decision.allow });
     try {
       await expect(fetch('https://www.google.com/')).rejects.toBeInstanceOf(EgressDeniedError);
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- the test asserts this request is blocked by the egress allowlist
       await expect(fetch(`${ONION}/`)).rejects.toBeInstanceOf(EgressDeniedError);
     } finally {
       uninstall();
