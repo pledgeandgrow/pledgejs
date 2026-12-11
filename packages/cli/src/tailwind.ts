@@ -1,6 +1,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createRequire } from 'node:module';
 import type { PledgeConfig } from 'pledgestack-shared';
 import type { AcceptedPlugin } from 'postcss';
 
@@ -81,12 +82,41 @@ async function tryLoadAutoprefixer(): Promise<AcceptedPlugin[]> {
 }
 
 /**
- * Generates a default Tailwind config if one doesn't exist.
+ * ROADMAP goal 11: whether the app itself can resolve `tailwindcss`.
+ * `config.tailwind` defaults to true, but scaffolds that do not install
+ * Tailwind must not get a generated `tailwind.config.ts` (its
+ * `import type … from 'tailwindcss'` made PledgePack log
+ * "Can't resolve 'tailwindcss'" on every build).
  */
-export async function ensureTailwindConfig(rootDir: string): Promise<void> {
+export function isTailwindInstalled(rootDir: string): boolean {
+  // Declared, not merely resolvable: Node resolution walks up past the app
+  // root, so a stray ~/node_modules/tailwindcss must not count.
+  try {
+    const pkg = JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf-8')) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    if (!pkg.dependencies?.tailwindcss && !pkg.devDependencies?.tailwindcss) return false;
+  } catch {
+    return false;
+  }
+  try {
+    createRequire(join(rootDir, 'package.json')).resolve('tailwindcss/package.json');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Generates a default Tailwind config if one doesn't exist and Tailwind is
+ * installed. Returns whether a config file is present afterwards.
+ */
+export async function ensureTailwindConfig(rootDir: string): Promise<boolean> {
   const configPath = join(rootDir, 'tailwind.config.ts');
 
-  if (existsSync(configPath)) return;
+  if (existsSync(configPath)) return true;
+  if (!isTailwindInstalled(rootDir)) return false;
 
   const defaultConfig = `import type { Config } from 'tailwindcss';
 
@@ -104,4 +134,5 @@ export default {
 
   await writeFile(configPath, defaultConfig);
   console.log('  ✓ Created default tailwind.config.ts');
+  return true;
 }

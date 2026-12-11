@@ -1,7 +1,7 @@
 import type { PledgeConfig } from 'pledgestack-shared';
 import { resolveBundlerAdapter } from '../bundler-resolver';
 import { startNodeServer, loadEnv } from 'pledgestack-server';
-import { processTailwind } from '../tailwind';
+import { processTailwind, isTailwindInstalled } from '../tailwind';
 import { assertEnv } from 'pledgestack-shared';
 
 const DEFAULT_BUNDLER_PORT = 3001;
@@ -77,7 +77,7 @@ export async function devCommand(options: { port?: number; hostname?: string } =
 
   console.log('\n  PledgeStack — Starting dev server...\n');
 
-  if (config.tailwind) {
+  if (config.tailwind && isTailwindInstalled(config.rootDir)) {
     await processTailwind({ config });
   }
 

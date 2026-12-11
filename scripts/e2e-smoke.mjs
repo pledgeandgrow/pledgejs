@@ -26,18 +26,36 @@ const APP_NAME = 'smoke-app';
 const START_PORT = 4130;
 const DEV_PORT = 4131;
 
+/**
+ * ROADMAP goal 11: a build that "passes" while logging resolve errors is a
+ * failure. Lines matching this are fatal when `opts.failOnErrorLines` is set.
+ */
+export const BUILD_ERROR_LINE = /(^|\s)(Error:|✖|✗)|Can't resolve|Cannot resolve|Could not resolve/;
+
 function run(cmd, args, cwd, opts = {}) {
   console.log(`\n\x1b[36m$\x1b[0m ${cmd} ${args.join(' ')}  \x1b[90m(cwd: ${cwd})\x1b[0m`);
+  const scan = opts.failOnErrorLines === true;
   const result = spawn(cmd, args, {
     cwd,
-    stdio: opts.quiet ? 'pipe' : 'inherit',
+    stdio: opts.quiet ? 'pipe' : scan ? ['inherit', 'pipe', 'pipe'] : 'inherit',
     shell: process.platform === 'win32',
     env: { ...process.env, ...opts.env },
   });
+  let log = '';
+  if (scan) {
+    result.stdout.on('data', (d) => { process.stdout.write(d); log += d; });
+    result.stderr.on('data', (d) => { process.stderr.write(d); log += d; });
+  }
   return new Promise((res, rej) => {
-    result.on('close', (code) =>
-      code === 0 ? res() : rej(new Error(`${cmd} ${args.join(' ')} exited ${code}`)),
-    );
+    result.on('close', (code) => {
+      if (code !== 0) return rej(new Error(`${cmd} ${args.join(' ')} exited ${code}`));
+      if (scan) {
+        // eslint-disable-next-line no-control-regex -- strip ANSI colours before matching
+        const bad = log.replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/).filter((l) => BUILD_ERROR_LINE.test(l));
+        if (bad.length) return rej(new Error(`${cmd} ${args.join(' ')} logged error lines:\n  ${bad.join('\n  ')}`));
+      }
+      res();
+    });
     result.on('error', rej);
   });
 }
@@ -188,7 +206,7 @@ async function main() {
 
     // ── 4. Build ──────────────────────────────────────────────────────────
     console.log('\n\x1b[1m[4/6] pledge build\x1b[0m');
-    await run('node', [appBin, 'build'], appDir, { env: { NODE_ENV: 'production' } });
+    await run('node', [appBin, 'build'], appDir, { env: { NODE_ENV: 'production' }, failOnErrorLines: true });
 
     // ── 5. pledge start → curl ────────────────────────────────────────────
     console.log('\n\x1b[1m[5/6] pledge start → curl\x1b[0m');

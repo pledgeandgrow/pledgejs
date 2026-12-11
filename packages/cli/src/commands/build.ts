@@ -5,7 +5,7 @@ import { PluginRunner } from 'pledgestack-shared';
 import { resolveBundlerAdapter } from '../bundler-resolver';
 import { scanAppDir, resolveRoutes, generateStaticPages, generateStaticExport, renderSSR, buildAllTargets, writeRouteTypes, detectRouteConflicts, formatRouteConflicts } from 'pledgestack-core';
 import { createModuleLoader, loadEnv, reportProductionPosture, computeAssetIntegrity, fingerprintPledgeAssets } from 'pledgestack-server';
-import { processTailwind, ensureTailwindConfig } from '../tailwind';
+import { processTailwind, ensureTailwindConfig, isTailwindInstalled } from '../tailwind';
 import { assertEnv, setPledgeAssetManifest } from 'pledgestack-shared';
 
 /**
@@ -108,7 +108,7 @@ export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<v
   await mkdir(outDir, { recursive: true });
 
   // 4. Process Tailwind CSS
-  if (config.tailwind) {
+  if (config.tailwind && isTailwindInstalled(config.rootDir)) {
     await ensureTailwindConfig(config.rootDir);
     await processTailwind({ config });
   }

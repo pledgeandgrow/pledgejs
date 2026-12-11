@@ -38,3 +38,21 @@ describe('assertProductionBundler (1.0 bundler policy)', () => {
     expect(exit).toHaveBeenCalledWith(1);
   });
 });
+
+describe('ROADMAP goal 11: Tailwind is opt-in by dependency', () => {
+  it('does not generate tailwind.config.ts when tailwindcss is not installed', async () => {
+    const { mkdtempSync, existsSync, writeFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { ensureTailwindConfig, isTailwindInstalled } = await import('../tailwind');
+    const dir = mkdtempSync(join(tmpdir(), 'pledge-tw-'));
+    try {
+      writeFileSync(join(dir, 'package.json'), '{"name":"x","private":true}');
+      expect(isTailwindInstalled(dir)).toBe(false);
+      expect(await ensureTailwindConfig(dir)).toBe(false);
+      expect(existsSync(join(dir, 'tailwind.config.ts'))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
