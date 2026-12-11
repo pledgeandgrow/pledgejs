@@ -28,6 +28,8 @@ const { values, positionals } = parseArgs({
     static: { type: 'boolean' },
     dist: { type: 'string' },
     keep: { type: 'boolean' },
+    json: { type: 'boolean' },
+    run: { type: 'boolean' },
   },
 });
 
@@ -188,6 +190,16 @@ async function main() {
     case 'auth': {
       const { authCommand } = await import('./commands/auth');
       await authCommand({ subcommand: positionals[1] });
+      break;
+    }
+    case 'audit': {
+      const { auditCommand } = await import('./commands/audit');
+      await auditCommand({ json: values.json as boolean | undefined });
+      break;
+    }
+    case 'qualify': {
+      const { qualifyCommand } = await import('./commands/qualify');
+      await qualifyCommand({ run: values.run as boolean | undefined });
       break;
     }
     default:

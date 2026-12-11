@@ -21,6 +21,8 @@ export const COMMANDS: ReadonlyArray<readonly [string, string]> = [
   ['codemod', 'Run code transformations (pledge codemod <name> <path>)'],
   ['clean', 'Remove generated artifacts (.pledge, .pledge-cache)'],
   ['typecheck', 'Run TypeScript type checking (tsc --noEmit)'],
+  ['audit', 'List security escape hatches; fails on any without a // SAFETY: comment (--json)'],
+  ['qualify', 'Emit JSON evidence that each security rule holds (--run executes the tests)'],
 ];
 
 export const COMMAND_NAMES: readonly string[] = COMMANDS.map(([name]) => name);
@@ -42,6 +44,8 @@ ${commands}
     -H, --hostname <string>  Server hostname (default: localhost)
     -v, --verbose            Show detailed output
     -c, --check              Report only, write nothing (upgrade, codemod)
+    --json                   Machine-readable output (audit)
+    --run                    Run the security tests, not just check they exist (qualify)
     --version                Print the pledge CLI version
     -h, --help               Show this help message
 
@@ -60,6 +64,8 @@ ${commands}
     pledge docker compose
     pledge deploy --target vercel --dry-run   (optional managed platform)
     pledge auth rotate-secret
+    pledge audit --json
+    pledge qualify > security-evidence.json
 
   New project: npm create pledge-app@latest
 `;

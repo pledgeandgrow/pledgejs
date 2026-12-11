@@ -6,7 +6,7 @@ import { COMMAND_NAMES, helpText, deployOptionalNotice } from './help';
 /** ROADMAP goal 30: `pledge --help` lists only the supported commands. */
 const SUPPORTED = [
   'init', 'dev', 'build', 'start', 'add', 'verify', 'doctor', 'upgrade', 'deploy',
-  'docker', 'auth', 'codemod', 'clean', 'typecheck',
+  'docker', 'auth', 'codemod', 'clean', 'typecheck', 'audit', 'qualify',
 ];
 
 /** Command names in the help's "Commands:" section. */

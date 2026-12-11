@@ -33,7 +33,7 @@ export default [
 ## API
 
 - Conventions: `no-default-export-in-page` and `no-default-export-in-layout` (require a default export), `no-async-in-client-component`, `no-use-client-in-server`.
-- Security: `no-eval`, `no-implied-eval`, `no-new-func`, `no-dangerously-set-inner-html`, `no-unsafe-fetch` (dynamic URLs), `no-secrets-in-client` (hard-coded secrets in client files).
+- Security: `no-eval`, `no-implied-eval`, `no-new-func`, `no-dangerously-set-inner-html`, `no-unsafe-fetch` (dynamic URLs), `no-secrets-in-client` (hard-coded secrets in client files), `require-safety-comment` (every escape hatch — `unsafeHtml`, `unsafeSql`, raw SQL, `dangerouslySetInnerHTML`, `innerHTML`, relaxed CSP, granted capabilities — needs a `// SAFETY: <reason>` comment; same findings as `pledge audit`).
 
 ## Notes
 
