@@ -51,6 +51,7 @@ export default defineConfig({
       'pledgestack-bundler-pledgepack': resolve(__dirname, 'packages/bundler-pledgepack/src/index.ts'),
       'pledgestack-bundler-vite': resolve(__dirname, 'packages/bundler-vite/src/index.ts'),
       'pledgestack-eslint-plugin': resolve(__dirname, 'packages/eslint-plugin-pledge/src/index.ts'),
+      '@pledgestack/secret': resolve(__dirname, 'packages/secret/src/index.ts'),
     },
   },
 });

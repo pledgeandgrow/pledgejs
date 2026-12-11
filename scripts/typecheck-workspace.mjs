@@ -49,6 +49,7 @@ const PROJECTS = [
   'packages/mdx/tsconfig.json',
   'packages/content/tsconfig.json',
   'packages/deploy/tsconfig.json',
+  'packages/secret/tsconfig.json',
   // Standalone (not part of the composite/project-reference graph).
   'packages/eslint-plugin-pledge/tsconfig.json',
   'packages/create-pledge-app/tsconfig.json',
