@@ -10,8 +10,15 @@ import {
   nodePermissionArgs,
   underNodePermission,
   rateLimitStorePolicy,
+  osSandboxProfile,
+  osSandboxCommand,
+  detectOsSandboxLauncher,
+  findOnPath,
+  OsSandboxUnavailableError,
+  type OsSandboxProfile,
   type RuntimeCsp,
 } from 'pledgestack-server';
+import { tmpdir } from 'node:os';
 import { resolveBundlerAdapter } from '../bundler-resolver';
 import { assertEnv, listSecurityOptOuts, type PledgeConfig } from 'pledgestack-shared';
 
@@ -53,6 +60,75 @@ function relaunchUnderPermission(config: PledgeConfig, capabilities: string[]): 
   return true;
 }
 
+/** Inputs for the OS sandbox plan (injectable for tests). */
+export interface OsSandboxPlanInput {
+  config: Pick<PledgeConfig, 'rootDir' | 'egress'>;
+  capabilities: readonly string[];
+  port: number;
+  platform?: NodeJS.Platform | string;
+  which?: (bin: string) => string | null;
+  /** The command to re-run inside the sandbox (default: this `pledge start`). */
+  program?: string;
+  args?: readonly string[];
+  frameworkDir?: string;
+}
+
+/**
+ * ROADMAP goal 48: the profile + launcher command for `pledge start
+ * --sandbox` / `sandbox: 'landlock'`. Throws `OsSandboxUnavailableError`
+ * (never falls back to running unsandboxed) when the host cannot enforce it.
+ */
+export function planOsSandbox(input: OsSandboxPlanInput): { profile: OsSandboxProfile; command: string; args: string[] } {
+  const launcher = detectOsSandboxLauncher({
+    platform: input.platform ?? process.platform,
+    which: input.which ?? ((bin) => findOnPath(bin)),
+  });
+  const profile = osSandboxProfile({
+    rootDir: input.config.rootDir,
+    capabilities: input.capabilities,
+    port: input.port,
+    tmpDir: tmpdir(),
+    extraRead: input.frameworkDir ? [input.frameworkDir] : [],
+    egressAllow: input.config.egress?.allow,
+  });
+  const program = input.program ?? process.execPath;
+  const args = input.args ?? [...process.execArgv, process.argv[1], ...process.argv.slice(2)];
+  return { profile, ...osSandboxCommand(profile, launcher, program, args) };
+}
+
+/** Re-executes `pledge start` inside the OS sandbox. Returns true when launched. */
+function relaunchInOsSandbox(config: PledgeConfig, capabilities: string[], port: number): boolean {
+  if (process.env.PLEDGE_OS_SANDBOXED === '1') return false;
+  let frameworkDir: string | undefined;
+  try {
+    frameworkDir = dirname(dirname(realpathSync(process.argv[1])));
+  } catch {
+    frameworkDir = undefined;
+  }
+  let plan;
+  try {
+    plan = planOsSandbox({ config, capabilities, port, frameworkDir });
+  } catch (err) {
+    if (err instanceof OsSandboxUnavailableError) {
+      console.error(`\n  ✖ ${err.message}\n`);
+      process.exit(1);
+    }
+    throw err;
+  }
+  const { profile, command, args } = plan;
+  console.log(
+    `  → Sandbox: ${command.split('/').pop()} (Landlock) — ${profile.fs.write.length} writable path(s), ` +
+      `${profile.net.unrestricted ? 'any outbound port' : `outbound TCP ${profile.net.connectTcp.join(', ') || 'none'}`}\n`,
+  );
+  const child = spawn(command, args, {
+    stdio: 'inherit',
+    env: { ...process.env, PLEDGE_OS_SANDBOXED: '1', JITI_FS_CACHE: 'false' },
+  });
+  for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => child.kill(sig));
+  child.on('exit', (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
+  return true;
+}
+
 /**
  * Starts the production server.
  *
@@ -64,7 +140,7 @@ function relaunchUnderPermission(config: PledgeConfig, capabilities: string[]): 
  * is not available, falls back to PledgeStack's Node.js server with the
  * configured bundler adapter for module resolution.
  */
-export async function startCommand(options: { port?: number; hostname?: string; static?: boolean } = {}): Promise<void> {
+export async function startCommand(options: { port?: number; hostname?: string; static?: boolean; sandbox?: boolean } = {}): Promise<void> {
   const { loadConfig } = await import('../config-loader');
   let config;
   try {
@@ -191,6 +267,9 @@ export async function startCommand(options: { port?: number; hostname?: string; 
   } else {
     console.log(`  → Using ${bundlerName} bundler with Node.js server\n`);
   }
+
+  // ROADMAP goal 48: optional OS sandbox (Linux Landlock via landrun/bwrap).
+  if ((options.sandbox === true || config.sandbox === 'landlock') && relaunchInOsSandbox(config, runtime.capabilities, port)) return;
 
   if (relaunchUnderPermission(config, runtime.capabilities)) return;
 

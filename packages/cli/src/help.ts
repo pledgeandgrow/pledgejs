@@ -46,6 +46,7 @@ ${commands}
     -c, --check              Report only, write nothing (upgrade, codemod)
     --json                   Machine-readable output (audit)
     --run                    Run the security tests, not just check they exist (qualify)
+    --sandbox                Run \`pledge start\` in a Linux Landlock sandbox (landrun/bubblewrap)
     --version                Print the pledge CLI version
     -h, --help               Show this help message
 
