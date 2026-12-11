@@ -24,6 +24,8 @@ interface CapturedCall {
   entryPoints?: string[];
   plugins?: CapturedPlugin[];
   outfile?: string;
+  define?: Record<string, string>;
+  minify?: boolean;
 }
 const mockEsbuildCalls: CapturedCall[] = [];
 vi.mock('esbuild', () => ({
@@ -63,5 +65,22 @@ describe('production client bundle', () => {
     // React's entry embeds the route map directly — no virtual router module.
     expect(client!.plugins ?? []).toHaveLength(0);
     expect(client!.stdin!.contents).toContain('"/"');
+  });
+
+  // Regression: without a build-time NODE_ENV and minification the hydration
+  // bundle shipped React's development build (1.25 MB on the default
+  // template, ~5x the JS budget report).
+  it('folds NODE_ENV to production and minifies the hydration bundle', async () => {
+    const app = join(dir, 'react-app-prod');
+    await mkdir(app, { recursive: true });
+    await writeFile(join(app, 'page.tsx'), 'export default function Page() { return null; }');
+    mockEsbuildCalls.length = 0;
+
+    const config = { rootDir: dir, appDir: 'react-app-prod', outDir: '.pledge', framework: 'react' } as PledgeConfig;
+    await pledgepackAdapter.build(config);
+
+    const client = mockEsbuildCalls.find((c) => c.stdin?.contents);
+    expect(client?.define?.['process.env.NODE_ENV']).toBe('"production"');
+    expect(client?.minify).toBe(true);
   });
 });

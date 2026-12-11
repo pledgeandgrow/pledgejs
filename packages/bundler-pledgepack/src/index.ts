@@ -681,6 +681,13 @@ if (root) {
       platform: 'browser',
       jsx: 'automatic',
       target: 'es2022',
+      // Production bundle: fold NODE_ENV at build time so React's
+      // `index.js` drops its development build (a runtime shim alone kept
+      // both — 1.25 MB, and the dev build ran), and minify. Without these
+      // the hydration bundle was ~5x larger than the JS budget report said.
+      define: { 'process.env.NODE_ENV': '"production"' },
+      minify: true,
+      legalComments: 'eof',
       // The client runtime is the framework's bundled dist — the same module
       // the dev import map points at (/node_modules/pledgestack/dist/client.js).
       alias: { 'pledgestack-client': 'pledgestack/client' },
