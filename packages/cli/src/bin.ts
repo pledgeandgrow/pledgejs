@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import { join } from 'node:path';
 import { parsePort } from './parse-port';
-import { helpText } from './help';
+import { helpText, deployOptionalNotice } from './help';
 // Registers all bundled renderer adapters (side-effect) — required by
 // dev/build/start commands that render pages.
 import './renderers';
@@ -141,6 +141,7 @@ async function main() {
       break;
     }
     case 'deploy': {
+      console.log(deployOptionalNotice());
       const { deploy } = await import('pledgestack-deploy');
       const { loadConfig } = await import('./config-loader');
       const config = await loadConfig();

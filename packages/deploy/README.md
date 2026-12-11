@@ -2,6 +2,8 @@
 
 One-call deployment helpers for PledgeStack builds: generates target config (`wrangler.toml`, `vercel.json`, `netlify.toml`) and drives the provider CLI (`--dry-run` supported).
 
+> **Optional targets.** Cloudflare, Vercel and Netlify are optional. PledgeStack's first-class targets are self-hosting on Node (`pledge build && pledge start`) and Docker (`pledge docker`); `pledge deploy` says so every time it runs.
+
 > Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
 
 ## Install

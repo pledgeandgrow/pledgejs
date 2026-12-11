@@ -64,3 +64,15 @@ ${commands}
   New project: npm create pledge-app@latest
 `;
 }
+
+/**
+ * ROADMAP goal 31: Node (`pledge start`) and Docker (`pledge docker`) are the
+ * first-class targets; the managed platforms behind `pledge deploy` are
+ * optional. Printed at the top of every `pledge deploy` run.
+ */
+export function deployOptionalNotice(): string {
+  return (
+    '\n  ℹ Cloudflare, Vercel and Netlify are optional deploy targets.\n' +
+    '    First-class self-hosting: `pledge build && pledge start` (Node) or `pledge docker` (Docker).\n'
+  );
+}

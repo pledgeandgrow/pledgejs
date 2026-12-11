@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { COMMAND_NAMES, helpText } from './help';
+import { COMMAND_NAMES, helpText, deployOptionalNotice } from './help';
 
 /** ROADMAP goal 30: `pledge --help` lists only the supported commands. */
 const SUPPORTED = [
@@ -36,5 +36,20 @@ describe('pledge --help', () => {
       expect(helpCommands(text)).not.toContain(gone);
     }
     expect(text).not.toMatch(/\.psx|Rust|cargo|NAPI/i);
+  });
+});
+
+describe('deploy output (ROADMAP goal 31)', () => {
+  it('labels managed platforms optional and names Node + Docker as first-class', () => {
+    const text = deployOptionalNotice();
+    expect(text).toMatch(/Cloudflare, Vercel and Netlify are optional deploy targets/);
+    expect(text).toContain('pledge start');
+    expect(text).toContain('pledge docker');
+  });
+
+  it('bin.ts prints the notice in the deploy command', () => {
+    const bin = readFileSync(fileURLToPath(new URL('./bin.ts', import.meta.url)), 'utf8');
+    const deployCase = bin.split("case 'deploy':")[1].split('case ')[0];
+    expect(deployCase).toContain('deployOptionalNotice()');
   });
 });
