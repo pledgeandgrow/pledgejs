@@ -2,7 +2,7 @@
 
 ## Monorepo Structure
 
-PledgeJS is a pnpm workspace with 32 packages organized into functional layers:
+PledgeJS is a pnpm workspace with 29 packages organized into functional layers:
 
 ```
 pledgejs/
@@ -227,7 +227,7 @@ Two bundler adapters exist (`bundler` in `pledge.config.ts`):
 ## Testing
 
 - **Framework:** Vitest 4.1.11
-- **Scope:** 194 test files, 1644 tests (1638 passing, 6 skipped, 0 failing as of 2026-09-25)
+- **Scope:** 176 test files, 1526 tests (1521 passing, 5 skipped, 0 failing as of 2026-12-11)
 - **Environment:** Node; DOM/React tests (a11y, overlay) opt into jsdom with a `// @vitest-environment jsdom` docblock
 - **Coverage:** v8 provider, includes all `packages/*/src/**/*.ts`; global thresholds are enforced in `vitest.config.ts`
 - **Timeout:** 15s default (30s for sccache test on Windows)

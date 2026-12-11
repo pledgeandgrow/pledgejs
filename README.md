@@ -5,7 +5,7 @@
 
 The secure **React** framework for dashboards, portals and shops: file-based routing, SSR/SSG/ISR, React Server Components, API routes, middleware, and a secure-by-default posture (auto-applied CSP/security headers, CSRF, brute-force protection, `security: 'strict'` profile). Self-hosting on Node or Docker is first-class. Uses PledgePack (a native bundler binary) to build user apps; the framework runtime itself is plain TypeScript.
 
-> **194 test files · 1644 tests · 32 packages (30 published)** — 1638 passing, 6 skipped, 0 failing (2026-09-25). Current version: **0.2.0** (the 29 framework packages are versioned together and published under the `latest` dist-tag; `create-pledge-app` versions independently). `pnpm typecheck` runs a real `tsc --noEmit -p` sweep across every package (see `scripts/typecheck-workspace.mjs`).
+> **176 test files · 1526 tests · 29 packages (28 published)** — 1521 passing, 5 skipped, 0 failing (2026-12-11). Current version: **0.2.0** (the 24 core packages are versioned together and published under the `latest` dist-tag; `create-pledge-app` and the experimental `pledgestack-rss` / `-mdx` / `-content` version independently). `pnpm typecheck` runs a real `tsc --noEmit -p` sweep across every package (see `scripts/typecheck-workspace.mjs`).
 
 ## Requirements
 
@@ -151,7 +151,7 @@ New projects: `npm create pledge-app@latest` (the `pledge create` alias was remo
 
 ### Testing
 
-194 test files across the monorepo using Vitest (1644 tests: 1638 passing, 6 skipped — the skips are real-CLI-gated deploy tests that require a Netlify token and similar external credentials):
+176 test files across the monorepo using Vitest (1526 tests: 1521 passing, 5 skipped — the skips are real-CLI-gated deploy tests that require a Netlify token and similar external credentials):
 
 - **Render tests** — SSR, RSC, PPR, head tags, script/title escaping
 - **Security tests** — CSRF, JWT, open redirect, XSS, path traversal, SSRF, security headers (with CSP), DNS rebinding, bot detection, rate limiter

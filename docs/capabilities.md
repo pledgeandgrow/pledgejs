@@ -1,8 +1,8 @@
 # Capabilities — What's Working
 
 All features below are implemented, tested, and verified working as of
-2026-09-21. Tests: 1638 passing, 0 failing, 6 skipped (real-CLI deploy
-tests gated on external tokens) across 194 files. Typecheck: 0 errors.
+2026-12-11. Tests: 1521 passing, 0 failing, 5 skipped (real-CLI deploy
+tests gated on external tokens) across 176 files. Typecheck: 0 errors.
 Where a capability depends on optional pieces (`sharp`, a
 bundler's own dev server) it is qualified below and in [limitations.md](./limitations.md).
 
