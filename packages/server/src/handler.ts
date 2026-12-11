@@ -145,6 +145,36 @@ function issueActionToken(cookies: Record<string, string | undefined>): string {
   return `v2.${iat}.${mac}`;
 }
 
+/**
+ * The request's cookies updated with the token-binding cookies this response
+ * sets (`Set-Cookie` in `cookies` or a raw header); a deletion (`Max-Age=0`
+ * or an empty value) clears the entry.
+ */
+function withResponseCookies(
+  cookies: Record<string, string | undefined>,
+  setCookies: readonly string[],
+  headers: Record<string, string>,
+): Record<string, string | undefined> {
+  const raw = [...setCookies];
+  for (const [k, v] of Object.entries(headers)) if (k.toLowerCase() === 'set-cookie' && typeof v === 'string') raw.push(v);
+  const out = { ...cookies };
+  for (const c of raw) {
+    const first = c.split(';')[0];
+    const eq = first.indexOf('=');
+    if (eq < 1) continue;
+    const name = first.slice(0, eq).trim();
+    if (!(ACTION_TOKEN_BIND_COOKIES as readonly string[]).includes(name)) continue;
+    let value = first.slice(eq + 1).trim();
+    try {
+      value = decodeURIComponent(value); // parseCookies hands the endpoint decoded values
+    } catch {
+      // keep the raw value
+    }
+    out[name] = value === '' || /;\s*max-age=0\b/i.test(c) ? undefined : value;
+  }
+  return out;
+}
+
 /** Verify a v2 action token against the request's own principal cookies. */
 function verifyActionToken(token: string | undefined, cookies: Record<string, string | undefined>): boolean {
   if (!token) return false;
@@ -1164,10 +1194,17 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           }
         }
 
+        // HTML from a route handler is buffered so the transport can hash
+        // its inline scripts into the CSP (a stream would force the
+        // 'unsafe-inline' fallback — found by the browser suite, goal 93).
+        const routeContentType = ogRendered.headers.get('content-type') ?? '';
+        const routeBody = routeContentType.includes('text/html') && ogRendered.body && req.method !== 'HEAD'
+          ? await ogRendered.text()
+          : ogRendered.body;
         return {
           status: ogRendered.status,
           headers: responseHeaders,
-          body: ogRendered.body,
+          body: routeBody,
           ...(setCookies.length > 0 ? { cookies: setCookies } : {}),
         };
       }
@@ -1694,7 +1731,12 @@ function finalizeResponse(resp: PledgeResponse, req: TransportRequest, config: P
     const contentType = out.headers['Content-Type'] ?? out.headers['content-type'] ?? '';
     if (contentType.includes('text/html')) {
       const secure = req.url.protocol === 'https:' || process.env.NODE_ENV === 'production';
-      const tokenCookie = `${ACTION_TOKEN_COOKIE}=${issueActionToken(req._pledgeReq?.cookies ?? {})}; HttpOnly; SameSite=Lax; Path=/${secure ? '; Secure' : ''}`;
+      // Bind to the principal cookies the browser will hold after THIS
+      // response: a page that sets the session/CSRF cookie for the first
+      // time (e.g. a no-JS form page, ROADMAP goal 63) must issue a token
+      // that verifies on the next request.
+      const bindCookies = withResponseCookies(req._pledgeReq?.cookies ?? {}, out.cookies ?? [], out.headers);
+      const tokenCookie = `${ACTION_TOKEN_COOKIE}=${issueActionToken(bindCookies)}; HttpOnly; SameSite=Lax; Path=/${secure ? '; Secure' : ''}`;
       const existing = out.cookies ?? [];
       if (!existing.some((c) => c.startsWith(`${ACTION_TOKEN_COOKIE}=`))) {
         out = { ...out, cookies: [...existing, tokenCookie] };

@@ -23,7 +23,7 @@ const ONION = `http://${'a'.repeat(56)}.onion`;
 // The route tries to advertise its stack — the framework must strip it.
 const PAGE_ROUTE = `
 export async function GET() {
-  return new Response('<!doctype html><html><head><link rel="stylesheet" href="/_pledge/app.css"></head><body><img src="/logo.png"><a href="https://example.org">x</a></body></html>', {
+  return new Response('<!doctype html><html><head><script>window.ok = 1</script><link rel="stylesheet" href="/_pledge/app.css"></head><body><img src="/logo.png"><a href="https://example.org">x</a></body></html>', {
     headers: { 'content-type': 'text/html; charset=utf-8', 'X-Powered-By': 'Express', 'Server': 'nginx/1.25.3', 'X-PledgeStack-Version': '0.4.0' },
   });
 }
@@ -117,6 +117,15 @@ describe('goal 57: identifying headers off (default response header set)', () =>
     const out = applySecurityHeaders({ 'X-Powered-By': 'PHP/8', server: 'Apache/2.4', 'Content-Type': 'text/html' }, { securityHeaders: false } as PledgeConfig);
     expect(out).toEqual({ 'Content-Type': 'text/html' });
     expect(stripIdentifyingHeaders({ 'X-AspNet-Version': '4', 'X-Runtime': '0.1', 'X-Generator': 'x', ok: '1' })).toEqual({ ok: '1' });
+  });
+});
+
+describe('goal 56/93: route HTML gets a hash-based CSP (no unsafe-inline)', () => {
+  it('a route handler returning HTML has its inline scripts hashed', async () => {
+    const res = await nodeGet(makeApp(), '/p');
+    const csp = String(res.headers['content-security-policy']);
+    expect(csp).toMatch(/script-src 'self' 'sha256-[A-Za-z0-9+/=]+'/);
+    expect(csp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
   });
 });
 

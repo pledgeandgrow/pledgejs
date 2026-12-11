@@ -177,3 +177,34 @@ describe('goal 63: the kit <Form> post (action() behind an API route) works with
     expect(received).toEqual([{ kit: 'Kit todo' }]);
   });
 });
+
+describe('goal 63: first visit — the page that sets the CSRF cookie issues a matching action token', () => {
+  const PAGE = `export async function GET() {
+  const h = new Headers({ 'content-type': 'text/html' });
+  h.append('set-cookie', '__pledge_csrf=${TOKEN}; Path=/; SameSite=Lax; HttpOnly');
+  return new Response('<!doctype html><form method="post" action="/__pledge__/action"></form>', { headers: h });
+}`;
+
+  it('GET (no cookies yet) → POST with the cookies it set → 303', async () => {
+    process.env.PLEDGE_SECRET = 'goal63-first-visit-secret-0123456789abcdef';
+    try {
+      const config = makeApp();
+      mkdirSync(join(config.rootDir, 'app', 'form'), { recursive: true });
+      writeFileSync(join(config.rootDir, 'app', 'form', 'route.ts'), PAGE);
+      mkdirSync(join(config.rootDir, '.pledge', 'server', 'form'), { recursive: true });
+      writeFileSync(join(config.rootDir, '.pledge', 'server', 'form', 'route.js'), PAGE);
+      const { handler } = createRequestHandler({ config, isDev: false });
+      const page = await handler({ url: new URL('http://localhost:3000/form'), method: 'GET', headers: { host: 'localhost:3000' }, body: null });
+      const jar = (page.cookies ?? []).map((c) => c.split(';')[0]).join('; ');
+      expect(jar).toContain('pledge_at=');
+      expect(jar).toContain('__pledge_csrf=');
+      const f = actionForm(addTodo, { csrfToken: TOKEN, redirectTo: '/todos' });
+      const res = await handler(formPost(ACTION_ENDPOINT, { ...f.fields, title: 'first visit' }, { cookie: jar }));
+      expect(res.status).toBe(303);
+      expect(received).toEqual([{ title: 'first visit' }]);
+    } finally {
+      delete process.env.PLEDGE_SECRET;
+    }
+  });
+});
+
