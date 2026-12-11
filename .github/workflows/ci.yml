@@ -73,7 +73,7 @@ jobs:
 
       # PJ-95: aggregate per-package coverage floors for the security-critical
       # packages (vitest glob thresholds are per-file, not per-package).
-      - name: Coverage floors (server/auth/api)
+      - name: Coverage floors (server/auth/api/client)
         run: node scripts/check-coverage-floors.mjs
 
   # ROADMAP goal 94: the parser fuzz suites (router, cookies, headers,

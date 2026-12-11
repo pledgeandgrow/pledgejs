@@ -125,6 +125,7 @@ describe('SECURITY-100 #95: per-package coverage floors', () => {
       '/repo/packages/server/src/a.ts': file(80),
       'C:\\repo\\packages\\auth\\src\\b.ts': file(80),
       '/repo/packages/api/src/c.ts': file(80),
+      '/repo/packages/client/src/d.ts': file(80),
     });
     expect(r.out).toContain('all per-package coverage floors met');
     expect(r.status).toBe(0);
@@ -136,9 +137,10 @@ describe('SECURITY-100 #95: per-package coverage floors', () => {
       '/repo/packages/server/src/b.ts': { ...file(10), statements: metric(10, 400) },
       '/repo/packages/auth/src/b.ts': file(80),
       '/repo/packages/api/src/c.ts': file(80),
+      '/repo/packages/client/src/d.ts': file(80),
     });
     expect(r.status).toBe(1);
-    expect(r.out).toMatch(/server statements: \d+\.\d+% < floor 58%/);
+    expect(r.out).toMatch(/server statements: \d+\.\d+% < floor \d+%/);
   });
 
   it('fails closed when a guarded package has no coverage data', () => {
@@ -287,5 +289,25 @@ describe('ROADMAP goal 94: parser fuzz suites run in CI at a higher iteration co
     const job = jobBlock(read('.github', 'workflows', 'ci.yml'), 'fuzz');
     expect(job).toMatch(/FUZZ_RUNS:\s*"20000"/);
     expect(job).toMatch(/run:\s*npx vitest run .*fuzz\.test\s*$/m);
+  });
+});
+
+describe('ROADMAP goal 95: coverage floors cover server, auth and client and only ratchet up', () => {
+  it('check-coverage-floors.mjs guards client too, at or above the 2026-12-11 baseline floors', () => {
+    const src = read('scripts', 'check-coverage-floors.mjs');
+    const floor = (pkg: string) => {
+      const m = src.match(new RegExp(`'packages/${pkg}/src/':\\s*\\{\\s*statements:\\s*(\\d+),\\s*branches:\\s*(\\d+),\\s*functions:\\s*(\\d+),\\s*lines:\\s*(\\d+)`));
+      expect(m, pkg).not.toBeNull();
+      return m!.slice(1).map(Number);
+    };
+    const baseline: Record<string, number[]> = {
+      server: [62, 58, 65, 64],
+      auth: [55, 50, 46, 58],
+      api: [72, 65, 64, 75],
+      client: [21, 22, 18, 22],
+    };
+    for (const [pkg, min] of Object.entries(baseline)) {
+      floor(pkg).forEach((v, i) => expect(v, `${pkg}[${i}]`).toBeGreaterThanOrEqual(min[i]));
+    }
   });
 });

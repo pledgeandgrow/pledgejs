@@ -7,9 +7,12 @@
  * aggregate per-package floors are enforced here instead: read
  * coverage/coverage-summary.json (produced by `pnpm test:coverage` via the
  * json-summary reporter), roll the files up per package, and assert the
- * floor. Floors are a ratchet — set just below the level measured at
- * adoption (server 60/57/63/62, auth 57/51/48/60, api 74/66/65/76). Raise
- * them as coverage improves; never lower them to make a change pass.
+ * floor. Floors are a ratchet — set one point below the level measured by
+ * `npx vitest run --coverage` (statements/branches/functions/lines) on
+ * 2026-12-11 (ROADMAP goal 95): server 63.66/59.42/66.07/65.89,
+ * auth 56.49/51.02/47.94/59.26, api 73.99/66.27/65.19/76.02,
+ * client 22.97/23.35/19.39/23.57. Raise them as coverage improves (target:
+ * 70% lines on server, auth, client); never lower them to make a change pass.
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -24,9 +27,10 @@ if (!existsSync(summaryPath)) {
 }
 
 const FLOORS = {
-  'packages/server/src/': { statements: 58, branches: 55, functions: 60, lines: 60 },
+  'packages/server/src/': { statements: 62, branches: 58, functions: 65, lines: 64 },
   'packages/auth/src/': { statements: 55, branches: 50, functions: 46, lines: 58 },
-  'packages/api/src/': { statements: 72, branches: 64, functions: 63, lines: 74 },
+  'packages/api/src/': { statements: 72, branches: 65, functions: 64, lines: 75 },
+  'packages/client/src/': { statements: 21, branches: 22, functions: 18, lines: 22 },
 };
 
 const summary = JSON.parse(readFileSync(summaryPath, 'utf-8'));

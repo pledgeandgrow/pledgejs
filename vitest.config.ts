@@ -11,14 +11,15 @@ export default defineConfig({
       reporter: ['text', 'json', 'json-summary', 'html'],
       include: ['packages/*/src/**/*.ts'],
       exclude: ['packages/*/src/**/*.test.ts', 'packages/*/src/**/*.test.tsx', 'packages/*/src/**/*.d.ts', 'packages/pledgepack/**'],
-      // Ratchet: set just below the level currently measured by `pnpm test:coverage`
-      // (statements 29.20 / branches 27.68 / functions 30.87 / lines 29.91 at 0.2.0).
+      // Ratchet: one point below the level measured by `npx vitest run --coverage`
+      // on 2026-12-11 (statements 51.36 / branches 48.43 / functions 49.51 /
+      // lines 52.78). Per-package floors: scripts/check-coverage-floors.mjs.
       // Raise these as coverage improves; never lower them to make a change pass.
       thresholds: {
-        statements: 28,
-        branches: 26,
-        functions: 29,
-        lines: 29,
+        statements: 50,
+        branches: 47,
+        functions: 48,
+        lines: 51,
       },
     },
     testTimeout: 15000,
