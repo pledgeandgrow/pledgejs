@@ -63,7 +63,7 @@ async function resolveLatestVersions(): Promise<{ pledgestack: string; pledgepac
   };
 }
 
-export const TEMPLATES = ['default', 'blog', 'api', 'saas', 'portfolio', 'dashboard', 'ecommerce'] as const;
+export const TEMPLATES = ['default', 'blog', 'api', 'saas', 'portfolio', 'dashboard', 'ecommerce', 'portal'] as const;
 export type Template = (typeof TEMPLATES)[number];
 
 /** PledgeStack renders with React only; `--framework react` is still accepted. */
@@ -155,8 +155,9 @@ export async function createApp(): Promise<void> {
           { title: 'API — REST API with CRUD routes', value: 'api' },
           { title: 'SaaS Landing — Marketing page with pricing, features, and testimonials', value: 'saas' },
           { title: 'Portfolio — Personal portfolio with projects showcase and contact', value: 'portfolio' },
-          { title: 'Dashboard — Admin dashboard with sidebar, stats, charts, and data table', value: 'dashboard' },
-          { title: 'E-commerce — Product listing with filters, cart, and checkout UI', value: 'ecommerce' },
+          { title: 'Dashboard — Admin app: orders table, forms, roles, refunds, audit log', value: 'dashboard' },
+          { title: 'E-commerce — Catalog, cart, checkout, payment webhooks, admin', value: 'ecommerce' },
+          { title: 'Client portal — Per-client projects, invites, uploads, signed downloads', value: 'portal' },
         ];
       },
       initial: 0,
@@ -252,7 +253,7 @@ export async function scaffold(options: CreateOptions): Promise<void> {
 
   writeFileSync(
     join(targetDir, 'package.json'),
-    JSON.stringify(generatePackageJson(name, versions), null, 2) + '\n',
+    JSON.stringify(generatePackageJson(name, versions, template), null, 2) + '\n',
   );
 
   writeFileSync(
@@ -364,7 +365,15 @@ function toPackageName(input: string): string {
   return cleaned || 'my-pledge-app';
 }
 
-export function generatePackageJson(name: string, versions: { pledgestack: string; pledgepack: string }) {
+/** Starters built on the app toolkit (ROADMAP goals 83–85) also depend on `@pledgestack/kit`. */
+const TOOLKIT_STARTERS: ReadonlySet<string> = new Set(['dashboard', 'ecommerce', 'portal']);
+
+export function starterDependencies(template: string | undefined, versions: { pledgestack: string }): Record<string, string> {
+  // @pledgestack/kit is versioned in lockstep with pledgestack (fixed changeset group).
+  return template && TOOLKIT_STARTERS.has(template) ? { '@pledgestack/kit': versions.pledgestack } : {};
+}
+
+export function generatePackageJson(name: string, versions: { pledgestack: string; pledgepack: string }, template?: string) {
   return {
     name: toPackageName(name),
     version: '0.0.1',
@@ -381,6 +390,7 @@ export function generatePackageJson(name: string, versions: { pledgestack: strin
       // The React renderer is bundled inside `pledgestack` — no separate
       // `pledgestack-renderer-*` package is published.
       pledgestack: versions.pledgestack,
+      ...starterDependencies(template, versions),
     },
     devDependencies: {
       pledgepack: versions.pledgepack,

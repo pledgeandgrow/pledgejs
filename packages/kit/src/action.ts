@@ -85,6 +85,15 @@ export function parseCookies(header: string | null | undefined): Record<string, 
 }
 
 /** Issues a CSRF token and its `Set-Cookie` value, for the page that renders `<Form>`. */
+/**
+ * Double-submit CSRF check for handlers that read the body themselves (e.g.
+ * multipart uploads): the submitted token must equal the CSRF cookie.
+ */
+export function verifyCsrf(request: Request, submitted: unknown): boolean {
+  if (typeof submitted !== 'string') return false;
+  return validateCsrfToken(parseCookies(request.headers.get('cookie'))[CSRF_COOKIE], submitted);
+}
+
 export function issueCsrfToken(): { token: string; setCookie: string } {
   const token = generateCsrfToken();
   return { token, setCookie: csrfCookie(token) };

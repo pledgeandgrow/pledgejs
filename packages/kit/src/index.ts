@@ -23,7 +23,7 @@ export {
   type AuditEvent, type AuditSink, type AuditLog, type FrameworkActionAuditEvent,
 } from './audit';
 export {
-  action, formResponse, issueCsrfToken, parseCookies,
+  action, formResponse, issueCsrfToken, verifyCsrf, parseCookies,
   CSRF_COOKIE, CSRF_FIELD, CSRF_HEADER, SUBMISSION_FIELD, FORM_FETCH_HEADER,
   type Action, type ActionContext, type ActionDefinition, type ActionResult,
 } from './action';

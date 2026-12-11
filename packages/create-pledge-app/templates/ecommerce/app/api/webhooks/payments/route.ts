@@ -1,0 +1,31 @@
+import { webhook } from '@pledgestack/kit';
+import { auditLog, orders, STORE } from '../../../lib/app';
+
+interface PaymentEvent {
+  type?: string;
+  data?: { object?: { id?: string; client_reference_id?: string } };
+}
+
+let handler: ((request: Request) => Promise<Response>) | undefined;
+
+/**
+ * Payment webhooks: Stripe-style signature verified, replays outside 5
+ * minutes rejected, each event id processed once (use a shared
+ * IdempotencyStore when running several instances).
+ */
+export async function POST(request: Request) {
+  const secret = process.env.PAYMENTS_WEBHOOK_SECRET;
+  if (!secret) return new Response('Webhook secret not configured', { status: 503 });
+  handler ??= webhook<PaymentEvent>('stripe', async (event) => {
+    const ref = event.payload.data?.object?.client_reference_id;
+    if (!ref) return;
+    const repo = await orders();
+    const order = await repo.get(STORE, ref);
+    if (!order) return;
+    const status = event.type === 'checkout.session.completed' ? 'paid' : event.type === 'checkout.session.expired' ? 'failed' : null;
+    if (!status || order.status === status) return;
+    await repo.update(STORE, ref, { status });
+    await auditLog.record({ actor: 'payments-webhook', action: `orders.${status}`, target: `orders/${ref}`, outcome: 'success', diff: { status: { from: order.status, to: status } } });
+  }, { secret });
+  return handler(request);
+}
