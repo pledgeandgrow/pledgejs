@@ -25,12 +25,12 @@ export const COMMANDS = [
   ['install', 'pnpm install', ['pnpm', 'install'], (o) => last(o, /Done in|Already up to date|Lockfile is up to date/) ?? 'ok'],
   ['build', 'pnpm build:packages', ['pnpm', 'build:packages'], () => 'all packages built'],
   ['typecheck', 'pnpm typecheck', ['pnpm', 'typecheck'], (o) => last(o, /type errors|error TS/) ?? 'ok'],
-  ['lint', 'pnpm lint --max-warnings 0', ['pnpm', 'lint'], (o) => last(o, /problems?|warnings/) ?? '0 errors, 0 warnings'],
+  ['lint', 'pnpm lint --max-warnings 0', ['pnpm', 'lint'], (o) => last(o, /\d+ problems?/) ?? '0 errors, 0 warnings'],
   ['test', 'pnpm test', ['pnpm', 'test'], (o) => [last(o, /Test Files/), last(o, /^\s*Tests\s/)].filter(Boolean).join('; ')],
   ['coverage', 'pnpm test:coverage', ['pnpm', 'test:coverage'], (o) => [last(o, /^\s*Tests\s/), last(o, /All files/), last(o, /ERROR: Coverage/)].filter(Boolean).join('; ')],
   ['security-tests', 'node scripts/check-security-tests.mjs', ['node', 'scripts/check-security-tests.mjs'], (o) => last(o, /goals|✓|✖/)],
   ['exploit-table', 'node scripts/check-exploit-table.mjs', ['node', 'scripts/check-exploit-table.mjs'], (o) => last(o, /exploit/)],
-  ['e2e-smoke', 'node scripts/e2e-smoke.mjs', ['node', 'scripts/e2e-smoke.mjs'], (o) => last(o, /✓|✖|passed|failed|Error/)],
+  ['e2e-smoke', 'node scripts/e2e-smoke.mjs', ['node', 'scripts/e2e-smoke.mjs'], (o) => last(o, /E2E smoke (passed|failed)/)],
   ['contract-e2e', 'node scripts/contract-e2e.mjs', ['node', 'scripts/contract-e2e.mjs'], (o) => last(o, /contract e2e|SKIPPED/)],
 ];
 

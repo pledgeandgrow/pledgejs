@@ -1,0 +1,72 @@
+[
+  {
+    "name": "install",
+    "command": "pnpm install",
+    "exitCode": 0,
+    "summary": "Done in 796ms using pnpm v11.13.1",
+    "seconds": 2
+  },
+  {
+    "name": "build",
+    "command": "pnpm build:packages",
+    "exitCode": 0,
+    "summary": "all packages built",
+    "seconds": 21
+  },
+  {
+    "name": "typecheck",
+    "command": "pnpm typecheck",
+    "exitCode": 0,
+    "summary": "✓ No type errors found across the workspace.",
+    "seconds": 56
+  },
+  {
+    "name": "lint",
+    "command": "pnpm lint --max-warnings 0",
+    "exitCode": 0,
+    "summary": "0 errors, 0 warnings",
+    "seconds": 21
+  },
+  {
+    "name": "test",
+    "command": "pnpm test",
+    "exitCode": 0,
+    "summary": "Test Files 230 passed (230); Tests 1849 passed | 5 skipped (1854)",
+    "seconds": 78
+  },
+  {
+    "name": "coverage",
+    "command": "pnpm test:coverage",
+    "exitCode": 0,
+    "summary": "Tests 1849 passed | 5 skipped (1854); All files | 57.19 | 54.75 | 57.25 | 58.46 |",
+    "seconds": 93
+  },
+  {
+    "name": "security-tests",
+    "command": "node scripts/check-security-tests.mjs",
+    "exitCode": 0,
+    "summary": "✓ 95 implemented goals name an existing regression test; 0 audit/doc goals carry the exemption marker",
+    "seconds": 0
+  },
+  {
+    "name": "exploit-table",
+    "command": "node scripts/check-exploit-table.mjs",
+    "exitCode": 0,
+    "summary": "✓ exploit-class table: 12 classes (7 covered), SECURITY.md in sync",
+    "seconds": 0
+  },
+  {
+    "name": "e2e-smoke",
+    "command": "node scripts/e2e-smoke.mjs",
+    "exitCode": 0,
+    "summary": "✓ E2E smoke passed — scaffold → install → build → start → dev all serve real responses",
+    "seconds": 28
+  },
+  {
+    "name": "contract-e2e",
+    "command": "node scripts/contract-e2e.mjs",
+    "exitCode": 0,
+    "summary": "✓ contract e2e passed",
+    "seconds": 2
+  }
+]

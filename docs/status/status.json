@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-11",
-  "commit": null,
+  "commit": "5d3a271",
   "packages": [
     {
       "dir": "a11y",
@@ -664,7 +664,14 @@
     },
     "measuredAt": "3b6afe5"
   },
-  "tests": null,
+  "tests": {
+    "files": 230,
+    "passed": 1849,
+    "failed": 0,
+    "skipped": 5,
+    "total": 1854,
+    "success": true
+  },
   "coverage": {
     "a11y": {
       "lines": 86.71,
@@ -673,46 +680,46 @@
       "functions": 91.18
     },
     "adapters": {
-      "lines": 55.29,
-      "branches": 39.08,
-      "statements": 53.93,
+      "lines": 55.95,
+      "branches": 39.53,
+      "statements": 54.5,
       "functions": 49.3
     },
     "api": {
-      "lines": 75.63,
-      "branches": 65.68,
-      "statements": 73.52,
-      "functions": 65.19
+      "lines": 77.21,
+      "branches": 68.11,
+      "statements": 75.26,
+      "functions": 67.39
     },
     "auth": {
-      "lines": 59.26,
-      "branches": 51.02,
-      "statements": 56.49,
-      "functions": 47.94
+      "lines": 62.64,
+      "branches": 55.23,
+      "statements": 59.74,
+      "functions": 51.28
     },
     "bundler-pledgepack": {
-      "lines": 76.27,
-      "branches": 66.86,
-      "statements": 73.8,
-      "functions": 62.32
+      "lines": 85.13,
+      "branches": 75.03,
+      "statements": 81.13,
+      "functions": 80.58
     },
     "bundler-vite": {
-      "lines": 44.85,
-      "branches": 40.8,
-      "statements": 44.88,
-      "functions": 59.26
+      "lines": 93.98,
+      "branches": 76.47,
+      "statements": 93.26,
+      "functions": 100
     },
     "cli": {
-      "lines": 14.84,
-      "branches": 18.15,
-      "statements": 15.32,
-      "functions": 16.92
+      "lines": 45.52,
+      "branches": 45.63,
+      "statements": 47.83,
+      "functions": 68.04
     },
     "client": {
-      "lines": 20.69,
-      "branches": 20.89,
-      "statements": 20.1,
-      "functions": 16.37
+      "lines": 24.8,
+      "branches": 25.47,
+      "statements": 24.19,
+      "functions": 20.75
     },
     "content": {
       "lines": 97.47,
@@ -721,16 +728,16 @@
       "functions": 97.87
     },
     "core": {
-      "lines": 43.56,
-      "branches": 37.92,
-      "statements": 42.58,
-      "functions": 44.29
+      "lines": 29.91,
+      "branches": 24.18,
+      "statements": 29.41,
+      "functions": 29.37
     },
     "create-pledge-app": {
-      "lines": 75.44,
-      "branches": 67.81,
-      "statements": 74.44,
-      "functions": 75
+      "lines": 73.51,
+      "branches": 72.22,
+      "statements": 72.84,
+      "functions": 76
     },
     "deploy": {
       "lines": 82.73,
@@ -739,9 +746,9 @@
       "functions": 100
     },
     "eslint-plugin-pledge": {
-      "lines": 95.7,
-      "branches": 81.63,
-      "statements": 95.15,
+      "lines": 96.43,
+      "branches": 83.19,
+      "statements": 96,
       "functions": 100
     },
     "font": {
@@ -755,6 +762,12 @@
       "branches": 97.78,
       "statements": 100,
       "functions": 100
+    },
+    "kit": {
+      "lines": 90.73,
+      "branches": 80.66,
+      "statements": 85.47,
+      "functions": 86.54
     },
     "mdx": {
       "lines": 68.97,
@@ -775,40 +788,28 @@
       "functions": 41.58
     },
     "privacy": {
-      "lines": 34.14,
-      "branches": 23.02,
-      "statements": 31.85,
-      "functions": 25
+      "lines": 42.29,
+      "branches": 29.39,
+      "statements": 40.53,
+      "functions": 30.93
     },
     "renderer-react": {
-      "lines": 53.48,
-      "branches": 41.33,
-      "statements": 49.05,
-      "functions": 54.29
-    },
-    "renderer-solid": {
-      "lines": 76.74,
-      "branches": 60.56,
-      "statements": 68.93,
-      "functions": 83.33
-    },
-    "renderer-svelte": {
-      "lines": 78.21,
-      "branches": 65.22,
-      "statements": 69.15,
-      "functions": 80
-    },
-    "renderer-vue": {
-      "lines": 78.49,
-      "branches": 60.87,
-      "statements": 70.54,
-      "functions": 85.71
+      "lines": 52.16,
+      "branches": 39.93,
+      "statements": 47.07,
+      "functions": 52.46
     },
     "rss": {
       "lines": 70.59,
       "branches": 59.72,
       "statements": 60.71,
       "functions": 100
+    },
+    "secret": {
+      "lines": 92.31,
+      "branches": 77.27,
+      "statements": 91.84,
+      "functions": 87.5
     },
     "seo": {
       "lines": 25,
@@ -817,20 +818,20 @@
       "functions": 76.92
     },
     "server": {
-      "lines": 63.56,
-      "branches": 58.38,
-      "statements": 61.59,
-      "functions": 63.96
+      "lines": 67.78,
+      "branches": 61.66,
+      "statements": 65.74,
+      "functions": 67.76
     },
     "shared": {
-      "lines": 77.65,
-      "branches": 61.18,
-      "statements": 76.55,
-      "functions": 76.4
+      "lines": 85.55,
+      "branches": 75.32,
+      "statements": 83.65,
+      "functions": 87.64
     },
     "sitemap": {
       "lines": 68.52,
-      "branches": 81.63,
+      "branches": 79.25,
       "statements": 70.97,
       "functions": 57.14
     },
@@ -840,30 +841,89 @@
       "statements": 40.71,
       "functions": 29.33
     },
-    "vscode-extension": {
-      "lines": 0,
-      "branches": 0,
-      "statements": 0,
-      "functions": 0
-    },
-    "vscode-psx": {
-      "lines": 0,
-      "branches": 0,
-      "statements": 0,
-      "functions": 0
-    },
     "ws": {
-      "lines": 46.55,
-      "branches": 39.71,
-      "statements": 45.08,
-      "functions": 31.03
+      "lines": 45,
+      "branches": 36.49,
+      "statements": 43.65,
+      "functions": 32.14
     },
     "total": {
-      "lines": 46.54,
-      "branches": 43.53,
-      "statements": 45.36,
-      "functions": 44.96
+      "lines": 58.46,
+      "branches": 54.75,
+      "statements": 57.19,
+      "functions": 57.25
     }
   },
-  "commands": []
+  "commands": [
+    {
+      "name": "install",
+      "command": "pnpm install",
+      "exitCode": 0,
+      "summary": "Done in 796ms using pnpm v11.13.1",
+      "seconds": 2
+    },
+    {
+      "name": "build",
+      "command": "pnpm build:packages",
+      "exitCode": 0,
+      "summary": "all packages built",
+      "seconds": 21
+    },
+    {
+      "name": "typecheck",
+      "command": "pnpm typecheck",
+      "exitCode": 0,
+      "summary": "✓ No type errors found across the workspace.",
+      "seconds": 56
+    },
+    {
+      "name": "lint",
+      "command": "pnpm lint --max-warnings 0",
+      "exitCode": 0,
+      "summary": "0 errors, 0 warnings",
+      "seconds": 21
+    },
+    {
+      "name": "test",
+      "command": "pnpm test",
+      "exitCode": 0,
+      "summary": "Test Files 230 passed (230); Tests 1849 passed | 5 skipped (1854)",
+      "seconds": 78
+    },
+    {
+      "name": "coverage",
+      "command": "pnpm test:coverage",
+      "exitCode": 0,
+      "summary": "Tests 1849 passed | 5 skipped (1854); All files | 57.19 | 54.75 | 57.25 | 58.46 |",
+      "seconds": 93
+    },
+    {
+      "name": "security-tests",
+      "command": "node scripts/check-security-tests.mjs",
+      "exitCode": 0,
+      "summary": "✓ 95 implemented goals name an existing regression test; 0 audit/doc goals carry the exemption marker",
+      "seconds": 0
+    },
+    {
+      "name": "exploit-table",
+      "command": "node scripts/check-exploit-table.mjs",
+      "exitCode": 0,
+      "summary": "✓ exploit-class table: 12 classes (7 covered), SECURITY.md in sync",
+      "seconds": 0
+    },
+    {
+      "name": "e2e-smoke",
+      "command": "node scripts/e2e-smoke.mjs",
+      "exitCode": 0,
+      "summary": "✓ E2E smoke passed — scaffold → install → build → start → dev all serve real responses",
+      "seconds": 28
+    },
+    {
+      "name": "contract-e2e",
+      "command": "node scripts/contract-e2e.mjs",
+      "exitCode": 0,
+      "summary": "✓ contract e2e passed",
+      "seconds": 2
+    }
+  ]
 }

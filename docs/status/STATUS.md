@@ -7,11 +7,25 @@
 
 ## Summary
 
-Generated from commit `working tree` on 2026-12-11.
+Generated from commit `5d3a271` on 2026-12-11.
 
 **Goals:** 89 done · 11 partial · 0 open (of 100). SECURITY-100: 95 done · 3 partial · 2 open.
 
-**Coverage (all packages):** lines 46.54% · branches 43.53% · statements 45.36% · functions 44.96%. Per package: [docs/status/STATUS.md](#coverage-by-package).
+| Command | Exit | Result |
+|---|---|---|
+| `pnpm install` | 0 | Done in 796ms using pnpm v11.13.1 |
+| `pnpm build:packages` | 0 | all packages built |
+| `pnpm typecheck` | 0 | ✓ No type errors found across the workspace. |
+| `pnpm lint --max-warnings 0` | 0 | 0 errors, 0 warnings |
+| `pnpm test` | 0 | Test Files 230 passed (230); Tests 1849 passed \| 5 skipped (1854) |
+| `pnpm test:coverage` | 0 | Tests 1849 passed \| 5 skipped (1854); All files \| 57.19 \| 54.75 \| 57.25 \| 58.46 \| |
+| `node scripts/check-security-tests.mjs` | 0 | ✓ 95 implemented goals name an existing regression test; 0 audit/doc goals carry the exemption marker |
+| `node scripts/check-exploit-table.mjs` | 0 | ✓ exploit-class table: 12 classes (7 covered), SECURITY.md in sync |
+| `node scripts/e2e-smoke.mjs` | 0 | ✓ E2E smoke passed — scaffold → install → build → start → dev all serve real responses |
+| `node scripts/contract-e2e.mjs` | 0 | ✓ contract e2e passed |
+
+**Tests:** 1849 passed · 0 failed · 5 skipped in 230 files.
+**Coverage (all packages):** lines 58.46% · branches 54.75% · statements 57.19% · functions 57.25%. Per package: [docs/status/STATUS.md](#coverage-by-package).
 
 **Partial:** 19, 48, 53, 54, 77, 86, 87, 90, 95, 97, 100. **Open:** none.
 
@@ -20,34 +34,34 @@ Generated from commit `working tree` on 2026-12-11.
 | Package | Version | Published | Source files | Test files | Lines % | Branches % |
 |---|---|---|---|---|---|---|
 | `pledgestack-a11y` | 0.2.0 | yes | 6 | 2 | 86.71 | 76.43 |
-| `pledgestack-adapters` | 0.2.0 | yes | 7 | 6 | 55.29 | 39.08 |
-| `pledgestack-api` | 0.2.0 | yes | 15 | 13 | 75.63 | 65.68 |
-| `pledgestack-auth` | 0.2.0 | yes | 31 | 25 | 59.26 | 51.02 |
-| `pledgestack-bundler-pledgepack` | 0.2.0 | yes | 8 | 11 | 76.27 | 66.86 |
-| `pledgestack-bundler-vite` | 0.2.0 | yes | 1 | 1 | 44.85 | 40.8 |
-| `pledgestack` | 0.2.0 | yes | 41 | 20 | 14.84 | 18.15 |
-| `pledgestack-client` | 0.2.0 | yes | 26 | 12 | 20.69 | 20.89 |
+| `pledgestack-adapters` | 0.2.0 | yes | 7 | 6 | 55.95 | 39.53 |
+| `pledgestack-api` | 0.2.0 | yes | 15 | 13 | 77.21 | 68.11 |
+| `pledgestack-auth` | 0.2.0 | yes | 31 | 25 | 62.64 | 55.23 |
+| `pledgestack-bundler-pledgepack` | 0.2.0 | yes | 8 | 11 | 85.13 | 75.03 |
+| `pledgestack-bundler-vite` | 0.2.0 | yes | 1 | 1 | 93.98 | 76.47 |
+| `pledgestack` | 0.2.0 | yes | 41 | 20 | 45.52 | 45.63 |
+| `pledgestack-client` | 0.2.0 | yes | 26 | 12 | 24.8 | 25.47 |
 | `pledgestack-content` | 0.2.0 | yes | 1 | 1 | 97.47 | 87.1 |
-| `pledgestack-core` | 0.2.0 | yes | 47 | 21 | 43.56 | 37.92 |
-| `create-pledge-app` | 0.1.8 | yes | 1 | 4 | 75.44 | 67.81 |
+| `pledgestack-core` | 0.2.0 | yes | 47 | 21 | 29.91 | 24.18 |
+| `create-pledge-app` | 0.1.8 | yes | 1 | 4 | 73.51 | 72.22 |
 | `pledgestack-deploy` | 0.2.0 | yes | 1 | 3 | 82.73 | 54.9 |
-| `pledgestack-eslint-plugin` | 0.2.0 | yes | 2 | 2 | 95.7 | 81.63 |
+| `pledgestack-eslint-plugin` | 0.2.0 | yes | 2 | 2 | 96.43 | 83.19 |
 | `pledgestack-font` | 0.2.0 | yes | 1 | 2 | 69.09 | 70.45 |
 | `pledgestack-image` | 0.2.0 | yes | 3 | 1 | 100 | 97.78 |
-| `@pledgestack/kit` | 0.2.0 | yes | 20 | 17 | — | — |
+| `@pledgestack/kit` | 0.2.0 | yes | 20 | 17 | 90.73 | 80.66 |
 | `pledgestack-mdx` | 0.2.0 | yes | 1 | 1 | 68.97 | 46.67 |
 | `pledgestack-og` | 0.2.0 | yes | 1 | 1 | 98.08 | 92.31 |
 | `pledgestack-overlay` | 0.2.0 | yes | 7 | 1 | 46.78 | 49.55 |
-| `pledgestack-privacy` | 0.2.0 | yes | 11 | 3 | 34.14 | 23.02 |
-| `pledgestack-renderer-react` | 0.2.0 | yes | 4 | 2 | 53.48 | 41.33 |
+| `pledgestack-privacy` | 0.2.0 | yes | 11 | 3 | 42.29 | 29.39 |
+| `pledgestack-renderer-react` | 0.2.0 | yes | 4 | 2 | 52.16 | 39.93 |
 | `pledgestack-rss` | 0.2.0 | yes | 1 | 2 | 70.59 | 59.72 |
-| `@pledgestack/secret` | 0.2.0 | yes | 1 | 1 | — | — |
+| `@pledgestack/secret` | 0.2.0 | yes | 1 | 1 | 92.31 | 77.27 |
 | `pledgestack-seo` | 0.2.0 | yes | 4 | 1 | 25 | 20 |
-| `pledgestack-server` | 0.2.0 | yes | 45 | 57 | 63.56 | 58.38 |
-| `pledgestack-shared` | 0.2.0 | yes | 20 | 16 | 77.65 | 61.18 |
-| `pledgestack-sitemap` | 0.2.0 | yes | 1 | 1 | 68.52 | 81.63 |
+| `pledgestack-server` | 0.2.0 | yes | 45 | 57 | 67.78 | 61.66 |
+| `pledgestack-shared` | 0.2.0 | yes | 20 | 16 | 85.55 | 75.32 |
+| `pledgestack-sitemap` | 0.2.0 | yes | 1 | 1 | 68.52 | 79.25 |
 | `pledgestack-state` | 0.2.0 | yes | 10 | 2 | 42.46 | 39.31 |
-| `pledgestack-ws` | 0.2.0 | yes | 2 | 1 | 46.55 | 39.71 |
+| `pledgestack-ws` | 0.2.0 | yes | 2 | 1 | 45 | 36.49 |
 
 29 packages, 319 source files, 230 test files under packages/*/src.
 
@@ -56,38 +70,35 @@ Generated from commit `working tree` on 2026-12-11.
 | Package | Lines | Branches | Statements | Functions |
 |---|---|---|---|---|
 | a11y | 86.71 | 76.43 | 84.83 | 91.18 |
-| adapters | 55.29 | 39.08 | 53.93 | 49.3 |
-| api | 75.63 | 65.68 | 73.52 | 65.19 |
-| auth | 59.26 | 51.02 | 56.49 | 47.94 |
-| bundler-pledgepack | 76.27 | 66.86 | 73.8 | 62.32 |
-| bundler-vite | 44.85 | 40.8 | 44.88 | 59.26 |
-| cli | 14.84 | 18.15 | 15.32 | 16.92 |
-| client | 20.69 | 20.89 | 20.1 | 16.37 |
+| adapters | 55.95 | 39.53 | 54.5 | 49.3 |
+| api | 77.21 | 68.11 | 75.26 | 67.39 |
+| auth | 62.64 | 55.23 | 59.74 | 51.28 |
+| bundler-pledgepack | 85.13 | 75.03 | 81.13 | 80.58 |
+| bundler-vite | 93.98 | 76.47 | 93.26 | 100 |
+| cli | 45.52 | 45.63 | 47.83 | 68.04 |
+| client | 24.8 | 25.47 | 24.19 | 20.75 |
 | content | 97.47 | 87.1 | 95.03 | 97.87 |
-| core | 43.56 | 37.92 | 42.58 | 44.29 |
-| create-pledge-app | 75.44 | 67.81 | 74.44 | 75 |
+| core | 29.91 | 24.18 | 29.41 | 29.37 |
+| create-pledge-app | 73.51 | 72.22 | 72.84 | 76 |
 | deploy | 82.73 | 54.9 | 82.2 | 100 |
-| eslint-plugin-pledge | 95.7 | 81.63 | 95.15 | 100 |
+| eslint-plugin-pledge | 96.43 | 83.19 | 96 | 100 |
 | font | 69.09 | 70.45 | 69.49 | 55.56 |
 | image | 100 | 97.78 | 100 | 100 |
+| kit | 90.73 | 80.66 | 85.47 | 86.54 |
 | mdx | 68.97 | 46.67 | 60.53 | 28.57 |
 | og | 98.08 | 92.31 | 98.15 | 100 |
 | overlay | 46.78 | 49.55 | 44.57 | 41.58 |
-| privacy | 34.14 | 23.02 | 31.85 | 25 |
-| renderer-react | 53.48 | 41.33 | 49.05 | 54.29 |
-| renderer-solid | 76.74 | 60.56 | 68.93 | 83.33 |
-| renderer-svelte | 78.21 | 65.22 | 69.15 | 80 |
-| renderer-vue | 78.49 | 60.87 | 70.54 | 85.71 |
+| privacy | 42.29 | 29.39 | 40.53 | 30.93 |
+| renderer-react | 52.16 | 39.93 | 47.07 | 52.46 |
 | rss | 70.59 | 59.72 | 60.71 | 100 |
+| secret | 92.31 | 77.27 | 91.84 | 87.5 |
 | seo | 25 | 20 | 16.9 | 76.92 |
-| server | 63.56 | 58.38 | 61.59 | 63.96 |
-| shared | 77.65 | 61.18 | 76.55 | 76.4 |
-| sitemap | 68.52 | 81.63 | 70.97 | 57.14 |
+| server | 67.78 | 61.66 | 65.74 | 67.76 |
+| shared | 85.55 | 75.32 | 83.65 | 87.64 |
+| sitemap | 68.52 | 79.25 | 70.97 | 57.14 |
 | state | 42.46 | 39.31 | 40.71 | 29.33 |
-| vscode-extension | 0 | 0 | 0 | 0 |
-| vscode-psx | 0 | 0 | 0 | 0 |
-| ws | 46.55 | 39.71 | 45.08 | 31.03 |
-| total | 46.54 | 43.53 | 45.36 | 44.96 |
+| ws | 45 | 36.49 | 43.65 | 32.14 |
+| total | 58.46 | 54.75 | 57.19 | 57.25 |
 
 Floors are enforced in `vitest.config.ts` (`scripts/check-coverage-floors.mjs`).
 
