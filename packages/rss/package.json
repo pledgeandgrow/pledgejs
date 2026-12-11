@@ -1,7 +1,7 @@
 {
   "name": "pledgestack-rss",
   "version": "0.2.0",
-  "description": "RSS/Atom/JSON feed generation for PledgeStack",
+  "description": "RSS/Atom/JSON feed generation for PledgeStack (experimental, outside the core release group)",
   "keywords": [
     "pledgestack"
   ],

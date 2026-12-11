@@ -73,10 +73,6 @@
       "types": "./dist/font.d.ts",
       "import": "./dist/font.js"
     },
-    "./mdx": {
-      "types": "./dist/mdx.d.ts",
-      "import": "./dist/mdx.js"
-    },
     "./og": {
       "types": "./dist/og.d.ts",
       "import": "./dist/og.js"
@@ -84,10 +80,6 @@
     "./sitemap": {
       "types": "./dist/sitemap.d.ts",
       "import": "./dist/sitemap.js"
-    },
-    "./rss": {
-      "types": "./dist/rss.d.ts",
-      "import": "./dist/rss.js"
     },
     "./ws": {
       "types": "./dist/ws.d.ts",
@@ -154,7 +146,6 @@
     "pledgestack-seo": "workspace:*",
     "pledgestack-image": "workspace:*",
     "pledgestack-font": "workspace:*",
-    "pledgestack-mdx": "workspace:*",
     "pledgestack-og": "workspace:*",
     "pledgestack-sitemap": "workspace:*",
     "pledgestack-rss": "workspace:*",
@@ -163,8 +154,7 @@
     "pledgestack-privacy": "workspace:*",
     "pledgestack-bundler-pledgepack": "workspace:*",
     "pledgestack-bundler-vite": "workspace:*",
-    "pledgestack-deploy": "workspace:*",
-    "pledgestack-content": "workspace:*"
+    "pledgestack-deploy": "workspace:*"
   },
   "engines": {
     "node": ">=20.0.0"

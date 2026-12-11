@@ -260,9 +260,6 @@ importers:
       pledgestack-client:
         specifier: workspace:*
         version: link:../client
-      pledgestack-content:
-        specifier: workspace:*
-        version: link:../content
       pledgestack-core:
         specifier: workspace:*
         version: link:../core
@@ -275,9 +272,6 @@ importers:
       pledgestack-image:
         specifier: workspace:*
         version: link:../image
-      pledgestack-mdx:
-        specifier: workspace:*
-        version: link:../mdx
       pledgestack-og:
         specifier: workspace:*
         version: link:../og

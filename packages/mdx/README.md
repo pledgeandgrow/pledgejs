@@ -1,5 +1,7 @@
 # pledgestack-mdx
 
+> **Status:** (experimental, outside the core release group). Published, but versioned independently of the core `pledgestack` packages and not covered by the core compatibility promise.
+
 MDX support for PledgeStack — write Markdown with embedded React components.
 
 ## Usage

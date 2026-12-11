@@ -22,7 +22,6 @@
     { "path": "../seo" },
     { "path": "../image" },
     { "path": "../font" },
-    { "path": "../mdx" },
     { "path": "../og" },
     { "path": "../sitemap" },
     { "path": "../rss" },
@@ -32,7 +31,6 @@
     { "path": "../bundler-pledgepack" },
     { "path": "../bundler-vite" },
     { "path": "../deploy" },
-    { "path": "../content" },
     { "path": "../renderer-react" }
   ]
 }

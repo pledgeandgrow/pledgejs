@@ -46,6 +46,12 @@ const releaseVersion = publicPkgs.find((p) => p.json.name === 'pledgestack')?.js
 // create-pledge-app has its own npm line (0.1.x) — scaffolds are released on
 // their own cadence, not lockstepped with the framework.
 const INDEPENDENT = new Set(['create-pledge-app']);
+// Experimental packages (ROADMAP goal 28): still public and publishable, but
+// outside the core `fixed` group so they do not version with the framework.
+// Their description and README must say so.
+const EXPERIMENTAL = new Set(['pledgestack-rss', 'pledgestack-mdx', 'pledgestack-content']);
+const EXPERIMENTAL_MARKER = '(experimental, outside the core release group)';
+for (const name of EXPERIMENTAL) INDEPENDENT.add(name);
 
 /** Recursively collects non-test source files. */
 function sourceFiles(dir, out = []) {
@@ -204,6 +210,18 @@ if (!existsSync(csPath)) {
   const grouped = new Set((cs.fixed ?? []).flat());
   for (const name of publicNames) if (!grouped.has(name) && !INDEPENDENT.has(name)) problems.push(`.changeset/config.json "fixed" group does not include ${name}`);
   for (const name of grouped) if (!publicNames.has(name) || INDEPENDENT.has(name)) problems.push(`.changeset/config.json "fixed" group lists unknown/private/independent package ${name}`);
+}
+
+// --- experimental packages ----------------------------------------------------
+for (const name of EXPERIMENTAL) {
+  const pkg = packages.find((p) => p.json.name === name);
+  if (!pkg) { problems.push(`experimental package ${name} not found`); continue; }
+  if (!pkg.isPublic) problems.push(`experimental package ${name} must stay public (publishable)`);
+  if (!String(pkg.json.description ?? '').includes(EXPERIMENTAL_MARKER)) problems.push(`${name} description must include "${EXPERIMENTAL_MARKER}"`);
+  const readme = join(pkg.path, 'README.md');
+  if (!existsSync(readme) || !readFileSync(readme, 'utf8').split('\n').slice(0, 5).join('\n').includes(EXPERIMENTAL_MARKER)) {
+    problems.push(`${name} README.md must state "${EXPERIMENTAL_MARKER}" at the top`);
+  }
 }
 
 // --- release workflow ------------------------------------------------------------
