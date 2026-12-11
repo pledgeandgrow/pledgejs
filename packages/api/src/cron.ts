@@ -1,5 +1,11 @@
 /** Largest delay setTimeout supports (2^31 - 1 ms, ~24.8 days). */
 const MAX_TIMEOUT_MS = 2_147_483_647;
+/**
+ * SECURITY-100 E-44: floor interval — nothing may schedule faster than once
+ * per second. every-N-* expresses sub-second intent only as N=0 (rejected by
+ * the parser); the check here codifies the floor for future schedule syntax.
+ */
+const MIN_JOB_INTERVAL_MS = 1000;
 
 export interface CronJob {
   name: string;
@@ -124,7 +130,11 @@ export class CronScheduler {
         : unit.startsWith('minute') ? 60 * 1000
         : unit.startsWith('hour') ? 60 * 60 * 1000
         : 24 * 60 * 60 * 1000;
-      return n * multiplier;
+      const intervalMs = n * multiplier;
+      if (intervalMs < MIN_JOB_INTERVAL_MS) {
+        throw new Error(`Cron schedule "${schedule}" fires faster than the ${MIN_JOB_INTERVAL_MS}ms floor`);
+      }
+      return intervalMs;
     }
     throw new Error(`Invalid cron schedule: ${schedule}. Use standard cron (e.g. "0 2 * * *") or every-N-seconds|minutes|hours|days`);
   }

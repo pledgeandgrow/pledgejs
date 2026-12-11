@@ -23,6 +23,32 @@ export interface JobOptions {
   delay?: number;
 }
 
+/**
+ * SECURITY-100 E-43: job producers may be semi-trusted (webhook handlers,
+ * user-triggered tasks) — payloads get the same bounds as action args:
+ * JSON-serializable, bounded size/depth, and no prototype-polluting keys.
+ */
+const MAX_JOB_PAYLOAD_BYTES = 256 * 1024;
+const MAX_JOB_DEPTH = 10;
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function assertSafeJobPayload(data: unknown, depth = 0): void {
+  if (depth > MAX_JOB_DEPTH) {
+    throw new Error(`Job payload exceeds max depth ${MAX_JOB_DEPTH}`);
+  }
+  if (data === null || typeof data !== 'object') return;
+  if (Array.isArray(data)) {
+    for (const item of data) assertSafeJobPayload(item, depth + 1);
+    return;
+  }
+  for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
+    if (DANGEROUS_KEYS.has(key)) {
+      throw new Error(`Job payload contains dangerous key "${key}"`);
+    }
+    assertSafeJobPayload(value, depth + 1);
+  }
+}
+
 export interface JobResult<T = unknown> {
   id: string;
   status: 'completed' | 'failed';
@@ -86,6 +112,16 @@ export class JobQueue<T = unknown> {
   }
 
   async add(data: T, options: JobOptions = {}): Promise<string> {
+    assertSafeJobPayload(data);
+    let serialized: string;
+    try {
+      serialized = JSON.stringify(data);
+    } catch {
+      throw new Error('Job payload is not JSON-serializable (BigInt, circular reference, or unserializable type)');
+    }
+    if (serialized.length > MAX_JOB_PAYLOAD_BYTES) {
+      throw new Error(`Job payload exceeds ${MAX_JOB_PAYLOAD_BYTES} bytes`);
+    }
     const id = `job_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
     const job: Job<T> = {
       id,
@@ -150,7 +186,7 @@ export class JobQueue<T = unknown> {
       this.prune();
     }
 
-    // Only re-enter for jobs that are actually due � delayed jobs are woken by
+    // Only re-enter for jobs that are actually due — delayed jobs are woken by
     // their own timer (re-entering for them here would spin).
     if (this.duePending().length > 0) {
       void this.process();

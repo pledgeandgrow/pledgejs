@@ -101,6 +101,15 @@ export async function serverCachedFetch(url: string | URL, options: FetchOptions
     return fetch(url, stripPledgeOptions(options));
   }
 
+  // Credential-bearing requests are personalized — under 'default' they must
+  // not hit a shared cache at all (the 'default' mode caches for 300s below).
+  // 'force-cache'/'isr' is an explicit opt-in; the credential digest in the
+  // cache key still isolates entries per credential.
+  const carriesCredentials = hasCredentialHeaders(options.headers);
+  if (carriesCredentials && cacheMode === 'default') {
+    return fetch(url, stripPledgeOptions(options));
+  }
+
   const cacheKey = computeCacheKey(urlStr, options);
   const cached = serverCache.get(cacheKey);
 
@@ -127,6 +136,13 @@ export async function serverCachedFetch(url: string | URL, options: FetchOptions
   }
 
   const response = await fetch(url, stripPledgeOptions(options));
+
+  // Never serve stale errors or replay personalized/session-establishing
+  // responses from the shared cache.
+  if (!response.ok || response.headers.has('set-cookie') || isPrivateCacheControl(response.headers.get('cache-control'))) {
+    return response;
+  }
+
   const entry: ServerCacheEntry = {
     response: response.clone(),
     timestamp: Date.now(),
@@ -191,6 +207,21 @@ function stripPledgeOptions(options: FetchOptions): RequestInit {
   return init;
 }
 
+const CREDENTIAL_HEADERS = ['authorization', 'cookie', 'proxy-authorization'];
+
+function hasCredentialHeaders(headers: FetchOptions['headers']): boolean {
+  if (!headers) return false;
+  const h = new Headers(headers);
+  return CREDENTIAL_HEADERS.some((name) => h.has(name));
+}
+
+/** Responses marked private/no-store belong to one client — not the shared cache. */
+function isPrivateCacheControl(value: string | null): boolean {
+  if (!value) return false;
+  const directives = value.toLowerCase();
+  return directives.includes('private') || directives.includes('no-store');
+}
+
 function computeCacheKey(url: string, options: FetchOptions): string {
   const data = `${url}:${options.method ?? 'GET'}:${JSON.stringify(options.headers ?? {})}`;
   return createHash('sha256').update(data).digest('hex');
@@ -205,6 +236,9 @@ async function revalidateInBackground(
 ): Promise<void> {
   try {
     const response = await fetch(url, stripPledgeOptions(options));
+    if (!response.ok || response.headers.has('set-cookie') || isPrivateCacheControl(response.headers.get('cache-control'))) {
+      return;
+    }
     serverCache.set(cacheKey, {
       response: response.clone(),
       timestamp: Date.now(),

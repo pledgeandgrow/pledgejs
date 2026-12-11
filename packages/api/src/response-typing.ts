@@ -178,13 +178,33 @@ export function redirect(destination: string, permanent = false, init?: TypedRes
 }
 
 /**
+ * SECURITY-100 E-50: keys in `details` that carry server internals
+ * (stack traces, code frames, file paths) are stripped in production —
+ * matching handler.ts's prod error generalization. Dev keeps them for DX.
+ */
+const SENSITIVE_DETAIL_KEYS = new Set([
+  'stack', 'stackTrace', 'frames', 'codeFrame', 'codeframe', 'fileName',
+  'lineNumber', 'columnNumber', 'source', 'internals',
+]);
+
+function safeDetails(details: Record<string, unknown>): Record<string, unknown> {
+  if (process.env.NODE_ENV !== 'production') return details;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(details)) {
+    if (!SENSITIVE_DETAIL_KEYS.has(key)) out[key] = value;
+  }
+  return out;
+}
+
+/**
  * Error response helper — ensures consistent error format.
  */
 export function errorResponse(status: number, message: string, details?: Record<string, unknown>): PledgeResponse {
+  const safe = details ? safeDetails(details) : undefined;
   return {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
-    body: JSON.stringify({ error: message, ...(details ? { details } : {}) }),
+    body: JSON.stringify({ error: message, ...(safe && Object.keys(safe).length > 0 ? { details: safe } : {}) }),
   };
 }
 

@@ -38,6 +38,10 @@
       "types": "./dist/edge.d.ts",
       "import": "./dist/edge.js"
     },
+    "./server-only": {
+      "types": "./dist/server-only.d.ts",
+      "import": "./dist/server-only.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

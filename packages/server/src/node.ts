@@ -437,10 +437,38 @@ function shouldProxyToBundler(pathname: string): boolean {
   return false;
 }
 
+/**
+ * Headers for a request forwarded to the internal PledgePack dev server.
+ * The access token is attached server-side and client-supplied copies are
+ * dropped — the bundler must only ever see the proxy's token, never a
+ * spoofed `?token=`/`pledge_token`/`x-pledge-token` from the client.
+ */
+export function bundlerProxyHeaders(req: IncomingMessage): Record<string, string | string[] | undefined> {
+  const devToken = process.env.PLEDGEPACK_DEV_TOKEN;
+  const headers: Record<string, string | string[] | undefined> = { ...req.headers };
+  delete headers['x-pledge-token'];
+  if (typeof headers.cookie === 'string') {
+    const scrubbed = headers.cookie
+      .split(';')
+      .filter((c) => c.trim().split('=')[0] !== 'pledge_token')
+      .join(';');
+    if (scrubbed) headers.cookie = scrubbed; else delete headers.cookie;
+  }
+  if (devToken) headers['x-pledge-token'] = devToken;
+  return headers;
+}
+
+/** Forwarded path with a client-supplied `?token=` stripped — auth rides the header only. */
+export function bundlerProxyPath(rawUrl: string | undefined): string {
+  const url = new URL(rawUrl ?? '/', 'http://internal');
+  url.searchParams.delete('token');
+  return url.pathname + url.search;
+}
+
 function proxyRequest(req: IncomingMessage, res: ServerResponse, target: string) {
-  const proxyReq = httpRequest(target + req.url, {
+  const proxyReq = httpRequest(target + bundlerProxyPath(req.url), {
     method: req.method,
-    headers: req.headers,
+    headers: bundlerProxyHeaders(req),
     timeout: 30000, // 30s timeout — prevents indefinite hang if bundler is stuck
   }, (proxyRes) => {
     res.writeHead(proxyRes.statusCode ?? 200, proxyRes.headers);
@@ -467,10 +495,10 @@ function proxyUpgrade(req: IncomingMessage, socket: import('node:stream').Duplex
   const proxyReq = httpRequest({
     hostname: targetUrl.hostname,
     port: targetUrl.port,
-    path: req.url,
+    path: bundlerProxyPath(req.url),
     method: 'GET',
     headers: {
-      ...req.headers,
+      ...bundlerProxyHeaders(req),
       host: targetUrl.host,
     },
   });
@@ -490,6 +518,22 @@ function proxyUpgrade(req: IncomingMessage, socket: import('node:stream').Duplex
     socket.pipe(proxySocket);
     proxySocket.on('error', () => socket.destroy());
     socket.on('error', () => proxySocket.destroy());
+    // A clean client close (FIN, not error) must also drop the upstream leg —
+    // otherwise proxySocket stays half-open forever and bundler-side close()
+    // waits on it indefinitely.
+    socket.on('close', () => proxySocket.destroy());
+  });
+  proxyReq.on('response', (proxyRes) => {
+    // Upstream answered the upgrade as a plain HTTP response — it doesn't
+    // own WS on this path. Surface the refusal to the client and drop the
+    // socket; leaving it open leaks a tracked connection per upgrade.
+    socket.write(
+      `HTTP/1.1 ${proxyRes.statusCode ?? 502} ${proxyRes.statusMessage ?? 'Bad Gateway'}\r\n` +
+      'Content-Length: 0\r\n' +
+      'Connection: close\r\n\r\n',
+      () => socket.destroy(),
+    );
+    proxyRes.resume();
   });
   proxyReq.on('error', (err) => {
     console.error('[pledgestack] WebSocket proxy error:', err);

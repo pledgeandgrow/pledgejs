@@ -102,3 +102,28 @@ describe('captchaChallengePage', () => {
     expect(captchaChallengePage('/x"><script>1</script>')).not.toContain('<script>');
   });
 });
+
+describe('brute-force shared-store plumbing (C-29)', () => {
+  it('persists counters through a caller-provided store so replicas share state', async () => {
+    const { InMemorySecurityStore } = await import('pledgestack-auth');
+    const { setBruteForceStore } = await import('./safety-net');
+    const shared = new InMemorySecurityStore();
+    setBruteForceStore(shared);
+    try {
+      const id = 'shared-store-' + Date.now();
+      const cfg = { maxAttempts: 3 };
+      // Simulated replica A records failures.
+      await recordFailedAttempt(id, cfg);
+      await recordFailedAttempt(id, cfg);
+      // Simulated replica B (same store) observes the count — lockout
+      // triggers cross-process because counters live in the store.
+      const third = await recordFailedAttempt(id, cfg);
+      expect(third.lockedOut).toBe(true);
+      // State is genuinely in the store: a fresh read sees the record.
+      const raw = await shared.get(`bf:${id}`);
+      expect(JSON.parse(raw!).count).toBe(3);
+    } finally {
+      setBruteForceStore(new InMemorySecurityStore()); // restore a clean default
+    }
+  });
+});

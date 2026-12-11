@@ -363,6 +363,9 @@ function createCallable<TInput, TData, TOutput>(
     // Client-side: POST to RPC endpoint
     const response = await fetch(ACTION_ENDPOINT, {
       method: 'POST',
+      // F-53: credentials must never fan out to a cross-origin proxy that
+      // shadows the endpoint — the pledge_at cookie is ambient authority.
+      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
         'X-Pledge-Action-Id': fnId,

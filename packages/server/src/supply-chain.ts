@@ -6,6 +6,7 @@
  */
 
 import { readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 
 // ---------------------------------------------------------------------------
@@ -671,4 +672,66 @@ export function scanForSecrets(rootDir: string, options: { extensions?: string[]
     scannedFiles,
     checkedAt: new Date().toISOString(),
   };
+}
+
+// ---------------------------------------------------------------------------
+// SECURITY-100 G-67: SBOM sigstore signing (opt-in)
+// ---------------------------------------------------------------------------
+
+/**
+ * Signs an SBOM artifact with `cosign sign-blob` (keyless sigstore by
+ * default — the workflow OIDC identity lands in the certificate).
+ * Opt-in via `PLEDGE_SBOM_SIGN=1`; requires `cosign` on PATH. Returns the
+ * signature/certificate sidecar paths, or null when signing is disabled
+ * or cosign is unavailable (the caller warns — a missing tool must never
+ * fail the build).
+ */
+export function signSbom(
+  sbomPath: string,
+  opts?: { identity?: string; issuer?: string },
+): { signaturePath: string; certificatePath: string } | null {
+  if (process.env.PLEDGE_SBOM_SIGN !== '1') return null;
+  const signaturePath = `${sbomPath}.sig`;
+  const certificatePath = `${sbomPath}.pem`;
+  try {
+    const args = [
+      'sign-blob',
+      '--yes',
+      '--output-signature', signaturePath,
+      '--output-certificate', certificatePath,
+      sbomPath,
+    ];
+    if (opts?.identity && opts?.issuer) {
+      args.push('--certificate-identity', opts.identity, '--certificate-oidc-issuer', opts.issuer);
+    }
+    execFileSync('cosign', args, { stdio: 'pipe' });
+    return { signaturePath, certificatePath };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Verifies an SBOM's sigstore signature via `cosign verify-blob`. Returns
+ * true only when the signature verifies; false when the sidecars are
+ * absent, cosign is unavailable, or verification fails. The strict deploy
+ * path treats `false` as "cannot prove provenance" and warns.
+ */
+export function verifySbomSignature(sbomPath: string): boolean {
+  const signaturePath = `${sbomPath}.sig`;
+  const certificatePath = `${sbomPath}.pem`;
+  if (!existsSync(signaturePath) || !existsSync(certificatePath)) return false;
+  try {
+    execFileSync('cosign', [
+      'verify-blob',
+      '--signature', signaturePath,
+      '--certificate', certificatePath,
+      '--certificate-identity-regexp', '.*',
+      '--certificate-oidc-issuer-regexp', '.*',
+      sbomPath,
+    ], { stdio: 'pipe' });
+    return true;
+  } catch {
+    return false;
+  }
 }

@@ -24,8 +24,9 @@ import { tryServeSeoRoute } from './seo-routes';
 import { tryServeOgImage } from './og-image';
 import { generateETag, isETagMatch } from './etag';
 import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize } from 'pledgestack-auth';
-import { hmacSha256Hex, timingSafeEqualStr, setPledgeAssetManifest } from 'pledgestack-shared';
+import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setPledgeAssetManifest } from 'pledgestack-shared';
 import { corsMiddleware, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
+import { setBruteForceStore } from './safety-net';
 
 /**
  * Decide whether a state-changing request passes CSRF checks.
@@ -102,16 +103,106 @@ function rateLimitHeaders(maxTokens: number, result: { remaining?: number; retry
 }
 
 /**
- * Cookie name carrying the action-endpoint token. The token is a static
- * HMAC of the server secret — a MAC, not a nonce — so it is safe to issue
- * on shared/ISR-cached HTML. Not `__Host-`-prefixed: the prefix would force
- * Secure and break enforcement on plain-HTTP deployments that still want it.
+ * Cookie name carrying the action-endpoint token. Not `__Host-`-prefixed:
+ * the prefix would force Secure and break enforcement on plain-HTTP
+ * deployments that still want it.
+ *
+ * Token format (v2): `v2.<issuedMs>.<hmac>` where the HMAC covers
+ * `pledge-action-endpoint|v2|<iat>|<binding>` and `binding` is a SHA-256 of
+ * the request's principal cookies (`__pledge_session`, `__pledge_csrf`).
+ * A leaked token therefore can't be replayed from a different principal's
+ * jar, and it self-expires after ACTION_TOKEN_MAX_AGE_MS — while staying
+ * fully stateless and safe to issue on shared/ISR-cached HTML (the cookie
+ * is re-issued per response, never baked into markup).
+ * v1 static-format tokens are rejected outright: accepting them would make
+ * the session binding optional and defeat the upgrade.
  */
 const ACTION_TOKEN_COOKIE = 'pledge_at';
+const ACTION_TOKEN_VERSION = 'v2';
+const ACTION_TOKEN_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+// Both session-cookie spellings: `__Host-pledge_session` (Secure default,
+// SECURITY-100 C-23) and the legacy `__pledge_session` (plain-HTTP / Domain
+// opt-outs). Including both keeps the binding stable across the rename.
+const ACTION_TOKEN_BIND_COOKIES = ['__Host-pledge_session', '__pledge_session', '__pledge_csrf'] as const;
 
-/** The expected action-token value for the configured signing secret. */
-function expectedActionToken(): string {
-  return hmacSha256Hex(getSigningSecret(), 'pledge-action-endpoint');
+/**
+ * Binding digest for the request's principal cookies. Requests without any
+ * of the bound cookies get the anonymous binding ('') — an anonymous token
+ * carries no privilege anyway, and there is nothing to bind it to.
+ */
+function actionTokenBinding(cookies: Record<string, string | undefined>): string {
+  const parts = ACTION_TOKEN_BIND_COOKIES.map((n) => cookies[n] ?? '');
+  if (parts.every((p) => p === '')) return '';
+  return sha256Hex(parts.join('|'));
+}
+
+/** Issue a v2 session-bound action token for an HTML response. */
+function issueActionToken(cookies: Record<string, string | undefined>): string {
+  const iat = Date.now();
+  const mac = hmacSha256Hex(
+    getSigningSecret(),
+    `pledge-action-endpoint|v2|${iat}|${actionTokenBinding(cookies)}`,
+  );
+  return `v2.${iat}.${mac}`;
+}
+
+/** Verify a v2 action token against the request's own principal cookies. */
+function verifyActionToken(token: string | undefined, cookies: Record<string, string | undefined>): boolean {
+  if (!token) return false;
+  const [version, iatRaw, mac] = token.split('.');
+  if (version !== ACTION_TOKEN_VERSION || !iatRaw || !mac) return false;
+  const iat = Number(iatRaw);
+  const now = Date.now();
+  if (!Number.isSafeInteger(iat) || iat > now || now - iat > ACTION_TOKEN_MAX_AGE_MS) return false;
+  const expected = hmacSha256Hex(
+    getSigningSecret(),
+    `pledge-action-endpoint|v2|${iat}|${actionTokenBinding(cookies)}`,
+  );
+  return timingSafeEqualStr(mac, expected);
+}
+
+/**
+ * Action-arg caps applied BEFORE the body is parsed (goal B-13): the raw
+ * body is byte-bounded, the parsed args array is count-bounded, and the
+ * JSON tree is depth-bounded so `deepSanitize`'s recursion can't be pushed
+ * into stack exhaustion by a deeply nested payload.
+ */
+const MAX_ACTION_BODY_BYTES = 256 * 1024;
+const MAX_ACTION_ARGS = 16;
+const MAX_ACTION_ARG_DEPTH = 10;
+
+/** Deepest object/array nesting in a JSON-shaped value (primitives = 0). */
+function jsonDepth(value: unknown, depth = 0): number {
+  if (depth > MAX_ACTION_ARG_DEPTH || value === null || typeof value !== 'object') return depth;
+  let max = depth;
+  for (const v of Array.isArray(value) ? value : Object.values(value)) {
+    max = Math.max(max, jsonDepth(v, depth + 1));
+    if (max > MAX_ACTION_ARG_DEPTH) break;
+  }
+  return max;
+}
+
+/**
+ * Forensics hook (goal B-20): `config.actionAudit` receives one event per
+ * terminal action-endpoint outcome. Exceptions from the hook are swallowed —
+ * an audit sink must never break the request it observes.
+ */
+function emitActionAudit(
+  config: PledgeConfig,
+  event: {
+    actionId: string;
+    kind: 'server-fn' | 'action' | 'unknown';
+    clientIdentifier: string;
+    ok: boolean;
+    status: number;
+    durationMs: number;
+  },
+): void {
+  try {
+    config.actionAudit?.(event);
+  } catch {
+    // Audit sinks must not break requests.
+  }
 }
 
 /**
@@ -133,7 +224,7 @@ function redirectResponse(
 }
 
 /** Strips CR/LF and other control chars from a response header value. */
-function sanitizeHeaderValue(value: string): string {
+export function sanitizeHeaderValue(value: string): string {
   // eslint-disable-next-line no-control-regex -- intentional: control chars in header values enable response splitting.
   return value.replace(/[\x00-\x08\x0a-\x1f\x7f]/g, '');
 }
@@ -206,6 +297,18 @@ function collectAllFilePaths(routes: ResolvedRoute[]): string[] {
  */
 export function createRequestHandler(options: RequestHandlerOptions) {
   const { config, isDev = false, pledgepackPort, adapter } = options;
+
+  // SECURITY-100 C-29: a configured object-typed session store is shared
+  // with the brute-force counter so lockout is enforced across instances
+  // (Redis/KV prefixes `pledge:session:` vs `bf:` don't collide). String
+  // store configs ('memory'/'redis') resolve lazily in auth's
+  // createSessionManager — apps wanting shared counters there can call
+  // setBruteForceStore() with their resolved store directly.
+  const sessionStore = config.session?.store;
+  if (sessionStore && typeof sessionStore === 'object' && 'get' in sessionStore) {
+    setBruteForceStore(sessionStore);
+  }
+
   let localCtx: HandlerContext | null = null;
   // Promise singleton to prevent concurrent double-initialization: two
   // simultaneous first-requests both seeing localCtx === null would each run
@@ -360,6 +463,8 @@ export function createRequestHandler(options: RequestHandlerOptions) {
   }
 
   async function innerHandler(req: TransportRequest, signal?: AbortSignal): Promise<PledgeResponse> {
+    stripInternalRequestHeaders(req.headers);
+
     const context = await ensureContext();
     const { router, middleware } = context;
 
@@ -367,7 +472,11 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     // framework emits and mirrored into the CSP header by the runtime
     // adapter. RenderSecurity.assetIntegrity carries build-stable SRI hashes.
     const cspNonce = generateCspNonce();
-    const security: RenderSecurity = { cspNonce, assetIntegrity: context.assetIntegrity };
+    const security: RenderSecurity = {
+      cspNonce,
+      assetIntegrity: context.assetIntegrity,
+      strict: config.security === 'strict',
+    };
     /** Stamps nonce/integrity on a buffered HTML response body. */
     const secureHtml = (html: string) => applyScriptSecurity(html, security);
 
@@ -546,6 +655,24 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         return { status: 204, headers: {}, body: null };
       }
 
+      // The action endpoint only speaks POST — lock the method early so
+      // GET/PUT/DELETE probes never reach the pipeline (goal B-18). An
+      // OPTIONS preflight gets a short-circuit 204 advertising POST only.
+      if (req.url.pathname === ACTION_ENDPOINT && req.method !== 'POST') {
+        if (req.method === 'OPTIONS') {
+          return {
+            status: 204,
+            headers: { 'Access-Control-Allow-Methods': 'POST', Allow: 'POST' },
+            body: null,
+          };
+        }
+        return {
+          status: 405,
+          headers: { 'Content-Type': 'application/json', Allow: 'POST' },
+          body: JSON.stringify({ message: 'Method Not Allowed — actions accept POST only' }),
+        };
+      }
+
       // Handle server action endpoint
       if (req.url.pathname === ACTION_ENDPOINT && req.method === 'POST') {
         // Middleware (auth, redirects, headers) must guard actions too.
@@ -566,49 +693,30 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           };
         }
 
-        // Action-endpoint token: when a deployment secret is configured,
-        // HTML responses carry a `pledge_at` cookie (HMAC of the secret) that
-        // same-site fetches send automatically. A client that never loaded a
-        // page — scanners hammering the RPC endpoint directly — gets 403.
-        // This layers on CSRF + rate limiting; it is deliberately skipped
-        // when no secret exists so dev workflows are unaffected.
-        if (hasConfiguredSecret()) {
-          const token = pledgeReq.cookies[ACTION_TOKEN_COOKIE];
-          if (!token || !timingSafeEqualStr(token, expectedActionToken())) {
-            return {
-              status: 403,
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ message: 'Missing or invalid action token' }),
-            };
-          }
+        const actionId = req.headers['x-pledge-action-id'];
+        if (!actionId) {
+          return { status: 400, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Missing action ID' }) };
         }
 
-        if (config.rateLimit !== false) {
-          const { checkRateLimit } = await import('pledgestack-core');
-          const rl = typeof config.rateLimit === 'object' ? config.rateLimit : {};
-          const maxTokens = rl.maxTokens ?? 100;
-          const rateResult = checkRateLimit(
-            `action:${clientIdentifier(req.headers, config, req.remoteAddress)}`,
-            maxTokens,
-            rl.refillRate ?? 2,
-          );
-          if (!rateResult.allowed) {
-            return {
-              status: 429,
-              headers: {
-                'Content-Type': 'application/json',
-                ...rateLimitHeaders(maxTokens, rateResult),
-              },
-              body: JSON.stringify({ error: 'Too Many Requests', retryAfterMs: rateResult.retryAfterMs }),
-            };
-          }
+        // Action-endpoint token: when a deployment secret is configured,
+        // HTML responses carry a `pledge_at` cookie (v2: session-bound +
+        // timestamped HMAC — see issueActionToken). A client that never
+        // loaded a page — scanners hammering the RPC endpoint directly —
+        // gets 403, and a token exfiltrated from one session cannot be
+        // replayed under a different session jar. Deliberately skipped when
+        // no secret exists so dev workflows are unaffected.
+        if (hasConfiguredSecret() && !verifyActionToken(pledgeReq.cookies[ACTION_TOKEN_COOKIE], pledgeReq.cookies)) {
+          return {
+            status: 403,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: 'Missing or invalid action token' }),
+          };
         }
 
         // Server actions are state-changing and cookie-authenticated, so they
-        // must pass the same CSRF check as any other mutating request. This
-        // branch returns early (before the general CSRF block below), so the
-        // check has to be applied here explicitly — otherwise any third-party
-        // page could POST a known action id with the victim's cookies.
+        // must pass the same CSRF check as any other mutating request — and
+        // it must run BEFORE the action-id allowlist below, so a cross-site
+        // caller can't enumerate valid ids through 404-vs-403 probes.
         // CSRF is decoupled from securityHeaders — disabling headers should
         // not silently disable CSRF protection.
         if (config.csrf !== false && !passesCsrf(req.headers, req.url.origin)) {
@@ -619,44 +727,112 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           };
         }
 
-        const actionId = req.headers['x-pledge-action-id'];
-        if (!actionId) {
-          return { status: 400, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Missing action ID' }) };
+        if (config.rateLimit !== false) {
+          const { checkRateLimit } = await import('pledgestack-core');
+          const rl = typeof config.rateLimit === 'object' ? config.rateLimit : {};
+          const maxTokens = rl.maxTokens ?? 100;
+          const clientId = clientIdentifier(req.headers, config, req.remoteAddress);
+          // Two buckets (goal B-19): a coarse per-client endpoint cap (4×) so
+          // total volume stays bounded, plus a per-action sub-bucket at the
+          // configured limit so one hot action can't starve the rest.
+          const globalResult = checkRateLimit(`action:${clientId}`, maxTokens * 4, rl.refillRate ?? 2);
+          const perActionResult = globalResult.allowed
+            ? checkRateLimit(`action:${clientId}:${actionId}`, maxTokens, rl.refillRate ?? 2)
+            : globalResult;
+          if (!perActionResult.allowed) {
+            return {
+              status: 429,
+              headers: {
+                'Content-Type': 'application/json',
+                ...rateLimitHeaders(maxTokens, perActionResult),
+              },
+              body: JSON.stringify({ error: 'Too Many Requests', retryAfterMs: perActionResult.retryAfterMs }),
+            };
+          }
+        }
+
+        // Action-id allowlist BEFORE body parse (goal B-14): the id must be
+        // a registered server function or legacy action — unknown ids get a
+        // uniform 404 (no id echo, no "found vs threw" oracle past CSRF).
+        const isServerFn = hasServerFn(actionId);
+        const actionFn = isServerFn ? undefined : getServerAction(actionId);
+        if (!isServerFn && !actionFn) {
+          emitActionAudit(config, {
+            actionId,
+            kind: 'unknown',
+            clientIdentifier: clientIdentifier(req.headers, config, req.remoteAddress),
+            ok: false,
+            status: 404,
+            durationMs: 0,
+          });
+          return { status: 404, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Unknown action' }) };
         }
 
         // Parse body (may arrive as a Buffer from the Node server, or a string
-        // from edge runtimes).
+        // from edge runtimes). Byte/arg/depth caps run before deepSanitize so
+        // a hostile payload can't exhaust the recursion budget (goal B-13).
         const rawBody = typeof req.body === 'string'
           ? req.body
           : Buffer.isBuffer(req.body) ? req.body.toString('utf-8') : '';
+        if (rawBody.length > MAX_ACTION_BODY_BYTES) {
+          return {
+            status: 413,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: 'Action body too large' }),
+          };
+        }
         let args: unknown[];
         try {
           const parsed = JSON.parse(rawBody || '{}') as { args?: unknown[] };
-          // Strip __proto__/constructor/prototype keys so action args can't
-          // pollute objects they get merged into downstream.
-          args = Array.isArray(parsed.args) ? deepSanitize(parsed.args) : [];
+          if (!Array.isArray(parsed.args)) {
+            args = [];
+          } else if (parsed.args.length > MAX_ACTION_ARGS || jsonDepth(parsed.args) > MAX_ACTION_ARG_DEPTH) {
+            return {
+              status: 400,
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ message: 'Action arguments exceed size/depth limits' }),
+            };
+          } else {
+            // Strip __proto__/constructor/prototype keys so action args can't
+            // pollute objects they get merged into downstream.
+            args = deepSanitize(parsed.args);
+          }
         } catch {
           return { status: 400, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Invalid JSON body' }) };
         }
 
+        const clientId = clientIdentifier(req.headers, config, req.remoteAddress);
+        const dispatchStart = Date.now();
+
         // Try server functions first (new TanStack Start-style API).
         // Server functions use the same action endpoint and ID header but
         // are registered via createServerFn() rather than serverAction().
-        if (hasServerFn(actionId)) {
+        if (isServerFn) {
           try {
             const result = await dispatchServerFn(actionId, args, {
               method: req.method,
               url: req.url.toString(),
               headers: req.headers,
             });
+            emitActionAudit(config, {
+              actionId, kind: 'server-fn', clientIdentifier: clientId,
+              ok: true, status: 200, durationMs: Date.now() - dispatchStart,
+            });
             return {
               status: 200,
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ result }),
+              // Sanitize the result the same way as inputs — a returned
+              // own-property `__proto__` key would serialize fine and could
+              // pollute client-side merges (goal B-17).
+              body: JSON.stringify({ result: deepSanitize(result) }),
             };
           } catch (err) {
             console.error('[pledgestack] Server function error:', err);
             const isProd = process.env.NODE_ENV === 'production';
+            emitActionAudit(config, {
+              actionId, kind: 'server-fn', clientIdentifier: clientId,
+              ok: false, status: 500, durationMs: Date.now() - dispatchStart,
+            });
             return {
               status: 500,
               headers: { 'Content-Type': 'application/json' },
@@ -665,23 +841,25 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           }
         }
 
-        // Fall back to legacy server actions
-        const actionFn = getServerAction(actionId);
-        if (!actionFn) {
-          return { status: 404, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: `Action "${actionId}" not found` }) };
-        }
-
         try {
-          const result = await actionFn(...args);
+          const result = await actionFn!(...args);
+          emitActionAudit(config, {
+            actionId, kind: 'action', clientIdentifier: clientId,
+            ok: true, status: 200, durationMs: Date.now() - dispatchStart,
+          });
           return {
             status: 200,
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ result }),
+            body: JSON.stringify({ result: deepSanitize(result) }),
           };
         } catch (err) {
           console.error('[pledgestack] Server action error:', err);
           // In production, don't leak internal error details to the client.
           const isProd = process.env.NODE_ENV === 'production';
+          emitActionAudit(config, {
+            actionId, kind: 'action', clientIdentifier: clientId,
+            ok: false, status: 500, durationMs: Date.now() - dispatchStart,
+          });
           return {
             status: 500,
             headers: { 'Content-Type': 'application/json' },
@@ -713,10 +891,17 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         }
       }
 
-      // Auto-apply rate limiting (if enabled in config)
-      if (config.rateLimit) {
+      // Auto-apply rate limiting (if enabled in config). `methods` scopes
+      // the limit to those HTTP methods — mutation-only limiting avoids
+      // throttling page views while still covering state-changing routes.
+      const rateLimitCfg = typeof config.rateLimit === 'object' ? config.rateLimit : {};
+      const rateLimitApplies =
+        config.rateLimit &&
+        (!rateLimitCfg.methods ||
+          rateLimitCfg.methods.some((m) => m.toUpperCase() === req.method));
+      if (rateLimitApplies) {
         const { checkRateLimit } = await import('pledgestack-core');
-        const rateLimitConfig = typeof config.rateLimit === 'object' ? config.rateLimit : {};
+        const rateLimitConfig = rateLimitCfg;
         const maxTokens = rateLimitConfig.maxTokens ?? 100;
         const refillRate = rateLimitConfig.refillRate ?? 10;
         const ip = clientIdentifier(req.headers, config, req.remoteAddress);
@@ -1128,7 +1313,10 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         // Stamp CSP nonce + SRI on emitted scripts. ISR-cached HTML is shared
         // across requests, so it gets SRI only — a frozen nonce could never
         // match the next request's CSP nonce.
-        finalHtml = applyScriptSecurity(finalHtml, isrEligible ? { assetIntegrity: security.assetIntegrity } : security);
+        finalHtml = applyScriptSecurity(
+          finalHtml,
+          isrEligible ? { assetIntegrity: security.assetIntegrity, strict: security.strict } : security,
+        );
 
         // Cache policy: ISR pages may be held by shared caches for the
         // revalidate window (opted in via `revalidate`); every other dynamic
@@ -1255,7 +1443,12 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         try {
           const context = await ensureContext();
           const cspNonce = generateCspNonce();
-          const resp = await renderNotFoundResponse(context, req.url.pathname, { cspNonce, assetIntegrity: context.assetIntegrity }, cspNonce);
+          const resp = await renderNotFoundResponse(
+            context,
+            req.url.pathname,
+            { cspNonce, assetIntegrity: context.assetIntegrity, strict: config.security === 'strict' },
+            cspNonce,
+          );
           return finalizeResponse(resp, req, config, context.devImportMap);
         } catch {
           // fall through to the generic 500
@@ -1340,8 +1533,43 @@ function ensureCacheControl(resp: PledgeResponse): PledgeResponse {
  *  5. maskForbidden — optional 403→404 to prevent resource enumeration
  *  6. action token — HTML responses carry the signed `pledge_at` cookie
  */
+/**
+ * Reserved framework-internal header namespaces (request side). Strip
+ * inbound `x-pledge-*`/`x-middleware-*` before anything reads them — a
+ * client spoofing one could masquerade as already-authenticated internal
+ * traffic (the x-middleware-subrequest bypass class). `x-pledge-action-id`
+ * is the one legitimate client→server member — its value is validated
+ * against the action registry anyway.
+ */
+const ALLOWED_INTERNAL_REQUEST_HEADERS = new Set(['x-pledge-action-id']);
+
+export function stripInternalRequestHeaders(headers: Record<string, string | string[] | undefined>): void {
+  for (const key of Object.keys(headers)) {
+    const lower = key.toLowerCase();
+    if (lower.startsWith('x-middleware-') || (lower.startsWith('x-pledge-') && !ALLOWED_INTERNAL_REQUEST_HEADERS.has(lower))) {
+      delete headers[key];
+    }
+  }
+}
+
+/**
+ * The framework-internal response namespace: `x-pledge-*` markers (e.g. the
+ * OG rasterization flags consumed by maybeRenderOgResponse) are wire-
+ * invisible to clients — stripped here so they can't leak, and can't be
+ * reflected back in as spoofed internals on the next request.
+ */
+export function stripInternalResponseHeaders(headers: Record<string, string>): Record<string, string> {
+  const internalKeys = Object.keys(headers).filter((k) => k.toLowerCase().startsWith('x-pledge-'));
+  if (internalKeys.length === 0) return headers;
+  const out = { ...headers };
+  for (const key of internalKeys) delete out[key];
+  return out;
+}
+
 function finalizeResponse(resp: PledgeResponse, req: TransportRequest, config: PledgeConfig, devImportMap?: string): PledgeResponse {
   let out = mergeResponseState(resp, req);
+
+  out = { ...out, headers: stripInternalResponseHeaders(out.headers) };
 
   // Dev import map: HTML responses get the <script type="importmap"> that lets
   // the browser resolve bare specifiers in unbundled transformed modules.
@@ -1387,15 +1615,24 @@ function finalizeResponse(resp: PledgeResponse, req: TransportRequest, config: P
 
   // 6. Issue the action-endpoint token on HTML responses when a deployment
   //    secret is configured. The cookie rides along on same-site fetches;
-  //    the action endpoint requires it (see innerHandler).
+  //    the action endpoint requires it (see innerHandler). v2 tokens are
+  //    bound to the request's session cookie and self-expire.
   if (hasConfiguredSecret()) {
     const contentType = out.headers['Content-Type'] ?? out.headers['content-type'] ?? '';
     if (contentType.includes('text/html')) {
       const secure = req.url.protocol === 'https:' || process.env.NODE_ENV === 'production';
-      const tokenCookie = `${ACTION_TOKEN_COOKIE}=${expectedActionToken()}; HttpOnly; SameSite=Lax; Path=/${secure ? '; Secure' : ''}`;
+      const tokenCookie = `${ACTION_TOKEN_COOKIE}=${issueActionToken(req._pledgeReq?.cookies ?? {})}; HttpOnly; SameSite=Lax; Path=/${secure ? '; Secure' : ''}`;
       const existing = out.cookies ?? [];
       if (!existing.some((c) => c.startsWith(`${ACTION_TOKEN_COOKIE}=`))) {
         out = { ...out, cookies: [...existing, tokenCookie] };
+        // D-38: a Set-Cookie response that an operator has made explicitly
+        // cacheable must Vary on Cookie — otherwise a shared cache may serve
+        // one user's token-issuing response to another.
+        const varyKey = Object.keys(out.headers).find((k) => k.toLowerCase() === 'vary');
+        const vary = varyKey ? out.headers[varyKey] : '';
+        if (!vary.toLowerCase().split(',').map((s) => s.trim()).includes('cookie')) {
+          out = { ...out, headers: { ...out.headers, [varyKey ?? 'Vary']: vary ? `${vary}, Cookie` : 'Cookie' } };
+        }
       }
     }
   }
