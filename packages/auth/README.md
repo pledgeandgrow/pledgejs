@@ -47,6 +47,38 @@ const session = auth.verifyRequest(request);
 auth.destroySession(session);
 ```
 
+### Revocable, encrypted sessions with key rotation (high-security)
+
+Stateless HMAC cookies can't be revoked early. Configure a `store` (any
+`SecurityKeyValueStore` — Redis, KV, in-memory) for real revocation, plus
+`encrypt` for payload confidentiality and `previousSecrets` for
+zero-downtime key rotation:
+
+```typescript
+import { SessionManager, createSecurityStore } from 'pledgestack-auth';
+
+const auth = new SessionManager({
+  secret: process.env.AUTH_SECRET!,
+  previousSecrets: [process.env.AUTH_SECRET_OLD!].filter(Boolean),
+  encrypt: true, // AES-256-GCM payload
+  store: createSecurityStore({
+    get: (k) => redis.get(k),
+    set: (k, v, ttl) => redis.set(k, v, 'PX', ttl ?? 0),
+    delete: (k) => redis.del(k),
+  }),
+});
+
+await auth.issueSessionCookie({ userId });       // login — records jti
+await auth.getSessionAsync(req);                 // request path — honors revocation
+await auth.regenerateSessionAsync(oldToken, d);  // privilege change — kills old token
+await auth.destroySession(token);                // logout — revokes + clears
+await auth.revokeAllForUser(userId);             // credential compromise
+```
+
+> The sync helpers (`verifySession`, `getSession`, `sessionCookie`,
+> `regenerateSession`) don't touch the store. With a store configured,
+> use the `*Async` variants or revocation is not honored.
+
 ## Password Hashing
 
 ```typescript

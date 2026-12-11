@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createHash, createSign, generateKeyPairSync, KeyObject } from 'node:crypto';
 import { verifyRegistrationResponse, verifyAuthenticationResponse, type WebAuthnConfig } from './webauthn';
 
@@ -278,5 +278,34 @@ describe('WebAuthn credential user linkage', () => {
     const handle = Buffer.from('other').toString('base64url');
     const cred = verifyRegistrationResponse(reg(handle), 'c1', config, { userId: 'real' });
     expect(cred?.userId).toBe('real');
+  });
+});
+
+describe('WebAuthn extension allowlist (C-27)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('warns once per unrequested extension name on registration', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const hostile = {
+      id: 'x',
+      response: { clientDataJSON: 'bad' }, // fails verify — warn must still fire
+      clientExtensionResults: { 'appid-evil-c27': { ok: true } },
+    };
+    verifyRegistrationResponse(hostile, 'c', config);
+    verifyRegistrationResponse(hostile, 'c', config); // deduped — no second warn
+    const warns = warn.mock.calls.filter((c) => String(c[0]).includes('appid-evil-c27'));
+    expect(warns.length).toBe(1);
+  });
+
+  it('warns on unrequested extensions in authentication responses', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const hostile = {
+      id: 'x',
+      response: { clientDataJSON: 'bad' },
+      clientExtensionResults: { 'largeBlob-evil-c27': {} },
+    };
+    verifyAuthenticationResponse(hostile, 'c', {} as any, config);
+    const warns = warn.mock.calls.filter((c) => String(c[0]).includes('largeBlob-evil-c27'));
+    expect(warns.length).toBe(1);
   });
 });

@@ -153,6 +153,29 @@ export function generateRegistrationOptions(
 }
 
 /**
+ * Extension allowlist (SECURITY-100 C-27): the options builders above never
+ * set `extensions`, so no extension output is expected back. A response that
+ * carries `clientExtensionResults` for unrequested extensions is
+ * out-of-contract — warn rather than silently trust it. Warned names are
+ * remembered so a hostile authenticator can't flood the log.
+ */
+const REQUESTED_EXTENSIONS: ReadonlySet<string> = new Set();
+const warnedExtensions = new Set<string>();
+
+function warnUnrequestedExtensions(response: any): void {
+  const results = response?.clientExtensionResults;
+  if (!results || typeof results !== 'object') return;
+  for (const name of Object.keys(results)) {
+    if (REQUESTED_EXTENSIONS.has(name) || warnedExtensions.has(name)) continue;
+    warnedExtensions.add(name);
+    console.warn(
+      `[pledgestack/auth] WebAuthn response carried unrequested extension "${name}" — ` +
+        'the framework requests no extensions; ignoring the result.',
+    );
+  }
+}
+
+/**
  * Generate authentication options for navigator.credentials.get().
  */
 export function generateAuthenticationOptions(
@@ -198,6 +221,7 @@ export function verifyRegistrationResponse(
   options: { userId?: string } = {},
 ): WebAuthnCredential | null {
   if (!response || !response.id || !response.response) return null;
+  warnUnrequestedExtensions(response);
 
   const clientData = resolveClientData(response.response.clientDataJSON);
   if (!clientData) return null;
@@ -274,6 +298,7 @@ export function verifyAuthenticationResponse(
   config: WebAuthnConfig,
 ): boolean {
   if (!response || !response.id || !response.response) return false;
+  warnUnrequestedExtensions(response);
 
   const clientData = resolveClientData(response.response.clientDataJSON);
   if (!clientData || !clientData.raw) return false;

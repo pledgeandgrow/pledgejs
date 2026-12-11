@@ -18,8 +18,12 @@ import { generateToken } from './index';
  * the raw verifier there defeated the point of PKCE. AES-256-GCM with a key
  * derived from the app secret keeps it confidential and tamper-evident.
  */
+// Pinned scrypt params for the PKCE verifier key — explicit so a Node default
+// change can't silently alter the KDF (mirrors the session-encrypt pinning).
+const SCRYPT_PARAMS = { N: 1 << 14, r: 8, p: 1 } as const;
+
 function encryptVerifier(verifier: string, secret: string): string {
-  const key = scryptSync(secret, 'pledge-oauth-pkce', 32);
+  const key = scryptSync(secret, 'pledge-oauth-pkce', 32, SCRYPT_PARAMS);
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
   const ct = Buffer.concat([cipher.update(verifier, 'utf8'), cipher.final()]);
@@ -31,7 +35,7 @@ function decryptVerifier(blob: string, secret: string): string | null {
   try {
     const buf = Buffer.from(blob, 'base64url');
     if (buf.length < 28) return null;
-    const key = scryptSync(secret, 'pledge-oauth-pkce', 32);
+    const key = scryptSync(secret, 'pledge-oauth-pkce', 32, SCRYPT_PARAMS);
     const iv = buf.subarray(0, 12);
     const tag = buf.subarray(12, 28);
     const ct = buf.subarray(28);
@@ -62,6 +66,13 @@ export interface OAuthProviderConfig {
   scopes: string[];
   /** Whether PKCE is required (default: true per OAuth 2.1) */
   pkceRequired?: boolean;
+  /**
+   * Per-provider override for `OAuthManagerOptions.requireEmailVerified`.
+   * Set `false` for providers whose `email_verified` claim you do not want
+   * enforced (the manager default is to enforce whenever the IdP returns
+   * the claim).
+   */
+  requireEmailVerified?: boolean;
 }
 
 export interface OAuthState {
@@ -316,15 +327,30 @@ export async function ensureValidTokens(
   return refreshAccessToken(provider, tokens.refreshToken);
 }
 
+export interface OAuthManagerOptions {
+  /**
+   * Reject the login when the IdP reports `email_verified: false`
+   * (default: true — an IdP-verified-unverified email must not authenticate).
+   * Only enforced when the IdP actually returns the claim: providers that
+   * omit `email_verified` entirely (e.g. GitHub) are unaffected — their
+   * `userInfo.emailVerified` stays a best-effort `false` the app can still
+   * check itself. Set `false` here, or per-provider via
+   * `OAuthProviderConfig.requireEmailVerified`, to opt out explicitly.
+   */
+  requireEmailVerified?: boolean;
+}
+
 /**
  * OAuth provider manager — handles multiple providers.
  */
 export class OAuthManager {
   private providers: Map<string, OAuthProviderConfig> = new Map();
   private secret: string;
+  private requireEmailVerified: boolean;
 
-  constructor(secret: string) {
+  constructor(secret: string, options: OAuthManagerOptions = {}) {
     this.secret = secret;
+    this.requireEmailVerified = options.requireEmailVerified ?? true;
   }
 
   registerProvider(config: OAuthProviderConfig): void {
@@ -387,6 +413,19 @@ export class OAuthManager {
     const userInfo = provider.userinfoUrl
       ? await fetchUserInfo(provider, tokens.accessToken)
       : { id: '', provider: providerName };
+
+    // Enforce the IdP's verdict only when it returned the claim — providers
+    // without email_verified (GitHub, …) must not be rejected for omitting it.
+    // A per-provider opt-out wins over the manager default.
+    const requireVerified = provider.requireEmailVerified ?? this.requireEmailVerified;
+    if (
+      requireVerified &&
+      userInfo.raw &&
+      'email_verified' in userInfo.raw &&
+      userInfo.emailVerified !== true
+    ) {
+      throw new Error(`OAuth provider '${providerName}' reports an unverified email address`);
+    }
 
     return { tokens, userInfo, redirect: stateData.redirect };
   }
