@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { scanAppDir, resolveRoutes } from 'pledgestack-core';
 import { FILE_CONVENTIONS } from 'pledgestack-shared';
 import type { PledgeConfig, ResolvedRoute } from 'pledgestack-shared';
+import { checkVisionPosture } from './doctor-vision';
 
 export interface Diagnostic {
   level: 'error' | 'warning' | 'info' | 'ok';
@@ -50,6 +51,10 @@ export async function doctorCommand(config: PledgeConfig, opts?: { production?: 
   // Security posture (SECURITY-100 G-68): .env tracked? default/weak secrets?
   // debug flags in prod? unverified binary overrides?
   checkSecurityPosture(config, diagnostics);
+
+  // ROADMAP goal 89: capabilities, secrets, CSP/opt-outs, session mode,
+  // pledgepack version, shared rate-limit store.
+  checkVisionPosture(config, diagnostics, { production: opts?.production });
 
   // Production-specific checks
   if (opts?.production) {
