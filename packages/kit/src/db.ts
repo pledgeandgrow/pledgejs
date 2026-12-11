@@ -7,9 +7,9 @@
  * with values interpolated by the caller; `exec(script)` exists for
  * migrations only and takes no values.
  *
- * NOTE: `SqlQuery` is the minimal internal shape; the secure-core `sql`
- * tagged template (ROADMAP goal 36) produces the same `{ text, values }`
- * and should replace hand-built objects when it lands.
+ * `SqlQuery` is the branded value produced by the `sql` tagged template
+ * (pledgestack-shared, ROADMAP goal 36): a hand-built `{ text, values }` or a
+ * string is a type error and is rejected at run time.
  *
  * Drivers are optional and never installed by this package: pass a `pg`
  * Pool/Client to `postgresAdapter`, or a `node:sqlite` `DatabaseSync` /
@@ -17,11 +17,9 @@
  */
 
 import type { SqlDialect } from './schema';
+import { isSqlQuery, sql, type SqlQuery } from 'pledgestack-shared';
 
-export interface SqlQuery {
-  readonly text: string;
-  readonly values: readonly unknown[];
-}
+export { sql, type SqlQuery };
 
 export interface Database {
   readonly dialect: SqlDialect;
@@ -41,8 +39,8 @@ export class SqlQueryError extends Error {
 }
 
 function assertQuery(q: SqlQuery): void {
-  if (!q || typeof q.text !== 'string' || !Array.isArray(q.values)) {
-    throw new SqlQueryError('expected a parameterised query { text, values }');
+  if (!isSqlQuery(q)) {
+    throw new SqlQueryError('expected a query built with sql`...` (strings and hand-built { text, values } are refused)');
   }
   // Every $n must have a value and every value a $n: a mismatch usually
   // means someone concatenated input into `text`.
@@ -73,6 +71,26 @@ function forEachPlaceholder(text: string, fn: (n: number, start: number, end: nu
     }
     i++;
   }
+}
+
+/**
+ * @internal Turns builder text with `$1..$n` placeholders (identifiers
+ * already quoted by the caller, never user input) into a branded query by
+ * splitting it back into template strings for `sql`.
+ */
+export function fromPlaceholders(text: string, values: readonly unknown[]): SqlQuery {
+  const strings: string[] = [];
+  const ordered: unknown[] = [];
+  let last = 0;
+  forEachPlaceholder(text, (n, start, end) => {
+    if (n !== ordered.length + 1) throw new SqlQueryError('placeholders must be numbered in order');
+    strings.push(text.slice(last, start));
+    ordered.push(values[n - 1]);
+    last = end;
+  });
+  strings.push(text.slice(last));
+  if (ordered.length !== values.length) throw new SqlQueryError(`query has ${values.length} values but ${ordered.length} placeholders`);
+  return sql(Object.assign(strings, { raw: strings }) as unknown as TemplateStringsArray, ...ordered);
 }
 
 /** Rewrites `$n` placeholders to SQLite's numbered `?n` form. */

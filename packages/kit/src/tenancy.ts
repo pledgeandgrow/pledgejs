@@ -11,7 +11,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import type { Database, SqlQuery } from './db';
+import { fromPlaceholders, type Database, type SqlQuery } from './db';
 import { quoteIdent, type AnySchema, type InferInput, type InferRow } from './schema';
 
 const TENANT_BRAND: unique symbol = Symbol('pledge.tenantScope');
@@ -82,7 +82,7 @@ class Builder {
     return `$${this.values.length}`;
   }
   q(text: string): SqlQuery {
-    return { text, values: this.values };
+    return fromPlaceholders(text, this.values);
   }
 }
 

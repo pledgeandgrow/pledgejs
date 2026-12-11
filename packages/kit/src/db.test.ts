@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { openSqlite, postgresAdapter, SqlQueryError, toSqlitePlaceholders, type PgPoolLike } from './db';
+import { fromPlaceholders, openSqlite, postgresAdapter, SqlQueryError, toSqlitePlaceholders, type PgPoolLike } from './db';
 import { loadMigrations, runMigrations } from './migrations';
 
 /** Fake `pg` pool recording every call. */
@@ -31,24 +31,27 @@ describe('data layer (ROADMAP goal 78)', () => {
     const { pool, calls } = fakePg();
     const db = postgresAdapter(pool);
     const evil = "x'); DROP TABLE orders; --";
-    await db.query({ text: 'SELECT * FROM orders WHERE customer = $1', values: [evil] });
+    await db.query(fromPlaceholders('SELECT * FROM orders WHERE customer = $1', [evil]));
     expect(calls[0]).toEqual({ text: 'SELECT * FROM orders WHERE customer = $1', values: [evil], conn: 'pool' });
-    expect(await db.execute({ text: 'DELETE FROM t WHERE id = $1', values: [1] })).toEqual({ rowsAffected: 3 });
+    expect(await db.execute(fromPlaceholders('DELETE FROM t WHERE id = $1', [1]))).toEqual({ rowsAffected: 3 });
   });
 
   it('refuses queries whose placeholders and values disagree', async () => {
     const db = postgresAdapter(fakePg().pool);
-    await expect(db.query({ text: 'SELECT $1, $2', values: [1] })).rejects.toBeInstanceOf(SqlQueryError);
-    await expect(db.query({ text: "SELECT * FROM t WHERE a = 'x'", values: ['extra'] })).rejects.toThrow(/placeholders/);
-    await expect(db.query('SELECT 1' as never)).rejects.toThrow(/parameterised/);
+    expect(() => fromPlaceholders('SELECT $1, $2', [1])).toThrow(SqlQueryError);
+    // A hand-built object (or a string) is refused: only sql`...` reaches a driver.
+    // @ts-expect-error not a SqlQuery
+    await expect(db.query({ text: 'SELECT 1', values: [] as unknown[] })).rejects.toBeInstanceOf(SqlQueryError);
+    expect(() => fromPlaceholders("SELECT * FROM t WHERE a = 'x'", ['extra'])).toThrow(/placeholders/);
+    await expect(db.query('SELECT 1' as never)).rejects.toThrow(/built with sql/);
     // `$1` inside a string literal is not a placeholder
-    await expect(db.query({ text: "SELECT '$1' WHERE a = $1", values: [1] })).resolves.toBeDefined();
+    await expect(db.query(fromPlaceholders("SELECT '$1' WHERE a = $1", [1]))).resolves.toBeDefined();
   });
 
   it('Postgres transactions use one pooled connection and roll back on error', async () => {
     const { pool, calls, released } = fakePg();
     const db = postgresAdapter(pool);
-    await db.transaction(async (tx) => { await tx.execute({ text: 'UPDATE t SET a = $1', values: [1] }); });
+    await db.transaction(async (tx) => { await tx.execute(fromPlaceholders('UPDATE t SET a = $1', [1])); });
     await expect(db.transaction(async () => { throw new Error('boom'); })).rejects.toThrow('boom');
     expect(calls.filter((c) => c.conn === 'tx').map((c) => c.text)).toEqual(['BEGIN', 'UPDATE t SET a = $1', 'COMMIT', 'BEGIN', 'ROLLBACK']);
     expect(released()).toBe(2);
@@ -62,13 +65,13 @@ describe('data layer (ROADMAP goal 78)', () => {
     const db = await openSqlite(':memory:');
     await db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, ok INTEGER)');
     const evil = "Robert'); DROP TABLE t; --";
-    await db.execute({ text: 'INSERT INTO t (name, ok) VALUES ($1, $2)', values: [evil, true] });
-    expect(await db.query({ text: 'SELECT name, ok FROM t WHERE name = $1', values: [evil] })).toEqual([{ name: evil, ok: 1 }]);
+    await db.execute(fromPlaceholders('INSERT INTO t (name, ok) VALUES ($1, $2)', [evil, true]));
+    expect(await db.query(fromPlaceholders('SELECT name, ok FROM t WHERE name = $1', [evil]))).toEqual([{ name: evil, ok: 1 }]);
     await expect(db.transaction(async (tx) => {
-      await tx.execute({ text: 'INSERT INTO t (name) VALUES ($1)', values: ['rolled back'] });
+      await tx.execute(fromPlaceholders('INSERT INTO t (name) VALUES ($1)', ['rolled back']));
       throw new Error('abort');
     })).rejects.toThrow('abort');
-    expect(await db.query({ text: 'SELECT COUNT(*) AS n FROM t', values: [] })).toEqual([{ n: 1 }]);
+    expect(await db.query(fromPlaceholders('SELECT COUNT(*) AS n FROM t', []))).toEqual([{ n: 1 }]);
     await db.close();
   });
 });
@@ -85,8 +88,8 @@ describe('migrations runner (ROADMAP goal 78)', () => {
     expect(migrations.map((m) => m.id)).toEqual(['0001_create_users', '0002_add_email']);
     expect(await runMigrations(db, migrations)).toEqual({ applied: ['0001_create_users', '0002_add_email'], skipped: [] });
     expect(await runMigrations(db, migrations)).toEqual({ applied: [], skipped: ['0001_create_users', '0002_add_email'] });
-    await db.execute({ text: 'INSERT INTO users (id, name, email) VALUES ($1, $2, $3)', values: ['u1', 'Ada', 'a@x.io'] });
-    const rows = await db.query<{ id: string; checksum: string }>({ text: 'SELECT id, checksum FROM pledge_migrations ORDER BY id', values: [] });
+    await db.execute(fromPlaceholders('INSERT INTO users (id, name, email) VALUES ($1, $2, $3)', ['u1', 'Ada', 'a@x.io']));
+    const rows = await db.query<{ id: string; checksum: string }>(fromPlaceholders('SELECT id, checksum FROM pledge_migrations ORDER BY id', []));
     expect(rows.map((r) => r.id)).toEqual(['0001_create_users', '0002_add_email']);
     expect(rows[0].checksum).toMatch(/^[a-f0-9]{64}$/);
 
@@ -102,8 +105,8 @@ describe('migrations runner (ROADMAP goal 78)', () => {
       { id: '0001_ok', sql: 'CREATE TABLE a (x INTEGER);' },
       { id: '0002_bad', sql: 'CREATE TABLE b (y INTEGER); INSERT INTO nope VALUES (1);' },
     ])).rejects.toThrow();
-    const applied = await db.query<{ id: string }>({ text: 'SELECT id FROM pledge_migrations', values: [] });
+    const applied = await db.query<{ id: string }>(fromPlaceholders('SELECT id FROM pledge_migrations', []));
     expect(applied.map((r) => r.id)).toEqual(['0001_ok']);
-    expect(await db.query({ text: "SELECT name FROM sqlite_master WHERE name = $1", values: ['b'] })).toEqual([]);
+    expect(await db.query(fromPlaceholders("SELECT name FROM sqlite_master WHERE name = $1", ['b']))).toEqual([]);
   });
 });

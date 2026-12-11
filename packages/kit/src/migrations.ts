@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Database } from './db';
+import { sql, type Database } from './db';
 
 export interface Migration {
   /** Sortable id, e.g. `0001_create_orders`. */
@@ -46,7 +46,7 @@ export async function runMigrations(db: Database, migrations: Migration[], opts:
   }
   const sorted = [...migrations].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   await db.exec(`CREATE TABLE IF NOT EXISTS ${MIGRATIONS_TABLE} (id TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TEXT NOT NULL)`);
-  const rows = await db.query<{ id: string; checksum: string }>({ text: `SELECT id, checksum FROM ${MIGRATIONS_TABLE} ORDER BY id`, values: [] });
+  const rows = await db.query<{ id: string; checksum: string }>(sql`SELECT id, checksum FROM ${sql.identifier(MIGRATIONS_TABLE)} ORDER BY id`);
   const applied = new Map(rows.map((r) => [r.id, r.checksum]));
 
   for (const [id, checksum] of applied) {
@@ -68,10 +68,7 @@ export async function runMigrations(db: Database, migrations: Migration[], opts:
     }
     await db.transaction(async (tx) => {
       await tx.exec(m.sql);
-      await tx.execute({
-        text: `INSERT INTO ${MIGRATIONS_TABLE} (id, checksum, applied_at) VALUES ($1, $2, $3)`,
-        values: [m.id, migrationChecksum(m.sql), now().toISOString()],
-      });
+      await tx.execute(sql`INSERT INTO ${sql.identifier(MIGRATIONS_TABLE)} (id, checksum, applied_at) VALUES (${m.id}, ${migrationChecksum(m.sql)}, ${now().toISOString()})`);
     });
     result.applied.push(m.id);
   }

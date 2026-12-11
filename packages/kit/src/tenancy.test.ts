@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openSqlite, postgresAdapter } from './db';
+import { fromPlaceholders, openSqlite, postgresAdapter } from './db';
 import { Money } from './money';
 import { defineSchema, f } from './schema';
 import { createRepository, GLOBAL_SCOPE, tenantScope, TenantScopeError } from './tenancy';
@@ -52,7 +52,7 @@ describe('multi-tenancy (ROADMAP goal 76)', () => {
   it('the tenant id cannot be smuggled in through input', async () => {
     const { db, invoices } = await setup();
     await invoices.create(acme, { customer: 'Ada', total: Money.of('1', 'EUR'), tenant_id: 'globex' } as never);
-    const rows = await db.query<{ tenant_id: string }>({ text: 'SELECT tenant_id FROM invoices', values: [] });
+    const rows = await db.query<{ tenant_id: string }>(fromPlaceholders('SELECT tenant_id FROM invoices', []));
     expect(rows).toEqual([{ tenant_id: 'acme' }]);
   });
 
