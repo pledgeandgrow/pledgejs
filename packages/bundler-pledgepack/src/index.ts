@@ -28,6 +28,7 @@ export * from './diagnostics';
 export { manifestCapabilities, manifestCspSources, MANIFEST_TRUSTED_KEYS_ENV, canonicalJson } from './manifest';
 export type { ManifestV2, ManifestRouteV2, ManifestClientAsset, ManifestValidation } from './manifest';
 export { MIN_PLEDGEPACK_VERSION } from './binary-resolver';
+export { jsBudgetReport, jsBudgetReportFromManifest, formatJsBudgetReport, budgetFor, type JsBudgetConfig, type JsBudgetReport, type RouteJsBudget } from './js-budget';
 
 /**
  * CONTRACT §2–§3: write `.pledge/build-policy.json` for this config and

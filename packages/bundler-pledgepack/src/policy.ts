@@ -94,6 +94,8 @@ export const FRAMEWORK_PACKAGE_GRANTS: Record<string, string[]> = {
   'pledgestack-api': ['net', 'env', 'db'],
   '@pledgestack/secret': ['env'],
   '@pledgestack/db': ['db', 'net', 'fs'],
+  // App toolkit: data layer (db), local-disk uploads/migrations/file mail (fs), dev-inbox gate (env).
+  '@pledgestack/kit': ['db', 'env', 'fs'],
   react: ['env'],
   'react-dom': ['env'],
   scheduler: ['env'],

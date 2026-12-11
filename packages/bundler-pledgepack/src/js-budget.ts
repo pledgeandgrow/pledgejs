@@ -1,0 +1,109 @@
+/**
+ * Per-page measured JS budget report (ROADMAP goal 79).
+ *
+ * Dashboards stay fast by shipping server-rendered pages with small
+ * interactive islands (`Island` / `SelectiveHydration` in
+ * pledgestack-client). This report makes the cost visible per route: the
+ * JS PledgePack actually emitted (`js_bytes` in the v2 route manifest)
+ * against the budget from `jsBudgets` (default DEFAULT_JS_BUDGET), the
+ * same numbers pledgepack enforces as PP-BUD-001.
+ */
+
+import { existsSync, readFileSync } from 'node:fs';
+import type { ManifestRouteV2 } from './manifest';
+import { DEFAULT_JS_BUDGET } from './policy';
+
+export interface JsBudgetConfig {
+  default?: number;
+  /** Exact route paths, or prefixes ending in `/*`. */
+  routes?: Record<string, number>;
+}
+
+export interface RouteJsBudget {
+  path: string;
+  jsBytes: number;
+  budget: number;
+  /** jsBytes / budget. */
+  ratio: number;
+  status: 'ok' | 'warn' | 'over';
+  /** Number of client JS chunks (islands + runtime) shipped for the route. */
+  jsAssets: number;
+}
+
+export interface JsBudgetReport {
+  routes: RouteJsBudget[];
+  over: string[];
+  totalJsBytes: number;
+}
+
+/** Budget for `path`: exact match, then the longest `/*` prefix, then the default. */
+export function budgetFor(path: string, budgets: JsBudgetConfig = {}): number {
+  const routes = budgets.routes ?? {};
+  if (Object.hasOwn(routes, path)) return routes[path];
+  let best: { len: number; value: number } | null = null;
+  for (const [pattern, value] of Object.entries(routes)) {
+    if (!pattern.endsWith('/*')) continue;
+    const prefix = pattern.slice(0, -2);
+    if ((path === prefix || path.startsWith(`${prefix}/`)) && (!best || prefix.length > best.len)) best = { len: prefix.length, value };
+  }
+  return best?.value ?? budgets.default ?? DEFAULT_JS_BUDGET;
+}
+
+export function jsBudgetReport(
+  routes: readonly Pick<ManifestRouteV2, 'path' | 'js_bytes' | 'client_assets'>[],
+  budgets: JsBudgetConfig = {},
+  opts: { warnAt?: number } = {},
+): JsBudgetReport {
+  const warnAt = opts.warnAt ?? 0.8;
+  const out: RouteJsBudget[] = routes
+    .map((r) => {
+      const budget = budgetFor(r.path, budgets);
+      const ratio = budget > 0 ? r.js_bytes / budget : r.js_bytes > 0 ? Infinity : 0;
+      return {
+        path: r.path,
+        jsBytes: r.js_bytes,
+        budget,
+        ratio,
+        status: ratio > 1 ? 'over' : ratio >= warnAt ? 'warn' : 'ok',
+        jsAssets: (r.client_assets ?? []).filter((a) => a.kind === 'js' || a.file.endsWith('.js')).length,
+      } satisfies RouteJsBudget;
+    })
+    .sort((a, b) => b.ratio - a.ratio || a.path.localeCompare(b.path));
+  return {
+    routes: out,
+    over: out.filter((r) => r.status === 'over').map((r) => r.path),
+    totalJsBytes: out.reduce((n, r) => n + r.jsBytes, 0),
+  };
+}
+
+function kb(n: number): string {
+  return `${(n / 1000).toFixed(1)} kB`;
+}
+
+/** Human-readable table, largest budget share first. */
+export function formatJsBudgetReport(report: JsBudgetReport): string {
+  const mark = { ok: '✓', warn: '⚠', over: '✗' } as const;
+  const width = Math.max(5, ...report.routes.map((r) => r.path.length));
+  const lines = report.routes.map(
+    (r) => `  ${mark[r.status]} ${r.path.padEnd(width)}  ${kb(r.jsBytes).padStart(9)} / ${kb(r.budget).padStart(9)}  ${String(Math.round(r.ratio * 100)).padStart(3)}%  ${r.jsAssets} chunk${r.jsAssets === 1 ? '' : 's'}`,
+  );
+  const summary = report.over.length
+    ? `  ${report.over.length} route(s) over budget (PP-BUD-001): split into islands or lazy-load heavy widgets`
+    : '  all routes within their JS budget';
+  return ['  Client JS per route:', ...lines, summary].join('\n');
+}
+
+/** Reads `__pledge_ps_manifest.json` and builds the report; `null` when absent or not v2. */
+export function jsBudgetReportFromManifest(manifestPath: string, budgets?: JsBudgetConfig): JsBudgetReport | null {
+  if (!existsSync(manifestPath)) return null;
+  try {
+    const m = JSON.parse(readFileSync(manifestPath, 'utf8')) as { schema_version?: number; routes?: unknown };
+    if (m.schema_version !== 2 || !Array.isArray(m.routes)) return null;
+    const routes = m.routes.filter(
+      (r): r is ManifestRouteV2 => typeof r === 'object' && r !== null && typeof (r as ManifestRouteV2).path === 'string' && Number.isInteger((r as ManifestRouteV2).js_bytes),
+    );
+    return jsBudgetReport(routes, budgets);
+  } catch {
+    return null;
+  }
+}
