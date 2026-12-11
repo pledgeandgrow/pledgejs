@@ -1,0 +1,179 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+
+/**
+ * SECURITY-100 Section H/J — repo-level supply-chain and CI invariants that
+ * live in config rather than code: contract CI (77), pnpm allowBuilds (93),
+ * publish provenance (94), coverage floors (95), dependency hygiene (97).
+ * These fail if someone quietly edits the workflow/config away.
+ */
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const read = (...p: string[]) => readFileSync(join(repoRoot, ...p), 'utf-8').replace(/\r\n/g, '\n');
+
+/** Top-level YAML block (`key:` followed by indented lines) as raw text. */
+function yamlBlock(src: string, key: string): string {
+  const m = src.match(new RegExp(`^${key}:\\s*\\n((?:[ \\t]+.*\\n|\\s*#.*\\n)*)`, 'm'));
+  return m ? m[1] : '';
+}
+
+/** A workflow job's body: from `  <job>:` to the next job at the same indent. */
+function jobBlock(src: string, job: string): string {
+  const start = src.search(new RegExp(`^  ${job}:\\s*$`, 'm'));
+  if (start === -1) return '';
+  const rest = src.slice(start + 1);
+  const next = rest.search(/^ {2}[\w-]+:\s*$/m);
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+describe('SECURITY-100 #77: cross-repo contract CI', () => {
+  const wf = read('.github', 'workflows', 'contract.yml');
+
+  it('contract.yml exists and runs scripts/check-contract.mjs against the sibling checkout', () => {
+    expect(existsSync(join(repoRoot, 'scripts', 'check-contract.mjs'))).toBe(true);
+    expect(wf).toMatch(/run:\s*node scripts\/check-contract\.mjs \.\.\/pledgepack/);
+    expect(wf).toMatch(/repository:\s*pledgeandgrow\/pledgepack/);
+  });
+
+  it('runs on push, pull_request, a daily schedule and on demand with a selectable ref', () => {
+    const on = yamlBlock(wf, 'on');
+    expect(on).toMatch(/^\s{2}push:/m);
+    expect(on).toMatch(/^\s{2}pull_request:/m);
+    expect(on).toMatch(/cron:\s*"[^"]+"/);
+    expect(on).toMatch(/workflow_dispatch:[\s\S]*pledgepack_ref:/);
+  });
+
+  it('runs the contract test files on this side, and every named file exists', () => {
+    const files = [...wf.matchAll(/(packages\/[\w/.-]+\.test\.ts)/g)].map((m) => m[1]);
+    expect(files).toEqual(
+      expect.arrayContaining([
+        'packages/bundler-pledgepack/src/manifest.test.ts',
+        'packages/bundler-pledgepack/src/env-contract.test.ts',
+        'packages/server/src/dev-proxy.test.ts',
+      ]),
+    );
+    for (const f of files) expect(existsSync(join(repoRoot, f)), f).toBe(true);
+    expect(wf).toMatch(/cargo test -p pledgepack-/);
+  });
+});
+
+describe('SECURITY-100 #93: pnpm allowBuilds is the minimal set', () => {
+  it('allows exactly argon2, esbuild, pledgepack and puppeteer to run install scripts', () => {
+    const block = yamlBlock(read('pnpm-workspace.yaml'), 'allowBuilds');
+    const entries = [...block.matchAll(/^\s+([@\w/.-]+):\s*(\S+)/gm)].map((m) => [m[1], m[2]]);
+    expect(Object.fromEntries(entries)).toEqual({
+      argon2: 'true',
+      esbuild: 'true',
+      pledgepack: 'true',
+      puppeteer: 'true',
+    });
+  });
+
+  it('no legacy onlyBuiltDependencies / dangerouslyAllowAllBuilds escape hatch widens it', () => {
+    const ws = read('pnpm-workspace.yaml');
+    expect(ws).not.toMatch(/dangerouslyAllowAllBuilds\s*:\s*true/);
+    expect(ws).not.toMatch(/^onlyBuiltDependencies:/m);
+    const npmrc = existsSync(join(repoRoot, '.npmrc')) ? read('.npmrc') : '';
+    expect(npmrc).not.toMatch(/dangerously-allow-all-builds\s*=\s*true/);
+  });
+});
+
+describe('SECURITY-100 #94: npm publish provenance', () => {
+  it('release.yml publishes through changesets with NPM_CONFIG_PROVENANCE=true and id-token permission', () => {
+    const wf = read('.github', 'workflows', 'release.yml');
+    const step = wf.slice(wf.indexOf('changesets/action'));
+    expect(step).toMatch(/publish:\s*pnpm release/);
+    expect(step).toMatch(/NPM_CONFIG_PROVENANCE:\s*"true"/);
+    // Sigstore provenance requires the OIDC token permission.
+    expect(wf).toMatch(/id-token:\s*write/);
+  });
+});
+
+describe('SECURITY-100 #95: per-package coverage floors', () => {
+  let tmp: string | undefined;
+  afterEach(() => {
+    if (tmp) rmSync(tmp, { recursive: true, force: true });
+    tmp = undefined;
+  });
+
+  type Pct = { covered: number; total: number };
+  const metric = (covered: number, total = 100): Pct => ({ covered, total });
+  const file = (pct: number) => ({
+    statements: metric(pct),
+    branches: metric(pct),
+    functions: metric(pct),
+    lines: metric(pct),
+  });
+
+  function runFloors(summary: Record<string, unknown>): { status: number | null; out: string } {
+    tmp = mkdtempSync(join(tmpdir(), 'pledge-covfloor-'));
+    mkdirSync(join(tmp, 'scripts'));
+    mkdirSync(join(tmp, 'coverage'));
+    copyFileSync(join(repoRoot, 'scripts', 'check-coverage-floors.mjs'), join(tmp, 'scripts', 'check-coverage-floors.mjs'));
+    writeFileSync(join(tmp, 'coverage', 'coverage-summary.json'), JSON.stringify(summary));
+    const r = spawnSync(process.execPath, [join(tmp, 'scripts', 'check-coverage-floors.mjs')], { encoding: 'utf-8' });
+    return { status: r.status, out: `${r.stdout}${r.stderr}` };
+  }
+
+  it('passes when server/auth/api aggregates sit above their floors', () => {
+    const r = runFloors({
+      total: file(90),
+      '/repo/packages/server/src/a.ts': file(80),
+      'C:\\repo\\packages\\auth\\src\\b.ts': file(80),
+      '/repo/packages/api/src/c.ts': file(80),
+    });
+    expect(r.out).toContain('all per-package coverage floors met');
+    expect(r.status).toBe(0);
+  });
+
+  it('fails on a package rolled up below its floor even when one file is fully covered', () => {
+    const r = runFloors({
+      '/repo/packages/server/src/a.ts': file(100),
+      '/repo/packages/server/src/b.ts': { ...file(10), statements: metric(10, 400) },
+      '/repo/packages/auth/src/b.ts': file(80),
+      '/repo/packages/api/src/c.ts': file(80),
+    });
+    expect(r.status).toBe(1);
+    expect(r.out).toMatch(/server statements: \d+\.\d+% < floor 58%/);
+  });
+
+  it('fails closed when a guarded package has no coverage data', () => {
+    const r = runFloors({ '/repo/packages/server/src/a.ts': file(80), '/repo/packages/auth/src/b.ts': file(80) });
+    expect(r.status).toBe(1);
+    expect(r.out).toMatch(/api: no coverage data/);
+  });
+
+  it('ci.yml runs the floor check after vitest --coverage', () => {
+    const ci = read('.github', 'workflows', 'ci.yml');
+    const cov = ci.indexOf('vitest run --coverage');
+    const floors = ci.indexOf('node scripts/check-coverage-floors.mjs');
+    expect(cov).toBeGreaterThan(-1);
+    expect(floors).toBeGreaterThan(cov);
+  });
+});
+
+describe('SECURITY-100 #97: dependency hygiene', () => {
+  it('pnpm-workspace.yaml enforces a 24h minimum release age with only the pledgepack exclusion', () => {
+    const ws = read('pnpm-workspace.yaml');
+    expect(ws).toMatch(/^minimumReleaseAge:\s*1440\s*$/m);
+    const exclude = [...yamlBlock(ws, 'minimumReleaseAgeExclude').matchAll(/^\s+-\s*(\S+)/gm)].map((m) => m[1]);
+    expect(exclude).toEqual(['pledgepack@0.4.2']);
+  });
+
+  it('audit.yml runs pnpm audit --audit-level=high on push, PR and a weekly schedule', () => {
+    const wf = read('.github', 'workflows', 'audit.yml');
+    const on = yamlBlock(wf, 'on');
+    expect(on).toMatch(/^\s{2}push:/m);
+    expect(on).toMatch(/^\s{2}pull_request:/m);
+    expect(on).toMatch(/cron:\s*"[^"]+"/);
+    const job = jobBlock(wf, 'npm-audit');
+    expect(job).toMatch(/pnpm install --frozen-lockfile/);
+    expect(job).toMatch(/run:\s*pnpm audit --audit-level=high\s*$/m);
+    // Must fail the run: no continue-on-error / `|| true` softening.
+    expect(job).not.toMatch(/continue-on-error:\s*true|\|\|\s*true/);
+  });
+});

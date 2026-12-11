@@ -215,3 +215,43 @@ describe('findExternalAssetsWithoutIntegrity', () => {
     expect(findExternalAssetsWithoutIntegrity(html)).toEqual([]);
   });
 });
+
+describe('SECURITY-100 #78: CSP/SRI stamping composes with build-time SRI', () => {
+  const security = {
+    cspNonce: 'n0nce',
+    assetIntegrity: {
+      '/__pledge__/client.js': 'sha384-runtime',
+      '/__pledge__/client.css': 'sha384-css',
+    },
+  };
+  const doc =
+    '<link rel="stylesheet" href="/__pledge__/client.css" />' +
+    '<script>window.__PLEDGE_ROUTE__={"path":"/"}</script>' +
+    '<script type="module" src="/__pledge__/client.js"></script>';
+
+  it('is idempotent — a second pass changes nothing', () => {
+    const once = applyScriptSecurity(doc, security);
+    expect(applyScriptSecurity(once, security)).toBe(once);
+    expect(once.match(/nonce=/g)).toHaveLength(2);
+    expect(once.match(/integrity=/g)).toHaveLength(2);
+  });
+
+  it('keeps a pre-existing (bundler-injected) integrity and only adds the nonce', () => {
+    const prestamped =
+      '<script type="module" integrity="sha384-buildtime" src="/__pledge__/client.js"></script>' +
+      '<link integrity="sha384-buildcss" rel="stylesheet" href="/__pledge__/client.css" />';
+    const out = applyScriptSecurity(prestamped, security);
+    expect(out.match(/integrity=/g)).toHaveLength(2);
+    expect(out).toContain('integrity="sha384-buildtime"');
+    expect(out).toContain('integrity="sha384-buildcss"');
+    expect(out).not.toContain('sha384-runtime');
+    expect(out).not.toContain('sha384-css"');
+    expect(out).toContain('nonce="n0nce"');
+  });
+
+  it('keeps a pre-existing nonce rather than stacking a second one', () => {
+    const prestamped = '<script nonce="other" type="module" src="/__pledge__/client.js"></script>';
+    const out = applyScriptSecurity(prestamped, security);
+    expect(out.match(/nonce=/g)).toHaveLength(1);
+  });
+});

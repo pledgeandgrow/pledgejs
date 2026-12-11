@@ -83,9 +83,11 @@ in bootstrap scripts, metrics/Prometheus escaping, JSON-LD escaping.
    audited — already safe: all dynamic values go through `textContent`, the
    only `innerHTML` is a `= ''` clear (the fix pledgepack needed is already
    the pattern here).
+   Test: `client/src/client-audit.test.ts`.
 9. [x] **Dev-toolbar DOM safety.** `dev-toolbar.ts` fixed three unescaped
    interpolations — `JSON.stringify(route.params)` (URL-derived → XSS),
    cache `tags.join()`, `revalidate` — all now `escapeHtml`'d.
+   Test: `client/src/client-audit.test.ts`.
 10. [x] **OG-image text handling.** Audited `server/src/og-layout.ts` +
     `core/src/render/og-image.ts`: every text node and attribute goes through
     `esc()`; colors are validated by `safeColor`; `fontFamily` is character-
@@ -105,24 +107,29 @@ in bootstrap scripts, metrics/Prometheus escaping, JSON-LD escaping.
     rejected outright. Still stateless/ISR-safe — the cookie is re-issued
     per response, never baked into markup (`handler.ts`
     `issueActionToken`/`verifyActionToken`/`actionTokenBinding`).
+    Test: `server/src/action-security.test.ts`.
 12. [x] **Action token timestamp window.** Issue time is inside the HMAC
     (`pledge-action-endpoint|v2|<iat>|<binding>`); tokens older than 24h or
     future-dated are rejected before any dispatch work.
+    Test: `server/src/action-security.test.ts`.
 13. [x] **Action-arg size + depth caps.** Raw body byte-capped at 256 KiB
     (413), args array capped at 16 entries, JSON tree depth capped at 10 —
     all enforced *before* `deepSanitize` so hostile nesting can't push the
     recursion into stack exhaustion (`MAX_ACTION_BODY_BYTES`/
     `MAX_ACTION_ARGS`/`MAX_ACTION_ARG_DEPTH` + `jsonDepth`).
+    Test: `server/src/action-security.test.ts`.
 14. [x] **Action ID allowlist at runtime.** Registry membership
     (`hasServerFn`/`getServerAction`) is checked *before* the body is even
     parsed; unknown ids get a uniform 404 `"Unknown action"` with no id
     echo. CSRF runs before the allowlist so cross-site probes can't
     enumerate ids through 404-vs-403.
+    Test: `server/src/action-security.test.ts`.
 15. [x] **Server-fn side-channel audit.** Verified + hardened: production
     bodies are generic `"Server function failed"`/`"Action failed"` (dev
     keeps the real message); the pre-dispatch allowlist removes the
     "not-found vs threw" distinguishability entirely — an unknown id can
     never reach dispatch.
+    Test: `server/src/action-security.test.ts`.
 16. [~] **`server-only` enforcement e2e.** The marker was previously an
     orphan — unreachable via any package export. Wired `./server-only` into
     both `pledgestack-server` and `pledgestack` (new `cli/src/server-only.ts`
@@ -138,14 +145,17 @@ in bootstrap scripts, metrics/Prometheus escaping, JSON-LD escaping.
     `__proto__`/`constructor`/`prototype` keys in return values are stripped
     before they can pollute client-side merges. Response stays a JSON body
     (not embedded in HTML), so `</script>` in result strings can't break out.
+    Test: `server/src/action-security.test.ts`.
 18. [x] **RPC endpoint OPTIONS/method lock.** Non-POST to
     `/__pledge__/action` short-circuits before middleware/CSRF: 405 +
     `Allow: POST` for other methods, 204 + `Access-Control-Allow-Methods:
     POST` for OPTIONS (previously fell through to routing).
+    Test: `server/src/action-security.test.ts`.
 19. [x] **Action rate-limit key entropy.** Two buckets now: coarse
     `action:<client>` endpoint cap (4× maxTokens) plus per-action
     `action:<client>:<actionId>` at the configured limit — a hot action
     exhausts only its own sub-bucket.
+    Test: `server/src/action-security.test.ts`.
 20. [x] **Action audit log hook.** `PledgeConfig.actionAudit?:
     (event: ActionAuditEvent) => void` — emitted once per terminal outcome
     (server-fn/action/unknown) with actionId, clientIdentifier, ok, status,
@@ -216,6 +226,8 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     `eval`/`new Function` ban predates it). `session-factory`'s redis driver
     loader was refactored to literal specifiers + `src/declarations.d.ts`
     ambient stubs (mirrors core's optional-deps pattern).
+    Test: `eslint-plugin-pledge/src/auth-boundary-lint.test.ts` (lints
+    probes with the real `eslint.config.mjs`).
 
 ## D. Middleware, headers & request pipeline
 
@@ -231,22 +243,30 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     `pipeline-security.test.ts`.
 33. [x] **Body-cap coverage audit.** `PLEDGE_MAX_BODY_SIZE` (default 1 MiB)
     is enforced at the socket read in `node.ts` and the edge transport in
-    `edge.ts` — every route handler, upload, and middleware-executed path
-    inherits it; the action endpoint adds its own 256 KiB args cap (B-13)
-    and `handleUpload` bounds multipart pre-parse. No unbounded readers.
+    `edge.ts` (edge rejects a declared oversize `Content-Length` up front and
+    stops reading the stream once the byte cap is crossed — previously it
+    buffered the whole body before checking) — every route handler, upload,
+    and middleware-executed path inherits it; the action endpoint adds its
+    own 256 KiB args cap (B-13) and `handleUpload` bounds multipart
+    pre-parse. No unbounded readers.
+    Test: `server/src/request-pipeline-audit.test.ts`.
 34. [x] **Middleware matcher ReDoS.** `assertSafeRegexSource` caps pattern
     sources at 512 chars and rejects nested-quantifier (`(x+)+`) and
     quantified-alternation (`(a|b)+`) constructs at compile time; tested
     pathnames are bounded to 2048 chars. `middleware-matcher.ts`.
-35. [x] **Forwarded/`x-forwarded-host` discipline.** Audit: no code reads
-    `x-forwarded-host` — Host-derived URLs never exist; the `Host` header
-    itself is only consumed by dev-mode DNS-rebinding validation
-    (`validateHost` allowlist) and is never used to build absolute URLs.
+    Test: `server/src/pipeline-security.test.ts`.
+35. [x] **Forwarded/`x-forwarded-host` discipline.** No code reads
+    `x-forwarded-host` (the Netlify adapter's `x-forwarded-host` host
+    fallback was removed); the node server builds request URLs from its
+    bind address, and its `Host` header is only consumed by dev-mode
+    DNS-rebinding validation (`validateHost` allowlist).
+    Test: `server/src/request-pipeline-audit.test.ts`.
 36. [x] **Content-type confusion in middleware.** Audit: the single
     content-type gate (action endpoint) lowercases the header then checks
     `.includes('application/json')` — charset/casing/whitespace variants
     all normalize correctly; uploads verify magic bytes regardless of the
     declared type (E-42), so a mislabeled content-type can't gate access.
+    Test: `server/src/action-security.test.ts`.
 37. [x] **Header value sanitization on output.** `sanitizeHeaderValue`
     (CR/LF/CTL strip) runs on every outbound header in `finalizeResponse`
     — the single egress point all route/middleware/cookie responses pass.
@@ -255,8 +275,10 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     `Vary: Accept-Encoding` on compressed responses, `Vary: Accept` on
     content-negotiated virtual modules, `Vary: Accept-Language` on locale
     redirects — plus `Vary: Cookie` now added whenever a `Set-Cookie`
-    rides an explicitly-cacheable response (`finalizeResponse`). Dynamic
+    (route-set or the `pledge_at` token) rides an explicitly-cacheable
+    response (`finalizeResponse` → `ensureVaryCookie`). Dynamic
     responses default to `Cache-Control: no-store`.
+    Test: `server/src/request-pipeline-audit.test.ts`.
 39. [x] **CORS credentials pairing.** `generateCorsHeaders` already
     reflects the request origin instead of emitting `*` when credentials
     are on; corpus tests in `pipeline-security.test.ts` cover the
@@ -277,32 +299,39 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     verifies magic bytes vs declared MIME (JPEG/PNG/GIF/PDF), requires the
     `WEBP` fourcc inside RIFF, requires `<svg` markup for SVG, and rejects
     NULs for text. Corpus test: `.exe`-as-`.png` and WAVE-as-WebP rejected.
+    Test: `api/src/api-security.test.ts`.
 43. [x] **Queue job payload validation.** `JobQueue.add` now bounds payloads
     to 256 KiB serialized / depth 10, rejects `__proto__`/`constructor`/
     `prototype` keys recursively, and rejects unserializable (BigInt/
     circular) data — same contract as action args. `api/src/queue.ts`
     (also converted the file's stray CP1252 byte to UTF-8).
+    Test: `api/src/api-security.test.ts`.
 44. [x] **Cron expression validation.** `MIN_JOB_INTERVAL_MS` (1 s) floor
     enforced on `every-N-*` schedules; standard 5-field cron already can't
     express sub-minute firing. `api/src/cron.ts`.
+    Test: `api/src/api-security.test.ts`.
 45. [x] **Connection-pool credential hygiene.** Audit: the pool never sees
     connection strings — credentials live in the caller-owned
     `ConnectionFactory`, and pool-generated errors (`acquire timeout`,
     `draining`) carry no config. Test asserts stats/errors contain no
     credential material.
+    Test: `api/src/api-security.test.ts`.
 46. [x] **API versioning deprecation gate.** `apiVersion` warns once per
     deprecated version in use (with sunset date) and `blockDeprecated: true`
     force-rejects them with `{ blocked: true }` — the pre-removal
     enforcement step. `api/src/versioning.ts`.
+    Test: `api/src/api-security.test.ts`.
 47. [x] **OpenAPI spec disclosure.** Routes marked `internal: true` and all
     `/__pledge__/*` framework endpoints are omitted from the generated spec
     when `NODE_ENV=production`, unless `includeInternal` is set.
     `api/src/openapi.ts`.
+    Test: `api/src/api-security.test.ts`.
 48. [x] **`api/middleware` ordering guarantee.** `composeOrderedMiddleware`
     takes `{ fn, phase }` entries (auth → parse → guard → custom → handler)
     and throws at composition time on out-of-order chains or duplicate
     handlers — an auth step can never silently run after a body reader.
     `api/src/middleware.ts`.
+    Test: `api/src/api-security.test.ts`.
 49. [x] **NoSQL/SQL sanitizer corpus.** Adversarial corpus in
     `api-security.test.ts`: nested `$where`, `$regex` inside filter values,
     operators nested in arrays, classic sqli patterns (`OR 1=1`, `;DROP`,
@@ -311,6 +340,7 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     stack/code-frame/path detail keys when `NODE_ENV=production` (dev keeps
     them) — same prod-gating as handler.ts's error generalization.
     `api/src/response-typing.ts`.
+    Test: `api/src/api-security.test.ts`.
 
 ## F. Client runtime & browser surface
 
@@ -330,14 +360,17 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     `server-fn.ts`; endpoint is a fixed relative path (inherently
     same-origin) and the token rides the HttpOnly `pledge_at` cookie —
     never the querystring.
+    Test: `server/src/request-pipeline-audit.test.ts`.
 54. [x] **`web-vitals`/telemetry client scrub.** `WebVitalsMonitor`'s
     reported route passes through `scrubbedRoute()` — only the path
     component survives whatever `getRoute` returns; query/hash (tokens,
     referrer params) can't reach the beacon.
+    Test: `client/src/client-security.test.ts`.
 55. [x] **Form helper CSRF parity — audit.** Action invocations always go
     through the same POST endpoint with the `pledge_at` HttpOnly cookie +
     `Origin`/`Referer` fetch-metadata checks (B-12); there is no raw
     HTML-form submission path for actions, so parity holds by construction.
+    Test: `server/src/action-security.test.ts`.
 56. [x] **Client router URL validation.** `classifyNavigation` allows only
     `http:`/`https:` — `javascript:`/`data:`/`file:`/`vbscript:` and
     scheme-relative oddities are rejected at the boundary. Corpus tests
@@ -345,18 +378,22 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
 57. [x] **Service worker — documented.** PledgeStack emits no service
     worker today (`offline-hooks.ts` provides opt-in messaging hooks for
     apps that register their own). No SW surface to contain.
+    Test: `client/src/client-audit.test.ts`.
 58. [x] **Error boundary production leaks.** `initErrorOverlay` is a hard
     no-op when `NODE_ENV === 'production'` — the check precedes the
     `window` guard so the overlay can't initialize even with a faked DOM.
     Source overlays only ever show dev errors.
+    Test: `client/src/client-security.test.ts`.
 59. [x] **`postMessage` discipline — audit.** Cross-context messaging is
     `BroadcastChannel` (inherently same-origin) and same-context
     `ServiceWorker#postMessage` — neither carries a `targetOrigin` to pin.
     No `window.postMessage`/`message` listeners exist in shipped client code.
+    Test: `client/src/client-audit.test.ts`.
 60. [x] **Browser storage hygiene — audit.** Session/action tokens live in
     HttpOnly cookies; nothing in `client/`/`auth/` writes
     `localStorage`/`sessionStorage` — tokens are XSS-unreachable by
     construction. App-level opt-in storage remains the app's choice.
+    Test: `client/src/client-audit.test.ts`.
 
 ## G. Build, CLI & scaffolding
 
@@ -364,30 +401,36 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     before `resolve(cwd, name)` in `scaffold()` and on the interactive
     prompt — rejects separators, `..`, absolute paths, drive letters,
     trailing dots/spaces and Windows device names (⇄ PP-67 rule mirrored).
+    Test: `create-pledge-app/src/index.test.ts`.
 62. [x] **Shell-spawn elimination.** No `shell: true`/`execSync`/`exec()`
     left in cli + create-pledge-app. `pmCommand()` resolves the binary
     (`npm.cmd` etc. on Windows — `spawn('npm')` can't exec .cmd shims);
     `init.ts`/`upgrade.ts` spawn/execFile fixed argv, `playground.ts` uses
     `execFile` (cmd /c start only to reach the builtin), `doctor.ts` +
     `create-pledge-app` probes converted.
+    Test: `cli/src/commands/cli-security.test.ts`.
 63. [x] **Template integrity.** `scripts/gen-integrity.mjs` runs in the
     package build and emits `templates/.integrity.json` (sha256 per shipped
     file); `verifyTemplateIntegrity()` fails closed on hash mismatches or
     unmanifested files before `cpSync`, warns-and-proceeds only when the
     manifest is absent (unbuilt dev checkout).
+    Test: `create-pledge-app/src/index.test.ts`.
 64. [x] **`PLEDGEPACK_BINARY` trust.** `resolvePledgePackBinary` warns that
     the override bypasses npm verification; `PLEDGEPACK_BINARY_SHA256`
     pins the binary — mismatch is a hard error, so the escape hatch can't
     silently swap binaries.
+    Test: `bundler-pledgepack/src/binary-resolver.test.ts`.
 65. [x] **`pledge deploy` secret hygiene.** Adapters spawn the provider
     CLIs with `deployEnv()` — base OS plumbing (PATH/HOME/TMP…) plus the
     target's own `CLOUDFLARE_*`/`VERCEL_*`/`NETLIFY_*` prefixes — instead of
     inheriting all of `process.env`. DB strings, session secrets, and other
     app env can no longer leak into provider logs/process tables.
+    Test: `deploy/src/index.test.ts`.
 66. [x] **`pledge upgrade` verification.** `warnIfUnprovenanced` queries the
     packument for `dist.attestations` and warns when the target release
     isn't sigstore-provenanced; `dist.integrity` still pins tarball bytes
     through the package manager's own verification.
+    Test: `cli/src/commands/cli-security.test.ts`.
 67. [~] **SBOM signing.** `writeSBOM` output now ships a `.sha256` sidecar
     (`<digest>  <filename>`) so deploy pipelines can pin the artifact.
     Full sigstore signing + strict-path verify-on-deploy remains the ⇄
@@ -396,16 +439,19 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     category to `pledge doctor` (⇄ PP-91): `.env` files not gitignored,
     missing/weak `PLEDGE_SECRET`, debug flags under `NODE_ENV=production`,
     and unpinned `PLEDGEPACK_BINARY` overrides.
+    Test: `cli/src/commands/cli-security.test.ts`.
 69. [x] **CLI output injection.** `sanitizeTerminal` strips ANSI/C0/C1
     controls from untrusted strings before echo in `create-pledge-app`
     (project name, target dir — the only surfaces where adversarial
     user-supplied names reach the terminal). Doctor/upgrade echo only
     filesystem-derived paths of the app's own tree, which an attacker
     with write access to could already control — no untrusted surface.
+    Test: `create-pledge-app/src/index.test.ts`.
 70. [x] **`pledge dev` bind posture.** Non-loopback `--host` values print a
     loud warning that HMR/source maps/transform endpoints become
     LAN-reachable. The framework dev proxy already token-gates via the
     `PLEDGEPACK_DEV_TOKEN` contract (PJ-71).
+    Test: `cli/src/commands/cli-security.test.ts`.
 
 ## H. PledgePack ⇄ PledgeJS contract (sync-critical)
 
@@ -441,6 +487,7 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     `escapeJsonForScript`/`scriptSafeStringLiteral` in shared vs Rust
     `js_str` in `crates/core/src/bundle.rs`. The parity test asserts the
     convention on both sources (sibling-conditional on the Rust side).
+    Test: `bundler-pledgepack/src/env-contract.test.ts`.
 76. [x] **`security: "strict"` passthrough.** `securityPresetEnv()` maps
     `security: 'strict'` to `PLEDGE_SECURITY_PRESET=strict` in the
     pledgepack child env at every spawn site (build + dev); pledgepack
@@ -452,6 +499,7 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     files on both sides — manifest signature, dev-token env, dev proxy —
     and `cargo test` on the Rust contract tests. Runs on push/PR, daily
     cron, and on demand against a chosen pledgepack ref.
+    Test: `shared/src/repo-invariants.test.ts`.
 78. [x] **CSP/SRI alignment — audit.** Disjoint ownership: pledgepack's
     `inject_sri_into_html`/`inject_csp_meta` are build-time transforms over
     bundler-emitted static HTML; `applyScriptSecurity` + the CSP header run
@@ -459,6 +507,7 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     same document. Both are idempotent (skip existing `integrity`/`nonce`),
     so a document that somehow passed through both composes without
     double-injection.
+    Test: `shared/src/render-security.test.ts`.
 79. [ ] **`.psx` validation parity.** pledgepack's `.psx` codegen rules
     (PP-75) and pledgestack's `vscode-psx`/runtime must enforce the same
     method/param contract. **Blocked on PP-75**: neither side implements a
@@ -470,6 +519,7 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     (tagged error propagates past the candidate-fallback catch).
     `PLEDGEPACK_BINARY` overrides carry their own trust path (warn +
     optional `PLEDGEPACK_BINARY_SHA256` pin — goal 64).
+    Test: `bundler-pledgepack/src/binary-resolver.test.ts`.
 
 ## I. Edge, adapters & WebSocket
 
@@ -479,6 +529,7 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     platform owns them. The node request path never consults them — a
     self-hosted request forging `cf-*` affects nothing because the header
     simply isn't read there.
+    Test: `server/src/request-pipeline-audit.test.ts`.
 82. [x] **WS message caps.** `createAuthenticatedWSRoute` enforces both:
     per-connection token-bucket rate limit (default 10 msg/s, burst 20,
     closes 4002) and a per-message byte cap (default 1 MiB over UTF-8
@@ -492,11 +543,13 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     in `packages/adapters/src` response paths — adapters translate
     platform events into Request/Response without copying server env into
     headers or bodies. Deploy-side env is separately filtered (goal 65).
+    Test: `adapters/src/adapter-env-audit.test.ts`.
 85. [x] **Edge JWT parity.** `edge-security.ts` verifies with a configurable
     `algorithms` allowlist defaulting `['RS256','ES256']` — the algorithm
     is validated BEFORE signature verification, the same fail-closed
     contract as node-side goal 28 (`allowedAlgorithms`). `alg:none` and
     HS-confusion are impossible in the allowlist.
+    Test: `adapters/src/edge-security.test.ts`.
 86. [x] **Multi-instance rate limiting — documented.** The token-bucket
     limiters (`ws/auth.ts`, `safety-net.ts`) are per-instance in-memory —
     each edge POP/region enforces its own count, so effective global
@@ -504,17 +557,20 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     counter is store-pluggable via `setBruteForceStore` /
     `session.store` (goal 29) — wire a Redis/KV-backed store for
     multi-instance enforcement.
+    Test: `server/src/safety-net.test.ts` (shared-store lockout plumbing).
 87. [x] **Lambda cold-start secret handling — audit.** `adapters/lambda.ts`
     reads no env and stores no secrets — decryption/secrets-manager
     integration is the operator's side (Lambda env, SSM, Secrets Manager);
     nothing in the adapter writes secrets into layer config, stage config,
     or responses where they'd surface cross-account.
+    Test: `adapters/src/adapter-env-audit.test.ts`.
 88. [x] **Netlify/Vercel deploy contexts.** After goal 65, deploy children
     receive only `VERCEL_*`/`NETLIFY_*` env — arbitrary prod secrets
     (DATABASE_URL etc.) never reach the provider CLI or get baked into
     deployments. Preview-vs-production secret scoping itself is enforced
     provider-side (Vercel env targets / Netlify deploy contexts) — the
     adapter's guarantee is that non-provider env can't leak in.
+    Test: `deploy/src/index.test.ts`.
 89. [x] **Fetch-cache poisoning audit.** `serverCachedFetch` now: refuses
     to cache credential-bearing requests under the default mode (explicit
     `force-cache`/`isr` opt-in still keys per-credential), never caches
@@ -535,24 +591,29 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     `monitoring-dashboard` from the public barrel with an explicit note —
     unconsumed by any request path or CLI command, reachable only via
     direct relative imports in tests. Not production-audited by exclusion.
+    Test: `core/src/psx/psx-orphan-barrel.test.ts`.
 92. [x] **JS-fallback parity audit.** `integrations-fallback.ts` terminal
     PBKDF2 now meets the primary contract: 600k iterations (OWASP floor
     for HMAC-SHA256, up from 100k), iteration count stored in the hash
     (`pbkdf2$<iters>$<salt>$<hash>` — legacy 3-field hashes still verify),
     `timingSafeEqual` instead of `===`, and a warn-once so the argon2 →
     PBKDF2 downgrade is never silent.
+    Test: `core/src/psx/psx-fallback-kdf.test.ts`.
 93. [x] **pnpm `allowBuilds` audit.** `pnpm-workspace.yaml` allowBuilds is
     the minimal set — `argon2`, `esbuild`, `pledgepack` (native builds) +
     `puppeteer` (browser download). Every other postinstall is gated off.
+    Test: `shared/src/repo-invariants.test.ts`.
 94. [x] **Publish provenance.** `release.yml` publishes with
     `NPM_CONFIG_PROVENANCE: "true"` on the changesets publish step — npm
     emits sigstore provenance attestations per package (⇄ PP-81/82).
+    Test: `shared/src/repo-invariants.test.ts`.
 95. [x] **Coverage floors.** `scripts/check-coverage-floors.mjs` rolls
     `coverage-summary.json` up per package and enforces aggregate floors
     for `server/` (58/55/60/60), `auth/` (55/50/46/58) and `api/`
     (72/64/63/74) — vitest's glob thresholds are per-file, not per-package,
     hence the dedicated check; wired into `ci.yml` after `vitest --coverage`.
     Ratchet-style: set just below measured, raise only.
+    Test: `shared/src/repo-invariants.test.ts`.
 96. [x] **Security e2e suite.** `security-e2e.test.ts` drives the real
     `createRequestHandler` through all four named classes: forged
     `x-pledge-*`/`x-middleware-*` headers (stripped; can't smuggle trust),
@@ -566,6 +627,7 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     `.github/workflows/audit.yml` on every push/PR (plus weekly) —
     branch-protection "required" is a repo setting, but the check exists
     and fails the run.
+    Test: `shared/src/repo-invariants.test.ts`.
 98. [ ] **Named regression test per goal.** Same rule as pledgepack: each
     goal lands with an adversarial test named in this file.
 99. [ ] **Security docs sync.** `docs/security.md`, `SECURITY.md`,
