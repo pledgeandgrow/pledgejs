@@ -17,12 +17,12 @@ import { setRequestContext, clearRequestContext, getSigningSecret, hasConfigured
 import { createMatcher } from './middleware-matcher';
 import { getServerAction } from './actions';
 import { dispatchServerFn, hasServerFn } from './server-fn';
-import { ACTION_ENDPOINT } from 'pledgestack-shared';
+import { ACTION_ENDPOINT, FORM_ACTION_FIELD, FORM_REDIRECT_FIELD, FORM_CSRF_FIELD, FORM_CSRF_COOKIE } from 'pledgestack-shared';
 import { PluginRunner } from 'pledgestack-shared';
 import { tryServeSeoRoute } from './seo-routes';
 import { tryServeOgImage } from './og-image';
 import { generateETag, isETagMatch } from './etag';
-import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize } from 'pledgestack-auth';
+import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize, validateCsrfToken } from 'pledgestack-auth';
 import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setPledgeAssetManifest, requestInput, ipForLog } from 'pledgestack-shared';
 import { corsMiddleware, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
 import { setBruteForceStore } from './safety-net';
@@ -222,6 +222,53 @@ function redirectResponse(
     return { status: 400, headers: { 'Content-Type': 'text/plain' }, body: 'Invalid redirect destination' };
   }
   return { status, headers: { Location: safe }, body: null };
+}
+
+/**
+ * ROADMAP goal 63: parses a no-JS form post to the action endpoint
+ * (urlencoded or multipart) with the same byte cap as JSON action bodies.
+ */
+async function parseActionForm(body: unknown, contentType: string): Promise<{ form: FormData } | PledgeResponse> {
+  const bytes = typeof body === 'string' ? Buffer.from(body, 'utf-8') : Buffer.isBuffer(body) ? body : Buffer.alloc(0);
+  if (bytes.length > MAX_ACTION_BODY_BYTES) return formErrorResponse(413, 'The form submission is too large.');
+  try {
+    const form = await new Request('http://localhost/', { method: 'POST', headers: { 'content-type': contentType }, body: new Uint8Array(bytes) }).formData();
+    return { form };
+  } catch {
+    return formErrorResponse(400, 'The form submission could not be read.');
+  }
+}
+
+/** Plain HTML error page for a no-JS form post (no request data echoed). */
+function formErrorResponse(status: number, message: string): PledgeResponse {
+  return {
+    status,
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+    // `message` is always a framework constant — never request data.
+    body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${status}</title></head><body><h1>${status}</h1><p>${message}</p><p><a href="/">Home</a></p></body></html>`,
+  };
+}
+
+/**
+ * 303 See Other after a successful no-JS form post: to the form's
+ * `$pledge_redirect` field, else back to the same-origin page that posted
+ * it (Referer), else `/`. Only same-origin destinations are used.
+ */
+function formRedirect(target: string | undefined, headers: Record<string, string>, origin: string, config: PledgeConfig): PledgeResponse {
+  const sameOriginPath = (v: string | undefined): string | null => {
+    if (!v) return null;
+    try {
+      const u = new URL(v, origin);
+      if (u.origin !== origin) return null;
+      if (u.pathname === ACTION_ENDPOINT) return null;
+      return u.pathname + u.search;
+    } catch {
+      return null;
+    }
+  };
+  const dest = sameOriginPath(target) ?? sameOriginPath(headers['referer']) ?? '/';
+  const r = redirectResponse(dest, 303, config, origin);
+  return { ...r, headers: { ...r.headers, 'Cache-Control': 'no-store' } };
 }
 
 /** Strips CR/LF and other control chars from a response header value. */
@@ -670,19 +717,33 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           if (mwResponse) return mwResponse;
         }
 
-        // Content-type allowlist: action calls are JSON RPC. Rejecting
-        // anything else also blocks HTML form posts, which can't set
-        // application/json and would otherwise reach the parser.
+        // Content-type allowlist: action calls are JSON RPC, plus plain HTML
+        // form posts (ROADMAP goal 63: forms work without JavaScript). Form
+        // posts carry the action id in a field and must pass a double-submit
+        // CSRF token check on top of the origin check below.
         const actionContentType = (req.headers['content-type'] ?? '').toLowerCase();
-        if (!actionContentType.includes('application/json')) {
+        const isFormPost = actionContentType.startsWith('application/x-www-form-urlencoded')
+          || actionContentType.startsWith('multipart/form-data');
+        if (!actionContentType.includes('application/json') && !isFormPost) {
           return {
             status: 415,
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: 'Unsupported Media Type — expected application/json' }),
+            body: JSON.stringify({ message: 'Unsupported Media Type — expected application/json or a form post' }),
           };
         }
 
-        const actionId = req.headers['x-pledge-action-id'];
+        let formData: FormData | null = null;
+        if (isFormPost) {
+          const parsedForm = await parseActionForm(req.body, req.headers['content-type'] ?? '');
+          if ('status' in parsedForm) return parsedForm;
+          formData = parsedForm.form;
+        }
+        const formField = (name: string): string | undefined => {
+          const v = formData?.get(name);
+          return typeof v === 'string' ? v : undefined;
+        };
+
+        const actionId = isFormPost ? formField(FORM_ACTION_FIELD) : req.headers['x-pledge-action-id'];
         if (!actionId) {
           return { status: 400, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Missing action ID' }) };
         }
@@ -714,6 +775,13 @@ export function createRequestHandler(options: RequestHandlerOptions) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ error: 'CSRF check failed' }),
           };
+        }
+        // No-JS form posts: double-submit token (cookie == hidden field),
+        // required even without cookies — a plain cross-site form must never
+        // trigger an action.
+        if (isFormPost && config.csrf !== false
+          && !validateCsrfToken(pledgeReq.cookies[FORM_CSRF_COOKIE], formField(FORM_CSRF_FIELD))) {
+          return formErrorResponse(403, 'Invalid or missing CSRF token. Reload the page and submit the form again.');
         }
 
         if (config.rateLimit !== false) {
@@ -774,7 +842,12 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           };
         }
         let args: unknown[];
-        try {
+        const formRedirectTarget = formField(FORM_REDIRECT_FIELD);
+        if (formData) {
+          // The action receives the submitted FormData (framework fields removed).
+          for (const k of [FORM_ACTION_FIELD, FORM_REDIRECT_FIELD, FORM_CSRF_FIELD]) formData.delete(k);
+          args = [formData];
+        } else try {
           const parsed = JSON.parse(rawBody || '{}') as { args?: unknown[] };
           if (!Array.isArray(parsed.args)) {
             args = [];
@@ -810,6 +883,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
               actionId, kind: 'server-fn', clientIdentifier: clientId,
               ok: true, status: 200, durationMs: Date.now() - dispatchStart,
             });
+            if (isFormPost) return formRedirect(formRedirectTarget, req.headers, req.url.origin, config);
             return {
               status: 200,
               headers: { 'Content-Type': 'application/json' },
@@ -825,6 +899,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
               actionId, kind: 'server-fn', clientIdentifier: clientId,
               ok: false, status: 500, durationMs: Date.now() - dispatchStart,
             });
+            if (isFormPost) return formErrorResponse(500, 'The form could not be submitted. Please try again.');
             return {
               status: 500,
               headers: { 'Content-Type': 'application/json' },
@@ -839,6 +914,9 @@ export function createRequestHandler(options: RequestHandlerOptions) {
             actionId, kind: 'action', clientIdentifier: clientId,
             ok: true, status: 200, durationMs: Date.now() - dispatchStart,
           });
+          // Post/Redirect/Get: a no-JS submission lands on a GET page, so a
+          // reload never re-submits.
+          if (isFormPost) return formRedirect(formRedirectTarget, req.headers, req.url.origin, config);
           return {
             status: 200,
             headers: { 'Content-Type': 'application/json' },
@@ -852,6 +930,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
             actionId, kind: 'action', clientIdentifier: clientId,
             ok: false, status: 500, durationMs: Date.now() - dispatchStart,
           });
+          if (isFormPost) return formErrorResponse(500, 'The form could not be submitted. Please try again.');
           return {
             status: 500,
             headers: { 'Content-Type': 'application/json' },

@@ -370,7 +370,7 @@ describe('SECURITY-100 #36: action content-type gate normalizes variants', () =>
     expect(res.status).toBe(200);
   });
 
-  it.each(['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', ''])(
+  it.each(['text/plain', 'text/html', ''])(
     'rejects %s with 415 before parsing',
     async (ct) => {
       const { config } = makeApp();
@@ -379,6 +379,24 @@ describe('SECURITY-100 #36: action content-type gate normalizes variants', () =>
       const res = await handler(actionReq(actionIdOf(act), { headers: { 'content-type': ct } }));
       expect(res.status).toBe(415);
       expect(res.body).not.toContain('ran');
+    },
+  );
+
+  // ROADMAP goal 63: form posts are a separate, token-gated path — the
+  // action id comes from the `$pledge_action` field (the JSON-RPC header is
+  // ignored) and a double-submit CSRF token is required, so a form body
+  // shaped like an RPC call never dispatches.
+  it.each(['application/x-www-form-urlencoded', 'multipart/form-data; boundary=x'])(
+    'a %s body shaped like an RPC call never dispatches',
+    async (ct) => {
+      const { config } = makeApp();
+      let ran = false;
+      const act = serverAction(async () => { ran = true; return 'ran'; }, { id: 'sec-d#ct-form' });
+      const { handler } = createRequestHandler({ config, isDev: false });
+      const res = await handler(actionReq(actionIdOf(act), { headers: { 'content-type': ct }, body: 'args=%5B%5D' }));
+      expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(res.status).toBeLessThan(500);
+      expect(ran).toBe(false);
     },
   );
 });

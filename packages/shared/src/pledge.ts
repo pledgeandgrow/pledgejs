@@ -67,3 +67,14 @@ export const PLEDGE_ROOT_MARGIN = 'data-pledge-root-margin';
 export const PLEDGE_THRESHOLD = 'data-pledge-threshold';
 export const MANIFEST_SCRIPT_ID = '__pledge_manifest__';
 export const ACTION_ENDPOINT = '/__pledge__/action';
+/**
+ * No-JavaScript form posts to the action endpoint (ROADMAP goal 63): the
+ * action id travels in this field (a plain form cannot set headers).
+ */
+export const FORM_ACTION_FIELD = '$pledge_action';
+/** Same-origin path to redirect to after a successful no-JS form post (PRG). */
+export const FORM_REDIRECT_FIELD = '$pledge_redirect';
+/** Double-submit CSRF token field for no-JS form posts (same name as the kit's `<Form>`). */
+export const FORM_CSRF_FIELD = '_csrf';
+/** Cookie holding the double-submit CSRF token (pledgestack-auth `csrfCookie`). */
+export const FORM_CSRF_COOKIE = '__pledge_csrf';
