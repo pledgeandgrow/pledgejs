@@ -353,7 +353,7 @@ export async function buildCommand(): Promise<void> {
   try {
     const { jsBudgetReportFromManifest, formatJsBudgetReport } = await import('pledgestack-bundler-pledgepack');
     const report = jsBudgetReportFromManifest(join(config.rootDir, config.outDir, '__pledge_ps_manifest.json'), config.jsBudgets);
-    if (report && report.routes.length) console.log(`\n${formatJsBudgetReport(report)}`);
+    if (report && report.routes.length) console.log(`\n${formatJsBudgetReport(report, { strict: config.security === 'strict' })}`);
   } catch (err) {
     console.warn(`  ⚠ JS budget report skipped: ${err}`);
   }

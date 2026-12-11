@@ -50,12 +50,16 @@ export function budgetFor(path: string, budgets: JsBudgetConfig = {}): number {
 }
 
 export function jsBudgetReport(
-  routes: readonly Pick<ManifestRouteV2, 'path' | 'js_bytes' | 'client_assets'>[],
+  routes: readonly (Pick<ManifestRouteV2, 'path' | 'js_bytes' | 'client_assets'> & { file?: string })[],
   budgets: JsBudgetConfig = {},
   opts: { warnAt?: number } = {},
 ): JsBudgetReport {
   const warnAt = opts.warnAt ?? 0.8;
   const out: RouteJsBudget[] = routes
+    // API route handlers (app/**/route.ts) render no page and ship no JS of
+    // their own; the shared client entry pledgepack attributes to them is
+    // not theirs to budget.
+    .filter((r) => !(r.file && /(^|[\\/])route\.[cm]?[jt]sx?$/.test(r.file)))
     .map((r) => {
       const budget = budgetFor(r.path, budgets);
       const ratio = budget > 0 ? r.js_bytes / budget : r.js_bytes > 0 ? Infinity : 0;
@@ -81,8 +85,10 @@ function kb(n: number): string {
 }
 
 /** Human-readable table, largest budget share first. */
-export function formatJsBudgetReport(report: JsBudgetReport): string {
-  const mark = { ok: '✓', warn: '⚠', over: '✗' } as const;
+export function formatJsBudgetReport(report: JsBudgetReport, opts: { strict?: boolean } = {}): string {
+  // Over budget is an error only under `security: 'strict'` (CONTRACT §4,
+  // PP-BUD-001); otherwise it is a warning and must not read as a failure.
+  const mark = { ok: '✓', warn: '⚠', over: opts.strict ? '✗' : '▲' } as const;
   const width = Math.max(5, ...report.routes.map((r) => r.path.length));
   const lines = report.routes.map(
     (r) => `  ${mark[r.status]} ${r.path.padEnd(width)}  ${kb(r.jsBytes).padStart(9)} / ${kb(r.budget).padStart(9)}  ${String(Math.round(r.ratio * 100)).padStart(3)}%  ${r.jsAssets} chunk${r.jsAssets === 1 ? '' : 's'}`,

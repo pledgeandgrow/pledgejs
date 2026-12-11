@@ -42,6 +42,36 @@ export function preparePolicyArgs(config: PledgeConfig, opts: { dev?: boolean } 
 }
 
 /**
+ * `pledge dev` writes transformed modules to `.pledge-cache/` directories
+ * next to their sources. They are not app code: left in `app/`, a later
+ * production build would scan them (CONTRACT §3 graph) and report their
+ * transpiled helpers as capability violations. Removed before every build.
+ */
+export async function removeDevTransformCaches(rootDir: string, dirs: readonly string[] = ['app', 'src', 'lib', 'components']): Promise<string[]> {
+  const removed: string[] = [];
+  const visit = async (dir: string): Promise<void> => {
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name === 'node_modules') continue;
+      const p = join(dir, e.name);
+      if (e.name === '.pledge-cache') {
+        await rm(p, { recursive: true, force: true });
+        removed.push(p);
+      } else {
+        await visit(p);
+      }
+    }
+  };
+  for (const d of dirs) await visit(join(rootDir, d));
+  return removed;
+}
+
+/**
  * Cached route manifest (loaded once per build, not per request).
  * Invalidated when `resolveProductionPath` is called after a fresh build
  * (the manifest's mtime changes).
@@ -107,6 +137,7 @@ export const pledgepackAdapter: BundlerAdapter = {
   async build(config: PledgeConfig): Promise<BuildResult> {
     const start = Date.now();
     try {
+      await removeDevTransformCaches(config.rootDir);
       const policyArgs = preparePolicyArgs(config);
       const aliasArgs = await pledgepackAliasArgs(config);
       await runPledgepack([...policyArgs, ...aliasArgs, 'build', '--out-dir', config.outDir], {

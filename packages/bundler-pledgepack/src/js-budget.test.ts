@@ -40,8 +40,14 @@ describe('per-page JS budget report (ROADMAP goal 79)', () => {
     expect(report.totalJsBytes).toBe(510_000);
     const orders = report.routes.find((r) => r.path === '/admin/orders')!;
     expect(orders).toMatchObject({ jsBytes: 140_000, budget: 150_000, jsAssets: 2 });
-    const text = formatJsBudgetReport(report);
+    const text = formatJsBudgetReport(report, { strict: true });
     expect(text).toContain('✗ /admin/reports');
+    // Standard profile: a warning, not an error glyph (e2e smoke fails on ✗).
+    expect(formatJsBudgetReport(report)).toContain('▲ /admin/reports');
+    expect(formatJsBudgetReport(report)).not.toContain('✗');
+    // API route handlers are not budgeted.
+    const withApi = jsBudgetReport([{ path: '/api/health', file: 'app/api/health/route.ts', js_bytes: 900_000, client_assets: [] }]);
+    expect(withApi.routes).toEqual([]);
     expect(text).toMatch(/260\.0 kB \/ +150\.0 kB +173%/);
     expect(text).toContain('2 route(s) over budget (PP-BUD-001)');
   });

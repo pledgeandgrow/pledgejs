@@ -200,7 +200,10 @@ export async function startCommand(options: { port?: number; hostname?: string; 
   // and cannot execute route handlers.
   if (bundlerName === 'pledgepack') {
     const { resolveBinary, runPledgepack, validateManifestFile } = await import('pledgestack-bundler-pledgepack');
-    const binary = resolveBinary();
+    // Only `--static` serves through the binary. Resolving it otherwise would
+    // probe files outside the app root, which the Node permission sandbox
+    // (rightly) refuses in the relaunched process.
+    const binary = options.static ? resolveBinary() : null;
 
     // Validate the build manifest before serving anything. `.pledge/` is
     // build output a compromised dependency or npm lifecycle script could

@@ -9,10 +9,10 @@
  * (listed), 2 = could not verify.
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, renameSync, rmSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 
-/** The rebuild's out dir, next to the real one. */
+/** Where the existing build is parked while verify rebuilds in place. */
 export const VERIFY_OUT_DIR = '.pledge-verify';
 
 /**
@@ -39,13 +39,22 @@ export function ensureSourceDateEpoch(rootDir: string, env: NodeJS.ProcessEnv = 
 }
 
 export interface VerifyPlan {
+  /** The tree being checked (the existing build, moved aside, or --dist). */
   dist: string;
-  rebuildOutDir: string;
+  /** Where the existing build is parked while the fresh build runs (no --dist). */
+  parkedOutDir: string | null;
+  /** The fresh build: the configured out dir, so every path is identical. */
+  freshOutDir: string;
   rebuild: { command: string; args: string[]; env: Record<string, string> };
   compare: { binary: string; args: string[] };
 }
 
-/** Pure planning step (unit-tested): what `pledge verify` will run. */
+/**
+ * Pure planning step (unit-tested). The rebuild runs with the configured out
+ * dir — same root, same paths — so the only differences verify-dist can see
+ * are real ones. Without --dist the existing build is moved aside first and
+ * put back afterwards.
+ */
 export function planVerify(opts: {
   rootDir: string;
   outDir: string;
@@ -54,23 +63,22 @@ export function planVerify(opts: {
   binary: string;
   sourceDateEpoch?: string;
 }): VerifyPlan {
-  const dist = opts.dist
-    ? (isAbsolute(opts.dist) ? opts.dist : resolve(opts.rootDir, opts.dist))
-    : join(opts.rootDir, opts.outDir);
-  const rebuildOutDir = join(opts.rootDir, VERIFY_OUT_DIR);
+  const freshOutDir = join(opts.rootDir, opts.outDir);
+  const parkedOutDir = opts.dist ? null : join(opts.rootDir, VERIFY_OUT_DIR);
+  const dist = opts.dist ? (isAbsolute(opts.dist) ? opts.dist : resolve(opts.rootDir, opts.dist)) : (parkedOutDir as string);
   return {
     dist,
-    rebuildOutDir,
+    parkedOutDir,
+    freshOutDir,
     rebuild: {
       command: process.execPath,
       args: [opts.cliEntry, 'build'],
       env: {
-        PLEDGE_OUT_DIR: VERIFY_OUT_DIR,
         NODE_ENV: 'production',
         ...(opts.sourceDateEpoch ? { SOURCE_DATE_EPOCH: opts.sourceDateEpoch } : {}),
       },
     },
-    compare: { binary: opts.binary, args: ['verify-dist', dist, '--against', rebuildOutDir] },
+    compare: { binary: opts.binary, args: ['verify-dist', dist, '--against', freshOutDir] },
   };
 }
 
@@ -99,13 +107,23 @@ export async function verifyCommand(opts: { dist?: string; keep?: boolean } = {}
     binary,
     sourceDateEpoch: ensureSourceDateEpoch(config.rootDir),
   });
-  if (!existsSync(plan.dist)) {
-    console.error(`  ✖ Nothing to verify: ${plan.dist} does not exist. Run "pledge build" first.`);
+  const existing = plan.parkedOutDir ? plan.freshOutDir : plan.dist;
+  if (!existsSync(existing)) {
+    console.error(`  ✖ Nothing to verify: ${existing} does not exist. Run "pledge build" first.`);
     process.exit(2);
   }
 
-  console.log(`\n  PledgeStack — verifying ${plan.dist} against a fresh build\n`);
-  rmSync(plan.rebuildOutDir, { recursive: true, force: true });
+  console.log(`\n  PledgeStack — verifying ${existing} against a fresh build\n`);
+  let freshBackup: string | null = null;
+  if (plan.parkedOutDir) {
+    rmSync(plan.parkedOutDir, { recursive: true, force: true });
+    renameSync(plan.freshOutDir, plan.parkedOutDir);
+  } else if (existsSync(plan.freshOutDir)) {
+    // --dist: keep the local build out of the way too, restore it afterwards.
+    freshBackup = `${plan.freshOutDir}.verify-backup`;
+    rmSync(freshBackup, { recursive: true, force: true });
+    renameSync(plan.freshOutDir, freshBackup);
+  }
   let exitCode: number;
   try {
     const built = await run(plan.rebuild.command, plan.rebuild.args, config.rootDir, plan.rebuild.env);
@@ -119,7 +137,18 @@ export async function verifyCommand(opts: { dist?: string; keep?: boolean } = {}
       exitCode = code === 0 ? 0 : 1;
     }
   } finally {
-    if (!opts.keep) rmSync(plan.rebuildOutDir, { recursive: true, force: true });
+    // Put the original build back where it was; --keep leaves the fresh one
+    // next to it for inspection.
+    const restoreFrom = plan.parkedOutDir ?? freshBackup;
+    if (restoreFrom && existsSync(restoreFrom)) {
+      if (opts.keep) {
+        rmSync(`${plan.freshOutDir}.fresh`, { recursive: true, force: true });
+        if (existsSync(plan.freshOutDir)) renameSync(plan.freshOutDir, `${plan.freshOutDir}.fresh`);
+      } else {
+        rmSync(plan.freshOutDir, { recursive: true, force: true });
+      }
+      renameSync(restoreFrom, plan.freshOutDir);
+    }
   }
   process.exit(exitCode);
 }
