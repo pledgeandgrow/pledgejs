@@ -355,3 +355,57 @@ describe('B-16: server-only marker', () => {
     expect(cliPkg.exports['./server-only']).toBeDefined();
   });
 });
+
+describe('SECURITY-100 #36: action content-type gate normalizes variants', () => {
+  it.each([
+    'application/json',
+    'application/json; charset=utf-8',
+    'Application/JSON',
+    'APPLICATION/JSON;charset=UTF-8',
+  ])('accepts %s', async (ct) => {
+    const { config } = makeApp();
+    const act = serverAction(async () => 'ok', { id: 'sec-d#ct-ok' });
+    const { handler } = createRequestHandler({ config, isDev: false });
+    const res = await handler(actionReq(actionIdOf(act), { headers: { 'content-type': ct } }));
+    expect(res.status).toBe(200);
+  });
+
+  it.each(['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', ''])(
+    'rejects %s with 415 before parsing',
+    async (ct) => {
+      const { config } = makeApp();
+      const act = serverAction(async () => 'ran', { id: 'sec-d#ct-bad' });
+      const { handler } = createRequestHandler({ config, isDev: false });
+      const res = await handler(actionReq(actionIdOf(act), { headers: { 'content-type': ct } }));
+      expect(res.status).toBe(415);
+      expect(res.body).not.toContain('ran');
+    },
+  );
+});
+
+describe('SECURITY-100 #55: no raw HTML-form path to actions (form CSRF parity)', () => {
+  it('a classic cross-site form post (urlencoded, no token) never dispatches', async () => {
+    process.env.PLEDGE_SECRET = SECRET;
+    const { config } = makeApp();
+    let ran = false;
+    const act = serverAction(async () => { ran = true; return 'ok'; }, { id: 'sec-f#form' });
+    const { handler } = createRequestHandler({ config, isDev: false });
+    const res = await handler(actionReq(actionIdOf(act), {
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://evil.example' },
+      body: 'args=%5B%5D',
+    }));
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(ran).toBe(false);
+  });
+
+  it('even a JSON post without the pledge_at cookie is refused when a secret is configured', async () => {
+    process.env.PLEDGE_SECRET = SECRET;
+    const { config } = makeApp();
+    let ran = false;
+    const act = serverAction(async () => { ran = true; return 'ok'; }, { id: 'sec-f#form-json' });
+    const { handler } = createRequestHandler({ config, isDev: false });
+    const res = await handler(actionReq(actionIdOf(act)));
+    expect(res.status).toBe(403);
+    expect(ran).toBe(false);
+  });
+});

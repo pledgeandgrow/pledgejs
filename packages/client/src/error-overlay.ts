@@ -118,8 +118,8 @@ function hideOverlay(): void {
  * must never be reachable from a shipped build.
  */
 export function initErrorOverlay(): void {
-  if (typeof window === 'undefined') return;
   if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') return;
+  if (typeof window === 'undefined') return;
 
   window.addEventListener('error', (event) => {
     renderError({

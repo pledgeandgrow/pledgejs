@@ -56,7 +56,9 @@ export function createNetlifyHandler(options: { config: PledgeConfig }) {
     // made every same-origin POST fail CSRF validation (handler validates
     // against req.url.origin) and pointed middleware redirects at the wrong
     // host on any real Netlify site.
-    const host = event.headers['host'] ?? event.headers['Host'] ?? event.headers['x-forwarded-host'] ?? 'localhost';
+    // D-35: never fall back to x-forwarded-host — it's client-controllable
+    // and would let a request choose the origin CSRF/redirects validate against.
+    const host = event.headers['host'] ?? event.headers['Host'] ?? 'localhost';
     const proto = event.headers['x-forwarded-proto'] ?? 'https';
     // Concatenate instead of new URL(path, base): "//evil.example/x" would replace the host.
     const url = new URL(`${proto}://${host}${event.path.startsWith('/') ? '' : '/'}${event.path}`);

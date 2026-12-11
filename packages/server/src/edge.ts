@@ -35,11 +35,18 @@ export function createEdgeHandler(options: EdgeServerOptions) {
     const MAX_BODY_SIZE = parseInt(process.env.PLEDGE_MAX_BODY_SIZE ?? '1048576', 10);
     let body: string | undefined;
     if (method !== 'GET' && method !== 'HEAD') {
-      const text = await request.text();
-      if (text.length > MAX_BODY_SIZE) {
+      // D-33: cap at the transport — reject on a declared Content-Length
+      // up front and stop reading the stream once the byte cap is crossed,
+      // so an oversized/chunked body is never fully buffered.
+      const declared = Number(request.headers.get('content-length') ?? NaN);
+      if (Number.isFinite(declared) && declared > MAX_BODY_SIZE) {
         return new Response('Request body too large', { status: 413 });
       }
-      body = text;
+      const bytes = await readBodyCapped(request, MAX_BODY_SIZE);
+      if (bytes === null) {
+        return new Response('Request body too large', { status: 413 });
+      }
+      body = new TextDecoder().decode(bytes);
     }
 
     try {
@@ -97,4 +104,29 @@ export function createEdgeHandler(options: EdgeServerOptions) {
       return new Response('Internal Server Error', { status: 500 });
     }
   };
+}
+
+/** Reads a request body, returning null as soon as it exceeds `max` bytes. */
+async function readBodyCapped(request: Request, max: number): Promise<Uint8Array | null> {
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return out;
 }

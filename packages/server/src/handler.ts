@@ -1637,7 +1637,26 @@ function finalizeResponse(resp: PledgeResponse, req: TransportRequest, config: P
     }
   }
 
+  // 7. D-38: any Set-Cookie riding an explicitly-cacheable response (route
+  //    opted out of the no-store default) must Vary on Cookie, or a shared
+  //    cache could replay one user's cookie-setting response to another.
+  out = ensureVaryCookie(out);
+
   return out;
+}
+
+function ensureVaryCookie(resp: PledgeResponse): PledgeResponse {
+  const keys = Object.keys(resp.headers);
+  const setsCookie = (resp.cookies?.length ?? 0) > 0 || keys.some((k) => k.toLowerCase() === 'set-cookie');
+  if (!setsCookie) return resp;
+  const ccKey = keys.find((k) => k.toLowerCase() === 'cache-control');
+  const cc = (ccKey ? resp.headers[ccKey] : '').toLowerCase();
+  if (/\b(no-store|private)\b/.test(cc)) return resp;
+  const varyKey = keys.find((k) => k.toLowerCase() === 'vary');
+  const vary = varyKey ? resp.headers[varyKey] : '';
+  const tokens = vary.toLowerCase().split(',').map((s) => s.trim());
+  if (tokens.includes('cookie') || tokens.includes('*')) return resp;
+  return { ...resp, headers: { ...resp.headers, [varyKey ?? 'Vary']: vary ? `${vary}, Cookie` : 'Cookie' } };
 }
 
 /**
