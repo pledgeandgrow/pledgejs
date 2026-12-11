@@ -27,7 +27,7 @@ in bootstrap scripts, metrics/Prometheus escaping, JSON-LD escaping.
    now use `escapeHtmlShared` on `route.metadata.title`; `rust-ssr.ts`'s
    manifest/boundary JSON blocks also go through `escapeJsonForScript`
    (same sink class). Regression test: `core/src/render/title-escape.test.ts`.
-2. [~] **Audit every `innerHTML`/`dangerouslySetInnerHTML` sink.**
+2. [x] **Audit every `innerHTML`/`dangerouslySetInnerHTML` sink.**
    Catalog: `navigation.ts` (sanitized seam — goal 3); renderer-vue/svelte/
    solid `root.innerHTML = ctx.content` consume that same sanitized stream;
    `dev-toolbar.ts` fully escaped (goal 9); `error-overlay.ts` textContent-only
@@ -40,6 +40,8 @@ in bootstrap scripts, metrics/Prometheus escaping, JSON-LD escaping.
    `dangerouslySetInnerHTML` — now `scriptSafeStringLiteral` (also restores
    the `hydrateCache` string contract). Remaining: Trusted Types policy
    deferred to ⇄ PP-4 contract work.
+    2026-12-11: every remaining sink goes through `trustedHtml`/`SafeHtml` or is on a reasoned allowlist (ROADMAP goal 39).
+    Test: `shared/src/sink-audit.test.ts`.
 3. [x] **SPA-nav HTML sanitization seam.** `extractRootContent` parses the
    fetched document with DOMParser and passes `#__pledge_root__` through
    `sanitizeNavigationMarkup` before `innerHTML`: strips script/iframe/
@@ -431,10 +433,13 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     isn't sigstore-provenanced; `dist.integrity` still pins tarball bytes
     through the package manager's own verification.
     Test: `cli/src/commands/cli-security.test.ts`.
-67. [~] **SBOM signing.** `writeSBOM` output now ships a `.sha256` sidecar
+67. [x] **SBOM signing.** `writeSBOM` output now ships a `.sha256` sidecar
     (`<digest>  <filename>`) so deploy pipelines can pin the artifact.
     Full sigstore signing + strict-path verify-on-deploy remains the ⇄
     PP-84 contract work.
+    2026-12-11: the SBOM is deterministic and signed with Ed25519 when
+    `PLEDGE_SBOM_SIGN_KEY` is set (`sbom.json.sig` + `.pub`, ROADMAP goal 55).
+    Test: `server/src/sbom-signing.test.ts`.
 68. [x] **Doctor security checks.** `checkSecurityPosture` adds a Security
     category to `pledge doctor` (⇄ PP-91): `.env` files not gitignored,
     missing/weak `PLEDGE_SECRET`, debug flags under `NODE_ENV=production`,
@@ -630,16 +635,24 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     branch-protection "required" is a repo setting, but the check exists
     and fails the run.
     Test: `shared/src/repo-invariants.test.ts`.
-98. [ ] **Named regression test per goal.** Same rule as pledgepack: each
+98. [x] **Named regression test per goal.** Same rule as pledgepack: each
     goal lands with an adversarial test named in this file.
-99. [ ] **Security docs sync.** `docs/security.md`, `SECURITY.md`,
+    2026-12-11: enforced by `scripts/check-security-tests.mjs` in CI.
+    Test: `shared/src/repo-invariants.test.ts`.
+99. [x] **Security docs sync.** `docs/security.md`, `SECURITY.md`,
     `AUDIT-STATUS.md` and this file cross-reference each other; AUDIT-STATUS
     gets a "SECURITY-100 progress" line per release.
-100. [ ] **External review.** Independent security review of `auth/` +
+    2026-12-11: AUDIT-STATUS now points to the generated status page;
+    SECURITY.md and the exploit table are kept in sync by
+    `scripts/check-exploit-table.mjs` (ROADMAP goals 33, 98).
+    Test: `shared/src/exploit-table.test.ts`.
+100. [~] **External review.** Independent security review of `auth/` +
     `server/handler.ts` + RSC serialization before the 1.0 security claims
     (⇄ PP-100 — ideally one engagement covering both repos).
 
 ---
+    2026-12-11: scope written in `docs/security-review-scope.md`; remaining:
+    engaging an independent reviewer and publishing findings.
 
 ## Sync contract with pledgepack
 

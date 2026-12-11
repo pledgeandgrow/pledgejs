@@ -52,6 +52,11 @@ jobs:
           node scripts/check-exploit-table.mjs
           node scripts/check-security-tests.mjs
 
+      # ROADMAP goal 13: the status page and ROADMAP's current-state block are
+      # generated; a checkbox or package change without regenerating fails.
+      - name: Generated status is current
+        run: node scripts/gen-status.mjs --check
+
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

@@ -2,7 +2,7 @@
 
 ## Monorepo Structure
 
-PledgeJS is a pnpm workspace with 29 packages organized into functional layers:
+PledgeJS is a pnpm workspace (package list: [status/STATUS.md](status/STATUS.md#packages), generated) organized into functional layers:
 
 ```
 pledgejs/
@@ -217,7 +217,7 @@ Two bundler adapters exist (`bundler` in `pledge.config.ts`):
    action opens/updates a "Version Packages" PR (`pnpm version-packages`).
 3. Merging that PR publishes every public package (`pnpm release` = build all
    packages → `scripts/check-release.mjs --dist` → `changeset publish`).
-4. 30 packages are public; 29 share one version (Changesets `fixed` group)
+4. Core packages share one version (Changesets `fixed` group); experimental ones are released outside it
    while `create-pledge-app` versions independently on its own npm line;
    versions are `0.x.y`, published under the `latest` dist-tag. Library packages ship esbuild-bundled ESM
    (`scripts/bundle-package.mjs`) plus `tsc` declarations; the CLI bundles
@@ -226,7 +226,7 @@ Two bundler adapters exist (`bundler` in `pledge.config.ts`):
 ## Testing
 
 - **Framework:** Vitest 4.1.11
-- **Scope:** 176 test files, 1526 tests (1521 passing, 5 skipped, 0 failing as of 2026-12-11)
+- **Scope:** current counts in [status/STATUS.md](status/STATUS.md) (generated)
 - **Environment:** Node; DOM/React tests (a11y, overlay) opt into jsdom with a `// @vitest-environment jsdom` docblock
 - **Coverage:** v8 provider, includes all `packages/*/src/**/*.ts`; global thresholds are enforced in `vitest.config.ts`
 - **Timeout:** 15s default (30s for sccache test on Windows)
