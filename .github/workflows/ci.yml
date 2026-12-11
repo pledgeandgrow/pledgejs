@@ -76,6 +76,33 @@ jobs:
       - name: Coverage floors (server/auth/api)
         run: node scripts/check-coverage-floors.mjs
 
+  # ROADMAP goal 94: the parser fuzz suites (router, cookies, headers,
+  # multipart, manifest) at 100x the iterations `pnpm test` uses. A failure
+  # prints FUZZ_SEED=<n>; replay it locally with that env var.
+  fuzz:
+    name: Fuzz parsers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Fuzz (FUZZ_RUNS=20000)
+        env:
+          FUZZ_RUNS: "20000"
+        run: npx vitest run --testTimeout=600000 fuzz.test
+        timeout-minutes: 20
+
   # ROADMAP goal 18: pack → scaffold → install → build → serve on Linux and
   # Windows for every PR. Builds need pledgepack >= MIN_PLEDGEPACK_VERSION
   # (bundler-pledgepack/src/binary-resolver.ts), which npm does not ship yet,

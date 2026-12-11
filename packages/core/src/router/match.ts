@@ -111,7 +111,9 @@ export function compilePattern(pattern: string): { regex: RegExp; paramNames: st
       paramNames.push(name);
       // Match optional /rest — the leading / is part of the optional group
       // so this works whether or not there are additional segments
-      regexParts.push('(?:/(.*))?');
+      // Lazy, so a trailing slash is left to the `/?$` tail instead of
+      // leaking into the param (`/docs/a/b/` → rest "a/b", not "a/b/").
+      regexParts.push('(?:/(.*?))?');
       continue;
     }
     // Dynamic :slug
@@ -140,7 +142,10 @@ export function compilePattern(pattern: string): { regex: RegExp; paramNames: st
   }
 
   const result = {
-    regex: new RegExp(`^/${regexStr}/?$`),
+    // A leading catch-all (`/*slug`, from a root `[...slug]`) carries its own
+    // `/`; prefixing another one made the regex demand `//` and the route
+    // matched nothing but `/`.
+    regex: new RegExp(`^${regexStr.startsWith('(?:/') ? '' : '/'}${regexStr}/?$`),
     paramNames,
   };
 

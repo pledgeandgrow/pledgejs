@@ -274,3 +274,18 @@ describe('ROADMAP goal 92: the untested vscode-extension is removed, not left to
     expect(read('.changeset', 'remove-vscode-extension.md')).toMatch(/\*\*Migration:\*\*/);
   });
 });
+
+describe('ROADMAP goal 94: parser fuzz suites run in CI at a higher iteration count', () => {
+  it('each parser has a fuzz suite and ci.yml runs them with FUZZ_RUNS=20000', () => {
+    for (const f of [
+      'packages/core/src/router/router.fuzz.test.ts',
+      'packages/server/src/parsers.fuzz.test.ts',
+      'packages/api/src/upload.fuzz.test.ts',
+      'packages/bundler-pledgepack/src/manifest.fuzz.test.ts',
+      'test/fuzz.ts',
+    ]) expect(existsSync(join(repoRoot, f)), f).toBe(true);
+    const job = jobBlock(read('.github', 'workflows', 'ci.yml'), 'fuzz');
+    expect(job).toMatch(/FUZZ_RUNS:\s*"20000"/);
+    expect(job).toMatch(/run:\s*npx vitest run .*fuzz\.test\s*$/m);
+  });
+});
