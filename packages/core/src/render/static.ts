@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import type { PledgeConfig, ResolvedRoute, Viewport } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest, splitDocumentMarkup, pledgeAssetUrl } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, type PledgeManifest, splitDocumentMarkup, pledgeAssetUrl, escapeJsonForScript } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, HeadMetadata } from '../router/types';
 import { renderHeadTags, renderViewportTags } from './head-tags';
 import { createRouter } from '../router/router';
@@ -124,7 +124,7 @@ function wrapStaticHtml(content: string, route: ResolvedRoute, metadata: HeadMet
   const viewportTags = renderViewportTags(viewport);
 
   const manifest: PledgeManifest = { pledges: [] };
-  const manifestScript = `<script id="${MANIFEST_SCRIPT_ID}" type="application/json">${JSON.stringify(manifest)}</script>`;
+  const manifestScript = `<script id="${MANIFEST_SCRIPT_ID}" type="application/json">${escapeJsonForScript(JSON.stringify(manifest))}</script>`;
 
   return `<!DOCTYPE html>
 <html lang="en">

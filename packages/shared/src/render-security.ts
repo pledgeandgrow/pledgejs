@@ -116,7 +116,7 @@ function isFrameworkScript(attrs: string, body: string | undefined, security: Re
  * breakout.
  */
 export function applyScriptSecurity(html: string, security: RenderSecurity | undefined): string {
-  if (!security?.cspNonce && !security?.assetIntegrity) return html;
+  if (!security?.cspNonce && !security?.assetIntegrity && !security?.strict) return html;
   return html
     .replace(/<script\b([^>]*)>/gi, (match, attrs: string, offset: number) => {
       let extra = '';
@@ -133,6 +133,20 @@ export function applyScriptSecurity(html: string, security: RenderSecurity | und
           if (integrity && !/\bintegrity\s*=/i.test(attrs)) {
             extra += ` integrity="${integrity}"`;
           }
+        } else if (
+          security.strict &&
+          !/\bsrc\s*=/i.test(attrs) &&
+          !/\bnonce\s*=/i.test(attrs)
+        ) {
+          // Strict mode fails closed: an inline executable script we can't
+          // prove framework-owned would run without a nonce — exactly what
+          // the strict CSP forbids. Emitting it silently would either ship a
+          // broken bootstrap or launder an injection.
+          throw new Error(
+            'applyScriptSecurity: security "strict" refuses to emit an inline executable <script> ' +
+            'that is not a recognized framework bootstrap — it would carry no CSP nonce. ' +
+            'Move the script to an external file or emit a pure-JSON window.__PLEDGE_* assignment.',
+          );
         }
       }
       return extra ? `<script${extra}${attrs}>` : match;
@@ -154,6 +168,17 @@ export function applyScriptSecurity(html: string, security: RenderSecurity | und
  */
 export function escapeJsonForScript(json: string): string {
   return json.replace(/</g, '\\u003c');
+}
+
+/**
+ * Serializes a string into a JS string literal safe to embed inside an
+ * inline <script> body — `JSON.stringify` output with `<` rewritten as
+ * `<`, so the literal can never contain `</script` or open `<!--`.
+ * This is the embed pattern for flight/RSC payloads delivered via inline
+ * scripts (`(self.__pledge_rsc_chunks__||=[]).push(<literal>)`).
+ */
+export function scriptSafeStringLiteral(value: string): string {
+  return JSON.stringify(value).replace(/</g, '\\u003c');
 }
 
 /**

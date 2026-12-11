@@ -17,6 +17,7 @@
 import type { HeadMetadata } from '../router/types';
 import type { ResolvedRoute } from 'pledgestack-shared';
 import { renderHeadTags } from './head-tags';
+import { scriptSafeStringLiteral } from './security';
 
 const PLACEHOLDER_ID = '__pledge_meta__';
 
@@ -111,14 +112,16 @@ export function renderPlaceholderHead(route: ResolvedRoute): string {
 export function createMetadataInjectorScript(metadata: HeadMetadata, cspNonce?: string): string {
   const updates: string[] = [];
 
+  // scriptSafeStringLiteral <-escapes so metadata like
+  // "</script><script>alert(1)</script>" can never terminate the inline script.
   if (metadata.title) {
-    updates.push(`document.getElementById('${PLACEHOLDER_ID}-title').textContent = ${JSON.stringify(metadata.title)};`);
+    updates.push(`document.getElementById('${PLACEHOLDER_ID}-title').textContent = ${scriptSafeStringLiteral(metadata.title)};`);
   }
 
   if (metadata.description) {
     updates.push(`{
   var m = document.getElementById('${PLACEHOLDER_ID}-description');
-  if (m) { m.setAttribute('content', ${JSON.stringify(metadata.description)}); m.removeAttribute('data-placeholder'); }
+  if (m) { m.setAttribute('content', ${scriptSafeStringLiteral(metadata.description)}); m.removeAttribute('data-placeholder'); }
 }`);
   }
 
@@ -186,7 +189,7 @@ export function createMetadataInjectorScript(metadata: HeadMetadata, cspNonce?: 
 
   // Inject extra tags into <head>
   if (extraTags.length > 0) {
-    const tagsJson = JSON.stringify(extraTags.join('\n  '));
+    const tagsJson = scriptSafeStringLiteral(extraTags.join('\n  '));
     scriptLines.push(`{
   var head = document.head;
   var range = document.createRange();

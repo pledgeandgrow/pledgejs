@@ -19,7 +19,7 @@ import { MANIFEST_SCRIPT_ID, type PledgeManifest } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, HeadMetadata, TemplateModule } from '../router/types';
 import { getLayoutChain } from '../router/router';
 import type { RouteTree } from '../router/types';
-import { applyScriptSecurity, scriptSecurityAttrs, pledgeAssetUrl } from './security';
+import { applyScriptSecurity, scriptSecurityAttrs, pledgeAssetUrl, escapeJsonForScript } from './security';
 
 export interface PPRContext {
   config: PledgeConfig;
@@ -425,7 +425,7 @@ function wrapPPRHtml(
 ): string {
   const headTags = headHtml ?? renderHeadTags(metadata, route);
   const manifest: PledgeManifest = { pledges: [] };
-  const manifestScript = `<script id="${MANIFEST_SCRIPT_ID}" type="application/json">${JSON.stringify(manifest)}</script>`;
+  const manifestScript = `<script id="${MANIFEST_SCRIPT_ID}" type="application/json">${escapeJsonForScript(JSON.stringify(manifest))}</script>`;
 
   return `<!DOCTYPE html>
 <html lang="en">

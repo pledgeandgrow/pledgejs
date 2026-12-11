@@ -55,6 +55,27 @@ export interface PledgeConfig {
   bundler?: 'pledgepack' | 'vite';
   /** Site URL for SEO (sitemap, robots.txt, canonical URLs) */
   siteUrl?: string;
+  /**
+   * Security posture profile (default: 'standard').
+   *
+   * 'strict' is the high-security profile: it fails config resolution if any
+   * protection is explicitly disabled (securityHeaders, csrf,
+   * bruteForceProtection, supplyChain: 'off', cspReportOnly), forces
+   * `supplyChain: 'strict'`, enables request rate limiting when unset, and —
+   * at `pledge build` — refuses the `PLEDGE_ALLOW_VITE_BUILD` escape hatch,
+   * so a Vite production build cannot be forced by environment alone.
+   * Use it for regulated/high-threat deployments; accept the tightened
+   * defaults or fix the flagged config rather than working around them.
+   */
+  security?: 'standard' | 'strict';
+  /**
+   * Framework session configuration — consumed by
+   * `createSessionManager` from `pledgestack-auth`, which builds a
+   * `SessionManager` wired to these options. `store` is what turns
+   * stateless HMAC cookies into revocable server-side sessions
+   * (logout-all-devices, compromise response).
+   */
+  session?: PledgeSessionConfig;
   /** Security headers configuration — when true, auto-applies default security headers to all responses (default: true) */
   securityHeaders?: boolean;
   /** CSRF protection — when true, enforces same-origin checks on state-changing requests (default: true). Decoupled from securityHeaders. */
@@ -69,7 +90,24 @@ export interface PledgeConfig {
    * RPC endpoint is always rate limited (default 100 burst / 2 per second per
    * client) unless `rateLimit: false` disables that too.
    */
-  rateLimit?: boolean | { maxTokens?: number; refillRate?: number };
+  rateLimit?: boolean | {
+    maxTokens?: number;
+    refillRate?: number;
+    /**
+     * Limit only these HTTP methods (e.g. `['POST','PUT','PATCH','DELETE']`).
+     * Omit to limit every request. Mutation-scoped limiting protects
+     * state-changing endpoints without throttling page views and asset
+     * fetches — `security: 'strict'` uses this by default.
+     */
+    methods?: string[];
+  };
+  /**
+   * Forensics hook for the server-action/RPC endpoint: invoked once per
+   * terminal outcome (success, failure, unknown action) with the action ID
+   * and request metadata. Exceptions thrown by the hook are swallowed — an
+   * audit sink must never break the request it observes.
+   */
+  actionAudit?: (event: ActionAuditEvent) => void;
   /** Brute force protection — auto-protect auth endpoints (/login, /auth/*). Default: true. */
   bruteForceProtection?: boolean;
   /**
@@ -141,6 +179,25 @@ export interface PledgeConfig {
    * `DATABASE_URL` (or similar) is first accessed (#49).
    */
   envSchema?: Record<string, EnvVarSchema>;
+}
+
+/**
+ * One terminal outcome on the server-action/RPC endpoint, delivered to
+ * `PledgeConfig.actionAudit` for forensic logging/metrics.
+ */
+export interface ActionAuditEvent {
+  /** The `X-Pledge-Action-Id` the caller requested (resolved id, not echoed input). */
+  actionId: string;
+  /** Which registry served the call, or 'unknown' for allowlist rejects. */
+  kind: 'server-fn' | 'action' | 'unknown';
+  /** Resolved client identifier (trusted-proxy aware). */
+  clientIdentifier: string;
+  /** Whether the dispatched call succeeded. */
+  ok: boolean;
+  /** HTTP status returned to the caller. */
+  status: number;
+  /** Wall-clock dispatch time in milliseconds (0 for pre-dispatch rejects). */
+  durationMs: number;
 }
 
 /** CORS configuration — mirrors `CorsConfig` in pledgestack-server's cors.ts. */
@@ -398,6 +455,53 @@ export type DeepPartial<T> = {
   [P in keyof T]?: T[P] extends object ? DeepPartial<T[P]> : T[P];
 };
 
+/**
+ * Session configuration — mirrors `AuthConfig` in `pledgestack-auth`, kept
+ * structural here so shared has no dependency on the auth package.
+ */
+export interface PledgeSessionConfig {
+  /**
+   * Signing secret. Falls back to the `PLEDGE_SESSION_SECRET` env var when
+   * unset. Required whenever sessions are used — under `security: 'strict'`
+   * a configured `session` block without a resolvable secret is an error.
+   */
+  secret?: string;
+  /** Retired secrets still accepted for verification (key rotation). */
+  previousSecrets?: string[];
+  /** Encrypt the session payload with AES-256-GCM (default: false). */
+  encrypt?: boolean;
+  /** Cookie name (default: '__pledge_session'). */
+  cookieName?: string;
+  /** Session TTL in seconds (default: 7 days). */
+  ttl?: number;
+  /**
+   * Server-side session record store — enables real revocation:
+   * - `'memory'`: per-process in-memory store (single-instance only)
+   * - `'redis'` / `{ url }`: Redis via `ioredis` (or `redis`) — install the
+   *   driver; used for multi-instance deployments
+   * - a `{ get, set, delete }` object: any `SecurityKeyValueStore`-compatible
+   *   store (e.g. `createSecurityStore`-wrapped KV client)
+   * Omit for stateless HMAC cookies (no early revocation).
+   */
+  store?:
+    | 'memory'
+    | 'redis'
+    | { url?: string; keyPrefix?: string }
+    | {
+        get(key: string): Promise<string | null>;
+        set(key: string, value: string, ttlMs?: number): Promise<void>;
+        delete(key: string): Promise<void>;
+      };
+  /** Cookie attributes (defaults: HttpOnly, Secure, SameSite=lax, path=/). */
+  cookie?: {
+    httpOnly?: boolean;
+    secure?: boolean;
+    sameSite?: 'strict' | 'lax' | 'none';
+    path?: string;
+    domain?: string;
+  };
+}
+
 export type UserConfig = DeepPartial<PledgeConfig> & {
   rootDir?: string;
 };
@@ -447,7 +551,61 @@ export function resolveConfig(userConfig: UserConfig): PledgeConfig {
       }
     }
   }
+  applySecurityProfile(config, userConfig);
   return config;
+}
+
+/**
+ * Enforces the `security: 'strict'` profile. Anything the user explicitly
+ * weakened is a hard error (they asked for strict — silently re-enabling
+ * would mask a real misconfiguration); unset knobs get strict defaults.
+ */
+function applySecurityProfile(config: PledgeConfig, userConfig: UserConfig): void {
+  if (config.security !== 'strict') return;
+
+  const violations: string[] = [];
+  if (userConfig.securityHeaders === false) violations.push('securityHeaders: false');
+  if (userConfig.csrf === false) violations.push('csrf: false');
+  if (userConfig.bruteForceProtection === false) violations.push('bruteForceProtection: false');
+  if (userConfig.cspReportOnly === true) violations.push('cspReportOnly: true (strict enforces CSP, it does not only report)');
+  if (userConfig.supplyChain === 'off') violations.push("supplyChain: 'off'");
+  if (userConfig.rateLimit === false) violations.push('rateLimit: false');
+  if (
+    config.session !== undefined &&
+    !config.session.secret &&
+    !process.env.PLEDGE_SESSION_SECRET
+  ) {
+    violations.push('session without secret (set session.secret or PLEDGE_SESSION_SECRET)');
+  }
+  // Stateless HMAC sessions cannot be revoked — under strict, a configured
+  // session block must use a real server-side store (Redis/KV/custom object),
+  // not the per-process 'memory' store and not the stateless default.
+  if (
+    config.session !== undefined &&
+    (config.session.store === undefined || config.session.store === 'memory')
+  ) {
+    violations.push(
+      "session without a revocation-capable store (set session.store to 'redis' or a SecurityKeyValueStore — 'memory' and stateless cookies are per-instance only)",
+    );
+  }
+  if (violations.length > 0) {
+    throw new Error(
+      `pledge.config: security: 'strict' conflicts with explicit settings — ${violations.join(', ')}. ` +
+        `Remove them or use security: 'standard'.`,
+    );
+  }
+
+  config.securityHeaders = true;
+  config.csrf = true;
+  config.bruteForceProtection = true;
+  config.cspReportOnly = false;
+  config.supplyChain = 'strict';
+  if (config.rateLimit === undefined) {
+    // Mutations-only by default under strict — brute-force endpoints already
+    // have their own protection; this covers other state-changing routes
+    // without throttling page views.
+    config.rateLimit = { maxTokens: 60, refillRate: 5, methods: ['POST', 'PUT', 'PATCH', 'DELETE'] };
+  }
 }
 
 export function defineConfig(config: UserConfig): UserConfig {
@@ -501,6 +659,10 @@ export function validateConfig(config: PledgeConfig): string[] {
     if (!validBundlers.includes(config.bundler)) {
       errors.push(`config.bundler must be one of: ${validBundlers.join(', ')} (got: "${config.bundler}")`);
     }
+  }
+
+  if (config.security !== undefined && !['standard', 'strict'].includes(config.security)) {
+    errors.push(`config.security must be 'standard' or 'strict' (got: "${config.security}")`);
   }
 
   // Boolean fields

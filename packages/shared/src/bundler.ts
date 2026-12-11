@@ -3,10 +3,13 @@ import type { PledgeConfig } from './config';
 /**
  * Bundler adapter types.
  *
- * PledgeStack supports pluggable bundlers. The default is PledgePack (Rust-based);
- * Vite is kept as a pure-JS fallback for environments where the native
- * PledgePack binary can't be installed. Select it by installing
- * `pledgestack-bundler-vite` and setting `bundler` in pledge.config.ts.
+ * PledgeStack supports pluggable bundlers. The default is PledgePack (Rust-based)
+ * and it is the only supported production bundler — `pledge build` refuses
+ * `bundler: 'vite'` unless PLEDGE_ALLOW_VITE_BUILD=1 is set (unsupported
+ * escape hatch — itself disabled under `security: 'strict'`). The Vite adapter remains supported for `pledge dev` and
+ * single-file transforms in environments where the native PledgePack
+ * binary can't run. Select it by installing `pledgestack-bundler-vite`
+ * and setting `bundler` in pledge.config.ts.
  *
  * ## Usage in pledge.config.ts
  * ```typescript

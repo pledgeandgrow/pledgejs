@@ -15,8 +15,9 @@
  * Uses NAPI when available, with a JS fallback.
  */
 
-import type { ResolvedRoute } from 'pledgestack-shared';
+import type { ResolvedRoute, RenderSecurity } from 'pledgestack-shared';
 import type { PledgeManifest } from 'pledgestack-shared';
+import { escapeJsonForScript, scriptSafeStringLiteral, scriptSecurityAttrs } from 'pledgestack-shared';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -61,6 +62,12 @@ export interface HydrationScriptOptions {
   minify?: boolean;
   /** Additional hydration data (RSC flight data, etc.) */
   hydrationData?: string;
+  /**
+   * Render-security context (CSP nonce/SRI). Required for the inline script
+   * tag emitted by `generateInlineHydrationScript` to carry a nonce — under
+   * `security: 'strict'` an unnonced inline module script is refused.
+   */
+  security?: RenderSecurity;
 }
 
 export interface HydrationScriptResult {
@@ -234,13 +241,13 @@ function generateFullScript(
   hydrationData?: string,
   minify?: boolean,
 ): string {
-  const chunkImports = chunks.map(c => `import * as m${chunks.indexOf(c)} from "${c}";`).join('\n');
-  const chunkMap = `{${chunks.map((c, i) => `"${c}": m${i}`).join(',')}}`;
+  const chunkImports = chunks.map(c => `import * as m${chunks.indexOf(c)} from ${scriptSafeStringLiteral(c)};`).join('\n');
+  const chunkMap = `{${chunks.map((c, i) => `${scriptSafeStringLiteral(c)}: m${i}`).join(',')}}`;
 
   const script = `
 ${chunkImports}
 const __pledge_chunks__ = ${chunkMap};
-${hydrationData ? `const __pledge_hydration_data__ = ${JSON.stringify(hydrationData)};` : ''}
+${hydrationData ? `const __pledge_hydration_data__ = ${scriptSafeStringLiteral(hydrationData)};` : ''}
 
 async function hydrate() {
   const { hydrateRoot } = await import("react-dom/client");
@@ -280,14 +287,14 @@ function generateMinimalScript(
     .filter(p => p.events.length > 0)
     .map(p => {
       return p.events.map(event => {
-        const handler = `function(e){var t=e.target.closest('${p.selector}');if(t){t.dispatchEvent(new CustomEvent('pledge:${event}',{detail:e,bubbles:true}))}}`;
-        return `document.addEventListener('${event}',${handler})`;
+        const handler = `function(e){var t=e.target.closest(${scriptSafeStringLiteral(p.selector)});if(t){t.dispatchEvent(new CustomEvent(${scriptSafeStringLiteral(`pledge:${event}`)},{detail:e,bubbles:true}))}}`;
+        return `document.addEventListener(${scriptSafeStringLiteral(event)},${handler})`;
       }).join(';');
     })
     .join(';');
 
   const chunkLoader = chunks.length > 0
-    ? `var s=${JSON.stringify(chunks)}.map(function(u){var e=document.createElement('script');e.type='module';e.src=u;document.head.appendChild(e);return e})`
+    ? `var s=${escapeJsonForScript(JSON.stringify(chunks))}.map(function(u){var e=document.createElement('script');e.type='module';e.src=u;document.head.appendChild(e);return e})`
     : '';
 
   const script = `
@@ -314,7 +321,7 @@ function generateProgressiveScript(
   // Progressive enhancement: page works without JS, enhanced with
 
   // 1. Load required chunks lazily (only when needed)
-  const chunks = ${JSON.stringify(chunks)};
+  const chunks = ${escapeJsonForScript(JSON.stringify(chunks))};
   const loadedChunks = new Map();
 
   async function loadChunk(path) {
@@ -325,7 +332,7 @@ function generateProgressiveScript(
   }
 
   // 2. Attach event listeners for interactive elements
-  const points = ${JSON.stringify(points)};
+  const points = ${escapeJsonForScript(JSON.stringify(points))};
   for (const point of points) {
     if (point.events.length === 0) continue;
     const els = document.querySelectorAll(point.selector);
@@ -361,13 +368,39 @@ function generateProgressiveScript(
 }
 
 /**
- * Simple JS minifier (removes comments and excess whitespace).
+ * String-aware JS minifier (removes comments and excess whitespace).
+ *
+ * Never strips inside '...', "..." or `...` literals — a naive // or /* *\/
+ * pass would truncate payloads like "https://x" or reshape code when a
+ * data-controlled string contains comment-like sequences.
  */
 function minifyScript(script: string): string {
-  return script
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/\/\/[^\n]*/g, '')
-    .replace(/\s+/g, ' ')
+  let out = '';
+  let quote: '"' | "'" | '`' | null = null;
+  const n = script.length;
+  let i = 0;
+  while (i < n) {
+    const ch = script[i];
+    if (quote) {
+      out += ch;
+      if (ch === '\\' && i + 1 < n) out += script[++i];
+      else if (ch === quote) quote = null;
+      i++;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') { quote = ch; out += ch; i++; continue; }
+    if (ch === '/' && script[i + 1] === '/') { while (i < n && script[i] !== '\n') i++; continue; }
+    if (ch === '/' && script[i + 1] === '*') {
+      i += 2;
+      while (i < n && !(script[i] === '*' && script[i + 1] === '/')) i++;
+      i += 2;
+      continue;
+    }
+    if (/\s/.test(ch)) { if (out.length > 0 && !/\s/.test(out[out.length - 1])) out += ' '; i++; continue; }
+    out += ch;
+    i++;
+  }
+  return out
     .replace(/;\s*;/g, ';')
     .replace(/\{\s+/g, '{')
     .replace(/\s+\}/g, '}')
@@ -396,7 +429,7 @@ function generateSourcemap(_script: string): string {
  */
 export function generateInlineHydrationScript(options: HydrationScriptOptions): string {
   const result = generateHydrationScript(options);
-  return `<script type="module">${result.script}</script>`;
+  return `<script type="module"${scriptSecurityAttrs(options.security)}>${result.script}</script>`;
 }
 
 /**
@@ -410,8 +443,8 @@ export function generateHydrationScriptTag(
   // Preload the script
   const preloadTag = `<link rel="modulepreload" href="${scriptPath}" />`;
 
-  // Load the script
-  const scriptTag = `<script type="module" src="${scriptPath}"></script>`;
+  // Load the script (nonce/SRI when a security context is provided)
+  const scriptTag = `<script type="module"${scriptSecurityAttrs(_options.security, scriptPath)} src="${scriptPath}"></script>`;
 
   return `${preloadTag}\n${scriptTag}`;
 }

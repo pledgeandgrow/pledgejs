@@ -20,6 +20,7 @@
 
 import { Transform, type TransformCallback } from 'node:stream';
 import { createRequire } from 'node:module';
+import { escapeJsonForScript } from 'pledgestack-shared';
 
 const require = createRequire(import.meta.url);
 
@@ -49,7 +50,12 @@ export function isRustHtmlTransformerAvailable(): boolean {
 export interface HtmlTransformOptions {
   /** Metadata to inject into <head> */
   headInjections?: string;
-  /** RSC bootstrap data to insert before </body> */
+  /**
+   * RSC bootstrap data to insert before </body>. Callers pass RAW JSON —
+   * the transformer `<`-escapes it at emission (JS path; the Rust addon
+   * applies the same escaping) so payload strings can never close the
+   * enclosing `application/json` script tag.
+   */
   rscBootstrapData?: string;
   /** Script tags to inject before </body> */
   scriptInjections?: string[];
@@ -142,7 +148,7 @@ function createJSTransformer(options: HtmlTransformOptions): Transform {
 
   // Combine all body-end injections
   const fullBodyInjection = [
-    rscBootstrapData ? `<script id="__pledge_rsc_data__" type="application/json">${rscBootstrapData}</script>` : '',
+    rscBootstrapData ? `<script id="__pledge_rsc_data__" type="application/json">${escapeJsonForScript(rscBootstrapData)}</script>` : '',
     ...scriptInjections.map(s => `<script type="module" src="${s}"></script>`),
   ].filter(Boolean).join('\n');
 
@@ -229,7 +235,7 @@ export function transformHtml(html: string, options: HtmlTransformOptions): stri
   ].filter(Boolean).join('\n');
 
   const bodyInjections = [
-    options.rscBootstrapData ? `<script id="__pledge_rsc_data__" type="application/json">${options.rscBootstrapData}</script>` : '',
+    options.rscBootstrapData ? `<script id="__pledge_rsc_data__" type="application/json">${escapeJsonForScript(options.rscBootstrapData)}</script>` : '',
     ...(options.scriptInjections ?? []).map(s => `<script type="module" src="${s}"></script>`),
   ].filter(Boolean).join('\n');
 

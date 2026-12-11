@@ -67,7 +67,11 @@ export interface RSCSerializationContext {
 }
 
 export interface RSCSerializationResult {
-  /** The serialized RSC flight data as a string */
+  /**
+   * The serialized RSC flight data as a string. Raw JSON — every HTML embed
+   * site must run it through `escapeJsonForScript`/`scriptSafeStringLiteral`
+   * so payload strings can never close the containing <script> tag.
+   */
   flightData: string;
   /** Module map for client-side resolution */
   moduleMap: Record<string, string>;
@@ -289,8 +293,12 @@ function buildElementTree(ctx: RSCSerializationContext): ReactNode {
 /**
  * Manual flight serialization fallback.
  * Produces a simplified JSON-based flight format.
+ *
+ * Exported for the shared `</script>`-breakout corpus tests — the output is
+ * raw JSON, so every HTML embed site must run it through
+ * `escapeJsonForScript`/`scriptSafeStringLiteral`.
  */
-function manualFlightSerialize(element: ReactNode): string {
+export function manualFlightSerialize(element: ReactNode): string {
   // Simplified flight format: array of [type, data] tuples
   const chunks: unknown[] = [];
 

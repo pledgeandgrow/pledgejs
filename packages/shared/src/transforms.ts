@@ -117,7 +117,12 @@ export async function fetchFromPledgepack(
   // Encode per segment: a file named "my page#1.tsx" would otherwise have its
   // "#..." parsed as a URL fragment and fetch the wrong module.
   const url = `http://${host}:${port}/${relPath.split('/').map(encodeURIComponent).join('/')}`;
-  const response = await fetch(url);
+  // PLEDGEPACK_DEV_TOKEN is set by the bundler adapter when it spawns the dev
+  // server; PledgePack then requires X-Pledge-Token on every request.
+  const devToken = process.env.PLEDGEPACK_DEV_TOKEN;
+  const response = await fetch(url, {
+    headers: devToken ? { 'X-Pledge-Token': devToken } : undefined,
+  });
 
   if (!response.ok) {
     throw new Error(`PledgePack transform failed for ${relPath}: ${response.status} ${response.statusText}`);

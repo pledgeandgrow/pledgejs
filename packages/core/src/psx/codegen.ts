@@ -530,6 +530,10 @@ function rustTypeToNapi(rustType: string, ctx: NapiContext): string {
     'u16': 'u16',
     'u32': 'u32',
     'u64': 'u64',
+    'usize': 'i64',
+    'isize': 'i64',
+    'u128': 'BigInt',
+    'i128': 'BigInt',
     'f32': 'f32',
     'f64': 'f64',
     'bool': 'bool',
@@ -547,7 +551,42 @@ function rustTypeToNapi(rustType: string, ctx: NapiContext): string {
         'Use a unit-only enum (mirrored as a string enum) or a struct, or keep it internal to Rust.',
     );
   }
-  // User struct / unit enum → its Napi mirror; anything else passes through.
+  // User struct / unit enum → its Napi mirror.
   if (ctx.structs.has(name) || ctx.unitEnums.has(name)) return `${name}Napi`;
+
+  // PJ-79 (⇄ PP-75): .psx param/return types must come from the closed
+  // NAPI-boundary allowlist — primitives and Option/Vec/HashMap/Result
+  // generics above, a declared struct or unit enum, or a known bindable
+  // external. Anything else used to pass through verbatim and die at Rust
+  // compile time with a cryptic napi error; it now fails here, at codegen,
+  // with the type named — unknown external types can never smuggle an
+  // unbindable signature into generated bindings.
+  if (!NAPI_EXTERN_TYPES.has(trimmed) && !NAPI_EXTERN_TYPES.has(name)) {
+    throw new Error(
+      `[pledgestack] .psx boundary type \`${trimmed}\` cannot cross the NAPI boundary (PJ-79 contract). ` +
+        'Allowed: integer/float/bool/String/&str/(), Option|Vec|HashMap|Result generics, a declared ' +
+        'struct or unit enum, or a known external (serde_json::Value, Buffer). ' +
+        'Wrap opaque types behind serde_json::Value or keep them internal to Rust.',
+    );
+  }
   return trimmed;
 }
+
+/** External types known to be NAPI-bindable — the pass-through allowlist. */
+const NAPI_EXTERN_TYPES = new Set([
+  'serde_json::Value',
+  'serde_json::Map',
+  'serde_json::Number',
+  'Value',
+  'Buffer',
+  'napi::bindgen_prelude::Buffer',
+  'Uint8Array',
+  'DateTime',
+  'chrono::DateTime',
+  'chrono::NaiveDate',
+  'chrono::NaiveDateTime',
+  'NaiveDate',
+  'NaiveDateTime',
+  'uuid::Uuid',
+  'Uuid',
+]);

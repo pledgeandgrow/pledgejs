@@ -8,7 +8,21 @@
  * The fallbacks are automatically used when `require('../../native/*.node')` fails.
  */
 
-import { createHash, randomBytes as nodeRandomBytes, createCipheriv, createDecipheriv, pbkdf2Sync, createHmac } from 'node:crypto';
+import { createHash, randomBytes as nodeRandomBytes, createCipheriv, createDecipheriv, pbkdf2Sync, createHmac, timingSafeEqual } from 'node:crypto';
+
+// OWASP's current floor for PBKDF2-HMAC-SHA256; stored hashes record their
+// own iteration count so the floor can rise again without breaking verify.
+const PBKDF2_ITERATIONS = 600_000;
+
+let pbkdf2Warned = false;
+function warnPbkdf2Fallback(): void {
+  if (pbkdf2Warned) return;
+  pbkdf2Warned = true;
+  console.warn(
+    '[pledgestack] password hashing degraded to PBKDF2-SHA256 — neither argon2 nor bcryptjs is ' +
+      'installed. `npm install argon2` restores the memory-hard primary KDF (J-92).',
+  );
+}
 import { Buffer } from 'node:buffer';
 
 /**
@@ -189,15 +203,39 @@ export class AuthFallback {
         const bcrypt = await import('bcryptjs');
         return bcrypt.hash(password, 12);
       } catch {
-        // Last resort: PBKDF2 via node:crypto
+        // SECURITY-100 J-92: last-resort PBKDF2 meets the same contract the
+        // primary KDFs do — OWASP's 600k-iteration floor for HMAC-SHA256, a
+        // random salt, and the iteration count recorded in the hash so
+        // verification stays self-describing. Warn once: silently running a
+        // weaker KDF than the operator expects is how deployments degrade.
+        warnPbkdf2Fallback();
         const salt = nodeRandomBytes(16);
-        const derived = pbkdf2Sync(password, salt, 100000, 32, 'sha256');
-        return `pbkdf2$${salt.toString('hex')}$${derived.toString('hex')}`;
+        const derived = pbkdf2Sync(password, salt, PBKDF2_ITERATIONS, 32, 'sha256');
+        return `pbkdf2$${PBKDF2_ITERATIONS}$${salt.toString('hex')}$${derived.toString('hex')}`;
       }
     }
   }
 
   async verifyPassword(password: string, hash: string): Promise<boolean> {
+    // Dispatch on the self-describing format first — a `pbkdf2$` hash fed to
+    // bcrypt.compare returns false instead of throwing, which would silently
+    // reject valid pbkdf2 hashes on hosts where bcryptjs happens to be
+    // installed but argon2 is not.
+    if (hash.startsWith('pbkdf2$')) {
+      const parts = hash.split('$');
+      // Self-describing format: pbkdf2$<iters>$<salt>$<hash>. The legacy
+      // 3-field form (no iters) is still accepted at its original 100k
+      // so existing hashes keep verifying — only *new* hashes use 600k.
+      const [iters, saltHex, expectedHex] =
+        parts.length === 4
+          ? [parseInt(parts[1] ?? '', 10), parts[2], parts[3]]
+          : [100_000, parts[1], parts[2]];
+      if (!Number.isFinite(iters) || iters <= 0 || !saltHex || !expectedHex) return false;
+      const derived = pbkdf2Sync(password, Buffer.from(saltHex, 'hex'), iters, 32, 'sha256');
+      const expected = Buffer.from(expectedHex, 'hex');
+      // Constant-time compare — a fast-exit === leaks prefix length via timing.
+      return expected.length === derived.length && timingSafeEqual(derived, expected);
+    }
     try {
       const argon2 = await import('argon2');
       return argon2.verify(hash, password);
@@ -206,12 +244,6 @@ export class AuthFallback {
         const bcrypt = await import('bcryptjs');
         return bcrypt.compare(password, hash);
       } catch {
-        if (hash.startsWith('pbkdf2$')) {
-          const [, saltHex, expectedHash] = hash.split('$');
-          const salt = Buffer.from(saltHex, 'hex');
-          const derived = pbkdf2Sync(password, salt, 100000, 32, 'sha256');
-          return derived.toString('hex') === expectedHash;
-        }
         return false;
       }
     }

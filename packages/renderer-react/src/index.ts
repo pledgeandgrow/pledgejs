@@ -23,7 +23,7 @@ import type {
   HeadMetadata,
   ClientScriptOptions,
 } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest, escapeHtml, applyScriptSecurity, escapeJsonForScript, scriptSecurityAttrs, splitDocumentMarkup, pledgeAssetUrl } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, type PledgeManifest, escapeHtml, applyScriptSecurity, escapeJsonForScript, scriptSafeStringLiteral, scriptSecurityAttrs, splitDocumentMarkup, pledgeAssetUrl } from 'pledgestack-shared';
 import type { RouteTree } from 'pledgestack-shared';
 import { getLayoutChain } from './layout-chain';
 import { renderHeadTags, renderViewportTags, mergeMetadata } from './head-tags';
@@ -271,7 +271,7 @@ function wrapHtml(
   const headTags = headHtml ?? renderHeadTags(metadata, route);
   const viewportTags = renderViewportTags(viewport);
   const manifest: PledgeManifest = { pledges: [] };
-  const manifestScript = `<script id="${MANIFEST_SCRIPT_ID}" type="application/json">${JSON.stringify(manifest)}</script>`;
+  const manifestScript = `<script id="${MANIFEST_SCRIPT_ID}" type="application/json">${escapeJsonForScript(JSON.stringify(manifest))}</script>`;
 
   // Emit the server's resolved route (params, searchParams, matched pattern) so
   // the client script can rebuild and hydrate the exact same tree. `<` is
@@ -635,10 +635,10 @@ export class ReactRendererAdapter implements RendererAdapter {
         // (the previous approach) corrupted the payload — script bodies are raw
         // text, so the client saw `&quot;` instead of `"`. `<` is emitted as
         // \u003c so data can never close the tag or open `<!--`.
-        const flightLiteral = JSON.stringify(flightData).replace(/</g, '\\u003c');
+        const flightLiteral = scriptSafeStringLiteral(flightData);
         const rscScripts = `<script${scriptSecurityAttrs(ctx.security)}>(self.__pledge_rsc_chunks__=self.__pledge_rsc_chunks__||[]).push(${flightLiteral});</script>
-  <script id="__pledge_manifest__" type="application/json">${escapeJsonForScript(serializedManifest)}</script>
-  <script id="__pledge_client_refs__" type="application/json">${escapeJsonForScript(clientRefs)}</script>
+  <script id="__pledge_manifest__" type="application/json">${serializedManifest}</script>
+  <script id="__pledge_client_refs__" type="application/json">${clientRefs}</script>
   <script type="module"${scriptSecurityAttrs(ctx.security, pledgeAssetUrl('/__pledge__/rsc-client.js'))} src="${pledgeAssetUrl('/__pledge__/rsc-client.js')}"></script>`;
 
         return wrapHtml(htmlContent, match.route, metadata, headHtml, viewport, rscScripts, {
@@ -727,7 +727,7 @@ export class ReactRendererAdapter implements RendererAdapter {
             const chunkText = flightDecoder.decode(value, { stream: true });
             // Escape "</script" so a flight chunk can never prematurely close
             // the inline <script> tag it's embedded in.
-            const escapedChunk = JSON.stringify(chunkText).replace(/</g, '\\u003c');
+            const escapedChunk = scriptSafeStringLiteral(chunkText);
             // These per-chunk inline scripts execute — they need the request's
             // CSP nonce to run under the strict script-src policy.
             controller.enqueue(
@@ -772,7 +772,7 @@ export class ReactRendererAdapter implements RendererAdapter {
         onShellReady() { pipe(writable); },
         onAllReady() {
           const manifest: PledgeManifest = { pledges: [] };
-          const manifestScript = `<script id="${MANIFEST_SCRIPT_ID}" type="application/json">${JSON.stringify(manifest)}</script>`;
+          const manifestScript = `<script id="${MANIFEST_SCRIPT_ID}" type="application/json">${escapeJsonForScript(JSON.stringify(manifest))}</script>`;
           const headTags = headHtml ?? renderHeadTags(metadata, match.route);
 
           resolve(`<!DOCTYPE html>

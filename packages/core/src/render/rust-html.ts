@@ -17,7 +17,7 @@
  */
 
 import type { ResolvedRoute, PledgeConfig, Viewport } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest, pledgeAssetUrl } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, type PledgeManifest, pledgeAssetUrl, escapeJsonForScript } from 'pledgestack-shared';
 import type { HeadMetadata } from '../router/types';
 import { renderHeadTags, renderViewportTags, escapeHtmlShared } from './head-tags';
 import { createRequire } from 'node:module';
@@ -176,10 +176,13 @@ function renderHtmlShellJS(options: HtmlShellOptions): HtmlRenderResult {
 
   const scriptTags = jsModules.map(src => `  <script type="module" src="${escapeHtmlJS(src)}"></script>`).join('\n');
 
-  const manifestTag = `  <script id="${MANIFEST_SCRIPT_ID}" type="application/json">${JSON.stringify(manifest)}</script>`;
+  const manifestTag = `  <script id="${MANIFEST_SCRIPT_ID}" type="application/json">${escapeJsonForScript(JSON.stringify(manifest))}</script>`;
 
+  // suspenseBoundaryData arrives as raw JSON — escape `<` here at emission so
+  // boundary keys/values can't close the script tag (idempotent if the caller
+  // already escaped).
   const suspenseTag = options.suspenseBoundaryData
-    ? `\n  <script id="__pledge_suspense_boundaries__" type="application/json">${options.suspenseBoundaryData}</script>`
+    ? `\n  <script id="__pledge_suspense_boundaries__" type="application/json">${escapeJsonForScript(options.suspenseBoundaryData)}</script>`
     : '';
 
   const rscClientTag = options.includeRSCClient

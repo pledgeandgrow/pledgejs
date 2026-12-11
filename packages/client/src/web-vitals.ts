@@ -1,5 +1,5 @@
 /**
- * Web Vitals monitoring — automatic CLS, LCP, FID, INP, TTFB reporting.
+ * Web Vitals monitoring â€” automatic CLS, LCP, FID, INP, TTFB reporting.
  *
  * Provides:
  * - Automatic collection of Core Web Vitals
@@ -75,7 +75,7 @@ export function collectMetric(
 }
 
 /**
- * Web Vitals monitor — collects and reports Core Web Vitals.
+ * Web Vitals monitor â€” collects and reports Core Web Vitals.
  *
  * Usage:
  * ```typescript
@@ -138,6 +138,18 @@ export class WebVitalsMonitor {
     this.batch = [];
   }
 
+  /**
+   * F-54: telemetry must never carry query strings, hashes, or a full URL —
+   * only the path component survives, regardless of what the caller's
+   * getRoute returns (referrer/search leakage would otherwise report
+   * user-supplied tokens in URLs).
+   */
+  private scrubbedRoute(): string | undefined {
+    const raw = this.config.getRoute?.();
+    if (!raw) return raw;
+    return raw.split('?')[0].split('#')[0];
+  }
+
   private observeCLS(): void {
     let clsValue = 0;
     const observer = new PerformanceObserver((list) => {
@@ -146,7 +158,7 @@ export class WebVitalsMonitor {
           clsValue += (entry as any).value;
         }
       }
-      const route = this.config.getRoute?.();
+      const route = this.scrubbedRoute();
       this.report(collectMetric('CLS', clsValue, [], route));
     });
     observer.observe({ type: 'layout-shift', buffered: true });
@@ -156,7 +168,7 @@ export class WebVitalsMonitor {
     const observer = new PerformanceObserver((list) => {
       const entries = list.getEntries();
       const lastEntry = entries[entries.length - 1];
-      const route = this.config.getRoute?.();
+      const route = this.scrubbedRoute();
       this.report(collectMetric('LCP', lastEntry.startTime, entries, route));
     });
     observer.observe({ type: 'largest-contentful-paint', buffered: true });
@@ -166,7 +178,7 @@ export class WebVitalsMonitor {
     const observer = new PerformanceObserver((list) => {
       const entry = list.getEntries()[0];
       if (entry) {
-        const route = this.config.getRoute?.();
+        const route = this.scrubbedRoute();
         this.report(collectMetric('FCP', entry.startTime, [entry], route));
       }
     });
@@ -177,7 +189,7 @@ export class WebVitalsMonitor {
     const navEntry = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
     if (navEntry) {
       const ttfb = navEntry.responseStart - navEntry.requestStart;
-      const route = this.config.getRoute?.();
+      const route = this.scrubbedRoute();
       this.report(collectMetric('TTFB', ttfb, [navEntry], route));
     }
   }
@@ -189,7 +201,7 @@ export class WebVitalsMonitor {
         const duration = (entry as any).duration || 0;
         if (duration > maxDuration) maxDuration = duration;
       }
-      const route = this.config.getRoute?.();
+      const route = this.scrubbedRoute();
       this.report(collectMetric('INP', maxDuration, [], route));
     });
     observer.observe({ type: 'interaction', buffered: true });

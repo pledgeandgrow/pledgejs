@@ -113,10 +113,13 @@ function hideOverlay(): void {
 
 /**
  * Initializes the error overlay.
- * Call this only in development mode.
+ * Call this only in development mode — it is a hard no-op in production
+ * (F-58): the overlay renders raw stack traces and file positions, which
+ * must never be reachable from a shipped build.
  */
 export function initErrorOverlay(): void {
   if (typeof window === 'undefined') return;
+  if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') return;
 
   window.addEventListener('error', (event) => {
     renderError({

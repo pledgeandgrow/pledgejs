@@ -78,7 +78,7 @@ function createToolbar(data: DevToolbarData): void {
       <div style="color: #3b82f6; font-weight: bold; margin-bottom: 4px;">Route</div>
       <div>Pattern: <span style="color: #10b981;">${escapeHtml(data.route.pattern)}</span></div>
       <div>Mode: <span style="color: #f59e0b;">${escapeHtml(data.route.mode)}</span></div>
-      <div>Params: <span style="color: #8b5cf6;">${JSON.stringify(data.route.params)}</span></div>
+      <div>Params: <span style="color: #8b5cf6;">${escapeHtml(JSON.stringify(data.route.params))}</span></div>
     </div>
   `);
 
@@ -116,8 +116,8 @@ function createToolbar(data: DevToolbarData): void {
         (c) => `
       <tr>
         <td style="padding: 2px 8px; color: #e0e0e0; max-width: 200px; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(c.key)}</td>
-        <td style="padding: 2px 8px; color: #8b5cf6;">${c.tags.join(', ') || '-'}</td>
-        <td style="padding: 2px 8px; color: #f59e0b;">${c.revalidate ?? 'none'}</td>
+        <td style="padding: 2px 8px; color: #8b5cf6;">${escapeHtml(c.tags.join(', ') || '-')}</td>
+        <td style="padding: 2px 8px; color: #f59e0b;">${escapeHtml(String(c.revalidate ?? 'none'))}</td>
       </tr>`,
       )
       .join('');

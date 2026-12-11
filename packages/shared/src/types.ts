@@ -120,6 +120,14 @@ export interface RenderSecurity {
    * because the value is content-derived, not request-derived.
    */
   assetIntegrity?: Record<string, string>;
+  /**
+   * Mirrors `PledgeConfig.security === 'strict'`. When set,
+   * `applyScriptSecurity` refuses (throws) on executable inline <script>
+   * tags it cannot prove framework-owned — a non-nonced inline bootstrap
+   * would be dead code under the strict CSP anyway, and silently emitting
+   * one masks either a renderer bug or an injection.
+   */
+  strict?: boolean;
 }
 
 export interface PledgeResponse {

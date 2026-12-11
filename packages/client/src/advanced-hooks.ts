@@ -25,6 +25,7 @@ import {
   type ReactNode,
 } from 'react';
 import { responseCache, dedupFetch } from './data-hooks';
+import { scriptSafeStringLiteral } from 'pledgestack-shared';
 
 // ─── #246: useInfiniteQuery ──────────────────────────────────────────────
 
@@ -569,10 +570,23 @@ export function dehydrate(): string {
  *   hydrateCache(window.__PLEDGE_DEHYDRATED__);
  *   // Now useSWR('/api/posts') will use the prefetched data
  */
+/**
+ * SECURITY-100 F-51: the dehydrated payload is server-generated but still
+ * crosses a trust boundary (CDN-transformed HTML, a compromised upstream).
+ * Bound the string before JSON.parse, then drop prototype-polluting keys and
+ * malformed entries instead of trusting the structure.
+ */
+const MAX_DEHYDRATED_BYTES = 4 * 1024 * 1024;
+const DEHYDRATED_BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 export function hydrateCache(dehydratedState: string): void {
+  if (typeof dehydratedState !== 'string' || dehydratedState.length > MAX_DEHYDRATED_BYTES) return;
   try {
     const entries = JSON.parse(dehydratedState) as Record<string, { data: unknown; timestamp: number }>;
+    if (!entries || typeof entries !== 'object' || Array.isArray(entries)) return;
     for (const [key, value] of Object.entries(entries)) {
+      if (DEHYDRATED_BAD_KEYS.has(key)) continue;
+      if (!value || typeof value !== 'object') continue;
       responseCache.set(key, value);
     }
   } catch {
@@ -600,9 +614,11 @@ export function DehydrateState(): ReactNode {
   const state = dehydrate();
   if (state === '{}') return null;
 
+  // Assign a JS string literal (not a bare object): `hydrateCache` JSON.parses
+  // it, and the <-escaping means prefetched data can never close the tag.
   return createElement('script', {
     dangerouslySetInnerHTML: {
-      __html: `window.__PLEDGE_DEHYDRATED__ = ${state};`,
+      __html: `window.__PLEDGE_DEHYDRATED__ = ${scriptSafeStringLiteral(state)};`,
     },
   });
 }

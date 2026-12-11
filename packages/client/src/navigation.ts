@@ -108,15 +108,90 @@ export async function fetchPage(path: string, signal?: AbortSignal): Promise<Fet
   }
 }
 
+/**
+ * Elements that must never enter the live DOM via a navigation swap — either
+ * code-execution primitives or document-level hijack points. SSR never emits
+ * these inside `#__pledge_root__` (framework scripts live outside the root).
+ */
+// `template` is forbidden too: its children live in a DocumentFragment that
+// querySelectorAll can't reach — an audited-out <script> inside a template
+// would survive sanitization and could execute if later cloned into the DOM.
+const FORBIDDEN_NAV_ELEMENTS = new Set(['script', 'iframe', 'object', 'embed', 'base', 'meta', 'link', 'template']);
+
+/** Attributes whose values are URLs and therefore carry a scheme risk. */
+const URL_ATTRIBUTES = new Set([
+  'href',
+  'src',
+  'action',
+  'formaction',
+  'poster',
+  'background',
+  'data', // <object data=…>
+  'xlink:href', // legacy SVG
+]);
+
+/** src-like attributes where data: media URIs are legitimate SSR output. */
+const DATA_MEDIA_ATTRS = new Set(['src', 'srcset', 'poster', 'background']);
+
+/**
+ * Normalizes a URL attribute value for scheme checks: strips everything
+ * outside printable ASCII — browsers ignore whitespace and control
+ * characters inside schemes (`java\tscript:` parses as javascript:).
+ */
+function isDangerousUrlAttr(name: string, value: string): boolean {
+  const v = value.replace(/[^!-~]+/g, '').toLowerCase();
+  if (v.startsWith('javascript:') || v.startsWith('vbscript:')) return true;
+  if (v.startsWith('data:')) {
+    // data:media is legitimate in image/audio/video contexts only.
+    if (DATA_MEDIA_ATTRS.has(name) && /^data:(image|audio|video|font)\//.test(v)) return false;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Sanitization seam for SPA page swaps (PJ-3). Parses fetched documents with
+ * DOMParser — scripts in the parsed document are flagged non-executable by
+ * the platform — then scrubs the residue that innerHTML *would* still run:
+ * `on*` handler attributes, javascript:/vbscript:/hostile data: URLs, srcdoc,
+ * and the element blocklist above. Returns the root's inner markup, or null
+ * when the document has no `#__pledge_root__` (caller falls back to a hard
+ * navigation, which is the safe outcome for malformed output).
+ */
+export function sanitizeNavigationMarkup(root: Element): string {
+  for (const el of Array.from(root.querySelectorAll('*'))) {
+    if (FORBIDDEN_NAV_ELEMENTS.has(el.tagName.toLowerCase())) {
+      el.remove();
+      continue;
+    }
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith('on') || name === 'srcdoc') {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+      // srcset is image-fetch context only — strip it if any candidate URL
+      // carries a dangerous scheme rather than discarding it outright.
+      if (name === 'srcset') {
+        if (attr.value.split(',').some((c) => isDangerousUrlAttr('srcset', c.trim().split(/\s+/)[0] ?? ''))) {
+          el.removeAttribute(attr.name);
+        }
+        continue;
+      }
+      if (URL_ATTRIBUTES.has(name) && isDangerousUrlAttr(name, attr.value)) {
+        el.removeAttribute(attr.name);
+      }
+    }
+  }
+  return root.innerHTML;
+}
+
 function extractRootContent(html: string): string | null {
-  const marker = '<div id="__pledge_root__">';
-  const startIdx = html.indexOf(marker);
-  if (startIdx === -1) return null;
-  const contentStart = startIdx + marker.length;
-  const endMarker = '</div>\n  <script';
-  const endIdx = html.indexOf(endMarker, contentStart);
-  if (endIdx === -1) return null;
-  return html.slice(contentStart, endIdx);
+  if (typeof DOMParser === 'undefined') return null;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const root = doc.getElementById('__pledge_root__');
+  if (!root) return null;
+  return sanitizeNavigationMarkup(root);
 }
 
 /**
@@ -146,6 +221,11 @@ function extractTitle(html: string): string | null {
   return m ? m[1] : null;
 }
 
+/**
+ * Swaps `#__pledge_root__`'s inner markup. `content` must come from
+ * `fetchPage`/`extractRootContent`, which sanitizes through
+ * `sanitizeNavigationMarkup` — do not pass raw server responses here.
+ */
 function swapRootContent(content: string): void {
   const root = document.getElementById('__pledge_root__');
   if (!root) return;

@@ -139,6 +139,23 @@ pub fn greet(name: &str) -> String { todo!() }
     expect(o).not.toContain('NaiveDateNapi');
   });
 
+  it('PJ-79: refuses opaque external types at the NAPI boundary', () => {
+    // The closed allowlist (primitives, Option/Vec/HashMap/Result generics,
+    // declared structs/unit enums, known bindable externals) replaces the
+    // old pass-through — an unbindable type used to die at cargo compile
+    // with a cryptic napi error; it now names the type at codegen.
+    expect(() => generateNapiBindings(parsePS('pub fn f(x: reqwest::Client) -> i32 { 1 }'))).toThrow(
+      /cannot cross the NAPI boundary/,
+    );
+    expect(() => generateNapiBindings(parsePS('pub fn f() -> tokio::runtime::Runtime { todo!() }'))).toThrow(
+      /cannot cross the NAPI boundary/,
+    );
+    // Bindable externals still pass through verbatim (no invented mirror).
+    expect(
+      generateNapiBindings(parsePS('pub fn f(v: serde_json::Value) -> uuid::Uuid { todo!() }')),
+    ).toContain('serde_json::Value');
+  });
+
   it('refuses enums with struct-like variants at codegen time', () => {
     const p = parsePS('pub enum Shape { Circle { r: f64 } }\npub fn f(s: Shape) {}');
     expect(() => generateNapiBindings(p)).toThrow(/struct-like variants/);
@@ -177,7 +194,8 @@ pub async fn count(pool: &PgPool, min: i32) -> Result<i64, sqlx::Error> { todo!(
   });
 
   it('a non-pool parameter that happens to be called pool is a normal param', () => {
+    // usize maps to napi's i64 — PJ-79 maps every primitive it accepts.
     const o = generateNapiBindings(parsePS('pub fn f(pool: usize) -> usize { pool }'));
-    expect(o).toContain('f_napi(pool: usize)');
+    expect(o).toContain('f_napi(pool: i64)');
   });
 });
