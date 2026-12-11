@@ -58,3 +58,7 @@ export {
   type TableParams, type TableState, type TableColumn,
 } from './data-table';
 export { createQueryClient, hashKey, type QueryClient, type QueryKey, type QueryOptions } from './query-cache';
+export {
+  schemaDataCollector,
+  type OwnedDataCollector, type OwnedDataRecord, type SchemaDataCollectorOptions,
+} from './gdpr';

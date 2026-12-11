@@ -255,6 +255,12 @@ function humanize(name: string): string {
 export interface SchemaOptions {
   /** Column holding the tenant id when the table is tenant-scoped (goal 76). */
   tenantColumn?: string;
+  /**
+   * Column holding the id of the user who owns the row — the data subject
+   * for GDPR export/deletion (goal 61, `schemaDataCollector`). May be a
+   * schema field or an extra column.
+   */
+  ownerColumn?: string;
 }
 
 export class Schema<F extends Fields = Fields> {
@@ -268,6 +274,7 @@ export class Schema<F extends Fields = Fields> {
       if (!IDENT_RE.test(key)) throw new Error(`field name must be a lowercase SQL identifier: ${JSON.stringify(key)}`);
     }
     if (options.tenantColumn && !IDENT_RE.test(options.tenantColumn)) throw new Error('invalid tenantColumn');
+    if (options.ownerColumn && !IDENT_RE.test(options.ownerColumn)) throw new Error('invalid ownerColumn');
     this.name = name;
     this.fields = fields;
     this.options = options;
@@ -374,6 +381,8 @@ export class Schema<F extends Fields = Fields> {
   createTableSql(dialect: SqlDialect): string {
     const cols: string[] = [];
     if (this.options.tenantColumn) cols.push(`${quoteIdent(this.options.tenantColumn)} TEXT NOT NULL`);
+    const owner = this.options.ownerColumn;
+    if (owner && owner !== this.options.tenantColumn && !Object.hasOwn(this.fields, owner)) cols.push(`${quoteIdent(owner)} TEXT NOT NULL`);
     for (const name of this.fieldNames) {
       const c = this.fields[name].config;
       let type: string;
