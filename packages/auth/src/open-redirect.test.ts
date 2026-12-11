@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { validateRedirect, safeRedirect } from './open-redirect';
+import { validateRedirect, safeRedirect, toSafeRedirectUrl } from './open-redirect';
+import { isSafeUrlValue } from 'pledgestack-shared';
 
 describe('Open Redirect Protection', () => {
   describe('validateRedirect', () => {
@@ -92,5 +93,15 @@ describe('Open Redirect Protection', () => {
       const response = safeRedirect('/dashboard', 302);
       expect(response.status).toBe(302);
     });
+  });
+});
+
+describe('toSafeRedirectUrl (ROADMAP goal 35)', () => {
+  it('mints a SafeUrl only for validated targets', () => {
+    const ok = toSafeRedirectUrl('/account');
+    expect(ok && isSafeUrlValue(ok) ? ok.href : null).toBe('/account');
+    expect(toSafeRedirectUrl('https://evil.com/')).toBeNull();
+    expect(toSafeRedirectUrl('javascript:alert(1)')).toBeNull();
+    expect(toSafeRedirectUrl('//allowed.com/x', { allowedHosts: ['allowed.com'] })).toBeNull();
   });
 });

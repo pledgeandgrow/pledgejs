@@ -23,7 +23,7 @@ import { tryServeSeoRoute } from './seo-routes';
 import { tryServeOgImage } from './og-image';
 import { generateETag, isETagMatch } from './etag';
 import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize } from 'pledgestack-auth';
-import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setPledgeAssetManifest } from 'pledgestack-shared';
+import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setPledgeAssetManifest, requestInput } from 'pledgestack-shared';
 import { corsMiddleware, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
 import { setBruteForceStore } from './safety-net';
 
@@ -481,6 +481,9 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       // than trusting raw forwarded headers.
       ip: clientIdentifier(req.headers, config, req.remoteAddress),
     };
+    // ROADMAP goal 40: the same inputs as Untrusted values (lazy getters, so
+    // params assigned after routing are seen) — read via validate(schema, …).
+    pledgeReq.input = requestInput(pledgeReq);
     req._pledgeReq = pledgeReq;
 
     // Set request context so server utilities can access it

@@ -196,3 +196,50 @@ See `docs/limitations.md` — currently: SAML C14N is a subset (use a
 dedicated library at highest assurance), `email_verified` not enforced,
 release signing exercised in rehearsal only, and the PSX Rust integrations
 run JS fallbacks (no compiled crates shipped yet).
+
+## 8. Exploit-class table
+
+The security roadmap as a table (ROADMAP goal 33, Fid's
+`security-roadmap.md` format): **exploit class → mechanism → test that must
+fail → status**. A class is `covered` only when every test it names exists
+and runs in CI; `partial` means the mechanism exists but does not yet reach
+every sink or input; `open` means planned.
+
+Machine-checked by `scripts/check-exploit-table.mjs` (CI): every `covered`
+row must name at least one existing test, every named test must exist, and
+the IDs must match the "Exploit classes" list in `SECURITY.md`.
+`pledge qualify` turns this table into JSON evidence (goal 50).
+
+| ID | Exploit class | Mechanism | Test that must fail | Status |
+| --- | --- | --- | --- | --- |
+| `xss` | Cross-site scripting (XSS) | `SafeHtml` typed HTML sinks (`html` tagged template, `unsafeHtml`); Trusted Types CSP with the framework `pledge` policy; sink audit of `innerHTML`/`dangerouslySetInnerHTML` | `packages/shared/src/safe-html.test.ts`, `packages/server/src/typed-sinks.test.ts`, `packages/shared/src/sink-audit.test.ts`, `packages/client/src/trusted-types.test.ts`, `typetests/safe-types.typetest.ts` | covered |
+| `sql-injection` | SQL injection | `sql` tagged template; `DatabaseAdapter.query()` takes only `SqlQuery` | `packages/shared/src/sql.test.ts`, `packages/server/src/typed-sinks.test.ts`, `typetests/safe-types.typetest.ts` | covered |
+| `open-redirect` | Open redirect | `SafeUrl` for `redirect()`, `Location` headers and guards; `validateRedirect` + `allowedRedirects` | `packages/shared/src/safe-url.test.ts`, `packages/auth/src/open-redirect.test.ts`, `packages/server/src/typed-sinks.test.ts` | covered |
+| `path-traversal` | Path traversal | `SafePath` for static serving, image sources, SEO file reads and uploads; dotfile block | `packages/shared/src/safe-path.test.ts`, `packages/server/src/static-security.test.ts`, `packages/server/src/typed-sinks.test.ts` | covered |
+| `csrf` | Cross-site request forgery | Same-origin checks on state-changing requests and the action endpoint; `pledgestack-auth/csrf` tokens | `packages/auth/src/csrf.test.ts`, `packages/server/src/action-security.test.ts` | partial |
+| `secret-leak` | Secret leak to the client | `Secret<T>` (throws on serialization, redacted in logs); client-bundle secret/server-only detection in the pledgepack module graph | `packages/secret/src/secret.test.ts`, `packages/bundler-pledgepack/src/contract.test.ts` | covered |
+| `unvalidated-input` | Unvalidated input | `Untrusted<T>` request inputs (`req.input`, `untrustedInput()`) read through `validate(schema, input)` | `packages/shared/src/untrusted.test.ts`, `packages/server/src/typed-sinks.test.ts` | partial |
+| `supply-chain` | Supply-chain module abuse | Capability manifests (`export const capabilities`), build-time enforcement in pledgepack, runtime egress allowlist, Node permission model in `pledge start` | `packages/bundler-pledgepack/src/contract-fixtures.test.ts`, `packages/server/src/runtime-security.test.ts` | covered |
+| `ssrf` | Server-side request forgery | `createSafeFetch`/`serverFetch` (private-address block, DNS pinning, per-hop re-validation) | `packages/auth/src/ssrf-fixes.test.ts` | covered |
+| `dns-rebinding` | DNS rebinding | Host header validation | `packages/server/src/dns-rebinding.test.ts` | partial |
+| `brute-force` | Brute force | Rate limiting and lockout on auth endpoints and the action endpoint | `packages/server/src/rate-limiter.test.ts`, `packages/server/src/auth-bruteforce-wiring.test.ts` | partial |
+| `tenant-leak` | Tenant data leak | Tenant scope enforced on every query | — | open |
+
+### Untrusted request inputs (migration)
+
+Route handlers, loaders and actions receive `req.input` — params, search
+params, headers, cookies and body as `Untrusted<...>` values — and server
+code can call `untrustedInput()`. Read them through
+`validate(schema, req.input.params)` (any object with `safeParse`/`parse`,
+or a predicate). The raw `req.params`/`req.query`/`req.cookies` fields and
+the `params()`/`searchParams()`/`cookies()` helpers still return plain
+values for compatibility; they will be deprecated once apps have migrated.
+
+### Escape hatches
+
+`unsafeHtml`, `unsafeSql`, `unsafeUrl`, `unsafePath` and `unsafeUnwrap`
+require a justification string. `pledge audit` lists them, together with
+`dangerouslySetInnerHTML`, raw SQL string queries, DOM HTML sinks, relaxed
+CSP sources, granted capabilities and config opt-outs, and exits 1 for any
+without a `// SAFETY: <reason>` comment on the same or the previous line.
+The ESLint rule `pledge/require-safety-comment` reports the same findings.

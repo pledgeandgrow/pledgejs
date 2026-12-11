@@ -10,3 +10,8 @@ export * from './render-security';
 export * from './asset-manifest';
 export * from './escape';
 export * from './crypto';
+export * from './safe-html';
+export * from './safe-url';
+export * from './sql';
+export * from './untrusted';
+export * from './safe-path';

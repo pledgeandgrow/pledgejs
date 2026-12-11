@@ -42,6 +42,27 @@ PledgeStack is built as a secure-by-default framework. Highlights:
 - `pledge build` runs a supply-chain scan (secret-pattern + license audit);
   `supplyChain: 'strict'` fails the build on findings.
 
+## Exploit classes
+
+Each exploit class below has a row (same ID) in the exploit-class table in
+[`docs/security.md`](docs/security.md#8-exploit-class-table) naming the
+mechanism, the tests that must fail if it regresses, and its status. CI
+(`scripts/check-exploit-table.mjs`) fails if this list and the table
+disagree.
+
+- `xss` — cross-site scripting
+- `sql-injection` — SQL injection
+- `open-redirect` — open redirect
+- `path-traversal` — path traversal
+- `csrf` — cross-site request forgery
+- `secret-leak` — secret leak to the client
+- `unvalidated-input` — unvalidated request input
+- `supply-chain` — supply-chain module abuse
+- `ssrf` — server-side request forgery
+- `dns-rebinding` — DNS rebinding
+- `brute-force` — brute force
+- `tenant-leak` — tenant data leak
+
 ## Threat model and cryptographic policy
 
 See [`docs/security.md`](docs/security.md) for the framework threat model,

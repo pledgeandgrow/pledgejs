@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { PledgeRequest } from 'pledgestack-shared';
-import { hmacSha256Hex, timingSafeEqualStr } from 'pledgestack-shared';
+import type { PledgeRequest, RedirectTarget, RequestInput } from 'pledgestack-shared';
+import { hmacSha256Hex, timingSafeEqualStr, toLocation, requestInput } from 'pledgestack-shared';
 import { createSafeFetch, type SsrfCheckOptions } from 'pledgestack-auth';
 import { makeThenable, type Thenable } from './thenable';
 
@@ -127,6 +127,20 @@ export function searchParams(): Thenable<Record<string, string>> {
  */
 export function params(): Thenable<Record<string, string>> {
   return makeThenable({ ...getRequest().params });
+}
+
+/**
+ * ROADMAP goal 40: the current request's params, search params, headers,
+ * cookies and body as `Untrusted` values. Read them through
+ * `validate(schema, input.params)`; prefer this over `params()`/`cookies()`
+ * in new code (those return raw values and will be deprecated).
+ *
+ * @example
+ *   const { id } = validate(IdSchema, untrustedInput().params);
+ */
+export function untrustedInput(): RequestInput {
+  const req = getRequest();
+  return req.input ?? requestInput(req);
 }
 
 /**
@@ -441,7 +455,15 @@ export class RedirectError extends Error {
   }
 }
 
-export function redirect(destination: string, status: number = 307): never {
+/**
+ * Redirects from a server component, route handler or middleware.
+ * ROADMAP goal 35: `destination` is a `SafeUrl` (from `safeUrl()`) or a
+ * same-origin path literal — a raw `string` (e.g. `searchParams.get('next')`)
+ * is a type error. The request handler additionally re-validates the
+ * destination against `allowedRedirects`.
+ */
+export function redirect(target: RedirectTarget, status: number = 307): never {
+  const destination = toLocation(target);
   const ctx = getRequest();
   ctx._redirectDestination = destination;
   ctx._redirectStatus = status;
