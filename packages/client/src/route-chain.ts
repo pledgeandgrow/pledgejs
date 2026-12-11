@@ -1,6 +1,6 @@
 /**
  * Framework-agnostic route-map helpers (no React dependency) shared by the
- * generated `/__pledge_router` module and the Vue/Solid/Svelte client scripts.
+ * generated `/__pledge_router` module and plain (non-React) client scripts.
  */
 
 export interface RouteChainData {

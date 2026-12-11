@@ -33,9 +33,6 @@
     { "path": "../bundler-vite" },
     { "path": "../deploy" },
     { "path": "../content" },
-    { "path": "../renderer-react" },
-    { "path": "../renderer-vue" },
-    { "path": "../renderer-solid" },
-    { "path": "../renderer-svelte" }
+    { "path": "../renderer-react" }
   ]
 }

@@ -63,16 +63,30 @@ async function resolveLatestVersions(): Promise<{ pledgestack: string; pledgepac
   };
 }
 
-export const TEMPLATES = ['pledge', 'default', 'blog', 'api', 'saas', 'portfolio', 'dashboard', 'ecommerce'] as const;
+export const TEMPLATES = ['default', 'blog', 'api', 'saas', 'portfolio', 'dashboard', 'ecommerce'] as const;
 export type Template = (typeof TEMPLATES)[number];
 
-export const FRAMEWORKS = ['react', 'vue', 'solid', 'svelte'] as const;
+/** PledgeStack renders with React only; `--framework react` is still accepted. */
+export const FRAMEWORKS = ['react'] as const;
 export type Framework = (typeof FRAMEWORKS)[number];
+
+/** Frameworks/templates removed in 0.3 — rejected with a migration hint instead of silently ignored. */
+const REMOVED_FRAMEWORKS = new Set(['vue', 'solid', 'svelte']);
+
+export function removedOptionMessage(kind: 'framework' | 'template', value: string): string {
+  if (kind === 'template') {
+    return `The "pledge" template (React + Rust backend via .psx) was removed in PledgeStack 0.3. ` +
+      'Pick another template; move Rust code behind an HTTP service or WASM.';
+  }
+  return `--framework ${value} is no longer supported: PledgeStack 0.3 scaffolds React apps only. ` +
+    'Use create-pledge-app@0.1 (pledgestack 0.2.x) for a ' + value + ' starter, or port the app to React.';
+}
 
 export interface CreateOptions {
   name: string;
   template: Template;
-  framework: Framework;
+  /** Optional; React is the only framework. */
+  framework?: Framework;
   installDeps: boolean;
 }
 
@@ -83,25 +97,15 @@ export function parseArgs(argv: string[]): Partial<CreateOptions> {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
 
-    if (arg === '--template' || arg === '-t') {
-      const val = args[i + 1];
-      if (val && TEMPLATES.includes(val as Template)) {
-        opts.template = val as Template;
-        i++;
-      }
-    } else if (arg.startsWith('--template=')) {
-      const val = arg.split('=')[1];
+    if (arg === '--template' || arg === '-t' || arg.startsWith('--template=')) {
+      const val = arg.startsWith('--template=') ? arg.split('=')[1] : args[++i];
+      if (val === 'pledge') throw new Error(removedOptionMessage('template', val));
       if (val && TEMPLATES.includes(val as Template)) {
         opts.template = val as Template;
       }
-    } else if (arg === '--framework' || arg === '-f') {
-      const val = args[i + 1];
-      if (val && FRAMEWORKS.includes(val as Framework)) {
-        opts.framework = val as Framework;
-        i++;
-      }
-    } else if (arg.startsWith('--framework=')) {
-      const val = arg.split('=')[1];
+    } else if (arg === '--framework' || arg === '-f' || arg.startsWith('--framework=')) {
+      const val = arg.startsWith('--framework=') ? arg.split('=')[1] : args[++i];
+      if (val && REMOVED_FRAMEWORKS.has(val)) throw new Error(removedOptionMessage('framework', val));
       if (val && FRAMEWORKS.includes(val as Framework)) {
         opts.framework = val as Framework;
       }
@@ -116,7 +120,13 @@ export function parseArgs(argv: string[]): Partial<CreateOptions> {
 }
 
 export async function createApp(): Promise<void> {
-  const cliOpts = parseArgs(process.argv);
+  let cliOpts: Partial<CreateOptions>;
+  try {
+    cliOpts = parseArgs(process.argv);
+  } catch (err) {
+    console.error(`\n  ${(err as Error).message}\n`);
+    process.exit(1);
+  }
 
   const questions: prompts.PromptObject[] = [];
 
@@ -133,38 +143,13 @@ export async function createApp(): Promise<void> {
     });
   }
 
-  // Framework is asked before template: the content templates (blog, api, saas,
-  // portfolio, dashboard, ecommerce) only exist as React source today, so the
-  // template question below needs to know the framework to filter its choices —
-  // picking e.g. framework=vue + template=blog would otherwise copy React JSX
-  // into a project whose package.json/tsconfig.json are generated for Vue.
-  if (!cliOpts.framework) {
-    questions.push({
-      type: 'select',
-      name: 'framework',
-      message: 'Which UI framework would you like to use?',
-      choices: [
-        { title: 'React — Most popular, full RSC support', value: 'react' },
-        { title: 'Vue — Progressive framework, great DX', value: 'vue' },
-        { title: 'Solid — Fine-grained reactivity, blazing fast', value: 'solid' },
-        { title: 'Svelte — Compile-time optimizations, small bundles', value: 'svelte' },
-      ],
-      initial: 0,
-    });
-  }
-
   if (!cliOpts.template) {
     questions.push({
       type: 'select',
       name: 'template',
       message: 'Which template would you like to use?',
-      choices: (_prev: unknown, values: Partial<CreateOptions>) => {
-        const framework = cliOpts.framework ?? values.framework;
-        if (framework && framework !== 'react') {
-          return [{ title: `Default — Starter app with a single page (${framework})`, value: 'default' }];
-        }
+      choices: () => {
         return [
-          { title: 'Pledge — Full-stack React + Rust backend (server/ directory, .psx support)', value: 'pledge' },
           { title: 'Default — Starter app with a single page', value: 'default' },
           { title: 'Blog — Blog with static generation and dynamic routes', value: 'blog' },
           { title: 'API — REST API with CRUD routes', value: 'api' },
@@ -197,7 +182,7 @@ export async function createApp(): Promise<void> {
   const options: CreateOptions = {
     name: cliOpts.name || response.name,
     template: cliOpts.template || response.template,
-    framework: cliOpts.framework || response.framework,
+    framework: 'react',
     installDeps: cliOpts.installDeps ?? response.installDeps,
   };
 
@@ -229,8 +214,7 @@ export function validateProjectName(name: string): string | null {
 }
 
 export async function scaffold(options: CreateOptions): Promise<void> {
-  const { name, framework, installDeps } = options;
-  let { template } = options;
+  const { name, template, installDeps } = options;
   const nameError = validateProjectName(name);
   if (nameError) {
     console.error(`Invalid project name: ${nameError}`);
@@ -243,30 +227,13 @@ export async function scaffold(options: CreateOptions): Promise<void> {
     process.exit(1);
   }
 
-  // The content templates (blog, api, saas, portfolio, dashboard, ecommerce)
-  // only exist as React source. This can still be reached when both --template
-  // and --framework are passed as CLI flags (bypassing the interactive prompt's
-  // filtering above) — fall back to 'default' rather than copy React JSX into
-  // a non-React project.
-  if (template !== 'default' && framework !== 'react') {
-    console.warn(
-      `\n  Template "${template}" is only available for React — it doesn't have a ${framework} version yet.\n` +
-      `  Using the "default" template for ${framework} instead.\n`,
-    );
-    template = 'default';
-  }
-
   console.log(`\nCreating a new PledgeStack app in ${sanitizeTerminal(targetDir)}\n`);
-  console.log(`  Framework: ${framework}\n`);
   console.log(`  Template: ${template}\n`);
 
   console.log('Resolving latest package versions...\n');
   const versions = await resolveLatestVersions();
 
-  // For non-React frameworks with the default template, use the framework-specific template
-  const templateDir = (template === 'default' && framework !== 'react')
-    ? getFrameworkTemplateDir(framework)
-    : getTemplateDir(template);
+  const templateDir = getTemplateDir(template);
   verifyTemplateIntegrity(templateDir);
   cpSync(templateDir, targetDir, { recursive: true });
 
@@ -285,12 +252,12 @@ export async function scaffold(options: CreateOptions): Promise<void> {
 
   writeFileSync(
     join(targetDir, 'package.json'),
-    JSON.stringify(generatePackageJson(name, versions, options.framework), null, 2) + '\n',
+    JSON.stringify(generatePackageJson(name, versions), null, 2) + '\n',
   );
 
   writeFileSync(
     join(targetDir, 'tsconfig.json'),
-    JSON.stringify(generateTsConfig(options.framework), null, 2) + '\n',
+    JSON.stringify(generateTsConfig(), null, 2) + '\n',
   );
 
   writeFileSync(
@@ -386,11 +353,6 @@ function getTemplateDir(template: Template): string {
   return join(__dirname, '..', 'templates', template);
 }
 
-function getFrameworkTemplateDir(framework: Framework): string {
-  const __dirname = fileURLToPath(new URL('.', import.meta.url));
-  return join(__dirname, '..', 'templates', framework);
-}
-
 /** Derive a valid npm package name from a project directory argument (may be a path). */
 function toPackageName(input: string): string {
   const last = input.split(/[\\/]/).filter((s) => s && s !== '.' && s !== '..').pop() ?? '';
@@ -402,8 +364,8 @@ function toPackageName(input: string): string {
   return cleaned || 'my-pledge-app';
 }
 
-export function generatePackageJson(name: string, versions: { pledgestack: string; pledgepack: string }, framework: Framework) {
-  const base = {
+export function generatePackageJson(name: string, versions: { pledgestack: string; pledgepack: string }) {
+  return {
     name: toPackageName(name),
     version: '0.0.1',
     private: true,
@@ -413,69 +375,24 @@ export function generatePackageJson(name: string, versions: { pledgestack: strin
       build: 'pledge build',
       start: 'pledge start',
     },
+    dependencies: {
+      react: '^19.2.0',
+      'react-dom': '^19.2.0',
+      // The React renderer is bundled inside `pledgestack` — no separate
+      // `pledgestack-renderer-*` package is published.
+      pledgestack: versions.pledgestack,
+    },
     devDependencies: {
       pledgepack: versions.pledgepack,
       typescript: '^5.7.0',
       '@types/node': '^22.0.0',
+      '@types/react': '^19.2.0',
+      '@types/react-dom': '^19.2.0',
     },
     engines: {
       node: '>=20.0.0',
     },
   };
-
-  switch (framework) {
-    case 'react':
-      return {
-        ...base,
-        dependencies: {
-          react: '^19.2.0',
-          'react-dom': '^19.2.0',
-          // Renderer adapters are bundled inside `pledgestack` — no
-          // separate `pledgestack-renderer-*` packages are published.
-          pledgestack: versions.pledgestack,
-        },
-        devDependencies: {
-          ...base.devDependencies,
-          '@types/react': '^19.2.0',
-          '@types/react-dom': '^19.2.0',
-        },
-      };
-    case 'vue':
-      return {
-        ...base,
-        dependencies: {
-          vue: '^3.5.0',
-          pledgestack: versions.pledgestack,
-        },
-        devDependencies: {
-          ...base.devDependencies,
-          'vue-tsc': '^2.1.0',
-        },
-      };
-    case 'solid':
-      return {
-        ...base,
-        dependencies: {
-          'solid-js': '^1.9.0',
-          pledgestack: versions.pledgestack,
-        },
-        devDependencies: {
-          ...base.devDependencies,
-        },
-      };
-    case 'svelte':
-      return {
-        ...base,
-        dependencies: {
-          svelte: '^5.0.0',
-          pledgestack: versions.pledgestack,
-        },
-        devDependencies: {
-          ...base.devDependencies,
-          'svelte-check': '^4.0.0',
-        },
-      };
-  }
 }
 
 function detectPackageManager(): 'pnpm' | 'npm' | 'yarn' {
@@ -496,8 +413,8 @@ function pmCommand(pm: 'pnpm' | 'npm' | 'yarn'): string {
   return process.platform === 'win32' ? `${pm}.cmd` : pm;
 }
 
-export function generateTsConfig(framework: Framework) {
-  const base = {
+export function generateTsConfig() {
+  return {
     compilerOptions: {
       target: 'ES2022',
       module: 'ESNext',
@@ -509,19 +426,10 @@ export function generateTsConfig(framework: Framework) {
       forceConsistentCasingInFileNames: true,
       resolveJsonModule: true,
       isolatedModules: true,
+      jsx: 'react-jsx',
     },
     include: ['app', 'pledge.config.ts'],
   };
-
-  switch (framework) {
-    case 'react':
-      return { ...base, compilerOptions: { ...base.compilerOptions, jsx: 'react-jsx' } };
-    case 'solid':
-      return { ...base, compilerOptions: { ...base.compilerOptions, jsx: 'preserve', jsxImportSource: 'solid-js' } };
-    case 'vue':
-    case 'svelte':
-      return base;
-  }
 }
 
 export function generateGitignore(): string {

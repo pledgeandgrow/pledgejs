@@ -6,9 +6,6 @@ on:
   pull_request:
     branches: [main, master]
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   lint-and-typecheck:
     name: Lint & Typecheck
@@ -66,14 +63,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The webpack .cjs PSX loader require()s pledgestack-core's built
-      # bundle — outside vitest's source aliases — so build core (and its
-      # workspace deps via `...`) before running the suite.
-      - name: Build core (needed by the webpack loader test)
-        run: pnpm --filter "pledgestack-core..." run build
-
       - name: Run tests
-        run: npx vitest run --coverage
+        run: npx vitest run --coverage --maxWorkers=4
 
       # PJ-95: aggregate per-package coverage floors for the security-critical
       # packages (vitest glob thresholds are per-file, not per-package).
@@ -107,39 +98,3 @@ jobs:
       - name: E2E smoke test
         run: node scripts/e2e-smoke.mjs
         timeout-minutes: 15
-
-  rust-checks:
-    name: Rust Checks
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
-
-      - name: Cache cargo
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            packages/core/native/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-
-      - name: Check formatting
-        working-directory: packages/core/native
-        run: cargo fmt --all -- --check
-
-      - name: Run clippy
-        working-directory: packages/core/native
-        run: cargo clippy --all-targets -- -D warnings
-
-      - name: Build native addons
-        working-directory: packages/core/native
-        run: cargo build --verbose
-
-      - name: Run Rust tests
-        working-directory: packages/core/native
-        run: cargo test --verbose

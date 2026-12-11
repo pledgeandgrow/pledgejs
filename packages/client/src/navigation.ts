@@ -4,9 +4,8 @@
  * PledgeStack client navigation is an HTML-fetch model: navigate() fetches the
  * target page from the server, extracts the `#__pledge_root__` content and the
  * `window.__PLEDGE_ROUTE__` payload it carries, and hands both to the
- * framework's `onRoute` hook (React swaps + re-binds islands; Vue/Solid/Svelte
- * unmount, swap, and re-hydrate). All four renderers share the history,
- * prefetch, scroll-restoration, and race-handling logic implemented here.
+ * `onRoute` hook (React swaps + re-binds islands). The history, prefetch,
+ * scroll-restoration, and race-handling logic is implemented here.
  */
 
 import type { RouteChainData } from './route-chain';
@@ -272,7 +271,7 @@ export interface SpaNavigation {
 
 /**
  * The currently installed navigation implementation — registered by
- * `installSpaNavigation` (Vue/Solid/Svelte client scripts) or by React's
+ * `installSpaNavigation` (plain client scripts) or by React's
  * RouterProvider, so `navigate()`/`prefetch()` below work identically in app
  * code regardless of framework.
  */

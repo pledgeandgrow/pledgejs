@@ -44,10 +44,28 @@ describe('validateConfig', () => {
     expect(errors.some((e) => e.includes('framework'))).toBe(true);
   });
 
-  it('accepts the "pledge" full-stack framework (React UI + Rust backend)', () => {
-    const config = { ...DEFAULT_CONFIG, framework: 'pledge' as const };
-    const errors = validateConfig(config);
+  it('accepts framework: react', () => {
+    const errors = validateConfig({ ...DEFAULT_CONFIG, framework: 'react' });
     expect(errors.some((e) => e.includes('framework'))).toBe(false);
+  });
+
+  it.each(['vue', 'solid', 'svelte'])('rejects removed framework %s with a migration message', (fw) => {
+    const errors = validateConfig({ ...DEFAULT_CONFIG, framework: fw as any });
+    const msg = errors.find((e) => e.includes('framework'));
+    expect(msg).toMatch(/React only/);
+    expect(msg).toMatch(/0\.2\.x/);
+  });
+
+  it('rejects the removed PSX "pledge" framework with a migration message', () => {
+    const errors = validateConfig({ ...DEFAULT_CONFIG, framework: 'pledge' as any });
+    const msg = errors.find((e) => e.includes('framework'));
+    expect(msg).toMatch(/PSX|\.psx/);
+    expect(msg).toMatch(/HTTP service or WASM/);
+  });
+
+  it('rejects the removed cargo config key', () => {
+    const errors = validateConfig({ ...DEFAULT_CONFIG, cargo: {} } as any);
+    expect(errors.some((e) => e.startsWith('config.cargo was removed'))).toBe(true);
   });
 
   it('detects invalid bundler', () => {

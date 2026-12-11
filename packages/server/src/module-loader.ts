@@ -45,18 +45,17 @@ export function createModuleLoader(
   async function resolveImportUrl(resolvedPath: string): Promise<string> {
     const ext = extname(resolvedPath);
 
-    if (isDev && (ext === '.ts' || ext === '.tsx' || ext === '.jsx' || ext === '.psx' || ext === '.ps' || ext === '.vue' || ext === '.svelte')) {
+    if (isDev && (ext === '.ts' || ext === '.tsx' || ext === '.jsx')) {
       if (adapter) {
         const result = await adapter.transformFile(resolvedPath, {
           isDev: true,
           devServerPort: pledgepackPort,
-          cargoConfig: config.cargo,
           rootDir: config.rootDir,
           hostname: config.pledgepack?.devServer?.host,
         });
         return result.fileUrl;
       }
-      return transformFile(resolvedPath, true, pledgepackPort, config.cargo, config.rootDir, config.pledgepack?.devServer?.host);
+      return transformFile(resolvedPath, true, pledgepackPort, config.rootDir, config.pledgepack?.devServer?.host);
     }
 
     return pathToFileURL(resolvedPath).href;
@@ -117,12 +116,8 @@ export function createModuleLoader(
     const middlewarePaths = [
       join(config.rootDir, config.appDir, 'middleware.ts'),
       join(config.rootDir, config.appDir, 'middleware.js'),
-      join(config.rootDir, config.appDir, 'middleware.psx'),
-      join(config.rootDir, config.appDir, 'middleware.ps'),
       join(config.rootDir, 'middleware.ts'),
       join(config.rootDir, 'middleware.js'),
-      join(config.rootDir, 'middleware.psx'),
-      join(config.rootDir, 'middleware.ps'),
     ];
 
     for (const middlewarePath of middlewarePaths) {
@@ -131,7 +126,7 @@ export function createModuleLoader(
       const cached = middlewareCache.get(middlewarePath);
       if (cached) return cached;
 
-      // Production never imports TypeScript/PSX source: it loads the built
+      // Production never imports TypeScript source: it loads the built
       // artifact, or fails loudly. Silently serving without auth middleware
       // is the dangerous direction.
       let importUrl: string;
@@ -166,7 +161,7 @@ export function createModuleLoader(
    * Production resolution for a middleware source file. Prefers the bundler's
    * built output (.pledge/server/middleware.js — the bundlers compile every
    * module under the app dir). Plain JS sources may be imported as-is. Anything
-   * else (TS/PSX with no build output) throws: Node cannot import it, and the
+   * else (TS with no build output) throws: Node cannot import it, and the
    * app must not silently run without its middleware.
    */
   function resolveProductionMiddlewarePath(sourcePath: string): string {

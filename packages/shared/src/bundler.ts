@@ -80,8 +80,6 @@ export interface TransformOptions {
   isDev: boolean;
   /** Port of the dev server (if running) */
   devServerPort?: number;
-  /** Cargo configuration for Rust compilation */
-  cargoConfig?: PledgeConfig['cargo'];
   /** Project root directory — used for resolving relative paths to the dev server */
   rootDir?: string;
   /** Hostname of the dev server (defaults to 'localhost'). Must match the
@@ -121,7 +119,7 @@ export interface BundlerAdapter {
   startDevServer(config: PledgeConfig, options: DevServerOptions): Promise<DevServerHandle>;
 
   /**
-   * Transform a single source file (TS/TSX/JSX/PSX/PS) to JavaScript.
+   * Transform a single source file (TS/TSX/JSX/MDX) to JavaScript.
    * Returns a file:// URL that can be dynamically imported.
    *
    * In dev mode, this may fetch from the dev server.

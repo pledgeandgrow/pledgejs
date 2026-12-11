@@ -333,7 +333,7 @@ export function listCodemods(): Array<{ name: string; description: string }> {
   return REGISTERED_CODEMODS.map((c) => ({ name: c.name, description: c.description }));
 }
 
-const CODEMOD_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.psx']);
+const CODEMOD_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts']);
 const SKIPPED_DIRS = new Set(['node_modules', '.git', '.pledge', '.pledge-cache', '.next', 'dist', 'build', 'coverage']);
 
 /** Resolves a file-or-directory argument to the list of source files to transform. */

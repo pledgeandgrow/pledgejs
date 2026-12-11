@@ -3,7 +3,7 @@
 All features below are implemented, tested, and verified working as of
 2026-09-21. Tests: 1638 passing, 0 failing, 6 skipped (real-CLI deploy
 tests gated on external tokens) across 194 files. Typecheck: 0 errors.
-Where a capability depends on optional pieces (native addons, `sharp`, a
+Where a capability depends on optional pieces (`sharp`, a
 bundler's own dev server) it is qualified below and in [limitations.md](./limitations.md).
 
 ## Authentication & Security
@@ -102,7 +102,7 @@ bundler's own dev server) it is qualified below and in [limitations.md](./limita
 - Room management with topic-based pub/sub
 - Client/topic caps (bounded memory)
 - Per-send error isolation
-- Native permessage-deflate compression (Rust or zlib fallback)
+- permessage-deflate compression (Node zlib)
 - Authenticated WS routes with rate limiting
 
 ## Rendering
@@ -124,7 +124,6 @@ bundler's own dev server) it is qualified below and in [limitations.md](./limita
 - Module map emission
 - Streaming RSC
 - SSR fallback when RSC unavailable
-- Rust-accelerated flight encoding (optional)
 
 ### Static Generation (SSG)
 - `generateStaticPages` for static routes
@@ -142,16 +141,6 @@ bundler's own dev server) it is qualified below and in [limitations.md](./limita
 - TTL sweep of expired entries
 - Thundering-herd protection (`tryStartRevalidation`)
 - `revalidatePath` invalidation
-
-### Hybrid SSR
-- Static/dynamic component classification
-- Rust static-subtree rendering (optional)
-- Hard timeout (10s) to prevent hangs
-
-### Rust Acceleration (Optional)
-- 17 native NAPI addons for rendering, caching, compression
-- Automatic JS fallback when not compiled
-- Incremental compilation with sccache support
 
 ## Routing
 
@@ -206,10 +195,9 @@ bundler's own dev server) it is qualified below and in [limitations.md](./limita
 - `useOptimistic`
 - Web vitals reporting
 - Offline state hooks
-- Rust-accelerated client hooks (optional)
 
 ### Fast Refresh / HMR
-- Hot module replacement is provided by the PledgePack binary's dev server, or Vite's own dev server when using `bundler: 'vite'` (the pure-JS fallback) — see [limitations.md](./limitations.md#bundler-hmr-hot-module-replacement)
+- Hot module replacement is provided by the PledgePack binary's dev server, or Vite's own dev server when using `bundler: 'vite'` (dev-only fallback until 2027-06-30) — see [limitations.md](./limitations.md#bundler-hmr-hot-module-replacement)
 - Error overlay
 - Dev toolbar (`DevTools`; the middleware only injects a script when given a `scriptUrl`)
 
@@ -307,18 +295,18 @@ bundler's own dev server) it is qualified below and in [limitations.md](./limita
 - hreflang alternates
 - Head injection
 
-### RSS/Atom/JSON Feed
+### RSS/Atom/JSON Feed (experimental package, outside the core release group)
 - RSS 2.0, Atom 1.0, JSON Feed 1.1
 - XML escaping
 - Custom element validation
 
 ### OG Image Generation
-- `ImageResponse` serializes a JSX tree (function components and fragments are expanded); the server lays it out with a flexbox subset, converts it to SVG and rasterizes it to a real PNG via the native addon or the optional `sharp` package (otherwise a clear `501`)
+- `ImageResponse` serializes a JSX tree (function components and fragments are expanded); the server lays it out with a flexbox subset, converts it to SVG and rasterizes it to a real PNG via the optional `sharp` package (otherwise a clear `501`)
 - Depth- and node-capped serialization and layout; only inline `data:` images are drawn
 - `nosniff` header
 - OG/Twitter meta tag helpers
 
-### Content Collections
+### Content Collections (experimental package, outside the core release group)
 - Schema validation (lightweight Zod-like)
 - Type inference from schema
 - Frontmatter parsing
@@ -340,7 +328,6 @@ bundler's own dev server) it is qualified below and in [limitations.md](./limita
   - Markdown-inside-JSX-children rendering
   - `renderBody` auto-selects `compileMdx` for `.mdx` files
 - `getAllCollectionNames()` for registry inspection
-- CLI: `pledge content list|validate|stats|index`
 
 ## Optimization
 
@@ -374,22 +361,25 @@ bundler's own dev server) it is qualified below and in [limitations.md](./limita
 - Component inspector with element picker
 
 ### CLI Commands
+- `pledge init` — add PledgeStack to an existing project
 - `pledge dev` — start dev server
 - `pledge build` — production build
-- `pledge start` — start production server
-- `pledge test` — run tests
-- `pledge typecheck` — typecheck workspace
-- `pledge lint` — lint
-- `pledge clean` — clean build artifacts
-- `pledge create` — scaffold new project
-- `pledge docker` — generate Dockerfile
-- `pledge deploy` — deploy to Cloudflare/Vercel/Netlify
+- `pledge start` — start production server (Node, first-class)
+- `pledge add` — reserved for the resource/auth/payments generators (coming soon)
+- `pledge verify` — rebuild and compare byte for byte with the build output
+- `pledge doctor` — diagnostics (`--production` for prod settings)
+- `pledge upgrade` — update to the latest version
+- `pledge deploy` — deploy to an optional managed platform (Cloudflare/Vercel/Netlify)
 - `pledge deploy --project <name>` — specify project/site name
-- `pledge content` — index, list, validate, and show stats for content collections
+- `pledge docker` — generate Dockerfile (Docker, first-class)
+- `pledge auth rotate-secret` — session secret rotation
+- `pledge codemod` — code transformations
+- `pledge clean` — clean build artifacts
+- `pledge typecheck` — typecheck the app
+- New projects: `npm create pledge-app@latest`
 
-### VS Code Extensions
+### VS Code Extension
 - `vscode-extension` — general PledgeJS extension
-- `vscode-psx` — PSX language server
 
 ### ESLint Plugin
 - Custom ESLint rules for PledgeJS patterns
@@ -397,6 +387,8 @@ bundler's own dev server) it is qualified below and in [limitations.md](./limita
 ## Deployment
 
 ### Platforms
+Self-hosting is first-class: `pledge build && pledge start` (Node) or `pledge docker` (Docker). The managed platforms below are optional targets of `pledge deploy`:
+
 - Cloudflare Pages (`wrangler pages deploy`)
 - Vercel (`vercel --prod --name=<project>`)
 - Netlify (`netlify deploy --prod --site=<project>`)
@@ -419,20 +411,17 @@ bundler's own dev server) it is qualified below and in [limitations.md](./limita
 - `pledge start` entrypoint (not hardcoded path)
 - `.dockerignore` generation
 - `docker-compose.yml` generation
-- Optimized Dockerfile (Rust addon compilation stage)
 
 ## Build & CI
 
 ### Bundlers
-- PledgePack (default, Rust binary)
-- Vite (source maps, content hashes)
-- Webpack (minification, split chunks, content hashes, source maps)
-- Rollup, Rsbuild, Turbopack
+- PledgePack (default, native binary)
+- Vite (dev-only fallback until 2027-06-30; `pledge build` refuses it)
 
 ### CI Workflows
 - Lint + typecheck + build verification
-- Tests (Ubuntu, Windows, macOS matrix)
-- Rust checks (fmt, clippy, build)
+- Tests (vitest with coverage floors)
+- E2E smoke (pack → scaffold → build → serve)
 - Release (typecheck → lint → test → build → publish)
 
 ### Typecheck

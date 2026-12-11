@@ -8,8 +8,6 @@
  * This adapter also integrates:
  * - Real RSC via react-server-dom-webpack/server (flight payload generation)
  * - PPR (Partial Prerendering) — static shell + dynamic holes
- * - Rust acceleration (optional — falls back to React if addons not compiled)
- * - JIT template profiling
  * - Proper client hydration with actual hydrateRoot() call
  */
 
@@ -23,12 +21,10 @@ import type {
   HeadMetadata,
   ClientScriptOptions,
 } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest, escapeHtml, applyScriptSecurity, escapeJsonForScript, scriptSafeStringLiteral, scriptSecurityAttrs, splitDocumentMarkup, pledgeAssetUrl } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, type PledgeManifest, applyScriptSecurity, escapeJsonForScript, scriptSafeStringLiteral, scriptSecurityAttrs, splitDocumentMarkup, pledgeAssetUrl } from 'pledgestack-shared';
 import type { RouteTree } from 'pledgestack-shared';
 import { getLayoutChain } from './layout-chain';
 import { renderHeadTags, renderViewportTags, mergeMetadata } from './head-tags';
-import { recordRender, getCompiledTemplate, storeCompiledTemplate } from './jit-templates';
-import { isRustSSRAvailable, renderRustSSR } from './rust-accel';
 
 // --- Module type cast helpers ---
 
@@ -111,34 +107,6 @@ class ErrorBoundary extends Component<
 }
 
 // --- Helpers ---
-
-function simpleHash(str: string): number {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = ((hash << 5) - hash + str.charCodeAt(i)) | 0;
-  }
-  return Math.abs(hash);
-}
-
-/**
- * Fills a compiled HTML template with route-specific data.
- * Compiled templates contain {{placeholder}} markers replaced with context values.
- */
-function fillCompiledTemplate(
-  template: string,
-  data: { params: Record<string, string>; searchParams: Record<string, string>; metadata: HeadMetadata },
-): string {
-  let result = template;
-  for (const [key, value] of Object.entries(data.params)) {
-    result = result.replaceAll(`{{param.${key}}}`, escapeHtml(value));
-  }
-  for (const [key, value] of Object.entries(data.searchParams)) {
-    result = result.replaceAll(`{{searchParam.${key}}}`, escapeHtml(value));
-  }
-  if (data.metadata.title) result = result.replaceAll(`{{title}}`, escapeHtml(data.metadata.title));
-  if (data.metadata.description) result = result.replaceAll(`{{description}}`, escapeHtml(data.metadata.description));
-  return result;
-}
 
 async function resolveMetadata(pageModule: ReactPageModule, params: Record<string, string>): Promise<HeadMetadata> {
   if (pageModule.generateMetadata) {
@@ -348,46 +316,6 @@ export class ReactRendererAdapter implements RendererAdapter {
     const viewport = await resolveViewport(pageModule);
     const headHtml = await resolveHead(match.route, modules, metadata);
 
-    // JIT template check — use compiled template if available (bypasses React
-    // reconciliation). The cache stores fully-rendered HTML keyed only by the
-    // route pattern, so it is only safe for routes with no per-request
-    // variation. A dynamic route like /blog/:slug would serve one request's
-    // HTML to every other request — a cross-request content leak.
-    const isCacheable =
-      Object.keys(match.params).length === 0 &&
-      Object.keys(ctx.searchParams ?? {}).length === 0;
-
-    if (isCacheable) {
-      const compiledTemplate = getCompiledTemplate(match.route.pattern);
-      if (compiledTemplate) {
-        const filled = fillCompiledTemplate(compiledTemplate, {
-          params: match.params,
-          searchParams: ctx.searchParams ?? {},
-          metadata,
-        });
-        recordRender(match.route.pattern, simpleHash(filled));
-        return filled;
-      }
-    }
-
-    // Try Rust SSR acceleration first
-    if (isRustSSRAvailable()) {
-      try {
-        const rustHtml = await renderRustSSR(ctx);
-        if (rustHtml) {
-          const fullHtml = wrapHtml(rustHtml, match.route, metadata, headHtml, viewport, '', {
-            params: match.params,
-            searchParams: ctx.searchParams ?? {},
-            pattern: match.route.pattern,
-          });
-          recordRender(match.route.pattern, simpleHash(fullHtml));
-          return fullHtml;
-        }
-      } catch {
-        // Fall back to React
-      }
-    }
-
     const element = buildElementTree(ctx);
     const html = renderToString(createElement(() => element));
     const fullHtml = wrapHtml(html, match.route, metadata, headHtml, viewport, '', {
@@ -395,15 +323,6 @@ export class ReactRendererAdapter implements RendererAdapter {
       searchParams: ctx.searchParams ?? {},
       pattern: match.route.pattern,
     });
-
-    // Record render for JIT profiling — store template if threshold reached.
-    // Only for cacheable (param/query-free) renders; see isCacheable above.
-    if (isCacheable) {
-      const profileResult = recordRender(match.route.pattern, simpleHash(fullHtml));
-      if (profileResult.shouldCompile) {
-        void storeCompiledTemplate(match.route.pattern, fullHtml);
-      }
-    }
 
     return fullHtml;
   }

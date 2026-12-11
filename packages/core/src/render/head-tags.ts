@@ -2,42 +2,18 @@
  * Shared head tag rendering utilities.
  *
  * Single source of truth for rendering <head> tags from HeadMetadata.
- * Used by server.ts, streaming-metadata.ts, and rust-html.ts to avoid
+ * Used by server.ts and streaming-metadata.ts to avoid
  * code duplication and ensure consistent tag generation.
  */
 
 import type { HeadMetadata } from '../router/types';
 import type { Viewport, ResolvedRoute } from 'pledgestack-shared';
 import { escapeJsonForScript } from 'pledgestack-shared';
-import { createRequire } from 'node:module';
-
-const require = createRequire(import.meta.url);
-
-/** Native SIMD-accelerated HTML escape (from rust-html addon) */
-let nativeEscapeHtml: ((input: string) => string) | null = null;
-let nativeEscapeChecked = false;
-
-function loadNativeEscape(): typeof nativeEscapeHtml {
-  if (nativeEscapeChecked) return nativeEscapeHtml;
-  nativeEscapeChecked = true;
-  try {
-    const addon = require('../../native/rust-html.node') as { escape_html: (input: string) => string };
-    if (typeof addon.escape_html === 'function') {
-      nativeEscapeHtml = addon.escape_html;
-    }
-  } catch {
-    // Addon not compiled
-  }
-  return nativeEscapeHtml;
-}
 
 /**
  * Escapes HTML entities in a string to prevent XSS.
- * Uses native SIMD-accelerated escaping when the rust-html addon is available.
  */
 export function escapeHtmlShared(str: string): string {
-  const native = loadNativeEscape();
-  if (native) return native(str);
   return str
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')

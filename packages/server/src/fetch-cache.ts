@@ -28,7 +28,7 @@ export {
 
 import { createHash } from 'node:crypto';
 import { clearCache as clearCoreCache, revalidateTag as coreRevalidateTag, revalidatePath as coreRevalidatePath } from 'pledgestack-core';
-import { kvOpen, kvSet, kvGet, kvKeys, isNativeKvStoreAvailable } from 'pledgestack-core';
+import { kvOpen, kvSet, kvGet, kvKeys } from 'pledgestack-core';
 
 // --- Server-specific extensions ---
 
@@ -347,11 +347,4 @@ export async function restoreFromKV(): Promise<void> {
   } catch {
     // KV store not available or read failed — continue with empty cache
   }
-}
-
-/**
- * Whether the native KV store is being used for cache persistence.
- */
-export function isUsingNativeKvCache(): boolean {
-  return kvInitialized && isNativeKvStoreAvailable();
 }

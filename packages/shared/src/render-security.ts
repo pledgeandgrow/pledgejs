@@ -7,9 +7,8 @@
  * strict `script-src 'self' 'nonce-…' 'strict-dynamic'` policy with zero
  * user configuration.
  *
- * Lives in pledgestack-shared so every renderer adapter (react/vue/solid/
- * svelte/…) can stamp its own streamed output without depending on
- * pledgestack-core.
+ * Lives in pledgestack-shared so the renderer adapter can stamp its own
+ * streamed output without depending on pledgestack-core.
  */
 
 import type { RenderSecurity } from './types';

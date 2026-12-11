@@ -18,9 +18,9 @@ export interface PledgeConfig {
   outDir: string;
   /** Default runtime for routes (default: 'node') */
   defaultRuntime: Runtime;
-  /** UI framework to use (default: 'react'). PledgeStack is framework-agnostic — install the corresponding renderer package. */
+  /** UI framework (default and only value: 'react'). Kept so existing configs that say `framework: 'react'` still validate. */
   framework?: Framework;
-  /** Whether to enable React Server Components (default: true, React only — ignored for other frameworks) */
+  /** Whether to enable React Server Components (default: true) */
   rsc: boolean;
   /** Whether to enable Tailwind CSS (default: true) */
   tailwind: boolean;
@@ -47,8 +47,6 @@ export interface PledgeConfig {
     /** rehype plugin names/paths for PledgePack's MDX transform */
     rehypePlugins?: string[];
   };
-  /** Cargo/Rust compilation configuration (#213) */
-  cargo?: CargoConfig;
   /** TypeScript path aliases (#231) — maps alias prefix to directory */
   alias?: Record<string, string>;
   /** Which bundler to use (default: 'pledgepack'). 'vite' is the pure-JS fallback for environments where the native PledgePack binary can't be installed. */
@@ -324,8 +322,8 @@ export interface CdnConfig {
  * and forwards them to `pledge build` / `pledge serve`.
  */
 export interface PledgePackConfig {
-  /** Target framework for transforms (default: 'react') */
-  framework?: 'react' | 'pledge';
+  /** Target framework for transforms (only 'react') */
+  framework?: 'react';
   /** Generate source maps in production (default: false) */
   sourceMaps?: boolean;
   /** Environment variable prefix for client-side exposure (default: 'PUBLIC_') */
@@ -419,106 +417,6 @@ export interface PluginRouteContext {
   response?: { status: number; body: string };
 }
 
-/**
- * Cargo/Rust compilation configuration (#213 — Cargo profile presets).
- *
- * Controls how Rust code in .psx/.ps files is compiled via cargo.
- * Profile presets can be overridden per-environment via pledge.config.ts.
- */
-export interface CargoConfig {
-  /** Dev profile settings — used during `pledge dev` (default: fast iteration) */
-  dev?: CargoProfileConfig;
-  /** Release profile settings — used during `pledge build` (default: optimized) */
-  release?: CargoProfileConfig;
-  /** Path to the cargo target directory (default: '<root>/target') */
-  targetDir?: string;
-  /** Whether to use sccache for cross-project compilation caching (default: auto-detect) */
-  sccache?: boolean;
-  /** Compilation timeout in milliseconds (default: 30000 dev, 120000 release) */
-  timeout?: number;
-}
-
-/**
- * Cargo profile settings — maps to [profile.dev] / [profile.release] in Cargo.toml.
- */
-export interface CargoProfileConfig {
-  /** Optimization level 0-3 (dev: 1, release: 3) */
-  optLevel?: 0 | 1 | 2 | 3 | 's' | 'z';
-  /** Include debug info (dev: true, release: false) */
-  debug?: boolean | 0 | 1 | 2;
-  /** Link-Time Optimization (dev: false, release: true) */
-  lto?: boolean | 'thin' | 'fat';
-  /** Number of codegen units — fewer = better optimization but slower compile (dev: 16, release: 1) */
-  codegenUnits?: number;
-  /** Strip symbols from binary (dev: false, release: true) */
-  strip?: boolean;
-  /** Panic strategy: 'unwind' for backtraces, 'abort' for smaller binaries (dev: 'unwind', release: 'unwind') */
-  panic?: 'unwind' | 'abort';
-  /** Incremental compilation — only for dev profile (dev: true, release: false) */
-  incremental?: boolean;
-}
-
-/** Default cargo dev profile — optimized for fast iteration */
-export const DEFAULT_CARGO_DEV_PROFILE: CargoProfileConfig = {
-  optLevel: 1,
-  debug: true,
-  lto: false,
-  codegenUnits: 16,
-  strip: false,
-  panic: 'unwind',
-  incremental: true,
-};
-
-/** Default cargo release profile — optimized for production performance */
-export const DEFAULT_CARGO_RELEASE_PROFILE: CargoProfileConfig = {
-  optLevel: 3,
-  debug: false,
-  lto: true,
-  codegenUnits: 1,
-  strip: true,
-  panic: 'unwind',
-  incremental: false,
-};
-
-/** Default cargo configuration */
-export const DEFAULT_CARGO_CONFIG: CargoConfig = {
-  dev: DEFAULT_CARGO_DEV_PROFILE,
-  release: DEFAULT_CARGO_RELEASE_PROFILE,
-  sccache: undefined, // auto-detect
-  timeout: undefined, // use per-mode defaults
-};
-
-/**
- * Generates a [profile.x] section for Cargo.toml from config.
- */
-export function cargoProfileToToml(profile: CargoProfileConfig, name: 'dev' | 'release'): string {
-  const lines: string[] = [`[profile.${name}]`];
-  if (profile.optLevel !== undefined) {
-  const opt = profile.optLevel;
-    lines.push(`opt-level = ${typeof opt === 'string' ? `"${opt}"` : opt}`);
-  }
-  if (profile.debug !== undefined) {
-    lines.push(`debug = ${profile.debug}`);
-  }
-  if (profile.lto !== undefined) {
-    if (profile.lto === true) lines.push('lto = true');
-    else if (profile.lto === false) lines.push('lto = false');
-    else lines.push(`lto = "${profile.lto}"`);
-  }
-  if (profile.codegenUnits !== undefined) {
-    lines.push(`codegen-units = ${profile.codegenUnits}`);
-  }
-  if (profile.strip !== undefined) {
-    lines.push(`strip = ${profile.strip}`);
-  }
-  if (profile.panic !== undefined) {
-    lines.push(`panic = "${profile.panic}"`);
-  }
-  if (profile.incremental !== undefined) {
-    lines.push(`incremental = ${profile.incremental}`);
-  }
-  return lines.join('\n');
-}
 
 export type DeepPartial<T> = {
   [P in keyof T]?: T[P] extends object ? DeepPartial<T[P]> : T[P];
@@ -587,7 +485,6 @@ export const DEFAULT_CONFIG: PledgeConfig = {
   output: 'standalone',
   bundler: 'pledgepack',
   securityHeaders: true,
-  cargo: DEFAULT_CARGO_CONFIG,
   alias: {
     '@/app/*': 'app/*',
     '@/lib/*': 'lib/*',
@@ -599,15 +496,6 @@ export const DEFAULT_CONFIG: PledgeConfig = {
 
 export function resolveConfig(userConfig: UserConfig): PledgeConfig {
   const config = { ...DEFAULT_CONFIG, ...userConfig };
-  // Deep merge cargo config with defaults
-  if (userConfig.cargo || config.cargo) {
-    config.cargo = {
-      ...DEFAULT_CARGO_CONFIG,
-      ...userConfig.cargo,
-      dev: { ...DEFAULT_CARGO_DEV_PROFILE, ...userConfig.cargo?.dev },
-      release: { ...DEFAULT_CARGO_RELEASE_PROFILE, ...userConfig.cargo?.release },
-    };
-  }
   // Deep merge alias config with defaults (#231)
   if (userConfig.alias || config.alias) {
     config.alias = { ...DEFAULT_CONFIG.alias, ...userConfig.alias };
@@ -687,6 +575,23 @@ export function defineConfig(config: UserConfig): UserConfig {
 }
 
 /**
+ * Error text for a `framework` value other than 'react'. Vue/Solid/Svelte
+ * adapters and the PSX `'pledge'` mode were removed in 0.3 (React only).
+ */
+export function frameworkMigrationMessage(framework: string): string {
+  if (framework === 'pledge') {
+    return 'config.framework "pledge" (React + Rust backend via .psx/.ps) was removed in PledgeStack 0.3. ' +
+      'Set framework: \'react\' (or delete the key) and move Rust code behind an HTTP service or WASM — ' +
+      'PledgeStack has no replacement for PSX. Apps that need it can stay on 0.2.x.';
+  }
+  if (framework === 'vue' || framework === 'solid' || framework === 'svelte') {
+    return `config.framework "${framework}" is no longer supported: PledgeStack 0.3 renders with React only. ` +
+      'Stay on pledgestack 0.2.x, or port the app to React and set framework: \'react\' (or delete the key).';
+  }
+  return `config.framework must be 'react' (got: "${framework}"). PledgeStack renders with React only.`;
+}
+
+/**
  * Validates a resolved PledgeConfig and returns an array of error messages.
  * Returns an empty array if the config is valid.
  */
@@ -718,14 +623,17 @@ export function validateConfig(config: PledgeConfig): string[] {
     errors.push(`config.output must be one of: ${validOutputs.join(', ')} (got: "${config.output}")`);
   }
 
-  if (config.framework) {
-    // 'pledge' is the full-stack React + Rust backend mode (PledgePack's
-    // adapter-pledgestack scans server/api/*.rs); its UI renders via the
-    // React adapter.
-    const validFrameworks: Framework[] = ['react', 'vue', 'solid', 'svelte', 'pledge'];
-    if (!validFrameworks.includes(config.framework)) {
-      errors.push(`config.framework must be one of: ${validFrameworks.join(', ')} (got: "${config.framework}")`);
+  if (config.framework !== undefined) {
+    const framework = config.framework as string;
+    if (framework !== 'react') {
+      errors.push(frameworkMigrationMessage(framework));
     }
+  }
+  if ((config as unknown as Record<string, unknown>).cargo !== undefined) {
+    errors.push(
+      'config.cargo was removed in PledgeStack 0.3 together with PSX (.psx/.ps) and the Rust backend mode. ' +
+      'Delete the `cargo` key; move Rust code behind an HTTP service or compile it to WASM.',
+    );
   }
 
   if (config.bundler) {

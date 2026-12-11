@@ -258,9 +258,7 @@ describe('SECURITY-100 #81: edge platform headers are never read on the node pat
   it('platform headers are read only by the edge adapters', () => {
     const readers = allPackageSources()
       .filter((f) => /['"`](cf-connecting-ip|cf-ipcountry|x-vercel-ip-country)['"`]/i.test(readFileSync(f, 'utf-8')))
-      .map((f) => f.slice(packagesDir.length).replace(/\\/g, '/'))
-      // PSX edge modules are scheduled for removal and never on the node path.
-      .filter((f) => !f.startsWith('core/src/psx/'));
+      .map((f) => f.slice(packagesDir.length).replace(/\\/g, '/'));
     expect(readers.sort()).toEqual(['adapters/src/cloudflare.ts', 'adapters/src/edge-security.ts']);
   });
 });

@@ -1,0 +1,66 @@
+/**
+ * `pledge --help` text and the list of supported commands.
+ *
+ * Kept out of bin.ts (which runs on import) so help.test.ts can assert that
+ * the help lists exactly the commands bin.ts dispatches (ROADMAP goal 30).
+ */
+
+/** Supported CLI commands, in help order: [name, one-line description]. */
+export const COMMANDS: ReadonlyArray<readonly [string, string]> = [
+  ['init', 'Add PledgeStack to an existing project (detects Next.js, Vite, CRA)'],
+  ['dev', 'Start the development server'],
+  ['build', 'Build for production'],
+  ['start', 'Start the production server (Node — first-class self-hosting target)'],
+  ['add', 'Generators: pledge add resource <name> | auth | payments (coming soon)'],
+  ['verify', 'Rebuild into a sibling dir and compare byte for byte with the build output'],
+  ['doctor', 'Diagnose common issues (--production for prod checks)'],
+  ['upgrade', 'Check for a newer version, update package.json and install'],
+  ['deploy', 'Deploy to an optional managed platform (cloudflare, vercel, netlify)'],
+  ['docker', 'Generate Dockerfile, .dockerignore, docker-compose.yml (first-class self-hosting)'],
+  ['auth', 'Auth/session maintenance (pledge auth rotate-secret)'],
+  ['codemod', 'Run code transformations (pledge codemod <name> <path>)'],
+  ['clean', 'Remove generated artifacts (.pledge, .pledge-cache)'],
+  ['typecheck', 'Run TypeScript type checking (tsc --noEmit)'],
+];
+
+export const COMMAND_NAMES: readonly string[] = COMMANDS.map(([name]) => name);
+
+export function helpText(): string {
+  const width = Math.max(...COMMANDS.map(([name]) => name.length)) + 2;
+  const commands = COMMANDS.map(([name, desc]) => `    ${name.padEnd(width)}${desc}`).join('\n');
+  return `
+  PledgeStack — the secure React framework for dashboards, portals and shops
+
+  Usage:
+    pledge <command> [options]
+
+  Commands:
+${commands}
+
+  Options:
+    -p, --port <number>      Server port (default: 3000)
+    -H, --hostname <string>  Server hostname (default: localhost)
+    -v, --verbose            Show detailed output
+    -c, --check              Report only, write nothing (upgrade, codemod)
+    --version                Print the pledge CLI version
+    -h, --help               Show this help message
+
+  Self-hosting (first-class):
+    pledge build && pledge start          Node server
+    pledge docker                         Dockerfile for the Node server
+
+  Examples:
+    pledge dev --port 8080
+    pledge build
+    pledge start
+    pledge doctor --production
+    pledge verify
+    pledge upgrade --check
+    pledge codemod next-to-pledge src/ --dry-run
+    pledge docker compose
+    pledge deploy --target vercel --dry-run   (optional managed platform)
+    pledge auth rotate-secret
+
+  New project: npm create pledge-app@latest
+`;
+}

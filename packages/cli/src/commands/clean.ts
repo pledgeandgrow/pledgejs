@@ -38,10 +38,8 @@ export function getCleanPaths(config: PledgeConfig): string[] {
   const paths: string[] = [
     // Build output
     join(root, config.outDir),
-    // PSX/Rust cache
+    // Dev transform cache
     join(root, '.pledge-cache'),
-    // Cargo target directory
-    config.cargo?.targetDir ?? join(root, 'target'),
     // Generated route types
     join(root, config.outDir, '__pledge_route_types.d.ts'),
     // TypeScript build info

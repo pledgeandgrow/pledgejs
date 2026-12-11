@@ -38,7 +38,6 @@ export function preparePolicyArgs(config: PledgeConfig, opts: { dev?: boolean } 
   const policyPath = writeBuildPolicy(config.rootDir, createBuildPolicy(config, opts));
   return contractArgs(policyPath);
 }
-import type { Plugin as EsbuildPlugin, PluginBuild } from 'esbuild';
 
 /**
  * Cached route manifest (loaded once per build, not per request).
@@ -77,23 +76,16 @@ export function forwardFiltered(stream: NodeJS.ReadableStream | null, out: NodeJ
  * Wraps the existing PledgePack Rust binary for build, dev server,
  * and file transformation. This is the default bundler for PledgeStack.
  *
- * .psx/manifest contract:
- *   - PledgePack (Rust adapter-pledgestack) owns route discovery and
- *     manifest generation (__pledge_ps_manifest.json). It also copies
- *     .psx/.ps files to .rs in the output dir for cargo build.
- *   - This adapter (bundler-pledgepack) owns the TS/TSX transformation
- *     (delegating to the pledgepack binary), .psx→TSX transpilation (the
- *     JSX extraction via pledgestack-core's transformPSX), and Rust addon
- *     compilation (spawning cargo for the .node addon). It consumes the
- *     manifest as a fallback in resolveProductionPath.
+ * Manifest contract:
+ *   - PledgePack owns route discovery and manifest generation
+ *     (__pledge_ps_manifest.json); this adapter consumes the manifest as a
+ *     fallback in resolveProductionPath.
+ *   - This adapter owns the TS/TSX transformation (delegating to the
+ *     pledgepack binary).
  *   - See pledgepack/docs/CONNECTION.md for the full responsibility split.
  *
  * transformFile delegates to pledgestack-server's transformFile so that
- * .psx/.ps/.vue/.svelte/.mdx/.ts/.tsx all go through the SAME code path
- * as the no-adapter fallback. This eliminates a duplicated transformPSXFile
- * / compileRustAddon that had drifted out of sync (missing source-map
- * error mapping, HMR notification, println! bridge, and incremental
- * compilation state). The server's version has all of those features.
+ * .mdx/.ts/.tsx go through the SAME code path as the no-adapter fallback.
  */
 /**
  * PJ-76 ⇄ PP-98: `security: "strict"` in pledge.config propagates to every
@@ -317,16 +309,13 @@ export const pledgepackAdapter: BundlerAdapter = {
     sourcePath: string,
     options: TransformOptions,
   ): Promise<TransformResult> {
-    // Delegate to the server's full-featured transformFile — this ensures
-    // .psx/.ps files get source-map error mapping (#210), println! bridge
-    // (#211), HMR notification (#208), and incremental compilation state
-    // (#214) that the previous local duplicate lacked.
+    // Delegate to the server's transformFile — one code path with the
+    // no-adapter fallback.
     const { transformFile: serverTransformFile } = await import('pledgestack-server');
     const fileUrl = await serverTransformFile(
       sourcePath,
       options.isDev,
       options.devServerPort,
-      options.cargoConfig,
       options.rootDir,
       options.hostname,
     );
@@ -395,8 +384,7 @@ const SERVER_ENTRY_NAMES = new Set<string>([
 
 /** Extensions that can carry a server entry module. */
 const SERVER_ENTRY_EXTS = new Set([
-  '.ts', '.tsx', '.js', '.jsx', '.mjs',
-  '.psx', '.ps', '.vue', '.svelte', '.mdx',
+  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.mdx',
 ]);
 
 /**
@@ -457,13 +445,6 @@ async function buildServerModules(config: PledgeConfig): Promise<void> {
     'react-dom',
     'react/jsx-runtime',
     'react-dom/server',
-    // Non-React frameworks resolve their runtime from the app's node_modules
-    // at request time — keep them external like react/react-dom.
-    'vue',
-    'vue/server-renderer',
-    'solid-js',
-    'solid-js/web',
-    'svelte',
     'pledgestack-core',
     'pledgestack-shared',
     'pledgestack-server',
@@ -475,7 +456,7 @@ async function buildServerModules(config: PledgeConfig): Promise<void> {
     const outName = relPath.slice(0, -ext.length) + '.js';
 
     let input = routeFile;
-    // esbuild can't parse .psx/.ps/.vue/.svelte/.mdx — run them through the
+    // esbuild can't parse .mdx — run it through the
     // shared transform pipeline first and bundle the transformed JS instead.
     if (TRANSFORM_FIRST_EXTS.has(ext)) {
       const { fileUrl } = await pledgepackAdapter.transformFile(routeFile, {
@@ -523,20 +504,9 @@ const CLIENT_ROUTE_CONVENTIONS = new Set([
   'not-found',
 ]);
 
-/**
- * Extra component extensions scanned for the client bundle per framework —
- * Vue/Svelte SFCs are component files and must be part of the client route
- * map (they go through transformFile → .pledge-cache JS before bundling).
- * React/Solid pages are already covered by the tsx/ts/jsx/js filter.
- */
-const FRAMEWORK_CLIENT_EXTS: Record<string, RegExp> = {
-  vue: /\.(tsx|ts|jsx|js|vue)$/,
-  svelte: /\.(tsx|ts|jsx|js|svelte)$/,
-};
-
 /** Extensions the local transform pipeline can compile to plain JS/JSX for
  * esbuild (everything else esbuild loads directly). */
-const TRANSFORM_FIRST_EXTS = new Set(['.vue', '.svelte', '.psx', '.ps', '.mdx']);
+const TRANSFORM_FIRST_EXTS = new Set(['.mdx']);
 
 /** Mirrors pledgestack-client's routeMapKey / server's virtual-modules. */
 function clientRouteMapKey(convention: string, pattern: string): string {
@@ -554,9 +524,9 @@ interface ClientRouteFile {
  * pledgestack-server's virtual-modules.ts (route groups / parallel slots
  * contribute no URL segment).
  */
-function scanClientRouteFiles(appDir: string, framework?: string): ClientRouteFile[] {
+function scanClientRouteFiles(appDir: string): ClientRouteFile[] {
   const results: ClientRouteFile[] = [];
-  const fileRe = FRAMEWORK_CLIENT_EXTS[framework ?? 'react'] ?? /\.(tsx|ts|jsx|js)$/;
+  const fileRe = /\.(tsx|ts|jsx|js)$/;
 
   function walk(dir: string, prefix: string) {
     let entries;
@@ -603,11 +573,10 @@ function scanClientRouteFiles(appDir: string, framework?: string): ClientRouteFi
  */
 async function buildClientBundle(config: PledgeConfig): Promise<void> {
   const appDir = join(config.rootDir, config.appDir);
-  const framework = config.framework ?? 'react';
-  const files = scanClientRouteFiles(appDir, framework);
+  const files = scanClientRouteFiles(appDir);
   if (files.length === 0) return;
 
-  // Component files esbuild can't load natively (.vue/.svelte/.mdx/.psx/.ps)
+  // Component files esbuild can't load natively (.mdx)
   // go through the shared transform pipeline first; their imports then point
   // at the generated .pledge-cache JS so the client bundle is framework-real.
   const routeImports: string[] = [];
@@ -628,19 +597,9 @@ async function buildClientBundle(config: PledgeConfig): Promise<void> {
     routeEntries.push(`  ${JSON.stringify(key)}: { type: ${JSON.stringify(file.convention)}, component: ${varName} }`);
   }
 
-  // React keeps the dedicated entry; every other renderer emits its own
-  // bootstrap (the same one dev serves), with its `await import('/__pledge_router')`
-  // satisfied by an esbuild-plugin module carrying the route map.
-  let entrySource: string;
-  let routerPlugin: EsbuildPlugin | undefined;
-
-  const { initRenderer } = await import('pledgestack-core');
-  const renderer = await initRenderer(config);
-
-  if (renderer.framework === 'react') {
-    // Same bootstrap as the dev virtual client script: rebuild the server's
-    // element tree from window.__PLEDGE_ROUTE__ and hydrate #__pledge_root__.
-    entrySource = `import { hydrateRoot } from 'react-dom/client';
+  // Same bootstrap as the dev virtual client script: rebuild the server's
+  // element tree from window.__PLEDGE_ROUTE__ and hydrate #__pledge_root__.
+  const entrySource = `import { hydrateRoot } from 'react-dom/client';
 import { createElement } from 'react';
 import { RouterProvider, resolveRouteElement, initPledgeHydration } from 'pledgestack-client';
 ${routeImports.join('\n')}
@@ -668,26 +627,6 @@ if (root) {
   try { initPledgeHydration(); } catch (e) { console.error('[pledgestack] pledge hydration failed:', e); }
 }
 `;
-  } else {
-    entrySource = renderer.generateClientScript({ isDev: false, rscEnabled: false });
-    const routerModuleSource = `${routeImports.join('\n')}
-export const routes = {
-${routeEntries.join(',\n')}
-};
-export { resolveRouteChain, installSpaNavigation, navigate } from 'pledgestack-client';
-`;
-    routerPlugin = {
-      name: 'pledge-router-module',
-      setup(build: PluginBuild) {
-        build.onResolve({ filter: /^\/__pledge_router$/ }, () => ({ path: '/__pledge_router', namespace: 'pledge-router' }));
-        build.onLoad({ filter: /.*/, namespace: 'pledge-router' }, () => ({
-          contents: routerModuleSource,
-          loader: 'js',
-          resolveDir: appDir,
-        }));
-      },
-    };
-  }
 
   const { build: esbuild } = await import('esbuild');
   const outDir = join(config.rootDir, config.outDir, '__pledge__');
@@ -709,10 +648,6 @@ export { resolveRouteChain, installSpaNavigation, navigate } from 'pledgestack-c
       platform: 'browser',
       jsx: 'automatic',
       target: 'es2022',
-      // Non-React entries import the generated '/__pledge_router' virtual
-      // module — the plugin supplies it in-bundle (route map + client runtime
-      // re-exports), so the dev/prod client scripts are byte-identical.
-      plugins: routerPlugin ? [routerPlugin] : [],
       // The client runtime is the framework's bundled dist — the same module
       // the dev import map points at (/node_modules/pledgestack/dist/client.js).
       alias: { 'pledgestack-client': 'pledgestack/client' },

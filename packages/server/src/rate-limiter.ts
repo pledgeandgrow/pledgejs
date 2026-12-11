@@ -1,6 +1,6 @@
 /**
- * Rate limiter middleware — uses native Rust shared-memory rate limiter
- * when available, falls back to per-process JS token bucket.
+ * Rate limiter middleware — per-process token bucket (see pledgestack-core
+ * runtime/rate-limiter.ts; limits are not shared across workers).
  *
  * Usage in pledge.config.ts:
  *   import { rateLimitMiddleware } from 'pledgestack';
@@ -86,4 +86,4 @@ export function rateLimitMiddleware(options: RateLimitOptions = {}): PledgePlugi
   };
 }
 
-export { checkRateLimit, isNativeRateLimiterAvailable } from 'pledgestack-core';
+export { checkRateLimit } from 'pledgestack-core';

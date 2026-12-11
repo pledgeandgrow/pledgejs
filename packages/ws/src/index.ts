@@ -1,26 +1,29 @@
 import type { PledgePlugin, PluginServerContext } from 'pledgestack-shared';
-import { wsCompress, wsDecompress, isNativeWsCompressionAvailable } from 'pledgestack-core';
+import { deflateSync, inflateSync } from 'node:zlib';
+
+/** Upper bound on a decompressed message (decompression-bomb guard). */
+const MAX_DECOMPRESSED_BYTES = 16 * 1024 * 1024;
 
 /**
- * Compresses a WebSocket message using native permessage-deflate.
- * Uses rust-ws-compression NAPI addon when available, falls back to Node zlib.
+ * Compresses a WebSocket message with zlib deflate (permessage-deflate payload).
  */
 export function compressMessage(data: Buffer, level?: number): Buffer {
-  return wsCompress(data, level);
+  return deflateSync(data, { level: level ?? 6 });
 }
 
 /**
- * Decompresses a WebSocket message.
+ * Decompresses a WebSocket message. Throws when the output would exceed
+ * 16 MiB — the limit is enforced by zlib while inflating, not afterwards.
  */
 export function decompressMessage(data: Buffer): Buffer {
-  return wsDecompress(data);
-}
-
-/**
- * Whether native WebSocket compression is available.
- */
-export function hasNativeWsCompression(): boolean {
-  return isNativeWsCompressionAvailable();
+  try {
+    return inflateSync(data, { maxOutputLength: MAX_DECOMPRESSED_BYTES });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE' || err instanceof RangeError) {
+      throw new Error(`Decompressed WebSocket payload exceeds ${MAX_DECOMPRESSED_BYTES} bytes`);
+    }
+    throw err;
+  }
 }
 
 /**

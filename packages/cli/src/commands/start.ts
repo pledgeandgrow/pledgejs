@@ -159,7 +159,7 @@ export async function startCommand(options: { port?: number; hostname?: string; 
 
     // Decision (ROADMAP goals 46–47): the Node server is the default — it
     // owns the security headers, CSP/Trusted Types, egress allowlist and the
-    // Node permission sandbox. The Rust static server is opt-in (--static)
+    // Node permission sandbox. PledgePack's static server is opt-in (--static)
     // for apps without server routes.
     if (!options.static) {
       // Node server below.

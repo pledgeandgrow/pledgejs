@@ -1,11 +1,9 @@
 /**
- * Renderer abstraction layer — makes PledgeStack framework-agnostic.
+ * Renderer abstraction layer.
  *
- * Each renderer adapter implements SSR, streaming, hydration, and error boundary
- * support for a specific UI framework (React, Vue, Solid, Svelte).
- *
- * The core routing/caching/server-utils are framework-agnostic. Only the
- * rendering layer is pluggable via this interface.
+ * PledgeStack renders with React only (VISION.md). The adapter interface
+ * stays as the seam between core routing/caching and the React renderer
+ * (pledgestack-renderer-react); it is not a multi-framework plugin point.
  */
 
 import type { ResolvedRoute, Viewport, RouteMatch, MiddlewareResult } from './types';
@@ -18,9 +16,10 @@ import type { ResolvedRoute, Viewport, RouteMatch, MiddlewareResult } from './ty
 // interface fail to type-check against it.
 
 /**
- * Framework types supported by PledgeStack.
+ * The UI framework. React is the only one: Vue/Solid/Svelte adapters and the
+ * PSX `'pledge'` (React + Rust backend) mode were removed in 0.3.
  */
-export type Framework = 'react' | 'vue' | 'solid' | 'svelte' | 'pledge';
+export type Framework = 'react';
 
 /**
  * Generic module types — framework-agnostic representations of route modules.
@@ -200,7 +199,7 @@ export interface RendererAdapter {
   /** Generate the RSC client script (React only) */
   generateRSCClientScript?(options: ClientScriptOptions): string;
 
-  /** File extension for page/layout files (e.g. 'tsx' for React, 'vue' for Vue) */
+  /** File extension for page/layout files ('tsx') */
   readonly fileExtension: string;
 
   /** File extensions that this renderer can handle */

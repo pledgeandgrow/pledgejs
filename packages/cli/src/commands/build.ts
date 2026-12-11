@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { PledgeConfig } from 'pledgestack-shared';
 import { PluginRunner } from 'pledgestack-shared';
 import { resolveBundlerAdapter } from '../bundler-resolver';
-import { scanAppDir, resolveRoutes, generateStaticPages, generateStaticExport, renderSSR, buildAllTargets, writeRouteTypes, detectRouteConflicts, formatRouteConflicts } from 'pledgestack-core';
+import { scanAppDir, resolveRoutes, generateStaticPages, generateStaticExport, renderSSR, writeRouteTypes, detectRouteConflicts, formatRouteConflicts } from 'pledgestack-core';
 import { createModuleLoader, loadEnv, reportProductionPosture, computeAssetIntegrity, fingerprintPledgeAssets } from 'pledgestack-server';
 import { processTailwind, ensureTailwindConfig, isTailwindInstalled } from '../tailwind';
 import { assertEnv, setPledgeAssetManifest } from 'pledgestack-shared';
@@ -17,7 +17,7 @@ import { assertEnv, setPledgeAssetManifest } from 'pledgestack-shared';
  * 3. Generates static pages (SSG) using the pre-bundled modules.
  * 4. Copies public assets.
  */
-export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<void> {
+export async function buildCommand(): Promise<void> {
   const { loadConfig } = await import('../config-loader');
   let config: PledgeConfig;
   try {
@@ -229,22 +229,6 @@ export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<v
       console.warn(`    … and ${unprotectedExternalAssets.size - 10} more`);
     }
     console.warn('    Add integrity="sha384-…" or self-host — a compromised CDN would execute with full page privilege.');
-  }
-
-  // 8. Cross-compile Rust addons for all platforms (#218)
-  if (opts?.crossCompile) {
-    console.log('\n  → Cross-compiling Rust addons for all targets...');
-    const cargoDir = join(config.rootDir, '.pledge', 'cargo');
-    const distDir = join(config.rootDir, config.outDir, 'dist');
-    const { results } = await buildAllTargets(config.rootDir, cargoDir, distDir);
-
-    const succeeded = results.filter((r) => r.success).length;
-    const failed = results.filter((r) => !r.success).length;
-    console.log(`  ✓ ${succeeded} target(s) built successfully`);
-    if (failed > 0) {
-      console.error(`  ✗ ${failed} target(s) failed`);
-    }
-    console.log(`  ✓ Manifest written to ${join(distDir, 'manifest.json')}`);
   }
 
   // Run plugin buildEnd hooks

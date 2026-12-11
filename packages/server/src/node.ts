@@ -1,12 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server, request as httpRequest } from 'node:http';
 import { join, extname, sep } from 'node:path';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { timingSafeEqualStr, inlineScriptHashes } from 'pledgestack-shared';
 import type { PledgeConfig, BundlerAdapter } from 'pledgestack-shared';
 import { createRequestHandler } from './handler';
 import { tryServePledgeVirtual, tryServeRouterModule } from './virtual-modules';
 import { loadInstrumentation } from './instrumentation';
-import { compressResponse, readFileFast } from 'pledgestack-core';
+import { compressResponse } from 'pledgestack-core';
 import { applySecurityHeaders } from './security-headers';
 import { staticAssetHeaders } from './mime-types';
 import { createHealthCheck } from './health';
@@ -595,7 +596,7 @@ async function tryServeStatic(
   if (!filePath.startsWith(publicDir + sep) && filePath !== publicDir) return false;
 
   try {
-    const content = await readFileFast(filePath);
+    const content = await readFile(filePath);
     const ext = extname(filePath);
     const contentType = getContentType(ext);
 

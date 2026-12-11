@@ -8,7 +8,7 @@ PledgeJS is a pnpm workspace with 32 packages organized into functional layers:
 pledgejs/
 ├── packages/
 │   ├── shared/          # Types, config, constants (foundation)
-│   ├── core/            # Router, rendering, FS, caching, PSX toolchain
+│   ├── core/            # Router, rendering, FS, caching, runtime helpers
 │   ├── server/          # Node + edge HTTP server runtime
 │   ├── client/          # Client-side hydration, routing, hooks
 │   ├── auth/            # Authentication & security (30+ modules)
@@ -18,27 +18,23 @@ pledgejs/
 │   ├── ws/              # WebSocket routes, rooms, compression
 │   ├── seo/             # JSON-LD, meta tags, social cards
 │   ├── og/              # OpenGraph image generation (JSX → PledgePack → PNG)
-│   ├── rss/             # RSS 2.0, Atom 1.0, JSON Feed 1.1
+│   ├── rss/             # RSS 2.0, Atom 1.0, JSON Feed 1.1 (experimental)
 │   ├── sitemap/         # Build-time sitemap.xml + robots.txt
 │   ├── image/           # Responsive image optimization
 │   ├── font/            # Font optimization (Google Fonts, size-adjust)
-│   ├── mdx/             # MDX plugin (frontmatter, provider wrapper)
+│   ├── mdx/             # MDX plugin (frontmatter, provider wrapper) (experimental)
 │   ├── a11y/            # Accessibility (focus, keyboard, RTL, audit)
 │   ├── overlay/         # Dev overlay (error, devtools, inspectors)
-│   ├── content/         # Content collections (schema validation, markdown)
+│   ├── content/         # Content collections (schema validation, markdown) (experimental)
 │   ├── adapters/        # Edge bundle config (Cloudflare/Vercel/Deno/Lambda)
-│   ├── deploy/          # One-command deploy (Cloudflare/Vercel/Netlify)
-│   ├── cli/             # CLI entrypoint (dev, build, start, test, etc.)
+│   ├── deploy/          # Optional managed-platform deploy (Cloudflare/Vercel/Netlify)
+│   ├── cli/             # CLI entrypoint (init, dev, build, start, verify, deploy, …)
 │   ├── renderer-react/  # React 19 renderer (SSR/RSC/streaming/PPR)
-│   ├── renderer-vue/    # Vue renderer adapter
-│   ├── renderer-solid/  # Solid renderer adapter
-│   ├── renderer-svelte/ # Svelte renderer adapter
-│   ├── bundler-pledgepack/  # Default bundler (Rust binary)
-│   ├── bundler-vite/        # Vite adapter (pure-JS fallback)
+│   ├── bundler-pledgepack/  # Default bundler (PledgePack binary)
+│   ├── bundler-vite/        # Vite adapter (dev-only fallback until 2027-06-30)
 │   ├── create-pledge-app/   # Project scaffolding
 │   ├── eslint-plugin-pledge/ # ESLint rules
-│   ├── vscode-extension/    # VS Code extension
-│   └── vscode-psx/          # PSX language server
+│   └── vscode-extension/    # VS Code extension
 ├── docs/                # This documentation
 ├── scripts/             # Build/typecheck scripts
 └── .github/workflows/   # CI, release, audit workflows
@@ -106,31 +102,14 @@ Request → handler.ts
 | **PPR** | Partial Prerendering — static shell + dynamic holes | `ppr: true` |
 | **ISR** | Incremental Static Regeneration with stale-while-revalidate | Route-level `revalidate` |
 
-### Rust Acceleration
+### Plain TypeScript runtime
 
-17 native Rust crates provide optional acceleration. When compiled (via
-`cargo build` in `packages/core/native/`), they're loaded as NAPI addons. When
-not compiled, all paths fall back to JavaScript implementations:
-
-| Crate | Purpose | JS Fallback |
-|-------|---------|-------------|
-| rust-html | HTML template engine | String concatenation |
-| rust-ssr | Server-side rendering | React DOM server |
-| rust-rsc | RSC flight encoding | react-server-dom-webpack |
-| rust-html-transformer | HTML transformation | String manipulation |
-| rust-dom-renderer | DOM rendering | React DOM |
-| rust-rsc-deserializer | RSC flight decoding | JSON parsing |
-| rust-ssr-profiler | SSR profiling | No-op |
-| rust-hydration | Hydration optimization | React DOM client |
-| rust-og-renderer | OG image rasterization | Deferred to PledgePack |
-| rust-kv-store | Persistent KV storage | Map + JSON file |
-| rust-rate-limiter | Rate limiting | In-memory token bucket |
-| rust-static-server | Static file serving | Node fs |
-| rust-compression | Response compression | Node zlib |
-| rust-search | Full-text search | In-memory |
-| rust-jit-templates | JIT template compilation | JS Map profiler |
-| rust-ws-compression | WS permessage-deflate | Node zlib |
-| rust-bench | NAPI benchmark harness (`pledge bench --psx`) | JS fallback benchmarks |
+The framework runtime is plain TypeScript on Node (and the edge adapters).
+There is no native addon layer: compression uses Node's zlib, rate limiting
+is an in-process token bucket, the ISR/fetch-cache persistence is a Map with
+an atomic JSON snapshot, and OG images are rasterized with the optional
+`sharp` package. The only native component in the toolchain is the
+PledgePack bundler binary used by `pledge dev`/`pledge build`.
 
 ## Routing System
 
@@ -215,16 +194,12 @@ ESM output that Node can't resolve).
 
 ### Bundler Adapters
 
-6 bundler adapters provide pluggable build/dev-server backends:
+Two bundler adapters exist (`bundler` in `pledge.config.ts`):
 
 | Bundler | Build | Dev Server | Notes |
 |---------|-------|------------|-------|
-| PledgePack | ✅ | ✅ | Default (Rust binary) |
-| Vite | ✅ | ✅ | Source maps + content hashes |
-| Webpack | ✅ | ✅ | Minification + split chunks + content hashes |
-| Rollup | ✅ | ❌ | Production only |
-| Rsbuild | ✅ | ✅ | Rspack-based |
-| Turbopack | ✅ | ✅ | Turbopack-based |
+| PledgePack | ✅ | ✅ | Default (native binary) |
+| Vite | ❌ (`pledge build` refuses it) | ✅ | Dev-only fallback until 2027-06-30 |
 
 ## CI/CD
 
@@ -232,7 +207,7 @@ ESM output that Node can't resolve).
 
 | Workflow | Purpose |
 |----------|---------|
-| `ci.yml` | Lint, typecheck, build verification, tests (3 OS matrix), Rust checks |
+| `ci.yml` | Lint, typecheck, build verification, tests, e2e smoke |
 | `release.yml` | On push to `main`: typecheck → lint → build → test → `pnpm check:release` → Changesets action (Version Packages PR, or publish to npm) |
 | `audit.yml` | Security audit |
 

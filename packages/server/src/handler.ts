@@ -8,7 +8,6 @@ import { renderRSCToHTML } from 'pledgestack-core';
 import { renderRSCStream } from 'pledgestack-core';
 import { renderSSRStream } from 'pledgestack-core';
 import { initRenderer } from 'pledgestack-core';
-import { ColdStartOptimizer } from 'pledgestack-core';
 import { applyScriptSecurity, generateCspNonce } from 'pledgestack-core';
 import { resolveClientIdentifier } from './trusted-proxy';
 import type { PageModule, LayoutModule, RouteHandlerModule, MiddlewareModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, TemplateModule } from 'pledgestack-core';
@@ -371,28 +370,13 @@ export function createRequestHandler(options: RequestHandlerOptions) {
   async function doEnsureContext(): Promise<HandlerContext> {
     if (localCtx) return localCtx;
 
-    // Cold-start optimization: wrap the initialization path in the optimizer
-    // so critical modules are pre-warmed and cold start time is measured.
-    // On serverless/edge runtimes the first request pays the init cost; the
-    // optimizer tracks that cost and pre-loads the critical path (renderer,
-    // router, module loader) so subsequent requests hit a warm cache.
-    const coldStart = new ColdStartOptimizer({
-      modules: ['renderer', 'routes', 'modules', 'middleware'],
-      criticalModules: ['renderer', 'routes'],
-      preloadCritical: true,
-      trackMetrics: true,
-    });
-
-    coldStart.registerLoader('renderer', () => initRenderer(config));
-    coldStart.registerLoader('routes', async () => {
-      const files = await scanAppDir(join(config.rootDir, config.appDir));
-      return resolveRoutes(files, config);
-    });
-
-    // Pre-warm the critical path (renderer + route resolution)
-    await coldStart.initialize();
-
-    const routes = (await coldStart.get('routes')) as ReturnType<typeof resolveRoutes>;
+    // Initialize the renderer and resolve routes in parallel (the critical
+    // path the first request pays for).
+    const coldStartBegin = Date.now();
+    const [, routes] = await Promise.all([
+      initRenderer(config),
+      scanAppDir(join(config.rootDir, config.appDir)).then((files) => resolveRoutes(files, config)),
+    ]);
     const router = createRouter(routes, config);
 
     // Load all modules including convention files
@@ -456,7 +440,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
 
     // Report cold start metrics when enabled (e.g. PLEDGE_COLD_START_METRICS=1)
     if (process.env.PLEDGE_COLD_START_METRICS === '1') {
-      console.log(coldStart.generateReport());
+      console.log(`[pledgestack] cold start: renderer + routes initialized in ${Date.now() - coldStartBegin}ms`);
     }
 
     return localCtx;

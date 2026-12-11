@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/pledgestack.svg)](https://www.npmjs.com/package/pledgestack)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A full-stack **multi-framework** web framework with file-based routing, SSR/SSG/ISR, React Server Components, API routes, middleware, edge runtime support, and a secure-by-default posture (auto-applied CSP/security headers, CSRF, brute-force protection, `security: 'strict'` profile). Optional Rust NAPI addons accelerate hot paths with automatic JS fallbacks. Supports **React, Vue, Solid, and Svelte** via pluggable renderer adapters. Uses PledgePack (Rust+Zig bundler) to build user apps.
+The secure **React** framework for dashboards, portals and shops: file-based routing, SSR/SSG/ISR, React Server Components, API routes, middleware, and a secure-by-default posture (auto-applied CSP/security headers, CSRF, brute-force protection, `security: 'strict'` profile). Self-hosting on Node or Docker is first-class. Uses PledgePack (a native bundler binary) to build user apps; the framework runtime itself is plain TypeScript.
 
 > **194 test files · 1644 tests · 32 packages (30 published)** — 1638 passing, 6 skipped, 0 failing (2026-09-25). Current version: **0.2.0** (the 29 framework packages are versioned together and published under the `latest` dist-tag; `create-pledge-app` versions independently). `pnpm typecheck` runs a real `tsc --noEmit -p` sweep across every package (see `scripts/typecheck-workspace.mjs`).
 
@@ -11,22 +11,10 @@ A full-stack **multi-framework** web framework with file-based routing, SSR/SSG/
 
 - **Node.js** >= 20.0.0
 - **pnpm** >= 11.x (monorepo workspace)
-- **Rust toolchain** (optional — for PSX native addons; JS fallbacks exist)
 
-## Framework Support
+## React only
 
-PledgeStack is framework-agnostic. The core runtime (routing, SSR, API routes, middleware, caching) works with any UI framework via renderer adapters:
-
-| Framework | Package | RSC | SSR | Streaming | PPR | Status |
-|---|---|---|---|---|---|---|
-| **React** | `pledgestack-renderer-react` | ✅ | ✅ | ✅ | ✅ | Full support |
-| **Vue** | `pledgestack-renderer-vue` | ❌ | ✅ | ⚠️ | ✅ | SSR + hydration + SPA nav |
-| **Solid** | `pledgestack-renderer-solid` | ❌ | ✅ | ⚠️ | ✅ | SSR + hydration + SPA nav |
-| **Svelte** | `pledgestack-renderer-svelte` | ❌ | ✅ | ⚠️ | ✅ | SSR + hydration + SPA nav |
-
-**RSC (React Server Components)** is React-only. Other frameworks use standard SSR with hydration.
-
-**Streaming** for Vue/Solid/Svelte uses async SSR (no Suspense-style progressive streaming). React uses `renderToPipeableStream` with Suspense boundaries for true progressive streaming.
+PledgeStack renders with React (`pledgestack-renderer-react`, bundled in the `pledgestack` package): SSR, streaming with Suspense, RSC and PPR. The Vue, Solid and Svelte adapters and the PSX (`.psx`/`.ps`, React + Rust backend) mode were removed in 0.3 — see the 0.3 changeset for migration notes.
 
 ## Install
 
@@ -48,57 +36,39 @@ npx pledge start    # Start production server
 
 | Command | Description |
 |---|---|
+| `pledge init` | Add PledgeStack to an existing project (detects Next.js, Vite, CRA) |
 | `pledge dev` | Start dev server with HMR |
 | `pledge build` | Build for production (PledgePack bundler) |
-| `pledge start` | Start production server |
-| `pledge create <name>` | Scaffold a new project from template |
-| `pledge init` | Initialize PledgeStack in existing project |
-| `pledge info` | Show project diagnostics |
-| `pledge doctor` | Health checks (Rust toolchain, Cargo, env, production readiness) |
-| `pledge env-check` | Validate environment variables against `envSchema` in `pledge.config.ts` |
-| `pledge lint` | Run ESLint with PledgeStack rules |
-| `pledge typecheck` | TypeScript type checking |
-| `pledge test` | Run Vitest + Rust test runner |
-| `pledge clean` | Remove build artifacts and caches |
-| `pledge add <crate>` | Add a Rust crate (PSX integration) |
-| `pledge remove <crate>` | Remove a Rust crate |
-| `pledge list` | List installed Rust crates |
-| `pledge update <crate>` | Update a Rust crate |
-| `pledge analyze` | Bundle analysis — per-module `.node` size breakdown |
-| `pledge bench` | Benchmark Rust addons vs JS fallbacks |
-| `pledge fmt` | Format Rust code (cargo fmt) |
-| `pledge docs` | Generate API reference from TypeScript source |
+| `pledge start` | Start the production Node server (first-class self-hosting) |
+| `pledge add` | Reserved for the `resource` / `auth` / `payments` generators (coming soon) |
+| `pledge verify` | Rebuild into a sibling dir and compare byte for byte with the build output |
+| `pledge doctor` | Health checks (config, routes, env, security posture; `--production` for prod settings) |
 | `pledge upgrade` | Check for a newer version, update `package.json` and install (no implicit codemods; use `pledge codemod`) |
-| `pledge why <module>` | Trace why a module is in the bundle |
-| `pledge docker [--optimized]` | Generate Dockerfile, .dockerignore, docker-compose.yml. `--optimized` produces a Rust-addon-aware multi-stage build (compiles `packages/core/native`'s crates in a dedicated stage) instead of the plain single-stage default. |
-| `pledge storybook` | Set up Storybook |
+| `pledge deploy [--target <name>]` | Deploy to an optional managed platform: Cloudflare, Vercel or Netlify |
+| `pledge docker` | Generate Dockerfile, .dockerignore, docker-compose.yml (first-class self-hosting) |
+| `pledge auth rotate-secret` | Generate a new session secret and print the zero-downtime rotation recipe |
 | `pledge codemod` | Run code transformations (list available codemods with no args) |
-| `pledge sync-aliases` | Sync tsconfig path aliases |
-| `pledge generate-route-types` | Generate typed route declarations |
-| `pledge check-routes` | Detect route conflicts |
-| `pledge search [query]` | Index pages and search content (embedded full-text search) |
-| `pledge deploy [--project <name>]` | Deploy to Cloudflare/Vercel/Netlify (auto-detected or via config) |
-| `pledge content <list|validate|stats|index>` | Content collections: list, validate, stats, rebuild index |
-| `pledge playground` | Interactive PSX playground (compiles Rust→WASM via real toolchain when available; labeled simulation otherwise) |
+| `pledge clean` | Remove build artifacts and caches |
+| `pledge typecheck` | TypeScript type checking |
+
+New projects: `npm create pledge-app@latest` (the `pledge create` alias was removed in 0.3).
 
 ## What's Actually Implemented
 
 ### Core Runtime
 
-- **Multi-Framework** — Pluggable renderer adapter system supports React, Vue, Solid, and Svelte. Set `framework` in `pledge.config.ts` and install the corresponding `pledgestack-renderer-*` package. The core routing, caching, and middleware are framework-agnostic.
 - **Config Validation** — `pledge.config.ts` is validated at load time. Invalid values (unknown runtime, invalid output mode, invalid bundler, etc.) produce clear error messages before the server starts.
-- **File-based routing** — `page.tsx`/`page.vue`/`page.svelte`, `layout.*`, `route.ts`, `loading.*`, `error.*`, `not-found.*`, `template.*`, `head.*`, `opengraph-image.*`, `twitter-image.*`
+- **File-based routing** — `page.tsx`, `layout.*`, `route.ts`, `loading.*`, `error.*`, `not-found.*`, `template.*`, `head.*`, `opengraph-image.*`, `twitter-image.*`
 - **Route patterns** — Dynamic segments `[param]`, catch-all `[...param]`, optional catch-all `[[...param]]`, route groups `(group)`, parallel routes `@slot`, intercepting routes `(..)folder`
-- **Server-Side Rendering** — `renderSSR()` with layout chains, error boundaries, Suspense loading states (React), streaming SSR. Each renderer adapter implements its own SSR via the framework's native APIs.
+- **Server-Side Rendering** — `renderSSR()` with layout chains, error boundaries, Suspense loading states (React), streaming SSR.
 - **Static Site Generation** — `generateStaticParams` pre-rendering, `static-export` mode
 - **React Server Components** — `react-server-dom-webpack` integration, flight payload generation, progressive RSC streaming (flight chunks are pushed to the client as they arrive, not buffered into one blob), client manifests (React only)
-- **Partial Prerendering (PPR)** — Static shell prerendered at build time, dynamic holes streamed at request time. Rust-based PPR via `rust-ppr.ts` with JS fallback. Set `ppr: true` in config.
+- **Partial Prerendering (PPR)** — Static shell prerendered at build time, dynamic holes streamed at request time. Set `ppr: true` in config.
 - **API Routes** — `route.ts` with `GET`, `POST`, `PUT`, `DELETE`, `PATCH` handlers. CORS middleware and XSS sanitization auto-applied.
 - **Middleware** — `middleware.ts` with redirect (open-redirect validated), rewrite, headers, short-circuit, matcher config (glob patterns, param patterns, regex)
 - **Server Actions** — `serverAction()`, `getServerAction()`, `useActionState` hook (React only). CSRF token validation on POST/PUT/DELETE/PATCH (excluding server actions).
 - **Server Utilities** — `cookies()`, `headers()`, `searchParams()`, `params()`, `redirect()`, `notFound()`, `after()`, `connection()`, `draftMode()`
 - **Security Headers** — Auto-applied `X-Content-Type-Options`, `X-Frame-Options`, `X-XSS-Protection`, `Referrer-Policy`, `Permissions-Policy`, HSTS (HTTPS), Content-Security-Policy (with custom directive support). Set `securityHeaders: true` (default) in config.
-- **JIT Templates** — Hot route template compiler profiles SSR renders and compiles frequently-rendered routes to native functions that bypass React reconciliation. Uses `rust-jit-templates` NAPI addon with JS fallback.
 - **Error Rendering** — 500-level errors render a proper HTML error page (via `renderErrorPage`) instead of plain text. Error boundary fallback for missing page modules.
 
 ### Data & Caching
@@ -118,17 +88,17 @@ npx pledge start    # Start production server
 - **robots.txt** — Automatic serving from `public/robots.txt` or dynamic generation via `pledgestack-sitemap`
 - **sitemap.xml** — Automatic serving from `public/sitemap.xml` or dynamic generation from route tree
 - **RSS Feeds** — Automatic serving at `/rss.xml`, `/feed.xml`, `/atom.xml`, `/feed.json` from `public/` or dynamic generation from `app/feed.ts` via `pledgestack-rss`. Supports RSS 2.0, Atom 1.0, and JSON Feed 1.1 formats.
-- **OG Image Generation** — `opengraph-image.tsx` and `twitter-image.tsx` file conventions; React component rendered to SVG then rasterized to **PNG** via native resvg addon (falls back to SVG); auto-injects `og:image` and `twitter:image` meta tags
+- **OG Image Generation** — `opengraph-image.tsx` and `twitter-image.tsx` file conventions; React component rendered to SVG then rasterized to **PNG** with the optional `sharp` package (falls back to SVG); auto-injects `og:image` and `twitter:image` meta tags
 - **JSON-LD** — `structuredData` field in `HeadMetadata` renders `<script type="application/ld+json">`
 - **SEO Package** — `pledgestack-seo` with `jsonld.ts`, `meta-tags.ts`, `social-cards.ts`
 
 ### Client-Side
 
 - **Client Router** — `useRouter()`, `Link` with hover prefetch, scroll restoration, `replace`/`scroll` options
-- **Hydration** — `hydrate.ts`, selective hydration, island hydration, Rust hydration script generator
+- **Hydration** — `hydrate.ts`, selective hydration, island hydration
 - **Fast Refresh** — HMR with React Fast Refresh integration
 - **State Management** — `pledgestack-state` with store, derived, optimistic, persistence, cross-tab sync, URL state, form state, devtools
-- **Data Hooks** — `useInfiniteQuery`, `usePaginatedQuery`, `useSubscription`, `useRustQuery`, offline-first data layer
+- **Data Hooks** — `useInfiniteQuery`, `usePaginatedQuery`, `useSubscription`, offline-first data layer
 - **Web Vitals** — Client-side CWV reporting
 - **Error Overlay** — Dev error overlay with telemetry, auto-injected in dev mode
 - **DevTools** — `pledgestack-overlay` with component inspector, element picker, cache inspector. Auto-injected via HTML transform in dev mode.
@@ -152,70 +122,25 @@ npx pledge start    # Start production server
 - **Metrics** — `/metrics` endpoint with Prometheus-format export, request counters, response timings, histograms
 - **Graceful Shutdown** — Tracks in-flight requests on SIGTERM/SIGINT, waits for completion before closing server, configurable timeout
 - **DNS Rebinding Protection** — Validates Host header against allowlist, blocks unknown hosts
-- **WebSocket Server** — `pledgestack-ws` with WebSocket route handling, pub/sub rooms, native permessage-deflate compression
-
-### Rust Native Addons (PSX)
-
-17 NAPI addon crates in `packages/core/native/` with automatic JS fallback when not compiled:
-
-**Rendering:**
-- **rust-html** — HTML string renderer with SIMD-accelerated escaping (SSE2 16-byte chunk scanning)
-- **rust-ssr** — Server-side rendering
-- **rust-rsc** — RSC payload generation
-- **rust-html-transformer** — Streaming HTML transformer
-- **rust-dom-renderer** — React DOM string renderer
-- **rust-rsc-deserializer** — RSC client deserializer
-- **rust-ssr-profiler** — SSR profiling with flamegraphs
-- **rust-hydration** — Native hydration script generator
-
-**Performance & Infrastructure:**
-- **rust-og-renderer** — Native SVG-to-PNG rasterization via resvg + tiny-skia (produces real PNG OG images that all social platforms render)
-- **rust-kv-store** — Embedded persistent key-value store for ISR/fetch cache (eliminates Redis dependency)
-- **rust-rate-limiter** — Cross-worker rate limiting via shared-memory token bucket (works across Node.js worker threads)
-- **rust-static-server** — Zero-copy static file serving via memory-mapped I/O (mmap). Static files include `Cache-Control` (immutable for hashed assets, `max-age` for others) and `ETag` headers. Path traversal protection rejects `..` and null bytes.
-- **rust-compression** — Native gzip/deflate compression with SIMD-accelerated flate2 (response middleware)
-- **rust-search** — Embedded full-text search engine with inverted index (no Elasticsearch needed; `pledge search` CLI)
-- **rust-jit-templates** — JIT hot route template compiler — profiles SSR routes and compiles hot templates to native functions
-- **rust-ws-compression** — Native WebSocket permessage-deflate compression with SIMD acceleration
-- **rust-bench** — NAPI benchmark harness used by `pledge bench --psx` (noop/hash/sort workloads + NAPI overhead measurement)
-
-### PSX Integrations (15 wrappers with JS fallback)
-
-SQLx, Redis, Auth (Argon2/JWT), Image processing, PDF generation, Background jobs (apalis), Cron scheduler, Email (lettre), HTTP client (reqwest), WebSocket, File processing (Excel/CSV), Tracing/OpenTelemetry, Crypto (AES-GCM/SHA-256), ML inference (candle-core/ort)
-
-### PSX Tooling
-
-- **Audit Logging** — `PsxAuditLogger` with sanitized args, execution time, route tagging, file rotation, sample rate
-- **Bundle Analysis** — `pledge analyze` with per-module `.node` size breakdown, crate alternatives, build-to-build tracking
-- **CI/CD** — GitHub Actions: `cargo audit`, `cargo clippy`, `cargo fmt`, a 3-OS test matrix (Linux/macOS/Windows), Vitest. (Cross-compilation to the 6 target triples below is available via `pledge build --cross-compile`, but is not run in CI.)
-- **Production Checklist** — `pledge doctor --production`
-- **Cross-Compilation** — 6 targets (x86_64-linux-gnu, aarch64-linux-gnu, x86_64-darwin, aarch64-darwin, x86_64-windows-msvc, aarch64-windows-msvc)
-- **sccache** — Cross-project compilation caching
-- **Lazy Compilation** — Deferred Rust compilation
-- **Dead Code Elimination** — Tree shaking for Rust crates
-- **Version Compatibility** — Crate pinning and version compatibility checks
-- **Syn Parser** — Rust syntax parser for PSX files
-- **Debugger** — PSX debug session support
+- **WebSocket Server** — `pledgestack-ws` with WebSocket route handling, pub/sub rooms, permessage-deflate compression (zlib)
 
 ### Developer Experience
 
 - **Plugin System** — `PledgePlugin` with `configResolved`, `buildStart`, `buildEnd`, `configureServer`, `renderStart`, `renderEnd`, `routeMatch`, `fetchIntercept`, `transformHtml`, `transformClientBundle` hooks. `PluginRunner` chains hooks in order; `buildStart`/`buildEnd` wired into `pledge build`.
 - **ESLint Plugin** — `eslint-plugin-pledge` with PledgeStack-specific lint rules
 - **VS Code Extension** — Syntax highlighting, IntelliSense, snippets, file icon theme
-- **VS Code PSX Extension** — PSX language support, syntaxes, language configuration
-- **Type-Safe Routes** — `pledge generate-route-types` auto-generates typed route declarations
-- **Route Conflict Detection** — `pledge check-routes`
+- **Type-Safe Routes** — `pledge build` generates typed route declarations
+- **Route Conflict Detection** — `pledge build` fails on conflicting routes
 - **Path Aliases** — `@/app/*`, `@/lib/*`, `@/components/*`, `@/styles/*`, `@/utils/*` (configurable)
 - **Tailwind CSS** — Built-in Tailwind v4 + PostCSS pipeline
 - **MDX Support** — `pledgestack-mdx` plugin; `.mdx` files compiled to JSX with frontmatter extraction, inline formatting, and embedded component support. Wired into module transform pipeline.
 - **Image Optimization** — `pledgestack-image` component with responsive `srcset`, WebP/AVIF, blur placeholder, priority loading. Optimization endpoint at `/__pledge__/image/:path`.
 - **Font Optimization** — `pledgestack-font` with Google Fonts integration, preload links, `@font-face` CSS generation, fallback stacks. Optimization endpoint at `/__pledge__/font/:family`.
 - **RSS Feed** — `pledgestack-rss` with RSS 2.0, Atom 1.0, and JSON Feed 1.1 generation. Auto-served at `/rss.xml`, `/atom.xml`, `/feed.json`.
-- **WebSocket** — `pledgestack-ws` with route handlers, pub/sub rooms, native compression. Upgrade handler wired into Node server.
+- **WebSocket** — `pledgestack-ws` with route handlers, pub/sub rooms, zlib compression. Upgrade handler wired into Node server.
 - **A11y Audit** — `pledgestack-a11y`
-- **Storybook** — `pledge storybook` setup
 - **DevTools Overlay** — `pledgestack-overlay` with error overlay, component inspector, cache inspector. Auto-injected in dev mode via HTML transform.
-- **Observability** — Structured JSON logging, OpenTelemetry tracing (span per request with HTTP method/url attributes), metrics export (Prometheus format), Sentry/Bugsnag error tracking, request ID middleware, slow request detection, monitoring dashboard
+- **Observability** — Structured JSON logging, OpenTelemetry tracing (span per request with HTTP method/url attributes), metrics export (Prometheus format), Sentry/Bugsnag error tracking, request ID middleware, slow request detection
 - **Supply Chain** — SBOM generation (CycloneDX/SPDX) wired into `pledge build`, dependency audit CI, license compliance, pinned deps, provenance attestation, Sigstore signing, secret scanning
 - **CDN Purge** — Post-build CDN cache purge hook wired into `pledge build` (triggered when `cdn` config is set)
 - **i18n** — Locale extraction from pathnames, `as-needed`/`always` prefix strategies, Accept-Language detection, `createTranslator` with interpolation. Wired into handler request pipeline and render context.
@@ -228,8 +153,7 @@ SQLx, Redis, Auth (Argon2/JWT), Image processing, PDF generation, Background job
 
 194 test files across the monorepo using Vitest (1644 tests: 1638 passing, 6 skipped — the skips are real-CLI-gated deploy tests that require a Netlify token and similar external credentials):
 
-- **PSX Integration tests** — Fallback behavior for all 15 Rust wrappers
-- **Render tests** — `rust-html`, `rust-ssr`, `rust-rsc`, `rust-dom-renderer`, `rust-html-transformer`, `rust-hydration`, `rust-ssr-profiler`, PPR, JIT templates
+- **Render tests** — SSR, RSC, PPR, head tags, script/title escaping
 - **Security tests** — CSRF, JWT, open redirect, XSS, path traversal, SSRF, security headers (with CSP), DNS rebinding, bot detection, rate limiter
 - **Server tests** — Health checks, metrics, ETag, compression, graceful shutdown, brute force store cleanup, middleware matcher, server actions, supply chain/SBOM
 - **API tests** — Sanitize (prototype pollution), CORS
@@ -237,13 +161,12 @@ SQLx, Redis, Auth (Argon2/JWT), Image processing, PDF generation, Background job
 - **CLI tests** — Dockerfile generation, codemod transforms (next-to-pledge, next-image, next-router, metadata API)
 - **Package tests** — RSS feed generation, font optimization, MDX plugin, sitemap, image
 
-### Templates (8 + 3 framework-specific)
+### Templates (7, React)
 
-`pledge create <name> --template <name> --framework <react|vue|solid|svelte>`
+`npm create pledge-app@latest <name> -- --template <name>`
 
 | Template | Description |
 |---|---|
-| `pledge` | Full-stack React + Rust backend (`server/` directory, `.psx` support) |
 | `default` | Starter app with hero, nav, features |
 | `blog` | Blog with SSG, dynamic routes, metadata API |
 | `api` | REST API server with CRUD routes |
@@ -251,27 +174,20 @@ SQLx, Redis, Auth (Argon2/JWT), Image processing, PDF generation, Background job
 | `ecommerce` | E-commerce store with product grid, cart |
 | `portfolio` | Personal portfolio with projects, about, contact |
 | `saas` | SaaS landing page with pricing, features, testimonials |
-| `vue` | Vue 3 starter (auto-selected when `--framework vue`) |
-| `solid` | Solid.js starter (auto-selected when `--framework solid`) |
-| `svelte` | Svelte 5 starter (auto-selected when `--framework svelte`) |
 
 All templates use the metadata export API (`export const metadata`, `export const viewport`) with OpenGraph, themeColor, and description fields.
 
 ## Known Limitations
 
-- **RSC is React-only** — React Server Components require `react-server-dom-webpack`. Vue, Solid, and Svelte use standard SSR with hydration. There are no plans to implement RSC for non-React frameworks.
-- **Streaming for non-React frameworks** — Vue, Solid, and Svelte use async SSR (buffered). True progressive streaming with Suspense-style partial hydration is React-only.
-- **Client-side navigation is framework-agnostic** — all four renderers get SPA navigation (same-origin `<a>` interception, prefetch-on-hover, popstate, scroll restoration, remount-on-swap) via `installSpaNavigation` in `pledgestack-client`, and `import { navigate } from 'pledgestack-client'` works in any framework. However, the *binding* layer is still React-heavy: `Link`, `useRouter`, `pledgestack-state` hooks (`usePersistentState`, `useUrlState`), pledge islands (`<Pledge>`), and `useActionState`/`useFormStatus` are React APIs. Non-React apps use plain `<a>` elements (intercepted automatically) and `navigate()` instead.
-- **No built-in client-side data fetching hooks** — PledgeStack doesn't provide `useSWR`/`useQuery` equivalents. Use your framework's native data fetching or install a library.
-- **Storybook is scaffold-only** — `pledge storybook` generates `.storybook/` config, auto-detects components for story stubs, and wires `package.json` scripts/devDeps — but you still run `pnpm install` and `storybook dev` yourself. It does not run Storybook for you.
+- **RSC** — React Server Components require `react-server-dom-webpack`.
+- **No built-in client-side data fetching hooks** — PledgeStack doesn't provide `useSWR`/`useQuery` equivalents. Use React's data fetching or install a library.
 - **No streaming metadata** — `generateMetadata()` is awaited before rendering. Metadata isn't streamed with the response.
-- **Generated route types** — `pledge generate-route-types` generates typed route declarations from the file-based router. Route params are typed as `Record<string, string>` by default; generated types provide per-route param types.
-- **Rust addons are optional** — All 17 NAPI addons have JS fallbacks. Production performance is better with native addons compiled, but the framework works without them. Run `packages/core/native/build.sh` to compile them into `packages/core/native/*.node`; every consumer (including `pledgestack-renderer-react`, which resolves the addon via `pledgestack-core`'s own module resolution rather than a fixed relative path) picks them up automatically once built. The 15 "PSX Integrations" wrappers (SQLx, Redis, Argon2, image/PDF processing, etc.) are a separate, currently JS-fallback-only layer — no corresponding Rust crates ship in this repo yet, so those always run their JS implementation regardless of whether the 17 native addons above are compiled. Several of those JS fallbacks additionally require optional peer packages (`pg`, `sharp`, `argon2`, `puppeteer`, `nodemailer`, `xlsx`) that are not declared dependencies; install the ones you use.
+- **Generated route types** — `pledge build` generates typed route declarations from the file-based router. Route params are typed as `Record<string, string>` by default; generated types provide per-route param types.
 - **PledgePack binary** — A prebuilt Windows (x64) binary ships in this repo. macOS (x64/arm64) and Linux (x64/arm64) platform packages currently ship without a bundled binary and rely on `postinstall.js` downloading a prebuilt release; if none is published for your platform/version, build from source (`cargo build --release`) in PledgePack's own repository.
 - **MDX compiler is lightweight** — The built-in MDX-to-JSX compiler handles common markdown syntax (headings, lists, bold, italic, code blocks, links) and embedded JSX. For full MDX spec compliance (remark/rehype plugins), use the `pledgestack-mdx` plugin with a custom renderer.
 - **Image optimization endpoint** — The `/__pledge__/image/:path` (and `/_pledge/image`) endpoint resizes/converts with the optional `sharp` package when it is installed (`pnpm add sharp`); without it, original images are served with correct content-type and caching headers.
-- **Open Graph images** — `ImageResponse` renders to PNG through a built-in flexbox subset (not full Satori/CSS) using the native addon or `sharp`; without either the server answers `501` with an actionable message. See [docs/limitations.md](./docs/limitations.md).
-- **HMR** — Provided by the PledgePack binary's dev server, or by Vite's own dev server when using `bundler: 'vite'` (the pure-JS fallback). See [docs/limitations.md](./docs/limitations.md).
+- **Open Graph images** — `ImageResponse` renders to PNG through a built-in flexbox subset (not full Satori/CSS) using the optional `sharp` package; without it the server answers `501` with an actionable message. See [docs/limitations.md](./docs/limitations.md).
+- **HMR** — Provided by the PledgePack binary's dev server, or by Vite's own dev server when using `bundler: 'vite'` (a dev-only fallback, supported until 2027-06-30; `pledge build` refuses it). See [docs/limitations.md](./docs/limitations.md).
 
 ## Monorepo Structure
 
@@ -279,13 +195,10 @@ All templates use the metadata export API (`export const metadata`, `export cons
 pledgestack/
 ├── packages/
 │   ├── shared/              # Shared types, config, constants, renderer interface
-│   ├── core/                # Framework core — routing, rendering, FS scanner, PSX
+│   ├── core/                # Framework core — routing, rendering, FS scanner, caching
 │   ├── server/              # Node.js + Edge server runtime
 │   ├── client/              # Client hydration, routing, hooks, state
 │   ├── renderer-react/      # React renderer adapter — SSR, RSC, streaming
-│   ├── renderer-vue/        # Vue 3 renderer adapter — SSR, hydration
-│   ├── renderer-solid/      # Solid.js renderer adapter — SSR, hydration
-│   ├── renderer-svelte/     # Svelte 5 renderer adapter — SSR, hydration
 │   ├── auth/                # Authentication & security
 │   ├── state/               # State management
 │   ├── api/                 # API route utilities
@@ -295,28 +208,27 @@ pledgestack/
 │   ├── sitemap/             # Sitemap & robots.txt generation
 │   ├── image/               # Image optimization
 │   ├── font/                # Font optimization
-│   ├── mdx/                 # MDX support
+│   ├── mdx/                 # MDX support (experimental, outside the core release group)
 │   ├── og/                  # OpenGraph image generation
-│   ├── rss/                 # RSS feed generation
+│   ├── rss/                 # RSS feed generation (experimental, outside the core release group)
 │   ├── ws/                  # WebSocket support
 │   ├── adapters/            # Cloudflare, Vercel, Deno, AWS, Netlify adapters
 │   ├── privacy/             # GDPR/CCPA compliance, PII, encryption, consent
-│   ├── content/             # Content collections — schema validation, markdown, MDX
-│   ├── deploy/              # One-command deploy — Cloudflare/Vercel/Netlify
+│   ├── content/             # Content collections (experimental, outside the core release group)
+│   ├── deploy/              # Optional managed-platform deploy — Cloudflare/Vercel/Netlify
 │   ├── eslint-plugin-pledge/ # ESLint rules
 │   ├── vscode-extension/    # VS Code extension — highlighting, IntelliSense
-│   ├── vscode-psx/          # VS Code extension — PSX language support
 │   ├── bundler-pledgepack/  # PledgePack bundler adapter
-│   ├── bundler-vite/        # Vite bundler adapter (pure-JS fallback)
+│   ├── bundler-vite/        # Vite adapter — dev-only fallback until 2027-06-30
 │   ├── cli/                 # CLI tool — published as `pledgestack` on npm
-│   └── create-pledge-app/   # Scaffolding CLI with 8 templates + 3 framework starters
+│   └── create-pledge-app/   # Scaffolding CLI with 7 React templates
 ├── pledge.config.ts         # Framework config (defineConfig from 'pledgestack')
 ├── vitest.config.ts         # Test configuration
 ├── tsconfig.json            # TypeScript project references
 └── pnpm-workspace.yaml
 ```
 
-> **Publishing:** 30 packages are public (everything above except the two VS Code extensions, which ship through the Marketplace) and are released together at one version through [Changesets](https://github.com/changesets/changesets) — see [Releasing](#releasing). The `pledgestack` CLI still bundles every sub-package via esbuild, so it alone is enough to build an app. PledgePack is installed from npm (`pledgepack@^0.4.2`, published — `latest` dist-tag) and used to build user apps — the framework itself uses esbuild.
+> **Publishing:** everything above except `vscode-extension` (Marketplace) is public. The core packages are released together at one version; `rss`, `mdx` and `content` are experimental and version on their own, through [Changesets](https://github.com/changesets/changesets) — see [Releasing](#releasing). The `pledgestack` CLI still bundles every sub-package via esbuild, so it alone is enough to build an app. PledgePack is installed from npm (`pledgepack@^0.4.2`, published — `latest` dist-tag) and used to build user apps — the framework itself uses esbuild.
 
 ## Releasing
 
@@ -324,7 +236,7 @@ Releases go through [Changesets](https://github.com/changesets/changesets) and `
 
 1. Add a changeset with your PR: `pnpm changeset`.
 2. Merging to `main` runs the full gate (typecheck, lint, build, tests, `pnpm check:release`) and opens/updates a **Version Packages** PR (`pnpm version-packages` bumps the `fixed`-group packages together and writes each `packages/*/CHANGELOG.md`; `create-pledge-app` bumps independently).
-3. Merging that PR publishes all 30 public packages to npm (`pnpm release`). Versions are plain semver `0.x.y` under the `latest` dist-tag; if a prerelease line is ever needed again, `pnpm changeset pre enter <tag>` re-enters prerelease mode.
+3. Merging that PR publishes the public packages to npm (`pnpm release`). Versions are plain semver `0.x.y` under the `latest` dist-tag; if a prerelease line is ever needed again, `pnpm changeset pre enter <tag>` re-enters prerelease mode.
 
 `pnpm check:release` (also run in CI) verifies package metadata, versions, READMEs, changelogs, declared workspace dependencies and — after `pnpm build:packages` — that every `exports` target exists. The project changelog is [docs/changelog.md](./docs/changelog.md).
 
@@ -332,9 +244,8 @@ Releases go through [Changesets](https://github.com/changesets/changesets) and `
 
 ```bash
 # Create a new project
-npx pledge create my-app
+npm create pledge-app@latest my-app
 cd my-app
-npm install
 
 # Start dev server
 npx pledge dev
@@ -384,13 +295,11 @@ export default defineConfig({
   publicDir: 'public',
   outDir: '.pledge',
   defaultRuntime: 'node',
-  framework: 'react',          // 'react' | 'vue' | 'solid' | 'svelte' | 'pledge' (default: 'react')
-                               // 'pledge' = React UI + Rust backend (server/ dir, requires PledgePack)
-  rsc: true,                   // React Server Components (React only, ignored for other frameworks)
+  rsc: true,                   // React Server Components
   ppr: false,                  // Partial Prerendering — static shell + streaming dynamic holes
   tailwind: true,
   output: 'standalone',        // 'standalone' | 'export'
-  bundler: 'pledgepack',       // 'pledgepack' | 'vite' (vite is the pure-JS fallback)
+  bundler: 'pledgepack',       // 'pledgepack' | 'vite' (vite: dev-only fallback until 2027-06-30)
   securityHeaders: true,       // Auto-apply security headers (X-Content-Type-Options, X-Frame-Options, CSP, etc.)
   siteUrl: 'https://example.com',  // for sitemap, robots.txt, canonical URLs, RSS feeds
   // CSP directives (optional — defaults to restrictive policy)
@@ -428,10 +337,6 @@ export default defineConfig({
     '@/app/*': 'app/*',
     '@/lib/*': 'lib/*',
     '@/components/*': 'components/*',
-  },
-  cargo: {
-    dev: { optLevel: 1, incremental: true },
-    release: { optLevel: 3, lto: true, strip: true },
   },
   plugins: [
     // PledgePlugin hooks: configResolved, buildStart, buildEnd,

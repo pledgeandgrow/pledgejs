@@ -6,19 +6,18 @@
   "scripts": {
     "dev": "node packages/cli/dist/bin.js dev",
     "build": "node packages/cli/dist/bin.js build",
-    "build:packages": "pnpm --filter \"./packages/*\" --filter \"!pledgestack-vscode\" --filter \"!pledgestack-psx\" run build",
+    "build:packages": "pnpm --filter \"./packages/*\" --filter \"!pledgestack-vscode\" run build",
     "build:all": "pnpm build:packages && pnpm build",
     "lint": "pnpm --filter pledgestack-eslint-plugin run build && eslint .",
-    "lint:psx": "node packages/cli/dist/bin.js lint",
     "clean": "node packages/cli/dist/bin.js clean",
     "typecheck": "node scripts/typecheck-workspace.mjs",
-    "test": "node packages/cli/dist/bin.js test",
+    "test": "vitest run --maxWorkers=4",
     "audit": "pnpm audit --audit-level=high",
     "changeset": "changeset",
     "version-packages": "changeset version && pnpm install --lockfile-only",
     "release": "pnpm build:packages && node scripts/check-release.mjs --dist && changeset publish",
     "check:release": "node scripts/check-release.mjs --dist",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage --maxWorkers=4"
   },
   "devDependencies": {
     "@changesets/cli": "^2.27.0",

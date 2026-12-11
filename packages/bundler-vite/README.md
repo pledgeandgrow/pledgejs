@@ -40,7 +40,7 @@ if (!result.success) console.error(result.error);
 
 ## Notes
 
-The dev server is Vite's own (HMR enabled). `handle.reload(id)` invalidates a module and asks the browser to reload; `.psx`/`.ps` changes trigger a full reload.
+The dev server is Vite's own (HMR enabled). `handle.reload(id)` invalidates a module and asks the browser to reload.
 
 ## License
 

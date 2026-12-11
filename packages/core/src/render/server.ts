@@ -6,17 +6,6 @@ import type { PageModule, LayoutModule, LoadingModule, ErrorModule, NotFoundModu
 import { getLayoutChain } from '../router/router';
 import type { RouteTree } from '../router/types';
 import { renderHeadTags, renderViewportTags, mergeMetadata } from './head-tags';
-import { recordRender, getCompiledTemplate, storeCompiledTemplate } from '../psx/jit-templates';
-import { escapeHtmlShared } from './head-tags';
-
-/** Simple string hash for template profiling */
-function simpleHash(str: string): number {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = ((hash << 5) - hash + str.charCodeAt(i)) | 0;
-  }
-  return Math.abs(hash);
-}
 
 export interface SSRContext {
   config: PledgeConfig;
@@ -90,24 +79,6 @@ export async function renderSSR(ctx: SSRContext): Promise<string> {
     }
   } catch (err) {
     console.warn('[pledgestack] Custom renderer not available, using built-in:', err);
-  }
-
-  // Try hybrid SSR (Rust static + React dynamic) when Rust addons are available
-  try {
-    const { renderHybridSSR } = await import('./hybrid-ssr');
-    const { isRustDomRendererAvailable } = await import('./rust-dom-renderer');
-    if (isRustDomRendererAvailable()) {
-      const result = await renderHybridSSR({
-        config: ctx.config,
-        match: ctx.match,
-        tree: ctx.tree,
-        modules: ctx.modules as Map<string, PageModule | LayoutModule | LoadingModule | ErrorModule | NotFoundModule | HeadModule | TemplateModule>,
-        searchParams: ctx.searchParams,
-      });
-      if (result.html) return result.html;
-    }
-  } catch (err) {
-    console.warn('[pledgestack] Hybrid SSR failed, using standard React renderer:', err);
   }
 
   // Built-in React renderer (backward compatibility)
@@ -261,85 +232,10 @@ export async function renderSSR(ctx: SSRContext): Promise<string> {
   // Resolve head: head.tsx component or generateMetadata
   const headHtml = await resolveHead(match.route, modules, metadata);
 
-  // JIT template cache — only safe for routes with no per-request variation.
-  // The cache is keyed by route pattern only and stores fully-rendered HTML
-  // (not a marker template), so using it for a route that varies by params or
-  // query would serve one request's HTML to every other request (a
-  // cross-request content leak). Restrict the cache to param- and query-free
-  // renders, where identical output is correct.
-  const isCacheable =
-    Object.keys(match.params).length === 0 &&
-    Object.keys(ctx.searchParams ?? {}).length === 0;
-
-  if (isCacheable) {
-    const compiledTemplate = getCompiledTemplate(match.route.pattern);
-    if (compiledTemplate) {
-      const filled = fillCompiledTemplate(compiledTemplate, {
-        params: match.params,
-        searchParams: ctx.searchParams ?? {},
-        metadata,
-      });
-      const templateHash = simpleHash(filled);
-      recordRender(match.route.pattern, templateHash);
-      return filled;
-    }
-  }
-
   const html = renderToString(createElement(() => element as ReactNode));
-  const fullHtml = wrapHtml(html, match.route, metadata, headHtml, viewport);
-
-  // Only record/store for the profiler on cacheable (static) renders.
-  if (isCacheable) {
-    const templateHash = simpleHash(fullHtml);
-    const profileResult = recordRender(match.route.pattern, templateHash);
-    if (profileResult.shouldCompile) {
-      await storeCompiledTemplate(match.route.pattern, fullHtml);
-    }
-  }
-
-  return fullHtml;
+  return wrapHtml(html, match.route, metadata, headHtml, viewport);
 }
 
-/**
- * Fills a compiled HTML template with route-specific data.
- *
- * Compiled templates contain {{placeholder}} markers that are replaced
- * with values from the render context. Supported placeholders:
- * - {{param.NAME}} — route params
- * - {{searchParam.NAME}} — search params
- * - {{title}} — page title from metadata
- * - {{description}} — page description from metadata
- */
-function fillCompiledTemplate(
-  template: string,
-  data: {
-    params: Record<string, string>;
-    searchParams: Record<string, string>;
-    metadata: HeadMetadata;
-  },
-): string {
-  let result = template;
-
-  // Replace param placeholders
-  for (const [key, value] of Object.entries(data.params)) {
-    result = result.replaceAll(`{{param.${key}}}`, escapeHtmlShared(value));
-  }
-
-  // Replace searchParam placeholders
-  for (const [key, value] of Object.entries(data.searchParams)) {
-    result = result.replaceAll(`{{searchParam.${key}}}`, escapeHtmlShared(value));
-  }
-
-  // Replace metadata placeholders
-  if (data.metadata.title) {
-    result = result.replaceAll(`{{title}}`, escapeHtmlShared(data.metadata.title));
-  }
-  if (data.metadata.description) {
-    result = result.replaceAll(`{{description}}`, escapeHtmlShared(data.metadata.description));
-  }
-
-  return result;
-}
 
 /**
  * Renders the not-found page for a given route segment.

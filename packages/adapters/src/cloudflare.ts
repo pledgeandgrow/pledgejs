@@ -2,7 +2,6 @@ import { createEdgeHandler } from 'pledgestack-server';
 import type { PledgeConfig } from 'pledgestack-shared';
 import { createEdgeConfig, type EdgeBundleConfig } from './index';
 import { checkEdgeRateLimit, detectBot, checkGeoRestriction } from './edge-security';
-import { createKvAdapter, type KvAdapter } from 'pledgestack-core';
 
 export { createEdgeConfig, type EdgeBundleConfig };
 
@@ -37,24 +36,10 @@ export interface CloudflareEnv {
 
 export function createCloudflareAdapter(config: PledgeConfig) {
   const handler = createEdgeHandler({ config });
-  let kvAdapter: KvAdapter | null = null;
 
   return {
     /** Cloudflare Workers fetch handler */
     async fetch(request: Request, env?: CloudflareEnv): Promise<Response> {
-      // Initialize KV adapter from Cloudflare binding (once)
-      if (!kvAdapter && env?.CACHE) {
-        try {
-          kvAdapter = createKvAdapter({
-            platform: 'cloudflare',
-            binding: env.CACHE,
-            namespace: 'pledgestack',
-          });
-        } catch {
-          // KV binding not available — continue without edge cache
-        }
-      }
-
       // Edge security runs BEFORE static asset serving. Previously assets were
       // served first, so any path handled by Cloudflare Pages assets bypassed
       // rate limiting, bot detection, and geo restriction entirely.

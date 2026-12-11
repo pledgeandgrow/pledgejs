@@ -36,12 +36,9 @@ const PROJECTS = [
   // via the root tsconfig's path aliases.
   'packages/cli/tsconfig.json',
   // Not referenced by pledgestack-core (would create a circular project
-  // reference — renderer-* depends on core, not the other way around), so
-  // each needs its own invocation to be checked at all.
+  // reference — renderer-react depends on core, not the other way around), so
+  // it needs its own invocation to be checked at all.
   'packages/renderer-react/tsconfig.json',
-  'packages/renderer-vue/tsconfig.json',
-  'packages/renderer-solid/tsconfig.json',
-  'packages/renderer-svelte/tsconfig.json',
   // Leaf plugins only reached via `export *` re-exports in the CLI. A bare
   // re-export doesn't always force the target's own bodies through contextual
   // checks reliably, so list them explicitly — packages/mdx shipped a
@@ -54,7 +51,6 @@ const PROJECTS = [
   'packages/eslint-plugin-pledge/tsconfig.json',
   'packages/create-pledge-app/tsconfig.json',
   'packages/vscode-extension/tsconfig.json',
-  'packages/vscode-psx/tsconfig.json',
 ];
 
 let failed = false;

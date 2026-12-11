@@ -4,7 +4,7 @@
  * `ImageResponse` (pledgestack-og) serializes a JSX tree of `div` / `span` /
  * `p` / `h1..h6` / `img` / `svg` elements. This module lays that tree out with
  * a small subset of CSS flexbox and emits an SVG document, which the OG
- * renderer then rasterizes to PNG (native addon or `sharp`).
+ * renderer then rasterizes to PNG (with the optional `sharp` package).
  *
  * Supported style properties (everything is `display: flex`, like Satori):
  *   width, height (px, %), padding*, gap, flexDirection, flexGrow / flex,

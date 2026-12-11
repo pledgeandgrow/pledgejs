@@ -56,7 +56,8 @@
     "src/**/*",
     "../client/src/declarations.d.ts",
     "../core/src/declarations.d.ts",
-    "../server/src/declarations.d.ts"
+    "../server/src/declarations.d.ts",
+    "../auth/src/declarations.d.ts"
   ],
   "exclude": ["node_modules", "dist", "src/**/*.test.ts"]
 }

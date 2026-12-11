@@ -66,8 +66,6 @@ const commonOptions = {
     // Optional remote cache backends (dynamically imported)
     'redis',
     '@aws-sdk/client-s3',
-    // Native addons (compiled at runtime by cargo)
-    '*.node',
   ],
   alias: {
     'pledgestack-shared': join(__dirname, '..', '..', 'shared', 'src', 'index.ts'),
@@ -93,9 +91,6 @@ const commonOptions = {
     // side-effect registration) so user apps don't need unpublished
     // `pledgestack-renderer-*` packages installed.
     'pledgestack-renderer-react': join(__dirname, '..', '..', 'renderer-react', 'src', 'index.ts'),
-    'pledgestack-renderer-vue': join(__dirname, '..', '..', 'renderer-vue', 'src', 'index.ts'),
-    'pledgestack-renderer-solid': join(__dirname, '..', '..', 'renderer-solid', 'src', 'index.ts'),
-    'pledgestack-renderer-svelte': join(__dirname, '..', '..', 'renderer-svelte', 'src', 'index.ts'),
     // Bundler adapters — inlined so they work without separate npm packages
     'pledgestack-bundler-pledgepack': join(__dirname, '..', '..', 'bundler-pledgepack', 'src', 'index.ts'),
     'pledgestack-bundler-vite': join(__dirname, '..', '..', 'bundler-vite', 'src', 'index.ts'),

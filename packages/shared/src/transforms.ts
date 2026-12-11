@@ -159,48 +159,6 @@ export async function transformLocally(sourcePath: string, ext: string): Promise
 }
 
 /**
- * Transforms TSX code locally using esbuild (for PSX files when PledgePack is unavailable).
- */
-export async function transformTsxLocally(tsxCode: string, isDev: boolean): Promise<string> {
-  const { transform } = await import('esbuild');
-  const result = await transform(tsxCode, {
-    loader: 'tsx',
-    target: 'es2022',
-    format: 'esm',
-    sourcemap: 'inline',
-    jsx: 'automatic',
-    jsxImportSource: 'react',
-    define: {
-      'process.env.NODE_ENV': isDev ? '"development"' : '"production"',
-    },
-  });
-  return result.code;
-}
-
-/**
- * Generates a fallback JS stub when Rust compilation is not available.
- * Throws clear errors when rust.* functions are called.
- */
-export function generateRustFallback(moduleName: string): string {
-  return `/**
- * Fallback stub for ${moduleName}.psx — Rust addon not compiled.
- * Install Rust toolchain (cargo) to enable native Rust execution.
- */
-const notCompiled = (name) => () => {
-  throw new Error(
-    '[PledgeStack] rust.' + name + '() is not available — Rust addon not compiled.\\n' +
-    'Install Rust toolchain: https://rustup.rs\\n' +
-    'Then restart the dev server.'
-  );
-};
-
-export const rust = new Proxy({}, {
-  get: (_, prop) => notCompiled(String(prop)),
-});
-`;
-}
-
-/**
  * Matches import specifiers for assets that Node.js cannot import natively
  * (stylesheets, images, fonts, media, documents, wasm, …).
  */
@@ -302,15 +260,9 @@ export function stubAssetImports(code: string): string {
 export function devImportMapScript(versions?: {
   react?: string;
   reactDom?: string;
-  vue?: string;
-  solidJs?: string;
-  svelte?: string;
 }): string {
   const react = versions?.react ? `react@${versions.react}` : 'react';
   const reactDom = versions?.reactDom ? `react-dom@${versions.reactDom}` : 'react-dom';
-  const vue = versions?.vue ? `vue@${versions.vue}` : 'vue';
-  const solidJs = versions?.solidJs ? `solid-js@${versions.solidJs}` : 'solid-js';
-  const svelte = versions?.svelte ? `svelte@${versions.svelte}` : 'svelte';
   const map = {
     imports: {
       react: `https://esm.sh/${react}`,
@@ -319,9 +271,6 @@ export function devImportMapScript(versions?: {
       'react-dom': `https://esm.sh/${reactDom}`,
       'react-dom/client': `https://esm.sh/${reactDom}/client`,
       'react-server-dom-webpack/client': 'https://esm.sh/react-server-dom-webpack/client',
-      vue: `https://esm.sh/${vue}`,
-      'solid-js/web': `https://esm.sh/${solidJs}/web`,
-      svelte: `https://esm.sh/${svelte}`,
       'pledgestack-client': '/node_modules/pledgestack/dist/client.js',
       'pledgestack/client': '/node_modules/pledgestack/dist/client.js',
     },
