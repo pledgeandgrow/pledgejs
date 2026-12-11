@@ -98,6 +98,14 @@ export interface PledgeRequest {
    * no trusted proxy is configured.
    */
   ip?: string;
+  /**
+   * ROADMAP goal 40: the same params/query/headers/cookies/body as
+   * `Untrusted` values — read them with `validate(schema, req.input.params)`.
+   * Populated by the request handler; the raw fields above remain for
+   * compatibility and will be deprecated (see docs/security.md, "Untrusted
+   * request inputs").
+   */
+  input?: import('./untrusted').RequestInput;
 }
 
 /**
