@@ -215,6 +215,27 @@ export interface PledgeConfig {
    */
   egress?: { allow?: string[]; enforce?: boolean };
   /**
+   * ROADMAP goal 62: the app's onion service, e.g.
+   * `'http://<56-char-v3-address>.onion'`. When set, HTML responses served
+   * over HTTPS carry `Onion-Location: <onion>/<same path>` so Tor Browser
+   * offers the onion site. Validated at config resolve time.
+   */
+  onionLocation?: string;
+  /**
+   * ROADMAP goal 58: request-log privacy. IP addresses are truncated
+   * (IPv4 /24, IPv6 /48) by default; `'omit'` drops them. Full addresses
+   * only through `unsafe.fullIpLogging: true`.
+   */
+  logging?: { ip?: 'truncate' | 'omit' };
+  /**
+   * ROADMAP goal 48: run `pledge start` inside an OS sandbox built from the
+   * declared capabilities. `'landlock'` (Linux only) launches the server
+   * through landrun or bubblewrap with a filesystem/network profile;
+   * `pledge start` refuses clearly when no launcher is available.
+   * Equivalent to `pledge start --sandbox`.
+   */
+  sandbox?: 'landlock' | false;
+  /**
    * Explicit security opt-outs (ROADMAP goal 51). There is no other way to
    * turn these protections off, and each one set here logs a warning at
    * startup. Under `security: 'strict'` every key is refused.
@@ -236,6 +257,8 @@ export interface UnsafeOptOuts {
   csrf?: false;
   /** Disable the default security headers (replaces `securityHeaders: false`). */
   securityHeaders?: false;
+  /** Log full client IP addresses instead of truncated ones (ROADMAP goal 58). */
+  fullIpLogging?: true;
 }
 
 /** A rate-limit store shared across instances (ROADMAP goal 77). */
@@ -261,6 +284,7 @@ export function listSecurityOptOuts(config: Partial<PledgeConfig>): string[] {
   if (u.egress === false) out.push('unsafe.egress: outbound requests are not restricted to declared hosts');
   if (u.nodePermission === false) out.push('unsafe.nodePermission: pledge start runs without the Node permission model');
   if (u.inlineScripts === 'allow') out.push('unsafe.inlineScripts: inline <script> tags are allowed in build output');
+  if (u.fullIpLogging === true) out.push('unsafe.fullIpLogging: full client IP addresses are written to logs');
   if (u.csrf === false || config.csrf === false) out.push('CSRF origin checks are disabled');
   if (u.securityHeaders === false || config.securityHeaders === false) out.push('default security headers are disabled');
   if (config.cspReportOnly === true) out.push('CSP is report-only (not enforced)');
@@ -495,6 +519,30 @@ export type UserConfig = DeepPartial<PledgeConfig> & {
   rootDir?: string;
 };
 
+/**
+ * ROADMAP goal 62: validates a `onionLocation` config value — an
+ * `http(s)://<56-char v3 address>.onion` origin, optionally with a path.
+ * Returns the normalised URL or throws.
+ */
+export function validateOnionLocation(value: string): string {
+  let u: URL;
+  try {
+    u = new URL(value);
+  } catch {
+    throw new Error(`onionLocation must be an absolute http(s)://….onion URL, got ${JSON.stringify(value)}`);
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+    throw new Error('onionLocation must use http: or https:');
+  }
+  if (!/^[a-z2-7]{56}\.onion$/.test(u.hostname)) {
+    throw new Error('onionLocation host must be a v3 onion address (56 base32 characters + ".onion")');
+  }
+  if (u.username || u.password || u.search || u.hash) {
+    throw new Error('onionLocation must not carry credentials, a query or a fragment');
+  }
+  return u.origin + (u.pathname === '/' ? '' : u.pathname);
+}
+
 export const DEFAULT_CONFIG: PledgeConfig = {
   rootDir: process.cwd(),
   appDir: 'app',
@@ -532,6 +580,7 @@ export function resolveConfig(userConfig: UserConfig): PledgeConfig {
   }
   if (config.unsafe?.csrf === false) config.csrf = false;
   if (config.unsafe?.securityHeaders === false) config.securityHeaders = false;
+  if (config.onionLocation !== undefined) config.onionLocation = validateOnionLocation(config.onionLocation);
   applySecurityProfile(config, userConfig);
   return config;
 }

@@ -15,3 +15,4 @@ export * from './safe-url';
 export * from './sql';
 export * from './untrusted';
 export * from './safe-path';
+export * from './external-origins';

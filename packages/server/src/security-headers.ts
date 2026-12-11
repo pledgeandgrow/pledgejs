@@ -22,7 +22,9 @@
  * Users can override these via middleware headers or config.plugins.
  */
 
-import type { PledgeConfig } from 'pledgestack-shared';
+import { validateOnionLocation, type PledgeConfig } from 'pledgestack-shared';
+
+export { validateOnionLocation };
 
 /** Default security headers applied to all responses */
 export const DEFAULT_SECURITY_HEADERS: Record<string, string> = {
@@ -49,6 +51,49 @@ export const DEFAULT_SECURITY_HEADERS: Record<string, string> = {
   'Origin-Agent-Cluster': '?1',
   'X-Permitted-Cross-Domain-Policies': 'none',
 };
+
+/**
+ * ROADMAP goal 57: response headers that fingerprint the server, framework
+ * or runtime version. Removed from every response — including when the
+ * default security headers are switched off — so nothing advertises which
+ * stack (and which exploitable version) is answering.
+ */
+export const IDENTIFYING_HEADERS: readonly string[] = [
+  'x-powered-by',
+  'server',
+  'x-aspnet-version',
+  'x-aspnetmvc-version',
+  'x-runtime',
+  'x-generator',
+  'x-version',
+  'x-framework',
+];
+
+/** True for a header name that identifies the server/framework (goal 57). */
+export function isIdentifyingHeader(name: string): boolean {
+  const lower = name.toLowerCase();
+  return IDENTIFYING_HEADERS.includes(lower) || lower.startsWith('x-pledgestack-');
+}
+
+/** Returns a copy of `headers` without server/framework/version headers. */
+export function stripIdentifyingHeaders<T extends Record<string, string | string[]>>(headers: T): T {
+  const out = { ...headers };
+  for (const key of Object.keys(out)) {
+    if (isIdentifyingHeader(key)) delete out[key];
+  }
+  return out;
+}
+
+/**
+ * The `Onion-Location` header value for a request path (ROADMAP goal 62):
+ * Tor Browser offers the onion service for the same page. Only sent on
+ * HTML responses served over HTTPS (Tor Browser ignores it otherwise).
+ */
+export function onionLocationHeader(onionLocation: string, pathAndQuery: string): string {
+  const base = validateOnionLocation(onionLocation).replace(/\/$/, '');
+  const path = pathAndQuery.startsWith('/') ? pathAndQuery : `/${pathAndQuery}`;
+  return base + path;
+}
 
 /** HSTS header — only applied on HTTPS */
 export const HSTS_HEADER = 'Strict-Transport-Security: max-age=31536000; includeSubDomains; preload';
@@ -114,6 +159,11 @@ export interface SecurityHeaderOptions {
    * /__pledge__/csp-report collector endpoint).
    */
   reportUri?: string;
+  /**
+   * Request path (+ query) — used for the `Onion-Location` header when
+   * `config.onionLocation` is set (ROADMAP goal 62).
+   */
+  requestPath?: string;
 }
 
 /**
@@ -126,12 +176,14 @@ export function applySecurityHeaders(
   isHttps = false,
   options: SecurityHeaderOptions = {},
 ): Record<string, string> {
+  // Identifying headers go regardless of the securityHeaders switch.
+  const result = stripIdentifyingHeaders(headers);
+
   // Skip if security headers are disabled in config
   if (config.securityHeaders === false) {
-    return headers;
+    return result;
   }
 
-  const result = { ...headers };
   // HTTP header names are case-insensitive, and route handlers hand us
   // lowercased names (Headers#entries()). An exact-case `in` check missed
   // e.g. `x-frame-options` / `content-security-policy`, so the framework
@@ -145,6 +197,14 @@ export function applySecurityHeaders(
   for (const [key, value] of Object.entries(DEFAULT_SECURITY_HEADERS)) {
     if (!has(key)) {
       result[key] = value;
+    }
+  }
+
+  // ROADMAP goal 62: advertise the onion service on HTML pages over HTTPS.
+  if (config.onionLocation && isHttps && options.requestPath !== undefined && !has('Onion-Location')) {
+    const ct = Object.entries(result).find(([k]) => k.toLowerCase() === 'content-type')?.[1];
+    if (typeof ct === 'string' && ct.includes('text/html')) {
+      result['Onion-Location'] = onionLocationHeader(config.onionLocation, options.requestPath);
     }
   }
 

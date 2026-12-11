@@ -1,4 +1,4 @@
-import { mkdir, writeFile, copyFile, readdir } from 'node:fs/promises';
+import { mkdir, writeFile, copyFile, readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PledgeConfig } from 'pledgestack-shared';
 import { PluginRunner } from 'pledgestack-shared';
@@ -6,7 +6,7 @@ import { resolveBundlerAdapter } from '../bundler-resolver';
 import { scanAppDir, resolveRoutes, generateStaticPages, generateStaticExport, renderSSR, writeRouteTypes, detectRouteConflicts, formatRouteConflicts } from 'pledgestack-core';
 import { createModuleLoader, loadEnv, reportProductionPosture, computeAssetIntegrity, fingerprintPledgeAssets } from 'pledgestack-server';
 import { processTailwind, ensureTailwindConfig, isTailwindInstalled } from '../tailwind';
-import { assertEnv, setPledgeAssetManifest } from 'pledgestack-shared';
+import { assertEnv, setPledgeAssetManifest, externalOriginKind, findExternalOrigins, type ExternalOriginRef } from 'pledgestack-shared';
 
 /**
  * Builds the project for production.
@@ -231,6 +231,15 @@ export async function buildCommand(): Promise<void> {
     console.warn('    Add integrity="sha384-…" or self-host — a compromised CDN would execute with full page privilege.');
   }
 
+  // ROADMAP goal 56: no third-party requests by default — warn for every
+  // external origin the built HTML/CSS/JS would make the browser contact.
+  try {
+    const external = await scanBuildForExternalOrigins(outDir, { allow: config.egress?.allow?.map((h) => `https://${h}`) });
+    for (const line of formatExternalOriginWarnings(external)) console.warn(line);
+  } catch (err) {
+    console.warn(`  ⚠ External-origin scan skipped: ${err instanceof Error ? err.message : err}`);
+  }
+
   // Run plugin buildEnd hooks
   await pluginRunner.runBuildEnd(config);
 
@@ -416,4 +425,63 @@ async function copyPublicDir(config: PledgeConfig): Promise<void> {
     // copy) would silently ship a site without its assets.
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
   }
+}
+
+/** One built file's third-party references (ROADMAP goal 56). */
+export interface ExternalOriginFinding extends ExternalOriginRef {
+  /** Path relative to the output directory, `/`-separated. */
+  file: string;
+}
+
+/** Skipped while walking the output: server bundles never run in the browser. */
+const SCAN_SKIP_DIRS = new Set(['server', 'node_modules', 'cache', '.cache']);
+const SCAN_MAX_FILE_BYTES = 5 * 1024 * 1024;
+
+/**
+ * ROADMAP goal 56: walks the build output and lists every external origin
+ * referenced by client-facing HTML, CSS and JS (server bundles are skipped).
+ * `allow` lists origins the app opted into.
+ */
+export async function scanBuildForExternalOrigins(
+  outDir: string,
+  options: { allow?: readonly string[] } = {},
+): Promise<ExternalOriginFinding[]> {
+  const findings: ExternalOriginFinding[] = [];
+  const walk = async (dir: string, rel: string): Promise<void> => {
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const relPath = rel ? `${rel}/${e.name}` : e.name;
+      const abs = join(dir, e.name);
+      if (e.isDirectory()) {
+        if (!SCAN_SKIP_DIRS.has(e.name)) await walk(abs, relPath);
+        continue;
+      }
+      const kind = externalOriginKind(e.name);
+      if (!kind || !e.isFile()) continue;
+      if ((await stat(abs)).size > SCAN_MAX_FILE_BYTES) continue;
+      const text = await readFile(abs, 'utf-8');
+      for (const ref of findExternalOrigins(text, kind, options)) findings.push({ ...ref, file: relPath });
+    }
+  };
+  await walk(outDir, '');
+  return findings.sort((a, b) => a.origin.localeCompare(b.origin) || a.file.localeCompare(b.file));
+}
+
+/** Warning lines for `pledge build` (empty when the output is self-contained). */
+export function formatExternalOriginWarnings(findings: readonly ExternalOriginFinding[]): string[] {
+  if (findings.length === 0) return [];
+  const byOrigin = new Map<string, ExternalOriginFinding[]>();
+  for (const f of findings) byOrigin.set(f.origin, [...(byOrigin.get(f.origin) ?? []), f]);
+  const lines = [`\n  ⚠ Third-party requests: the build output contacts ${byOrigin.size} external origin(s):`];
+  for (const [origin, refs] of byOrigin) {
+    const first = refs[0];
+    lines.push(`    ${origin} — ${first.via} in ${first.file}${refs.length > 1 ? ` (+${refs.length - 1} more)` : ''}`);
+  }
+  lines.push('    Self-host these (pledgestack-font, pledgestack-image) — the default CSP (default-src \'self\') blocks them, and each one leaks visitor IPs to a third party.');
+  return lines;
 }

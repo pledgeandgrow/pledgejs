@@ -76,7 +76,6 @@ export async function tryServeOgImage(
       headers: {
         'Content-Type': contentType,
         'Cache-Control': 'public, max-age=3600',
-        'X-PledgeStack-OG-Renderer': png ? 'sharp-png' : 'fallback-svg',
       },
       body: buffer.toString('base64'),
       isBase64: true,

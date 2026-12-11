@@ -71,6 +71,7 @@ export function createEdgeHandler(options: EdgeServerOptions) {
         scriptHashes,
         reportOnly: config.cspReportOnly === true,
         reportUri: '/__pledge__/csp-report',
+        requestPath: url.pathname + url.search,
       }));
       // Append each Set-Cookie individually (a Headers object preserves multiple).
       if (result.cookies) {

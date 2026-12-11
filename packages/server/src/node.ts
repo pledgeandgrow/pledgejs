@@ -254,6 +254,7 @@ export function startNodeServer(options: NodeServerOptions) {
           trustedTypesPolicies,
           reportOnly: config.cspReportOnly === true,
           reportUri: '/__pledge__/csp-report',
+          requestPath: url.pathname + url.search,
           ...cspExtras,
         },
       );
