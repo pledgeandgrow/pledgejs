@@ -40,6 +40,16 @@ const SINK_ALLOWLIST: readonly Allowed[] = [
     reason: 'build-time MDX compile output from the app author\'s own .mdx files (trusted by construction)',
   },
   {
+    file: 'packages/cli/src/commands/audit.ts',
+    line: /dangerouslySetInnerHTML|innerHTML|outerHTML/,
+    reason: '`pledge audit` escape-hatch patterns (regex/description strings, not a sink)',
+  },
+  {
+    file: 'packages/eslint-plugin-pledge/src/escape-hatches.ts',
+    line: /dangerouslySetInnerHTML|innerHTML|outerHTML/,
+    reason: 'require-safety-comment escape-hatch patterns (regex/description strings, not a sink)',
+  },
+  {
     file: 'packages/eslint-plugin-pledge/src/index.ts',
     line: /dangerouslySetInnerHTML/,
     reason: 'lint rule that detects the sink (string literals, not a sink)',

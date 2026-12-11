@@ -31,12 +31,7 @@ declare module 'mysql2/promise' {
 declare module 'better-sqlite3' {
   const Database: {
     new (path: string): {
-      prepare(sql: string): {
-        get(...values: unknown[]): unknown;
-        all(...values: unknown[]): unknown[];
-        run(...values: unknown[]): unknown;
-        reader: boolean;
-      };
+      prepare(sql: string): { get(): unknown };
       close(): void;
     };
   };

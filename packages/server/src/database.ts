@@ -199,7 +199,9 @@ export async function createDrizzleAdapter(options?: DrizzleAdapterOptions): Pro
     client,
     async query<R>(q: SqlQuery): Promise<R[]> {
       const { text, values } = compileFor(q, 'sqlite');
-      const stmt = db.prepare(text);
+      // Structural cast: several packages declare 'better-sqlite3' ambiently
+      // with different subsets, and the CLI build merges them.
+      const stmt = db.prepare(text) as unknown as { reader: boolean; all(...v: unknown[]): unknown[]; run(...v: unknown[]): unknown };
       if (stmt.reader) return stmt.all(...values) as R[];
       stmt.run(...values);
       return [];
