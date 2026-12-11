@@ -77,3 +77,7 @@ docs/04-api-reference/generated/
 
 # npm package tarballs
 *.tgz
+
+# Playwright
+test-results/
+playwright-report/

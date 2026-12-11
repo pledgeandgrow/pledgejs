@@ -17,11 +17,13 @@
     "version-packages": "changeset version && pnpm install --lockfile-only",
     "release": "pnpm build:packages && node scripts/check-release.mjs --dist && changeset publish",
     "check:release": "node scripts/check-release.mjs --dist",
-    "test:coverage": "vitest run --coverage --maxWorkers=4"
+    "test:coverage": "vitest run --coverage --maxWorkers=4",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
     "@changesets/cli": "^2.27.0",
     "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.66.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

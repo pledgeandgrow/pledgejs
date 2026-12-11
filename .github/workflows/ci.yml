@@ -110,6 +110,45 @@ jobs:
         run: npx vitest run --testTimeout=600000 fuzz.test
         timeout-minutes: 20
 
+  # ROADMAP goal 93: browser e2e security suite — CSP, Trusted Types, CSRF
+  # and cookie flags proven in a real Chromium against the framework's Node
+  # server (fixture: e2e/security/fixture-server.mjs).
+  e2e-security:
+    name: E2E Security (Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build:packages
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Playwright security suite
+        run: pnpm test:e2e
+        timeout-minutes: 15
+
+      - name: Upload traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7
+
   # ROADMAP goal 18: pack → scaffold → install → build → serve on Linux and
   # Windows for every PR. Builds need pledgepack >= MIN_PLEDGEPACK_VERSION
   # (bundler-pledgepack/src/binary-resolver.ts), which npm does not ship yet,

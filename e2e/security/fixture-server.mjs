@@ -1,0 +1,101 @@
+// ROADMAP goal 93: fixture app for the browser security suite.
+//
+// Starts the framework's real Node server (packages/cli/dist/server.js — run
+// `pnpm build:packages` first) on a temp app with two routes, plus a
+// separate "attacker" origin that posts a cross-site form to it.
+//
+//   APP:      http://localhost:<E2E_PORT>       (default 4173)
+//   ATTACKER: http://127.0.0.1:<E2E_PORT + 1>   (a different site)
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const PORT = Number(process.env.E2E_PORT ?? 4173);
+const ATTACKER_PORT = PORT + 1;
+process.env.NODE_ENV = 'production';
+process.env.PLEDGE_SECRET ??= 'e2e-fixture-secret-0123456789abcdef0123456789';
+
+const server = await import(new URL('../../packages/cli/dist/server.js', import.meta.url).href);
+
+// The server action the forms post to (registered in this process — the
+// action endpoint dispatches to the same registry).
+const submitted = [];
+const addTodo = server.serverAction(async (data) => {
+  submitted.push(String(data.get('title') ?? ''));
+  return { ok: true };
+}, { id: 'e2e/actions#addTodo' });
+const ACTION_ID = addTodo.__pledgeActionId;
+globalThis.__e2e = { ACTION_ID, submitted };
+
+// Route modules are loaded from the temp app; they reach fixture state
+// through globalThis.__e2e.
+const HOME = `
+import { randomBytes } from 'node:crypto';
+export async function GET() {
+  const token = randomBytes(32).toString('hex');
+  const { ACTION_ID } = globalThis.__e2e;
+  const html = \`<!doctype html><html><head><meta charset="utf-8"><title>PledgeStack e2e</title>
+<script>window.__violations = []; document.addEventListener('securitypolicyviolation', (e) => window.__violations.push(e.effectiveDirective)); window.__legit = true;</script>
+</head><body>
+<h1>PledgeStack e2e fixture</h1>
+<form id="add" method="post" action="/__pledge__/action">
+  <input type="hidden" name="$pledge_action" value="\${ACTION_ID}">
+  <input type="hidden" name="_csrf" value="\${token}">
+  <input type="hidden" name="$pledge_redirect" value="/done">
+  <input name="title" value="from the browser">
+  <button id="submit" type="submit">Add</button>
+</form>
+<img id="injected" src="/does-not-exist.png" onerror="window.__pwned = true">
+</body></html>\`;
+  const headers = new Headers({ 'content-type': 'text/html; charset=utf-8' });
+  headers.append('set-cookie', '__pledge_csrf=' + token + '; Path=/; SameSite=Lax; HttpOnly');
+  return new Response(html, { headers });
+}
+`;
+const DONE = `
+export async function GET() {
+  const last = globalThis.__e2e.submitted.at(-1) ?? '';
+  const safe = last.replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+  return new Response('<!doctype html><html><body><h1 id="done">done</h1><p id="last">' + safe + '</p></body></html>', {
+    headers: { 'content-type': 'text/html; charset=utf-8' },
+  });
+}
+`;
+
+const root = mkdtempSync(join(tmpdir(), 'pledge-e2e-'));
+writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module' }));
+for (const [dir, src] of [['home', HOME], ['done', DONE]]) {
+  mkdirSync(join(root, 'app', dir), { recursive: true });
+  writeFileSync(join(root, 'app', dir, 'route.ts'), src);
+  mkdirSync(join(root, '.pledge', 'server', dir), { recursive: true });
+  writeFileSync(join(root, '.pledge', 'server', dir, 'route.js'), src);
+}
+
+const config = {
+  rootDir: root,
+  appDir: 'app',
+  publicDir: 'public',
+  outDir: '.pledge',
+  defaultRuntime: 'node',
+  rsc: false,
+  tailwind: false,
+  output: 'standalone',
+  securityHeaders: true,
+  rateLimit: false,
+};
+server.startNodeServer({ config, port: PORT, hostname: 'localhost' });
+
+// Attacker origin: a page on another site with a form aimed at the app.
+createServer((_req, res) => {
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  res.end(`<!doctype html><html><body>
+<form id="evil" method="post" action="http://localhost:${PORT}/__pledge__/action">
+  <input type="hidden" name="$pledge_action" value="${ACTION_ID}">
+  <input type="hidden" name="_csrf" value="guessed-token">
+  <input name="title" value="csrf attack">
+  <button id="attack" type="submit">Win a prize</button>
+</form></body></html>`);
+}).listen(ATTACKER_PORT, '127.0.0.1');
+
+console.log(`[e2e] app http://localhost:${PORT}  attacker http://127.0.0.1:${ATTACKER_PORT}`);
