@@ -79,10 +79,32 @@ export interface MiddlewareResult {
 export interface PledgeRequest {
   url: URL;
   method: string;
+  /**
+   * @deprecated Raw, unvalidated request headers. Read them through
+   * `validate(schema, req.input.headers)` or declare a schema with
+   * `defineApiRoute(handler, { validate: { headers } })` (ROADMAP goal 40).
+   * Kept working for compatibility.
+   */
   headers: Record<string, string>;
+  /**
+   * @deprecated Raw, unvalidated request body. Use `req.input.body` with
+   * `validate()` or `defineApiRoute(..., { validate: { body } })`.
+   */
   body?: unknown;
+  /**
+   * @deprecated Raw route params. Use `req.input.params` with `validate()`
+   * or `defineApiRoute(..., { validate: { params } })`.
+   */
   params: Record<string, string>;
+  /**
+   * @deprecated Raw search params. Use `req.input.query` with `validate()`
+   * or `defineApiRoute(..., { validate: { query } })`.
+   */
   query: Record<string, string>;
+  /**
+   * @deprecated Raw cookies. Use `req.input.cookies` with `validate()` or
+   * `defineApiRoute(..., { validate: { cookies } })`.
+   */
   cookies: Record<string, string>;
   /**
    * Aborted when the request times out. Handlers performing expensive work
@@ -101,8 +123,8 @@ export interface PledgeRequest {
   /**
    * ROADMAP goal 40: the same params/query/headers/cookies/body as
    * `Untrusted` values — read them with `validate(schema, req.input.params)`.
-   * Populated by the request handler; the raw fields above remain for
-   * compatibility and will be deprecated (see docs/security.md, "Untrusted
+   * Populated by the request handler; the raw fields above are deprecated
+   * and remain only for compatibility (see docs/security.md, "Untrusted
    * request inputs").
    */
   input?: import('./untrusted').RequestInput;

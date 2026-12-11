@@ -21,7 +21,7 @@ import {
   type Untrusted,
 } from 'pledgestack-shared';
 import { PledgeResponse, redirect, untrustedInput, type DatabaseAdapter } from 'pledgestack-server';
-import { html as htmlResponse, redirect as redirectResponse } from 'pledgestack-api';
+import { html as htmlResponse, redirect as redirectResponse, defineApiRoute } from 'pledgestack-api';
 import { defineRouteGuard } from 'pledgestack-core';
 
 declare const userInput: string;
@@ -88,3 +88,23 @@ validate((v): v is string => typeof v === 'string', userInput);
 void untrusted(userInput);
 // @ts-expect-error -- the request-context accessor is Untrusted too
 void untrustedInput().params.id;
+
+// defineApiRoute({ validate }) hands the handler typed, validated values.
+defineApiRoute(
+  (_req, valid) => {
+    const id: number = valid.params.id;
+    const name: string = valid.body.name;
+    // @ts-expect-error -- inputs without a declared schema are not on `valid`
+    void valid.query;
+    // @ts-expect-error -- the validated type is exact (id is a number)
+    const wrong: string = valid.params.id;
+    void id; void name; void wrong;
+    return { status: 200, headers: {}, body: '' };
+  },
+  {
+    validate: {
+      params: { safeParse: (v: unknown) => ({ success: true as const, data: { id: Number(v) } }) },
+      body: (v: unknown): v is { name: string } => typeof v === 'object' && v !== null,
+    },
+  },
+);
