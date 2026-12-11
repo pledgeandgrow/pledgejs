@@ -19,8 +19,8 @@ export {
   type Actor, type Permissions, type PermissionsConfig,
 } from './permissions';
 export {
-  createAuditLog, auditDiff, getDefaultAuditLog, setDefaultAuditLog, MemoryAuditSink, REDACTED,
-  type AuditEvent, type AuditSink, type AuditLog,
+  createAuditLog, auditDiff, getDefaultAuditLog, setDefaultAuditLog, MemoryAuditSink, REDACTED, actionAuditHook,
+  type AuditEvent, type AuditSink, type AuditLog, type FrameworkActionAuditEvent,
 } from './audit';
 export {
   action, formResponse, issueCsrfToken, parseCookies,

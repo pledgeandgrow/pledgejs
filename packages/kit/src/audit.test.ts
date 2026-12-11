@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { action } from './action';
-import { auditDiff, createAuditLog, MemoryAuditSink, REDACTED } from './audit';
+import { actionAuditHook, auditDiff, createAuditLog, MemoryAuditSink, REDACTED } from './audit';
 import { Money } from './money';
 import { defineSchema, f } from './schema';
 import { tenantScope } from './tenancy';
@@ -65,5 +65,18 @@ describe('audit log (ROADMAP goal 70)', () => {
     expect(b).toHaveLength(1);
     const ev = await log.record({ actor: 'u', action: 'login', outcome: 'success', meta: { ip_hash: 'abc', email: 'x@y.z' } });
     expect(ev.meta).toEqual({ ip_hash: 'abc', email: REDACTED });
+  });
+
+  it('bridges the framework action endpoint hook (plain serverAction calls) without logging the client IP', async () => {
+    const sink = new MemoryAuditSink();
+    const hook = actionAuditHook(createAuditLog({ sinks: [sink] }), { actor: () => 'u9' });
+    hook({ actionId: 'todos/actions#add', kind: 'action', clientIdentifier: '203.0.113.7', ok: true, status: 200, durationMs: 4 });
+    hook({ actionId: 'x', kind: 'unknown', clientIdentifier: '203.0.113.7', ok: false, status: 404, durationMs: 0 });
+    hook({ actionId: 'y', kind: 'server-fn', clientIdentifier: '203.0.113.7', ok: false, status: 500, durationMs: 1 });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sink.events.map((e) => [e.actor, e.action, e.outcome])).toEqual([
+      ['u9', 'rpc:todos/actions#add', 'success'], ['u9', 'rpc:x', 'denied'], ['u9', 'rpc:y', 'error'],
+    ]);
+    expect(JSON.stringify(sink.events)).not.toContain('203.0.113.7');
   });
 });

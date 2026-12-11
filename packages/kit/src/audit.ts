@@ -120,3 +120,40 @@ export function getDefaultAuditLog(): AuditLog {
 export function setDefaultAuditLog(log: AuditLog): void {
   defaultLog = log;
 }
+
+/** Shape of `PledgeConfig.actionAudit` events (pledgestack-shared `ActionAuditEvent`). */
+export interface FrameworkActionAuditEvent {
+  actionId: string;
+  kind: 'server-fn' | 'action' | 'unknown';
+  clientIdentifier: string;
+  ok: boolean;
+  status: number;
+  durationMs: number;
+}
+
+/**
+ * Bridges the framework's server-action endpoint hook into an audit log,
+ * so plain `serverAction()`/server functions are audited too:
+ * `defineConfig({ actionAudit: actionAuditHook(log) })`. The client
+ * identifier (an IP) is deliberately not recorded (minimal logging).
+ */
+export function actionAuditHook(
+  log: AuditLog = getDefaultAuditLog(),
+  opts: { actor?: () => string | null } = {},
+): (event: FrameworkActionAuditEvent) => void {
+  return (event) => {
+    const outcome: AuditEvent['outcome'] = event.ok
+      ? 'success'
+      : event.status === 401 || event.status === 403 || event.status === 404 || event.status === 429
+        ? 'denied'
+        : event.status >= 500
+          ? 'error'
+          : 'invalid';
+    void log.record({
+      actor: opts.actor?.() ?? null,
+      action: `rpc:${event.actionId}`,
+      outcome,
+      meta: { kind: event.kind, status: event.status, durationMs: event.durationMs },
+    }).catch(() => { /* an audit sink must never break the request it observes */ });
+  };
+}
