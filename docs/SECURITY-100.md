@@ -591,14 +591,16 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     `monitoring-dashboard` from the public barrel with an explicit note —
     unconsumed by any request path or CLI command, reachable only via
     direct relative imports in tests. Not production-audited by exclusion.
-    Test: `core/src/psx/psx-orphan-barrel.test.ts`.
+    2026-12-11: the PSX tree and these orphaned modules were deleted outright
+    (ROADMAP goals 24–27). Test: `shared/src/repo-invariants.test.ts`.
 92. [x] **JS-fallback parity audit.** `integrations-fallback.ts` terminal
     PBKDF2 now meets the primary contract: 600k iterations (OWASP floor
     for HMAC-SHA256, up from 100k), iteration count stored in the hash
     (`pbkdf2$<iters>$<salt>$<hash>` — legacy 3-field hashes still verify),
     `timingSafeEqual` instead of `===`, and a warn-once so the argon2 →
     PBKDF2 downgrade is never silent.
-    Test: `core/src/psx/psx-fallback-kdf.test.ts`.
+    2026-12-11: `integrations-fallback.ts` was deleted with PSX; no PBKDF2
+    downgrade path remains. Test: `shared/src/repo-invariants.test.ts`.
 93. [x] **pnpm `allowBuilds` audit.** `pnpm-workspace.yaml` allowBuilds is
     the minimal set — `argon2`, `esbuild`, `pledgepack` (native builds) +
     `puppeteer` (browser download). Every other postinstall is gated off.

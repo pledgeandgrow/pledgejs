@@ -177,3 +177,22 @@ describe('SECURITY-100 #97: dependency hygiene', () => {
     expect(job).not.toMatch(/continue-on-error:\s*true|\|\|\s*true/);
   });
 });
+
+describe('SECURITY-100 #91/#92: orphaned modules and JS fallbacks are gone, not just unexported', () => {
+  it('#91 the PSX tree, its orphaned edge/lambda/multi-region modules and the native crates no longer exist', () => {
+    for (const p of [
+      'packages/core/src/psx',
+      'packages/core/native',
+      'packages/vscode-psx',
+      'packages/renderer-vue',
+      'packages/renderer-solid',
+      'packages/renderer-svelte',
+    ]) expect(existsSync(join(repoRoot, p)), p).toBe(false);
+  });
+
+  it('#92 there is no downgrade KDF fallback left to keep at parity (no PBKDF2 path in any package source)', () => {
+    const r = spawnSync('git', ['grep', '-l', '-i', 'pbkdf2', '--', 'packages/*/src/*.ts', 'packages/*/src/**/*.ts'], { cwd: repoRoot, encoding: 'utf-8' });
+    const hits = r.stdout.split('\n').filter((f) => f && !f.endsWith('.test.ts'));
+    expect(hits).toEqual([]);
+  });
+});
