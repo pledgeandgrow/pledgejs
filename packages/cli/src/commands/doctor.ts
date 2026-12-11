@@ -5,7 +5,7 @@ import { scanAppDir, resolveRoutes } from 'pledgestack-core';
 import { FILE_CONVENTIONS } from 'pledgestack-shared';
 import type { PledgeConfig, ResolvedRoute } from 'pledgestack-shared';
 
-interface Diagnostic {
+export interface Diagnostic {
   level: 'error' | 'warning' | 'info' | 'ok';
   category: string;
   message: string;
@@ -320,7 +320,7 @@ function checkEnvFiles(config: PledgeConfig, diags: Diagnostic[]): void {
   }
 }
 
-function checkSecurityPosture(config: PledgeConfig, diags: Diagnostic[]): void {
+export function checkSecurityPosture(config: PledgeConfig, diags: Diagnostic[]): void {
   const root = config.rootDir;
 
   // .env files must be gitignored — committed secrets are the classic leak.

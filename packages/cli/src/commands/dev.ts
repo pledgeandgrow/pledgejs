@@ -7,6 +7,21 @@ import { assertEnv } from 'pledgestack-shared';
 const DEFAULT_BUNDLER_PORT = 3001;
 
 /**
+ * SECURITY-100 G-70: the warning printed when the dev server binds off
+ * loopback, or null for loopback hosts.
+ */
+export function devBindWarning(hostname: string): string | null {
+  const loopback = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || hostname.endsWith('.localhost');
+  if (loopback) return null;
+  return (
+    `\n  ⚠ Dev server binding to ${hostname} — exposed to the network.\n` +
+    '    HMR, source maps, and the transform endpoint will be reachable by\n' +
+    '    anyone who can route to this interface. Use localhost unless you\n' +
+    '    intend to share the dev server.\n'
+  );
+}
+
+/**
  * Starts the development server.
  *
  * The configured bundler's dev server handles:
@@ -56,15 +71,8 @@ export async function devCommand(options: { port?: number; hostname?: string } =
   // SECURITY-100 G-70: a dev server bound off loopback exposes HMR, source
   // maps, and the transform endpoint to the LAN. Warn loudly rather than
   // silently serving on 0.0.0.0 / a NIC address.
-  const loopback = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || hostname.endsWith('.localhost');
-  if (!loopback) {
-    console.warn(
-      `\n  ⚠ Dev server binding to ${hostname} — exposed to the network.\n` +
-        '    HMR, source maps, and the transform endpoint will be reachable by\n' +
-        '    anyone who can route to this interface. Use localhost unless you\n' +
-        '    intend to share the dev server.\n',
-    );
-  }
+  const bindWarning = devBindWarning(hostname);
+  if (bindWarning) console.warn(bindWarning);
   const bundlerPort = config.pledgepack?.devServer?.port ?? DEFAULT_BUNDLER_PORT;
 
   console.log('\n  PledgeStack — Starting dev server...\n');

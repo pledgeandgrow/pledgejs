@@ -251,7 +251,7 @@ export async function upgradeCommand(opts: UpgradeOptions = {}): Promise<void> {
  * provenance exists for extra assurance. Registry unreachable/unparseable
  * is silently skipped (the upgrade itself must not fail on a probe).
  */
-function warnIfUnprovenanced(latest: string): void {
+export function warnIfUnprovenanced(latest: string): void {
   try {
     const raw = execFileSync(pmCommand('npm'), ['view', `pledgestack@${latest}`, '--json'], {
       encoding: 'utf-8',

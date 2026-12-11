@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Mock child_process.execSync so deploy() doesn't actually run pledge build
@@ -210,5 +210,30 @@ describe('G-65: deployEnv never leaks unrelated process env', () => {
     expect(env.CI).toBe('true');
     expect(env.VERCEL_ORG_ID).toBe('org_1');
     expect(Object.keys(env).every((k) => k === 'CI' || k === 'VERCEL_ORG_ID' || ['PATH','PATHEXT','SYSTEMROOT','SYSTEMDRIVE','WINDIR','HOME','USERPROFILE','TMP','TEMP','TMPDIR','SHELL','TERM','LANG','LC_ALL','NPM_CONFIG_USERCONFIG','NPM_CONFIG_CACHE'].includes(k.toUpperCase()))).toBe(true);
+  });
+});
+
+describe('SECURITY-100 #88: Vercel/Netlify deploy children only see provider env', () => {
+  it.each([['VERCEL', 'VERCEL_TOKEN'], ['NETLIFY', 'NETLIFY_AUTH_TOKEN']])(
+    '%s prefix keeps %s and drops app secrets',
+    (prefix, providerKey) => {
+      const appSecrets = { DATABASE_URL: 'postgres://u:p@db/x', PLEDGE_SECRET: 's3cret', STRIPE_SECRET_KEY: 'sk_live_x' };
+      Object.assign(process.env, appSecrets, { [providerKey]: 'provider-token' });
+      try {
+        const env = deployEnv([prefix]);
+        expect(env[providerKey]).toBe('provider-token');
+        for (const k of Object.keys(appSecrets)) expect(env[k]).toBeUndefined();
+        expect(Object.values(env).join('\n')).not.toMatch(/postgres:|s3cret|sk_live_x/);
+      } finally {
+        for (const k of [...Object.keys(appSecrets), providerKey]) delete process.env[k];
+      }
+    },
+  );
+
+  it('the vercel and netlify adapters spawn with deployEnv, never process.env', () => {
+    const src = readFileSync(new URL('./index.ts', import.meta.url), 'utf-8');
+    expect(src).toContain("env: deployEnv(['VERCEL'])");
+    expect(src).toContain("env: deployEnv(['NETLIFY'])");
+    expect(src).not.toMatch(/env:\s*process\.env|\.\.\.process\.env/);
   });
 });
