@@ -10,7 +10,7 @@ npx create-pledge-app my-app
 pnpm create pledge-app my-app
 ```
 
-Also available through the main CLI as `pledge create <name>`.
+(`pledge create` was removed from the main CLI in 0.3 — use `npm create pledge-app@latest`.)
 
 ### Flags
 
