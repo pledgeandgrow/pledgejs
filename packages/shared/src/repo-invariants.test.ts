@@ -265,3 +265,12 @@ describe('ROADMAP goal 18: e2e smoke runs on Linux and Windows for every PR', ()
     expect(smoke).toMatch(/process\.env\.PLEDGEPACK_BINARY/);
   });
 });
+
+describe('ROADMAP goal 92: the untested vscode-extension is removed, not left to rot', () => {
+  it('the package, its build exclusion and its typecheck entry are gone, and a changeset records the removal', () => {
+    expect(existsSync(join(repoRoot, 'packages', 'vscode-extension'))).toBe(false);
+    expect(read('package.json')).not.toMatch(/pledgestack-vscode/);
+    expect(read('scripts', 'typecheck-workspace.mjs')).not.toMatch(/vscode-extension/);
+    expect(read('.changeset', 'remove-vscode-extension.md')).toMatch(/\*\*Migration:\*\*/);
+  });
+});

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node packages/cli/dist/bin.js dev",
     "build": "node packages/cli/dist/bin.js build",
-    "build:packages": "pnpm --filter \"./packages/*\" --filter \"!pledgestack-vscode\" run build",
+    "build:packages": "pnpm --filter \"./packages/*\" run build",
     "build:all": "pnpm build:packages && pnpm build",
     "lint": "pnpm --filter pledgestack-eslint-plugin run build && eslint . --max-warnings 0",
     "clean": "node packages/cli/dist/bin.js clean",

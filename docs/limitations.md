@@ -109,9 +109,7 @@ share one version, managed by Changesets' `fixed` group; `create-pledge-app`
 versions independently on its own npm line, and `pledgestack-rss`,
 `pledgestack-mdx` and `pledgestack-content` are experimental and sit outside
 the `fixed` group (published, but not lockstepped with the framework).
-Versions are plain semver `0.x.y`, published under the `latest` dist-tag. The
-VS Code extension (`pledgestack-vscode`) is private and ships through the
-Marketplace, not npm.
+Versions are plain semver `0.x.y`, published under the `latest` dist-tag.
 
 - The CLI still bundles every workspace package with esbuild, so the
   `pledgestack` package alone is enough to build an app; the individual

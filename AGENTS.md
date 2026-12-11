@@ -13,7 +13,7 @@ bundler binary.
   Everything it needs is bundled into it via esbuild, so it works on its own.
 - `packages/*` — the library packages (server, core, client, shared, bundlers,
   renderer-react, integrations, eslint plugin, `create-pledge-app`). Every
-  package except `vscode-extension` (`private: true`) is public; the core ones
+  package is public; the core ones
   are released together at one version (see "Versioning & releasing"). Each library's `build`
   is `tsc --build` (declarations only) + `scripts/bundle-package.mjs` (esbuild ESM).
 - `packages/create-pledge-app/templates/` — the 7 scaffolded React app

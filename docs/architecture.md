@@ -33,8 +33,7 @@ pledgejs/
 │   ├── bundler-pledgepack/  # Default bundler (PledgePack binary)
 │   ├── bundler-vite/        # Vite adapter (dev-only fallback until 2027-06-30)
 │   ├── create-pledge-app/   # Project scaffolding
-│   ├── eslint-plugin-pledge/ # ESLint rules
-│   └── vscode-extension/    # VS Code extension
+│   └── eslint-plugin-pledge/ # ESLint rules
 ├── docs/                # This documentation
 ├── scripts/             # Build/typecheck scripts
 └── .github/workflows/   # CI, release, audit workflows

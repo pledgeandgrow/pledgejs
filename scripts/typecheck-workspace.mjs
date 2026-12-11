@@ -50,7 +50,6 @@ const PROJECTS = [
   // Standalone (not part of the composite/project-reference graph).
   'packages/eslint-plugin-pledge/tsconfig.json',
   'packages/create-pledge-app/tsconfig.json',
-  'packages/vscode-extension/tsconfig.json',
 ];
 
 let failed = false;

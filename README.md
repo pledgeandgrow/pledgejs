@@ -217,7 +217,6 @@ pledgestack/
 │   ├── content/             # Content collections (experimental, outside the core release group)
 │   ├── deploy/              # Optional managed-platform deploy — Cloudflare/Vercel/Netlify
 │   ├── eslint-plugin-pledge/ # ESLint rules
-│   ├── vscode-extension/    # VS Code extension — highlighting, IntelliSense
 │   ├── bundler-pledgepack/  # PledgePack bundler adapter
 │   ├── bundler-vite/        # Vite adapter — dev-only fallback until 2027-06-30
 │   ├── cli/                 # CLI tool — published as `pledgestack` on npm
@@ -228,7 +227,7 @@ pledgestack/
 └── pnpm-workspace.yaml
 ```
 
-> **Publishing:** everything above except `vscode-extension` (Marketplace) is public. The core packages are released together at one version; `rss`, `mdx` and `content` are experimental and version on their own, through [Changesets](https://github.com/changesets/changesets) — see [Releasing](#releasing). The `pledgestack` CLI still bundles every sub-package via esbuild, so it alone is enough to build an app. PledgePack is installed from npm (`pledgepack@^0.4.2`, published — `latest` dist-tag) and used to build user apps — the framework itself uses esbuild.
+> **Publishing:** everything above is public. The core packages are released together at one version; `rss`, `mdx` and `content` are experimental and version on their own, through [Changesets](https://github.com/changesets/changesets) — see [Releasing](#releasing). The `pledgestack` CLI still bundles every sub-package via esbuild, so it alone is enough to build an app. PledgePack is installed from npm (`pledgepack@^0.4.2`, published — `latest` dist-tag) and used to build user apps — the framework itself uses esbuild.
 
 ## Releasing
 

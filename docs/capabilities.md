@@ -378,9 +378,6 @@ bundler's own dev server) it is qualified below and in [limitations.md](./limita
 - `pledge typecheck` — typecheck the app
 - New projects: `npm create pledge-app@latest`
 
-### VS Code Extension
-- `vscode-extension` — general PledgeJS extension
-
 ### ESLint Plugin
 - Custom ESLint rules for PledgeJS patterns
 
