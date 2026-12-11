@@ -722,9 +722,12 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           // Two buckets (goal B-19): a coarse per-client endpoint cap (4×) so
           // total volume stays bounded, plus a per-action sub-bucket at the
           // configured limit so one hot action can't starve the rest.
-          const globalResult = checkRateLimit(`action:${clientId}`, maxTokens * 4, rl.refillRate ?? 2);
+          // A configured shared store (Redis…) replaces the per-process bucket (goal 77).
+          const hit = (key: string, max: number, refill: number) =>
+            rl.store ? rl.store.hit(key, max, refill) : checkRateLimit(key, max, refill);
+          const globalResult = await hit(`action:${clientId}`, maxTokens * 4, rl.refillRate ?? 2);
           const perActionResult = globalResult.allowed
-            ? checkRateLimit(`action:${clientId}:${actionId}`, maxTokens, rl.refillRate ?? 2)
+            ? await hit(`action:${clientId}:${actionId}`, maxTokens, rl.refillRate ?? 2)
             : globalResult;
           if (!perActionResult.allowed) {
             return {
@@ -892,7 +895,9 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         const maxTokens = rateLimitConfig.maxTokens ?? 100;
         const refillRate = rateLimitConfig.refillRate ?? 10;
         const ip = clientIdentifier(req.headers, config, req.remoteAddress);
-        const rateResult = checkRateLimit(ip, maxTokens, refillRate);
+        const rateResult = rateLimitConfig.store
+          ? await rateLimitConfig.store.hit(ip, maxTokens, refillRate)
+          : checkRateLimit(ip, maxTokens, refillRate);
         if (!rateResult.allowed) {
           return {
             status: 429,

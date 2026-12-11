@@ -1,0 +1,317 @@
+/**
+ * `@pledgestack/kit/react` — `<Form>`, `<DataTable>`, `<Can>` and
+ * `useQuery` (ROADMAP goals 65, 67, 68, 80). Isomorphic: no Node APIs.
+ */
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import { CSRF_FIELD, FORM_FETCH_HEADER, SUBMISSION_FIELD } from './constants';
+import { formatCell, type TableColumn, type TableParams, type TableState } from './data-table';
+import { Money } from './money';
+import { createCan } from './permissions';
+import { createQueryClient, hashKey, type QueryClient, type QueryKey, type QueryOptions } from './query-cache';
+import type { AnySchema, FormFieldDescriptor, ValidationErrors } from './schema';
+
+// ── Permissions (UI hiding only; the server enforces) ──────────────────────
+
+const PermissionsContext = createContext<readonly string[]>([]);
+
+export function PermissionsProvider({ grants, children }: { grants: readonly string[]; children?: ReactNode }) {
+  return <PermissionsContext.Provider value={grants}>{children}</PermissionsContext.Provider>;
+}
+
+export function useCan(): (permission: string) => boolean {
+  return createCan(useContext(PermissionsContext));
+}
+
+/** Renders `children` only when the user holds `permission`. Cosmetic — the server re-checks. */
+export function Can({ permission, children, fallback = null }: { permission: string; children?: ReactNode; fallback?: ReactNode }) {
+  return <>{useCan()(permission) ? children : fallback}</>;
+}
+
+// ── Query cache ────────────────────────────────────────────────────────────
+
+const QueryContext = createContext<QueryClient | null>(null);
+
+export function QueryClientProvider({ client, children }: { client: QueryClient; children?: ReactNode }) {
+  return <QueryContext.Provider value={client}>{children}</QueryContext.Provider>;
+}
+
+let fallbackClient: QueryClient | null = null;
+export function useQueryClient(): QueryClient {
+  const c = useContext(QueryContext);
+  if (c) return c;
+  fallbackClient ??= createQueryClient();
+  return fallbackClient;
+}
+
+export function useQuery<T>(key: QueryKey, fn: () => Promise<T>, opts?: QueryOptions & { initialData?: T }) {
+  const client = useQueryClient();
+  const h = hashKey(key);
+  const [error, setError] = useState<unknown>(undefined);
+  const [version, setVersion] = useState(0);
+  if (opts?.initialData !== undefined && client.getQueryData(key) === undefined) client.setQueryData(key, opts.initialData);
+  const subscribe = useCallback(
+    (cb: () => void) => client.subscribe(key, () => { setVersion((v) => v + 1); cb(); }),
+    // The hashed key is the identity (deps are intentionally h, not key).
+    [client, h],
+  );
+  const data = useSyncExternalStore(subscribe, () => client.getQueryData<T>(key), () => client.getQueryData<T>(key));
+  const fnRef = useRef(fn);
+  fnRef.current = fn;
+  useEffect(() => {
+    if (client.isStale(key, opts)) client.fetchQuery(key, () => fnRef.current(), opts).catch(setError);
+    // Refetch on key change or invalidation.
+  }, [client, h, version]);
+  return { data, error, isLoading: data === undefined && error === undefined };
+}
+
+// ── Form ───────────────────────────────────────────────────────────────────
+
+function nonce(): string {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export interface FormProps {
+  /** POST target — the plain HTML form posts here when JS is off. */
+  action: string;
+  schema?: AnySchema;
+  /** Explicit fields (defaults to `schema.formFields()`). */
+  fields?: FormFieldDescriptor[];
+  /** CSRF token issued with the page (`issueCsrfToken()`); rendered as a hidden field. */
+  csrfToken: string;
+  /** Server validation errors from a previous (no-JS) post. */
+  errors?: ValidationErrors;
+  /** Values to re-fill after a failed post, or to edit an existing record. */
+  values?: Record<string, unknown>;
+  submitLabel?: string;
+  /** Enhanced submissions: called with the action's JSON result on success. */
+  onSuccess?: (result: { ok: true; data: unknown; revalidate: string[] }) => void;
+  /** Navigate here after an enhanced success (same-origin path). */
+  redirectTo?: string;
+  children?: ReactNode;
+  className?: string;
+}
+
+function valueOf(v: unknown): string | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (v instanceof Money) return v.toDecimal();
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  return String(v);
+}
+
+function FieldInput({ field, id, value, error }: { field: FormFieldDescriptor; id: string; value: string | undefined; error?: string }) {
+  const describedBy = error ? `${id}-error` : undefined;
+  const common = {
+    id,
+    name: field.name,
+    required: field.required,
+    'aria-invalid': error ? true : undefined,
+    'aria-describedby': describedBy,
+    autoComplete: field.pii ? 'off' : undefined,
+  } as const;
+  switch (field.input) {
+    case 'textarea':
+      return <textarea {...common} defaultValue={value} minLength={field.minLength} maxLength={field.maxLength} />;
+    case 'checkbox':
+      return <input {...common} type="checkbox" required={false} defaultChecked={value === 'true' || value === 'on'} />;
+    case 'select':
+      return (
+        <select {...common} defaultValue={value ?? (field.required ? undefined : '')}>
+          {!field.required && <option value="">—</option>}
+          {field.options?.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+      );
+    default:
+      return (
+        <input
+          {...common}
+          type={field.input}
+          defaultValue={value}
+          min={field.min}
+          max={field.max}
+          step={field.step}
+          minLength={field.minLength}
+          maxLength={field.maxLength}
+          inputMode={field.inputMode}
+          pattern={field.currency ? '-?\\d+(\\.\\d+)?' : undefined}
+        />
+      );
+  }
+}
+
+/**
+ * A schema-driven form that works without JavaScript (plain POST with a
+ * hidden CSRF field and a submission nonce) and, once hydrated, submits
+ * with fetch: pending state, a double-submit guard and server errors shown
+ * inline without a reload.
+ */
+export function Form(props: FormProps) {
+  const fields = props.fields ?? props.schema?.formFields() ?? [];
+  const baseId = useId();
+  const [errors, setErrors] = useState<ValidationErrors>(props.errors ?? {});
+  const [pending, setPending] = useState(false);
+  const [submission, setSubmission] = useState(nonce);
+  const inFlight = useRef(false);
+  const queryClient = useContext(QueryContext);
+
+  const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    // Double-submit guard: a second click while the first request is in
+    // flight does nothing (the server guard covers the no-JS case).
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setPending(true);
+    try {
+      if (!props.action.startsWith('/') || props.action.startsWith('//')) throw new Error('Form action must be a same-origin path');
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- browser-side POST to a same-origin path checked on the line above
+      const res = await fetch(props.action, {
+        method: 'POST',
+        body: new FormData(e.currentTarget),
+        credentials: 'same-origin',
+        headers: { [FORM_FETCH_HEADER]: '1', accept: 'application/json' },
+      });
+      const result = (await res.json()) as
+        | { ok: true; data: unknown; revalidate: string[] }
+        | { ok: false; error: string; errors?: ValidationErrors };
+      if (result.ok) {
+        setErrors({});
+        setSubmission(nonce());
+        queryClient?.applyActionResult(result);
+        props.onSuccess?.(result);
+        if (props.redirectTo?.startsWith('/') && !props.redirectTo.startsWith('//')) window.location.assign(props.redirectTo);
+      } else {
+        setErrors(result.errors ?? { _: result.error });
+      }
+    } catch {
+      setErrors({ _: 'Network error — please try again.' });
+    } finally {
+      inFlight.current = false;
+      setPending(false);
+    }
+  };
+
+  const formError = errors._;
+  return (
+    <form method="post" action={props.action} onSubmit={onSubmit} aria-busy={pending || undefined} className={props.className}>
+      <input type="hidden" name={CSRF_FIELD} value={props.csrfToken} />
+      <input type="hidden" name={SUBMISSION_FIELD} value={submission} suppressHydrationWarning readOnly />
+      {formError && <p role="alert" id={`${baseId}-form-error`}>{formError}</p>}
+      {fields.map((field) => {
+        const id = `${baseId}-${field.name}`;
+        const error = errors[field.name];
+        return (
+          <div key={field.name} data-field={field.name}>
+            <label htmlFor={id}>
+              {field.label}
+              {field.currency ? ` (${field.currency})` : ''}
+            </label>
+            <FieldInput field={field} id={id} value={valueOf(props.values?.[field.name]) ?? field.defaultValue} error={error} />
+            {error && <p role="alert" id={`${id}-error`}>{error}</p>}
+          </div>
+        );
+      })}
+      {props.children}
+      <button type="submit" disabled={pending} aria-disabled={pending || undefined}>
+        {pending ? 'Saving…' : props.submitLabel ?? 'Save'}
+      </button>
+    </form>
+  );
+}
+
+// ── DataTable ──────────────────────────────────────────────────────────────
+
+export interface DataTableColumn<R> extends TableColumn {
+  render?: (row: R) => ReactNode;
+}
+
+export interface DataTableProps<R extends Record<string, unknown>> {
+  columns: DataTableColumn<R>[];
+  rows: R[];
+  total: number;
+  state: TableState;
+  params: TableParams;
+  /** Page path the table lives on (links are built from it). */
+  basePath: string;
+  rowKey?: keyof R & string;
+  caption?: string;
+  /** Show the CSV export link (default true). */
+  exportable?: boolean;
+  /** Where the CSV export link points (default `basePath`) — e.g. an API route that returns `csvResponse`. */
+  exportPath?: string;
+  /** Show the search box (default true). */
+  searchable?: boolean;
+}
+
+/**
+ * Server-rendered table whose sort, page, search and export are links and a
+ * GET form — all state lives in the URL, so it works without JS and every
+ * view is shareable.
+ */
+export function DataTable<R extends Record<string, unknown>>(p: DataTableProps<R>) {
+  const { state, params, basePath } = p;
+  const pages = Math.max(1, Math.ceil(p.total / state.pageSize));
+  const href = (patch: Partial<TableState>) => params.href(basePath, { ...state, ...patch });
+  return (
+    <div data-pledge-datatable="">
+      {p.searchable !== false && (
+        <form method="get" action={basePath} role="search">
+          <input type="search" name="q" defaultValue={state.q} aria-label="Search" />
+          {state.sort !== params.spec.sort.fallback && <input type="hidden" name="sort" value={state.sort} />}
+          {state.dir !== 'asc' && <input type="hidden" name="dir" value={state.dir} />}
+          <button type="submit">Search</button>
+        </form>
+      )}
+      <table>
+        {p.caption && <caption>{p.caption}</caption>}
+        <thead>
+          <tr>
+            {p.columns.map((c) => {
+              const active = state.sort === c.key;
+              return (
+                <th key={c.key} scope="col" aria-sort={active ? (state.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                  {c.sortable ? (
+                    <a href={href({ sort: c.key, dir: active && state.dir === 'asc' ? 'desc' : 'asc', page: 1 })}>{c.label}</a>
+                  ) : (
+                    c.label
+                  )}
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {p.rows.length === 0 ? (
+            <tr><td colSpan={p.columns.length}>No results</td></tr>
+          ) : (
+            p.rows.map((row, i) => (
+              <tr key={p.rowKey ? String(row[p.rowKey]) : i}>
+                {p.columns.map((c) => (
+                  <td key={c.key}>{c.render ? c.render(row) : row[c.key] instanceof Money ? (row[c.key] as Money).format() : formatCell(row[c.key])}</td>
+                ))}
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+      <nav aria-label="Pagination">
+        {state.page > 1 ? <a rel="prev" href={href({ page: state.page - 1 })}>Previous</a> : <span aria-disabled="true">Previous</span>}
+        <span>Page {Math.min(state.page, pages)} of {pages} ({p.total} total)</span>
+        {state.page < pages ? <a rel="next" href={href({ page: state.page + 1 })}>Next</a> : <span aria-disabled="true">Next</span>}
+      </nav>
+      {p.exportable !== false && <a href={params.href(p.exportPath ?? basePath, { ...state, format: 'csv', page: 1 })} download>Export CSV</a>}
+    </div>
+  );
+}

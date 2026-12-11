@@ -69,6 +69,18 @@ export default tseslint.config(
     },
   },
   {
+    // Toolkit starters (ROADMAP 83–85) set `rsc: true`: pages are server
+    // components rendered by React 19 Fizz and only islands hydrate, so async
+    // pages are the intended data-loading pattern there. The rule stays on
+    // for every other (hydrated, non-RSC) page.
+    files: [
+      'packages/create-pledge-app/templates/dashboard/app/**/page.tsx',
+      'packages/create-pledge-app/templates/ecommerce/app/**/page.tsx',
+      'packages/create-pledge-app/templates/portal/app/**/page.tsx',
+    ],
+    rules: { 'pledge/no-async-in-client-component': 'off' },
+  },
+  {
     // SECURITY-100 #7 — streaming render paths must never write markup via
     // innerHTML/outerHTML/insertAdjacentHTML/document.write or
     // dangerouslySetInnerHTML: those sinks bypass every output encoder

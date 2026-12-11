@@ -741,3 +741,4 @@ export { generateSPMetadata, generateAuthnRequest, parseSAMLResponse, verifySAML
 export { createXmlCryptoVerifier } from './saml-xmlcrypto';
 export { InMemorySecurityStore, createSecurityStore, type SecurityKeyValueStore } from './security-store';
 export { createSessionManager, type SessionManagerOptions, type SessionStoreConfig } from './session-factory';
+export { defineAuth, passwordResetTokens, OAUTH_PRESETS, type AuthPresetConfig, type AuthProviderConfig, type OAuthPresetName, type ResolvedAuth, type PasswordResetTokens } from './presets';

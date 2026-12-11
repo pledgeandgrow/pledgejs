@@ -1,0 +1,162 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { afterAll, describe, expect, it } from 'vitest';
+import {
+  addCommand, generateAuth, generatePayments, generateResource, nextMigrationId, parseFieldSpec, STUB_MARKER, writeGenerated,
+} from './add';
+
+const REPO = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../..');
+const dirs: string[] = [];
+afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
+
+function tempProject(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'pledge-add-'));
+  dirs.push(dir);
+  return dir;
+}
+
+/**
+ * Type-checks the generated project against the real @pledgestack/kit and
+ * pledgestack-auth sources. `pledgestack/server` (cookies) is stubbed: it
+ * would pull in the whole server graph for one function.
+ */
+function typecheck(root: string, files: string[]): string[] {
+  const stub = join(root, '.stubs', 'pledgestack-server.d.ts');
+  mkdirSync(join(root, '.stubs'), { recursive: true });
+  writeFileSync(stub, `export declare function cookies(setter?: (jar: { set(name: string, value: string, o?: Record<string, unknown>): void }) => void): Promise<Record<string, string>> & Record<string, string>;\n`);
+  const types = join(REPO, 'packages/kit/node_modules/@types');
+  const program = ts.createProgram(files.map((f) => join(root, f)), {
+    strict: true,
+    noEmit: true,
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    jsx: ts.JsxEmit.ReactJSX,
+    lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
+    skipLibCheck: true,
+    isolatedModules: true,
+    typeRoots: [types],
+    types: ['node'],
+    baseUrl: root,
+    paths: {
+      '@pledgestack/kit': [join(REPO, 'packages/kit/src/index.ts')],
+      '@pledgestack/kit/react': [join(REPO, 'packages/kit/src/react.tsx')],
+      'pledgestack/auth': [join(REPO, 'packages/auth/src/index.ts')],
+      'pledgestack/server': [stub],
+      'pledgestack-shared': [join(REPO, 'packages/shared/src/index.ts')],
+      react: [join(types, 'react/index.d.ts')],
+      'react/jsx-runtime': [join(types, 'react/jsx-runtime.d.ts')],
+    },
+  });
+  return ts.getPreEmitDiagnostics(program)
+    .filter((d) => d.file && d.file.fileName.startsWith(root.replace(/\\/g, '/')))
+    .map((d) => `${d.file!.fileName.slice(root.length)}: ${ts.flattenDiagnosticMessageText(d.messageText, '\n')}`);
+}
+
+describe('pledge add resource (ROADMAP goal 81)', () => {
+  it('parses field specs', () => {
+    expect(parseFieldSpec('email:email:pii')).toEqual({ name: 'email', type: 'email', optional: false, pii: true });
+    expect(parseFieldSpec('total:money:USD')).toMatchObject({ type: 'money', currency: 'USD' });
+    expect(parseFieldSpec('status:enum:open|paid')).toMatchObject({ type: 'enum', values: ['open', 'paid'] });
+    expect(parseFieldSpec('notes?:text')).toMatchObject({ optional: true });
+    expect(() => parseFieldSpec('id:string')).toThrow(/reserved/);
+    expect(() => parseFieldSpec('x:float')).toThrow(/unknown field type/);
+    expect(() => parseFieldSpec('Bad:string')).toThrow(/snake_case/);
+    expect(() => parseFieldSpec("status:enum:a'b")).toThrow(/values/);
+  });
+
+  it('scaffolds schema, table page, form, API route, permissions and a migration', () => {
+    const files = generateResource('orders', ['customer:string', 'email:email:pii', 'total:money:EUR', 'status:enum:open|paid|refunded', 'notes?:text'], {
+      existing: ['migrations/0001_init.sql'],
+    });
+    const byPath = Object.fromEntries(files.map((f) => [f.path, f.contents]));
+    expect(Object.keys(byPath).sort()).toEqual([
+      'app/api/orders/route.ts', 'app/lib/app-context.ts', 'app/lib/session.ts', 'app/orders/actions.ts', 'app/orders/new/page.tsx',
+      'app/orders/page.tsx', 'app/orders/permissions.ts', 'app/orders/schema.ts', 'app/orders/table.ts', 'migrations/0002_create_orders.sql',
+    ]);
+    expect(byPath['app/orders/schema.ts']).toContain("export const Order = defineSchema('orders'");
+    expect(byPath['app/orders/schema.ts']).toContain("email: f.email().pii(),");
+    expect(byPath['app/orders/schema.ts']).toContain("total: f.money('EUR'),");
+    expect(byPath['app/orders/schema.ts']).toContain("{ tenantColumn: 'tenant_id' }");
+    expect(byPath['app/orders/permissions.ts']).toContain("permissions: ['orders.read', 'orders.create', 'orders.update', 'orders.delete']");
+    expect(byPath['app/orders/page.tsx']).toContain("ordersPermissions.assert(ctx.user, 'orders.read')");
+    expect(byPath['app/orders/page.tsx']).toContain('<DataTable');
+    expect(byPath['app/orders/new/page.tsx']).toContain('<Form action="/api/orders" schema={Order}');
+    expect(byPath['app/orders/table.ts']).toContain("searchFields = ['customer', 'notes']"); // PII (email) is not searchable
+    expect(byPath['migrations/0002_create_orders.sql']).toContain('"total" BIGINT NOT NULL');
+    expect(byPath['migrations/0002_create_orders.sql']).toContain('"notes" TEXT\n);');
+    expect(byPath['app/lib/session.ts']).toContain(STUB_MARKER);
+    expect(() => generateResource('Orders')).toThrow(/snake_case/);
+    expect(() => generateResource('orders', ['a:string', 'a:int'])).toThrow(/duplicate/);
+  });
+
+  it('writes into a project and the generated code type-checks against @pledgestack/kit', () => {
+    const root = tempProject();
+    const files = generateResource('invoices', ['customer:string', 'total:money:EUR', 'paid:boolean', 'due_on?:date', 'status:enum:draft|sent']);
+    const { written } = writeGenerated(root, files);
+    expect(written).toHaveLength(files.length);
+    const diagnostics = typecheck(root, files.filter((f) => /\.tsx?$/.test(f.path)).map((f) => f.path));
+    expect(diagnostics).toEqual([]);
+  }, 60_000);
+
+  it('never overwrites existing code, but replaces stubs; refuses paths outside the project', () => {
+    const root = tempProject();
+    mkdirSync(join(root, 'app/orders'), { recursive: true });
+    writeFileSync(join(root, 'app/orders/schema.ts'), '// mine');
+    const first = writeGenerated(root, generateResource('orders'));
+    expect(first.skipped).toEqual(['app/orders/schema.ts']);
+    expect(readFileSync(join(root, 'app/orders/schema.ts'), 'utf8')).toBe('// mine');
+    // `pledge add auth` replaces the session stub with the real lookup.
+    const auth = writeGenerated(root, generateAuth());
+    expect(auth.written).toContain('app/lib/session.ts');
+    expect(readFileSync(join(root, 'app/lib/session.ts'), 'utf8')).toContain('verifySessionAsync');
+    expect(() => writeGenerated(root, [{ path: '../escape.ts', contents: '' }])).toThrow(/outside/);
+  });
+
+  it('CLI entry numbers migrations after the existing ones', () => {
+    const root = tempProject();
+    mkdirSync(join(root, 'migrations'));
+    writeFileSync(join(root, 'migrations/0007_old.sql'), '');
+    expect(addCommand(['resource', 'tickets', 'title:string'], { cwd: root })).toBe(0);
+    expect(existsSync(join(root, 'migrations/0008_create_tickets.sql'))).toBe(true);
+    expect(addCommand(['resource'], { cwd: root })).toBe(1);
+    expect(addCommand(['bogus'], { cwd: root })).toBe(1);
+    expect(nextMigrationId([], 'x')).toBe('0001_x');
+  });
+});
+
+describe('pledge add auth / payments (ROADMAP goal 82)', () => {
+  it('auth: defineAuth presets, users table, CSRF-checked login with lockout, session lookup', () => {
+    const files = generateAuth({ existing: ['migrations/0001_create_orders.sql'] });
+    const byPath = Object.fromEntries(files.map((f) => [f.path, f.contents]));
+    expect(byPath['app/lib/auth.ts']).toMatch(/defineAuth\(\{[\s\S]*mfa: true,[\s\S]*passkeys: true,[\s\S]*passwordReset/);
+    expect(byPath['app/api/auth/login/route.ts']).toContain('validateCsrfToken');
+    expect(byPath['app/api/auth/login/route.ts']).toContain('lockout?.recordFailure');
+    expect(byPath['app/api/auth/login/route.ts']).toContain('DUMMY_HASH');
+    expect(byPath['migrations/0002_create_users.sql']).toContain('"email" TEXT NOT NULL UNIQUE');
+    expect(byPath['app/lib/session.ts']).not.toContain(STUB_MARKER);
+  });
+
+  it('payments: Money totals, provider-agnostic checkout action and a verified idempotent webhook', () => {
+    const files = generatePayments({ currency: 'USD' });
+    const byPath = Object.fromEntries(files.map((f) => [f.path, f.contents]));
+    expect(byPath['app/lib/payments.ts']).toContain("amount: f.money('USD')");
+    expect(byPath['app/lib/payments.ts']).toContain('export interface PaymentProvider');
+    expect(byPath['app/api/checkout/route.ts']).toContain("action({ name: 'checkout.start', input: Checkout }");
+    expect(byPath['app/api/checkout/route.ts']).toContain('the client sends SKUs and quantities, never prices');
+    expect(byPath['app/api/webhooks/payments/route.ts']).toContain("webhook<{ type?: string; data?: unknown }>('stripe'");
+    expect(generatePayments({ provider: 'generic' }).find((f) => f.path.endsWith('payments/route.ts'))!.contents).toContain("'generic'");
+    expect(() => generatePayments({ currency: 'usd' })).toThrow(/ISO/);
+  });
+
+  it('generated auth and payments code type-checks', () => {
+    const root = tempProject();
+    const files = [...generateAuth(), ...generatePayments()];
+    writeGenerated(root, files);
+    const ts = [...new Set(files.filter((f) => /\.tsx?$/.test(f.path)).map((f) => f.path))];
+    expect(typecheck(root, ts)).toEqual([]);
+  }, 60_000);
+});

@@ -50,6 +50,8 @@ export default defineConfig({
       'pledgestack-bundler-vite': resolve(__dirname, 'packages/bundler-vite/src/index.ts'),
       'pledgestack-eslint-plugin': resolve(__dirname, 'packages/eslint-plugin-pledge/src/index.ts'),
       '@pledgestack/secret': resolve(__dirname, 'packages/secret/src/index.ts'),
+      '@pledgestack/kit/react': resolve(__dirname, 'packages/kit/src/react.tsx'),
+      '@pledgestack/kit': resolve(__dirname, 'packages/kit/src/index.ts'),
     },
   },
 });
