@@ -8,6 +8,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { performance } from 'node:perf_hooks';
+import { isPii, PII_REDACTED, truncateIp, type PledgeConfig } from 'pledgestack-shared';
 
 // ---------------------------------------------------------------------------
 // Structured JSON logging — OTel-compatible output
@@ -40,6 +41,19 @@ export interface LoggerConfig {
   redactFields: string[];
   otelCompatible: boolean;
   prettyPrint: boolean;
+  /**
+   * ROADMAP goal 58: client IP addresses in log context (keys such as `ip`,
+   * `clientIp`, `remoteAddress`, `x-forwarded-for`, `client.address`) are
+   * truncated (IPv4 /24, IPv6 /48) by default, or dropped with `'omit'`.
+   */
+  ip: 'truncate' | 'omit';
+  /** Log full IP addresses — the explicit, reported opt-out (`unsafe.fullIpLogging`). */
+  unsafeFullIp: boolean;
+  /**
+   * ROADMAP goal 58: user identifiers (`userId`, `email`, `username`,
+   * `enduser.id`, …) are redacted — correlate with the request ID instead.
+   */
+  redactUserIdentifiers: boolean;
 }
 
 const defaultConfig: LoggerConfig = {
@@ -48,7 +62,29 @@ const defaultConfig: LoggerConfig = {
   redactFields: ['password', 'token', 'secret', 'apiKey', 'authorization', 'cookie'],
   otelCompatible: true,
   prettyPrint: process.env.NODE_ENV !== 'production',
+  ip: 'truncate',
+  unsafeFullIp: false,
+  redactUserIdentifiers: true,
 };
+
+/** Log-context keys that carry a client address (compared lowercased). */
+const IP_KEYS = new Set([
+  'ip', 'clientip', 'client_ip', 'remoteaddress', 'remote_addr', 'remoteip', 'x-forwarded-for', 'x-real-ip',
+  'forwarded', 'http.client_ip', 'client.address', 'net.peer.ip', 'net.sock.peer.addr', 'clientidentifier',
+]);
+/** Log-context keys that identify a user (compared lowercased). */
+const USER_ID_KEYS = new Set([
+  'userid', 'user_id', 'user.id', 'enduser.id', 'email', 'user.email', 'username', 'user_name', 'user.name',
+  'phone', 'customerid', 'customer_id', 'accountid', 'account_id',
+]);
+
+function logIp(value: unknown): unknown {
+  if (loggerConfig.unsafeFullIp) return value;
+  if (loggerConfig.ip === 'omit') return undefined;
+  if (typeof value === 'string') return value.split(',').map((part) => truncateIp(part)).join(', ');
+  if (Array.isArray(value)) return value.map(logIp);
+  return '[redacted]';
+}
 
 let loggerConfig: LoggerConfig = { ...defaultConfig };
 
@@ -59,6 +95,24 @@ const logStorage = new AsyncLocalStorage<LogContext>();
  */
 export function configureLogger(config: Partial<LoggerConfig>): void {
   loggerConfig = { ...defaultConfig, ...config };
+}
+
+/**
+ * Applies the app config's logging privacy (`logging.ip`,
+ * `unsafe.fullIpLogging`) to the logger without resetting its other
+ * settings. Called by the Node server and edge handler at startup.
+ */
+export function applyLoggingPrivacy(config: Pick<PledgeConfig, 'logging' | 'unsafe'>): void {
+  loggerConfig = {
+    ...loggerConfig,
+    ip: config.logging?.ip ?? 'truncate',
+    unsafeFullIp: config.unsafe?.fullIpLogging === true,
+  };
+}
+
+/** Current logger settings (read-only copy). */
+export function getLoggerConfig(): Readonly<LoggerConfig> {
+  return { ...loggerConfig };
 }
 
 /** Entry fields owned by the logger — context keys with these names are kept under a `ctx_` prefix. */
@@ -79,7 +133,15 @@ function redact(ctx: LogContext, ancestors: Set<object> = new Set()): LogContext
   ancestors.add(ctx);
   const redacted: LogContext = {};
   for (const [key, value] of Object.entries(ctx)) {
-    redacted[key] = isRedactedKey(key) ? '[REDACTED]' : redactValue(value, ancestors);
+    const lower = key.toLowerCase();
+    if (isPii(value)) redacted[key] = PII_REDACTED;
+    else if (isRedactedKey(key)) redacted[key] = '[REDACTED]';
+    else if (IP_KEYS.has(lower)) {
+      const v = logIp(value);
+      if (v !== undefined) redacted[key] = v;
+    } else if (loggerConfig.redactUserIdentifiers && USER_ID_KEYS.has(lower) && value !== undefined && value !== null) {
+      redacted[key] = '[REDACTED]';
+    } else redacted[key] = redactValue(value, ancestors);
   }
   ancestors.delete(ctx);
   return redacted;
@@ -87,6 +149,8 @@ function redact(ctx: LogContext, ancestors: Set<object> = new Set()): LogContext
 
 function redactValue(value: unknown, ancestors: Set<object>): unknown {
   if (value === null || typeof value !== 'object') return value;
+  // ROADMAP goal 60: values marked pii() never reach a log line.
+  if (isPii(value)) return PII_REDACTED;
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
   if (ancestors.has(value)) return '[Circular]';
 

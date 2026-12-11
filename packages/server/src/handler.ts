@@ -23,7 +23,7 @@ import { tryServeSeoRoute } from './seo-routes';
 import { tryServeOgImage } from './og-image';
 import { generateETag, isETagMatch } from './etag';
 import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize } from 'pledgestack-auth';
-import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setPledgeAssetManifest, requestInput } from 'pledgestack-shared';
+import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setPledgeAssetManifest, requestInput, ipForLog } from 'pledgestack-shared';
 import { corsMiddleware, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
 import { setBruteForceStore } from './safety-net';
 
@@ -198,7 +198,9 @@ function emitActionAudit(
   },
 ): void {
   try {
-    config.actionAudit?.(event);
+    if (!config.actionAudit) return;
+    // ROADMAP goal 58: audit events carry a truncated address by default.
+    config.actionAudit({ ...event, clientIdentifier: ipForLog(event.clientIdentifier, config) ?? '' });
   } catch {
     // Audit sinks must not break requests.
   }

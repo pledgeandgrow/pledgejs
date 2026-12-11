@@ -8,7 +8,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { InMemorySecurityStore, type SecurityKeyValueStore } from 'pledgestack-auth';
-import { escapeHtml, type PledgeConfig } from 'pledgestack-shared';
+import { escapeHtml, redactPii, type PledgeConfig } from 'pledgestack-shared';
 
 
 // ---------------------------------------------------------------------------
@@ -415,7 +415,8 @@ export async function reportBoundaryError(
       await fetch(telemetryConfig.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(report),
+        // ROADMAP goal 60: pii()-marked values are never sent.
+        body: JSON.stringify(redactPii(report)),
       });
     } catch {
       // Silently fail — error telemetry should never break the app

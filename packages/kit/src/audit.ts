@@ -5,6 +5,8 @@
  * reaches any sink.
  */
 
+import { isPii, revealPii } from 'pledgestack-shared';
+
 export interface AuditEvent {
   /** Monotonic per-process sequence number. */
   seq: number;
@@ -43,6 +45,8 @@ export class MemoryAuditSink implements AuditSink {
 
 function plain(v: unknown): unknown {
   if (v === undefined || v === null) return v ?? null;
+  // ROADMAP goal 60: values marked pii() never reach an audit sink.
+  if (isPii(v)) return REDACTED;
   if (typeof v === 'bigint') return v.toString();
   if (v instanceof Date) return v.toISOString();
   if (typeof v === 'object' && typeof (v as { toJSON?: unknown }).toJSON === 'function') return (v as { toJSON(): unknown }).toJSON();
@@ -50,7 +54,8 @@ function plain(v: unknown): unknown {
 }
 
 function equal(a: unknown, b: unknown): boolean {
-  return JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+  // Compare the underlying values: two pii() boxes both render as REDACTED.
+  return JSON.stringify(plain(revealPii(a))) === JSON.stringify(plain(revealPii(b)));
 }
 
 /**
@@ -69,7 +74,7 @@ export function auditDiff(
     const from = before?.[k];
     const to = after?.[k];
     if (equal(from, to)) continue;
-    out[k] = redact.has(k)
+    out[k] = redact.has(k) || isPii(from) || isPii(to)
       ? { from: from === undefined ? null : REDACTED, to: to === undefined ? null : REDACTED }
       : { from: plain(from) ?? null, to: plain(to) ?? null };
   }
@@ -93,8 +98,11 @@ export function createAuditLog(options: { sinks?: AuditSink[]; now?: () => Date 
       const { pii = [], ...rest } = input;
       const event: AuditEvent = { ...rest, seq: ++seq, at: now().toISOString() };
       if (event.diff) {
-        for (const k of pii) {
-          if (event.diff[k]) event.diff[k] = { from: event.diff[k].from === null ? null : REDACTED, to: event.diff[k].to === null ? null : REDACTED };
+        for (const k of Object.keys(event.diff)) {
+          const d = event.diff[k];
+          if (pii.includes(k) || isPii(d.from) || isPii(d.to)) {
+            event.diff[k] = { from: d.from === null ? null : REDACTED, to: d.to === null ? null : REDACTED };
+          }
         }
       }
       if (event.meta) {

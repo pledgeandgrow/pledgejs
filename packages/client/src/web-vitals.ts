@@ -24,6 +24,13 @@ export interface WebVitalsConfig {
   onMetric?: (metric: WebVitalMetric) => void;
   /** Reporting endpoint URL */
   endpoint?: string;
+  /**
+   * ROADMAP goal 59: consent check, evaluated at send time. Metrics are sent
+   * to `endpoint` only when this returns true — without it nothing leaves the
+   * browser (`onMetric` still runs locally). Wire it to the visitor's
+   * analytics consent, e.g. `() => hasConsentCookie('analytics')`.
+   */
+  consent?: () => boolean;
   /** Whether to report immediately (default: true) */
   reportImmediate?: boolean;
   /** Batch reporting interval in seconds (default: 5) */
@@ -81,6 +88,7 @@ export function collectMetric(
  * ```typescript
  * const monitor = new WebVitalsMonitor({
  *   endpoint: '/api/vitals',
+ *   consent: () => analyticsConsentGiven(), // nothing is sent without it
  *   getRoute: () => window.location.pathname,
  * });
  * monitor.start();
@@ -207,7 +215,18 @@ export class WebVitalsMonitor {
     observer.observe({ type: 'interaction', buffered: true });
   }
 
+  /** Whether metrics may leave the browser now (endpoint + consent). */
+  canSend(): boolean {
+    if (!this.config.endpoint || !this.config.consent) return false;
+    try {
+      return this.config.consent() === true;
+    } catch {
+      return false;
+    }
+  }
+
   private sendMetric(metric: WebVitalMetric): void {
+    if (!this.canSend()) return;
     if (this.config.endpoint && typeof navigator !== 'undefined' && navigator.sendBeacon) {
       navigator.sendBeacon(this.config.endpoint, JSON.stringify(metric));
     } else if (this.config.endpoint && typeof fetch !== 'undefined') {
@@ -222,6 +241,7 @@ export class WebVitalsMonitor {
   }
 
   private sendBatch(metrics: WebVitalMetric[]): void {
+    if (!this.canSend()) return;
     if (this.config.endpoint && typeof navigator !== 'undefined' && navigator.sendBeacon) {
       navigator.sendBeacon(this.config.endpoint, JSON.stringify({ metrics }));
     } else if (this.config.endpoint && typeof fetch !== 'undefined') {

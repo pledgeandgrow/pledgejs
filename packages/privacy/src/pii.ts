@@ -1,3 +1,5 @@
+import { isPii, PII_REDACTED } from 'pledgestack-shared';
+
 const PII_PATTERNS: Array<{ name: string; pattern: RegExp; replacement: string }> = [
   { name: 'ssn', pattern: /\b\d{3}-\d{2}-\d{4}\b/g, replacement: '[REDACTED-SSN]' },
   { name: 'email', pattern: /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g, replacement: '[REDACTED-EMAIL]' },
@@ -75,6 +77,8 @@ export class PIIRedactor {
 
   private redactValue(input: unknown, seen: WeakSet<object>): unknown {
     if (input === null || input === undefined) return input;
+    // ROADMAP goal 60: values marked pii() are always redacted.
+    if (isPii(input)) return PII_REDACTED;
     if (typeof input === 'string') return this.redactString(input);
     if (typeof input !== 'object') return input;
     // Circular structures (very common in logged request/error objects) must

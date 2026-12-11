@@ -9,6 +9,7 @@ import { tryServePledgeVirtual, tryServeRouterModule } from './virtual-modules';
 import { loadInstrumentation } from './instrumentation';
 import { compressResponse } from 'pledgestack-core';
 import { applySecurityHeaders } from './security-headers';
+import { applyLoggingPrivacy } from './observability';
 import { staticAssetHeaders } from './mime-types';
 import { createHealthCheck } from './health';
 import { createMetricsCollector, createMetricsMiddleware } from './metrics';
@@ -94,6 +95,8 @@ export function startNodeServer(options: NodeServerOptions) {
   // Dev adds pledgepack's HMR policy (CONTRACT §6).
   const trustedTypesPolicies = runtimeCsp.trustedTypesPolicies ?? (isDev ? ['pledge', 'pledge#hmr'] : ['pledge']);
   const { handler, invalidate } = createRequestHandler({ config, isDev, pledgepackPort, adapter });
+  // ROADMAP goal 58: truncated (or omitted) client IPs in framework logs.
+  applyLoggingPrivacy(config);
 
   // Dev-mode SSR invalidation: the handler's module loader caches transformed
   // modules per request context, but nothing cleared it on file change — edits

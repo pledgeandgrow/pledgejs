@@ -3,6 +3,7 @@ import { inlineScriptHashes } from 'pledgestack-shared';
 import { createRequestHandler } from './handler';
 import { loadInstrumentation } from './instrumentation';
 import { applySecurityHeaders } from './security-headers';
+import { applyLoggingPrivacy } from './observability';
 
 export interface EdgeServerOptions {
   config: PledgeConfig;
@@ -17,6 +18,7 @@ export interface EdgeServerOptions {
 export function createEdgeHandler(options: EdgeServerOptions) {
   const { config } = options;
   const { handler } = createRequestHandler({ config, isDev: false });
+  applyLoggingPrivacy(config);
 
   loadInstrumentation(config, null, false).catch((err) => {
     console.error('[pledgestack] Instrumentation failed:', err);

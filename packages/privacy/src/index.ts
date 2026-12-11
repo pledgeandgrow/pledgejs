@@ -7,3 +7,4 @@ export * from './encryption';
 export * from './transport';
 export * from './config';
 export * from './compliance-docs';
+export * from './personal-data';
