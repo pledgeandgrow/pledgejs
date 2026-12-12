@@ -45,8 +45,8 @@ describe('Dockerfile runtime command', () => {
   it('starts the server on the exposed port and on all interfaces', async () => {
     const output = await generateDockerfile({ port: 8080, output: out });
     expect(output).toContain('EXPOSE 8080');
-    expect(output).toContain('--port 8080');
-    expect(output).toContain('--hostname 0.0.0.0');
+    expect(output).toContain('"--port","8080"');
+    expect(output).toContain('"--hostname","0.0.0.0"');
   });
 
   it('keeps a custom start command JSON-safe', async () => {

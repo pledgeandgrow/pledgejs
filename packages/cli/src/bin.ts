@@ -147,6 +147,10 @@ async function main() {
       } else if (subcommand === 'ignore') {
         await generateDockerIgnore();
         console.log('  ✓ .dockerignore generated');
+      } else if (subcommand === 'check') {
+        // ROADMAP-2 goal 181: static hardening checks for ./Dockerfile and ./docker-compose.yml.
+        const { dockerCheckCommand } = await import('./commands/docker');
+        process.exitCode = dockerCheckCommand(process.cwd()) ? 0 : 1;
       } else {
         await generateDockerfile({ port: opts.port, output: values.output as string | undefined });
         console.log('  ✓ Dockerfile generated');
