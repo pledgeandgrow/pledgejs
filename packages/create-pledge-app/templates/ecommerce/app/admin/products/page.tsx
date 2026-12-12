@@ -11,6 +11,9 @@ const columns: TableColumn[] = [
   { key: 'stock', label: 'Stock', sortable: true },
 ];
 
+// Server-rendered: forms and links work without client JS.
+export const hydration = 'none';
+
 /** Staff-only inventory: server-side sort/search/pagination, CSV export. */
 export default async function AdminProductsPage({ searchParams }: { searchParams: Record<string, string> }) {
   const ctx = await requireContext();

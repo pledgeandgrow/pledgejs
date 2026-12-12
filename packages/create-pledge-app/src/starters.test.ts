@@ -67,7 +67,7 @@ function typecheck(template: string): string[] {
 
 const STARTERS = {
   dashboard: ['app/orders/page.tsx', 'app/orders/new/page.tsx', 'app/api/orders/route.ts', 'app/api/orders/refund/route.ts', 'app/audit/page.tsx', 'app/lib/permissions.ts'],
-  ecommerce: ['app/products/[slug]/page.tsx', 'app/cart/page.tsx', 'app/api/cart/route.ts', 'app/api/checkout/route.ts', 'app/api/webhooks/payments/route.ts', 'app/admin/products/page.tsx'],
+  ecommerce: ['app/products/[slug]/page.tsx', 'app/cart/page.tsx', 'app/api/cart/route.ts', 'app/api/checkout/route.ts', 'app/api/webhooks/payments/route.ts', 'app/admin/products/page.tsx', 'app/checkout/test/page.tsx', 'app/orders/[id]/page.tsx', 'app/admin/orders/page.tsx', 'app/api/orders/refund/route.ts'],
   admin: ['app/users/page.tsx', 'app/roles/page.tsx', 'app/tenants/page.tsx', 'app/audit/page.tsx', 'app/settings/page.tsx', 'app/jobs/page.tsx', 'app/SignupsChart.island.tsx', 'app/dev/emails/route.ts'],
   portal: ['app/projects/page.tsx', 'app/projects/[id]/page.tsx', 'app/api/projects/[id]/files/route.ts', 'app/files/[...key]/route.ts', 'app/api/invites/route.ts', 'app/lib/permissions.ts'],
 } as const;

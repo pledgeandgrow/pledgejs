@@ -9,6 +9,9 @@ const catalogParams = defineSearchParams({
   q: sp.string({ max: 80 }),
 });
 
+// Server-rendered: forms and links work without client JS.
+export const hydration = 'none';
+
 export default async function CatalogPage({ searchParams }: { searchParams: Record<string, string> }) {
   const ctx = await requireContext();
   permissions.assert(ctx.user, 'catalog.read');

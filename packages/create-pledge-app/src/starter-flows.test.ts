@@ -53,6 +53,39 @@ describe('e-commerce starter (ROADMAP goal 84)', () => {
   });
 });
 
+describe('shop starter: hosted checkout in test mode, orders and refunds (ROADMAP-2 goal 180)', () => {
+  it('pays on the hosted test page, confirms through the signed webhook, refunds as admin', async () => {
+    vi.stubEnv('PAYMENTS_WEBHOOK_SECRET', 'whsec_test_only_0123456789abcdef');
+    const { token } = issueCsrfToken();
+    jar.__pledge_csrf = token;
+    const cartRoute = await import('../templates/ecommerce/app/api/cart/route');
+    const checkoutRoute = await import('../templates/ecommerce/app/api/checkout/route');
+    const payRoute = await import('../templates/ecommerce/app/api/checkout/test/route');
+    const refundRoute = await import('../templates/ecommerce/app/api/orders/refund/route');
+    const { orders, STORE } = await import('../templates/ecommerce/app/lib/app');
+
+    expect((await cartRoute.POST(post('/api/cart', { slug: 'desk-lamp', quantity: '3' }, token))).status).toBe(200);
+    const res = await checkoutRoute.POST(post('/api/checkout', { email: 'shopper@example.com' }, token));
+    const hosted = new URL(res.headers.get('location')!, 'http://localhost');
+    expect(hosted.pathname).toBe('/checkout/test');
+    const session = hosted.searchParams.get('session')!;
+    const orderId = jar.orders.split(',')[0];
+    expect((await (await orders()).get(STORE, orderId))?.status).toBe('pending');
+
+    // Customers cannot refund; the test page's Pay button confirms through the signed webhook.
+    expect((await refundRoute.POST(post('/api/orders/refund', { id: orderId }, token))).status).toBe(403);
+    const paid = await payRoute.POST(post('/api/checkout/test', { session, outcome: 'paid' }, token));
+    expect(paid.headers.get('location')).toBe(`/orders/${orderId}`);
+    expect((await (await orders()).get(STORE, orderId))?.status).toBe('paid');
+    expect((await payRoute.POST(post('/api/checkout/test', { session, outcome: 'paid' }, token))).status).toBe(409);
+
+    jar.demo_role = 'admin';
+    expect((await refundRoute.POST(post('/api/orders/refund', { id: orderId }, token))).status).toBe(200);
+    expect((await (await orders()).get(STORE, orderId))?.status).toBe('refunded');
+    expect((await refundRoute.POST(post('/api/orders/refund', { id: orderId }, token))).status).toBe(409);
+  });
+});
+
 describe('client portal starter (ROADMAP goal 85)', () => {
   it('isolates tenants, sniffs uploads and serves files only via signed URLs', async () => {
     const { token } = issueCsrfToken();

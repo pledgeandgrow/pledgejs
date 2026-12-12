@@ -3,6 +3,9 @@ import { csrfToken, products, requireContext } from '../lib/app';
 import { CART_COOKIE, parseCart, priceCart } from '../lib/cart';
 import { permissions } from '../lib/permissions';
 
+// Server-rendered: forms and links work without client JS.
+export const hydration = 'none';
+
 export default async function CartPage() {
   const ctx = await requireContext();
   permissions.assert(ctx.user, 'cart.write');

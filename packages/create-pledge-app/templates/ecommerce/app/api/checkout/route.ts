@@ -2,10 +2,12 @@ import { action, defineSchema, f, formResponse, httpErrorResponse } from '@pledg
 import { cookies } from 'pledgestack/server';
 import { auditLog, orders, products, requireContext } from '../../lib/app';
 import { CART_COOKIE, parseCart, priceCart } from '../../lib/cart';
-import { devProvider, type PaymentProvider } from '../../lib/payments';
+import { ORDERS_COOKIE, parseOrderIds } from '../../lib/orders';
+import { testModeProvider, type PaymentProvider } from '../../lib/payments';
 import { permissions } from '../../lib/permissions';
 
-const provider: PaymentProvider = devProvider;
+/** Test mode until you plug in your provider (see lib/payments.ts). */
+const provider: PaymentProvider = testModeProvider;
 const Checkout = defineSchema('checkout', { email: f.email().pii() });
 
 /** Totals are computed on the server from DB prices; the order starts `pending` until the webhook confirms payment. */
@@ -22,6 +24,9 @@ const startCheckout = action(
     });
     const session = await provider.createCheckout({ total, reference: order.id, email: input.email });
     await (await orders()).update(ctx.tenant!, order.id, { provider_ref: session.id });
+    // This browser may view the orders it placed (no account needed).
+    const mine = [order.id, ...parseOrderIds((await cookies())[ORDERS_COOKIE])].slice(0, 10);
+    cookies((jar) => jar.set(ORDERS_COOKIE, mine.join(','), { path: '/', sameSite: 'lax', httpOnly: true, maxAge: 30 * 86400 }));
     return { url: session.url };
   },
 );
