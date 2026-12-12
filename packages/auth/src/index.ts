@@ -528,8 +528,8 @@ export interface PasswordStrengthResult {
 /**
  * Validate password strength before hashing.
  * Enforces minimum length, character-class requirements, and rejects common
- * passwords. This is a baseline policy — callers may layer on breach-dictionary
- * checks (e.g. HIBP k-anonymity) for higher assurance.
+ * passwords. `validateNewPassword` adds the k-anonymity breached-password
+ * check on top (on by default).
  */
 export function validatePasswordStrength(password: string): PasswordStrengthResult {
   const issues: string[] = [];
@@ -795,3 +795,4 @@ export { InMemorySecurityStore, createSecurityStore, type SecurityKeyValueStore 
 export { createSessionManager, type SessionManagerOptions, type SessionStoreConfig } from './session-factory';
 export { checkStepUp, requireStepUp, markStepUp, StepUpRequiredError, STRONG_AUTH_METHODS, type StepUpPolicy, type StepUpResult, type StepUpSession } from './step-up';
 export { defineAuth, passwordResetTokens, OAUTH_PRESETS, type AuthPresetConfig, type AuthProviderConfig, type OAuthPresetName, type ResolvedAuth, type PasswordResetTokens } from './presets';
+export { CredentialStuffingDetector, checkBreachedPassword, NewDeviceNotifier, truncateIp, validateNewPassword, type CredentialStuffingOptions, type StuffingVerdict, type BreachedPasswordOptions, type BreachedPasswordResult, type LoginDevice, type NewDeviceNotice, type NewDeviceNotifierOptions, type NewPasswordOptions, type NewPasswordResult } from './account-takeover';

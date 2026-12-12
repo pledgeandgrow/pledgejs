@@ -177,6 +177,35 @@ await sessions.revokeAllForUser(userId);            // credential compromise
 compatibility but do NOT touch the store. With a store configured, use the
 `Async` variants on the request path or revocation is not honored.
 
+### Account-takeover protections
+
+`pledgestack-auth` ships three defences (ROADMAP-2 goal 154,
+`packages/auth/src/account-takeover.test.ts`):
+
+- **Credential stuffing**: `CredentialStuffingDetector` blocks a source
+  (an IP or IP prefix) that fails logins against more than 5 different
+  accounts, or more than 30 times, in 15 minutes. Use it next to
+  `AccountLockoutManager`, which only sees one account at a time. Give a
+  blocked source the same response as a wrong password. Account names and
+  sources are hashed before they are stored.
+- **Breached passwords**: `validateNewPassword(password, validatePasswordStrength)`
+  also checks the password against the Have I Been Pwned range API. This is
+  **on by default**; pass `{ breachedCheck: false }` to turn it off.
+  *Privacy note:* the server sends only the first 5 hex characters of the
+  password's SHA-1 hash to `api.pwnedpasswords.com` (k-anonymity), with
+  response padding on. The service sees neither the password nor its full
+  hash, nor which of the ~800 hashes in the reply matched. It does see your
+  server's IP address and the time of the request. If the service cannot be
+  reached, the check fails open (`breach.checked === false`) so sign-ups keep
+  working; reject instead if your policy requires the check. Under the
+  runtime egress allowlist, add `api.pwnedpasswords.com` to `allowedHosts`
+  or turn the check off.
+- **New devices**: `NewDeviceNotifier.onLogin({ userId, deviceId })` calls
+  your `notify` callback (email, push) the first time an account signs in
+  from a device id it has not seen in 180 days. It stores HMACs of
+  `(userId, deviceId)` only. The notice carries the user agent and the IP
+  truncated to /24 (IPv4) or /48 (IPv6).
+
 ## 6. Deployment checklist (high-security)
 
 - [ ] `security: 'strict'` in `pledge.config.ts`
