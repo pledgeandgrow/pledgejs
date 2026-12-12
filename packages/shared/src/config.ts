@@ -230,6 +230,15 @@ export interface PledgeConfig {
    */
   egress?: { allow?: string[]; enforce?: boolean };
   /**
+   * ROADMAP-2 goal 147: the SSRF guard `pledge start` installs on the
+   * server's `fetch` (on by default). Private, loopback and link-local
+   * addresses are refused after DNS resolution, the resolved address is
+   * pinned for the connection (no DNS rebinding) and every redirect hop is
+   * re-checked. `allowHosts` names internal services that may be reached
+   * on private addresses (their redirects are still checked).
+   */
+  ssrf?: { allowHosts?: string[]; allowPrivate?: boolean; allowLoopback?: boolean };
+  /**
    * ROADMAP goal 62: the app's onion service, e.g.
    * `'http://<56-char-v3-address>.onion'`. When set, HTML responses served
    * over HTTPS carry `Onion-Location: <onion>/<same path>` so Tor Browser
@@ -264,6 +273,8 @@ export interface UnsafeOptOuts {
   trustedTypes?: false;
   /** Do not install the runtime egress allowlist. */
   egress?: false;
+  /** Do not install the SSRF guard on server `fetch` (goal 147). */
+  ssrfGuard?: false;
   /** Do not run `pledge start` under Node's permission model. */
   nodePermission?: false;
   /** Let pledgepack emit inline scripts (CSP inline_scripts: allow). */
@@ -297,6 +308,7 @@ export function listSecurityOptOuts(config: Partial<PledgeConfig>): string[] {
   const u = config.unsafe ?? {};
   if (u.trustedTypes === false) out.push('unsafe.trustedTypes: Trusted Types are not enforced');
   if (u.egress === false) out.push('unsafe.egress: outbound requests are not restricted to declared hosts');
+  if (u.ssrfGuard === false) out.push('unsafe.ssrfGuard: server fetch can reach private and loopback addresses');
   if (u.nodePermission === false) out.push('unsafe.nodePermission: pledge start runs without the Node permission model');
   if (u.inlineScripts === 'allow') out.push('unsafe.inlineScripts: inline <script> tags are allowed in build output');
   if (u.fullIpLogging === true) out.push('unsafe.fullIpLogging: full client IP addresses are written to logs');

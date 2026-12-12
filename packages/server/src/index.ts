@@ -37,6 +37,7 @@ export * from './cors';
 export * from './virtual-modules';
 export * from './trusted-proxy';
 export * from './runtime-security';
+export * from './ssrf-guard';
 // ROADMAP goals 34-37 and 40: typed sinks (SafeHtml, SafeUrl, sql, SafePath)
 // and Untrusted<T> request inputs. Defined in pledgestack-shared so client
 // and server code share one brand; re-exported here for server code.

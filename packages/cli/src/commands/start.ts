@@ -5,8 +5,7 @@ import {
   startNodeServer,
   loadEnv,
   reportProductionPosture,
-  egressDecision,
-  installEgressAllowlist,
+  installRuntimeNetworkGuards,
   nodePermissionArgs,
   underNodePermission,
   rateLimitStorePolicy,
@@ -276,18 +275,19 @@ export async function startCommand(options: { port?: number; hostname?: string; 
 
   if (relaunchUnderPermission(config, runtime.capabilities)) return;
 
-  // ROADMAP goal 46: outbound requests limited to declared hosts.
-  const egress = egressDecision({
+  // ROADMAP goal 46: outbound requests limited to declared hosts, on top of
+  // the SSRF guard (ROADMAP-2 goal 147, on by default).
+  const guards = installRuntimeNetworkGuards({
     capabilities: runtime.capabilities,
     egress: config.egress,
+    ssrf: config.ssrf,
     unsafe: config.unsafe,
+    selfHosts: [`localhost:${port}`, `127.0.0.1:${port}`, `${hostname}:${port}`],
+    onDeny: (host) => console.warn(`  ⚠ egress blocked: ${host} (not a declared net:<host> capability)`),
   });
-  if (egress.enforce) {
-    installEgressAllowlist({
-      allow: egress.allow,
-      onDeny: (host) => console.warn(`  ⚠ egress blocked: ${host} (not a declared net:<host> capability)`),
-    });
-    console.log(`  → Egress allowlist: ${egress.allow.length ? egress.allow.join(', ') : '(no outbound hosts)'}\n`);
+  if (guards.ssrf) console.log('  → SSRF guard: server fetch refuses private, loopback and link-local addresses\n');
+  if (guards.egress.enforce) {
+    console.log(`  → Egress allowlist: ${guards.egress.allow.length ? guards.egress.allow.join(', ') : '(no outbound hosts)'}\n`);
   }
 
   // Resolve the adapter for module loading
