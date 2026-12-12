@@ -169,3 +169,64 @@ test.describe('streaming', () => {
     expect(cspErrors).toEqual([]);
   });
 });
+
+// ROADMAP-2 goal 107: SRI and CSP from one source. Every file the page makes
+// the browser fetch under /__pledge__/ is listed in the build's manifest, and
+// its bytes hash to the manifest's integrity — the same value the HTML tag
+// carries. pledgejs's own generated assets are not served at all.
+test.describe('SRI from the build manifest', () => {
+  test('every /__pledge__/ response matches the manifest; tags carry its integrity; scripts run under the CSP', async ({ page, request }) => {
+    const manifest = await (await request.get(`${APP}/build-manifest`)).json() as { integrity: Record<string, string> };
+    expect(Object.keys(manifest.integrity).length).toBeGreaterThanOrEqual(3);
+
+    const checked: string[] = [];
+    const problems: string[] = [];
+    const pending: Promise<void>[] = [];
+    page.on('response', (res) => {
+      const url = new URL(res.url());
+      if (url.origin !== APP || !url.pathname.startsWith('/__pledge__/')) return;
+      pending.push((async () => {
+        const expected = manifest.integrity[url.pathname];
+        if (!expected) {
+          problems.push(`${url.pathname} is not in the manifest (HTTP ${res.status()})`);
+          return;
+        }
+        const body = await res.body();
+        const digest = await crypto.subtle.digest('SHA-384', body);
+        const actual = `sha384-${Buffer.from(digest).toString('base64')}`;
+        if (actual !== expected) problems.push(`${url.pathname}: served bytes hash to ${actual}, manifest says ${expected}`);
+        checked.push(url.pathname);
+      })());
+    });
+    const cspErrors: string[] = [];
+    page.on('console', (m) => { if (/Content Security Policy|integrity/i.test(m.text())) cspErrors.push(m.text()); });
+
+    const response = await page.goto(`${APP}/assets-page`);
+    expect(response!.status()).toBe(200);
+    await expect(page.locator('#mf')).toHaveAttribute('data-hydrated', 'yes');
+    await page.waitForLoadState('networkidle');
+    await Promise.all(pending);
+
+    expect(problems).toEqual([]);
+    expect(checked.sort()).toEqual(Object.keys(manifest.integrity).sort());
+    expect(await page.evaluate(() => (window as unknown as { __runtimeLoaded?: boolean }).__runtimeLoaded)).toBe(true);
+    expect(await page.locator('#mf').evaluate((el) => getComputedStyle(el).color)).toBe('rgb(1, 2, 3)');
+    expect(cspErrors).toEqual([]);
+
+    // The HTML references only manifest files, each with the manifest's integrity.
+    const html = await response!.text();
+    const tags = [...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="(\/__pledge__\/[^"]+)"[^>]*>/g)];
+    expect(tags.length).toBe(3);
+    for (const [tag, url] of tags) {
+      expect(manifest.integrity[url], `${url} in manifest`).toBeDefined();
+      expect(tag).toContain(`integrity="${manifest.integrity[url]}"`);
+    }
+    expect(html).not.toMatch(/\/__pledge__\/(?:rsc-)?client\.(?:js|css)/);
+  });
+
+  test('files outside the manifest are not served', async ({ request }) => {
+    for (const path of ['/__pledge__/client.js', '/__pledge__/rsc-client.js', '/__pledge__/client.css', '/__pledge__/client/unlisted.js', '/__pledge__/client/../client.css']) {
+      expect((await request.get(`${APP}${path}`)).status(), path).toBe(404);
+    }
+  });
+});

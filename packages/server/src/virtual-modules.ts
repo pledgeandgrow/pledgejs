@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CLIENT_CHUNK_PREFIX } from './route-assets';
 import { loadRouteAssets, readClientChunk } from './route-assets-fs';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import { join, relative, sep, extname } from 'node:path';
 import { readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -19,6 +19,23 @@ const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
  * to the stable logical asset the serve functions know how to produce.
  */
 const FINGERPRINTED_ASSET_RE = /^\/__pledge__\/(client|rsc-client)\.[0-9a-f]{8,64}\.(js|css)$/;
+
+/** pledgejs's own client assets (stable or fingerprinted URL). */
+const LEGACY_CLIENT_ASSET_RE = /^\/__pledge__\/(?:client|rsc-client)(?:\.[0-9a-f]{8,64})?\.(?:js|css)$/;
+
+/**
+ * ROADMAP-2 goal 107: a CONTRACT-V3 production build (pledgepack's manifest
+ * turned into `route-assets.json`) is the single source of client assets.
+ * Returns the build's table, or null in dev and for builds without it.
+ */
+function contractV3Assets(config: PledgeConfig, isDev: boolean) {
+  if (isDev) return null;
+  try {
+    return loadRouteAssets(config);
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Serves PledgeStack virtual modules at /__pledge__/* paths.
@@ -43,6 +60,15 @@ export async function tryServePledgeVirtual(
   // '/_pledge/image' (query form, emitted by pledgestack-image) lives outside
   // the /__pledge__/ prefix — the early return used to make it unreachable.
   if (!url.startsWith('/__pledge__/') && pathname !== '/_pledge/image') return false;
+
+  // Goal 107: with a CONTRACT-V3 build, pages load only pledgepack's chunks
+  // (served below, from the manifest). pledgejs's generated client.js,
+  // rsc-client.js and client.css are not served at all.
+  if (LEGACY_CLIENT_ASSET_RE.test(pathname) && contractV3Assets(config, isDev)) {
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('Asset not found');
+    return true;
+  }
 
   if (pathname === '/__pledge__/client.css') {
     return serveClientCss(res, config);
@@ -576,9 +602,12 @@ async function sriHash(content: string): Promise<string> {
 }
 
 /**
- * Computes SRI integrity hashes for the framework-emitted virtual assets
- * (`/__pledge__/client.js`, `/__pledge__/rsc-client.js`, `/__pledge__/client.css`).
- * Keyed by URL path; passed to renderers via RenderSecurity.assetIntegrity.
+ * SRI integrity hashes keyed by URL path, passed to renderers via
+ * RenderSecurity.assetIntegrity. A CONTRACT-V3 production build returns
+ * pledgepack's manifest integrity (ROADMAP-2 goal 107) — the same table the
+ * HTML and the served chunks use. Only dev and the deprecated Vite adapter
+ * (retired with goal 115) still hash the generated `/__pledge__/client.js`,
+ * `/__pledge__/rsc-client.js` and `/__pledge__/client.css` here.
  * Called once per handler context — results are stable for a given
  * (config, isDev, pledgepackPort) and recomputed after invalidate().
  */
@@ -587,6 +616,10 @@ export async function computeAssetIntegrity(
   isDev: boolean,
   pledgepackPort?: number,
 ): Promise<Record<string, string>> {
+  // Goal 107: a CONTRACT-V3 build takes every integrity from pledgepack's
+  // manifest; nothing is hashed here.
+  const v3 = contractV3Assets(config, isDev);
+  if (v3) return { ...v3.integrity };
   const integrity: Record<string, string> = {};
   try {
     // In production the served client.js is the built bundle — hash what
@@ -682,6 +715,12 @@ export async function fingerprintPledgeAssets(config: PledgeConfig): Promise<Ple
   // routes) — create it so the manifest write below never fails on ENOENT.
   await mkdir(pledgeDir, { recursive: true });
   const manifest: PledgeAssetManifest = { version: 1, urls: {}, integrity: {} };
+  // Goal 107: a CONTRACT-V3 build serves pledgepack's content-hashed chunks
+  // only; there is nothing of pledgejs's own to fingerprint.
+  if (contractV3Assets(config, false)) {
+    await rm(join(pledgeDir, 'asset-manifest.json'), { force: true });
+    return manifest;
+  }
 
   const fingerprint = async (name: string, content: string | null) => {
     if (content === null) return;

@@ -23,6 +23,8 @@ export interface PageAssets {
   preload: AssetRef[];
   styles: AssetRef[];
   js: { raw: number; gzip: number; brotli: number };
+  /** Set on pages from the dev route table (no integrity; CSS still comes from pledgejs in dev). */
+  dev?: true;
 }
 export interface RouteAssets {
   version: 1;
@@ -99,32 +101,61 @@ export function routeAssetTags(page: PageAssets, o?: InjectOptions): string {
 
 const CLIENT_TAG_RE = /<script\b[^>]*\bsrc="\/__pledge__\/client(?:\.[0-9a-f]+)?\.js"[^>]*><\/script>/i;
 const CLIENT_TAG_RE_G = new RegExp(CLIENT_TAG_RE.source, 'gi');
+/**
+ * The React Server Components path's generated `rsc-client.js` (ROADMAP-2
+ * goal 107): in a CONTRACT-V3 build the page's own entries hydrate it, so the
+ * tag is replaced like the client tag — nothing pledgejs hashes itself is
+ * served.
+ */
+const RSC_CLIENT_TAG_RE = /<script\b[^>]*\bsrc="\/__pledge__\/rsc-client(?:\.[0-9a-f]+)?\.js"[^>]*><\/script>/i;
+const RSC_CLIENT_TAG_RE_G = new RegExp(RSC_CLIENT_TAG_RE.source, 'gi');
+const ANY_CLIENT_TAG_RE_G = new RegExp(`${CLIENT_TAG_RE.source}|${RSC_CLIENT_TAG_RE.source}`, 'gi');
 const FRAMEWORK_DATA_RE = /<script\b[^>]*>window\.__PLEDGE_(?:ROUTE|ENV|DEHYDRATED)__=[^<]*<\/script>/gi;
 /** pledgejs's own stylesheet; pledgepack's CSS replaces it when the manifest lists the page's styles. */
 const CLIENT_CSS_RE = /<link\b[^>]*\bhref="\/__pledge__\/client(?:\.[0-9a-f]+)?\.css"[^>]*>\s*/gi;
 const PLEDGE_MANIFEST_RE = /<script id="__pledge_manifest__" type="application\/json">[^<]*<\/script>/gi;
 
 /**
+ * pledgejs's own `client.css` link goes when the manifest styles the page —
+ * and on every page of a production build (goal 107: the page's CSS is what
+ * it imports, built and hashed by pledgepack). Dev keeps it.
+ */
+function dropsClientCss(page: PageAssets): boolean {
+  return page.styles.length > 0 || page.dev !== true;
+}
+
+/** Replaces the first client (or RSC client) tag with `scripts` and removes the others. */
+function replaceClientTags(html: string, scripts: string): string {
+  let done = false;
+  return html.replace(ANY_CLIENT_TAG_RE_G, () => {
+    if (done) return '';
+    done = true;
+    return scripts;
+  });
+}
+
+/**
  * Rewrites rendered HTML for `page`. With entries: the generic client tag
- * becomes the page's own module scripts, and styles + modulepreloads go into
- * the head. Without: every framework script (client bundle, route data,
- * pledge manifest) is removed — zero JS.
+ * (or the RSC path's `rsc-client.js` tag) becomes the page's own module
+ * scripts, and styles + modulepreloads go into the head. Without: every
+ * framework script (client bundle, RSC client, route data, pledge manifest)
+ * is removed — zero JS.
  */
 export function injectRouteAssets(html: string, page: PageAssets, o?: InjectOptions): string {
-  if (page.styles.length) html = html.replace(CLIENT_CSS_RE, '');
+  if (dropsClientCss(page)) html = html.replace(CLIENT_CSS_RE, '');
   if (page.scripts.length === 0) {
     const stripped = stripFrameworkScripts(html);
     const styles = page.styles.length ? routeHeadTags({ ...page, preload: [] }, o) : '';
     return styles && !stripped.includes(page.styles[0].url) ? addToHead(stripped, styles) : stripped;
   }
-  if (!CLIENT_TAG_RE.test(html)) return html;
-  const withScripts = html.replace(CLIENT_TAG_RE, () => routeScriptTags(page, o));
+  if (!CLIENT_TAG_RE.test(html) && !RSC_CLIENT_TAG_RE.test(html)) return html;
+  const withScripts = replaceClientTags(html, routeScriptTags(page, o));
   const head = routeHeadTags(page, o);
   return head ? addToHead(withScripts, head) : withScripts;
 }
 
 function stripFrameworkScripts(html: string): string {
-  return html.replace(CLIENT_TAG_RE_G, '').replace(FRAMEWORK_DATA_RE, '').replace(PLEDGE_MANIFEST_RE, '');
+  return html.replace(CLIENT_TAG_RE_G, '').replace(RSC_CLIENT_TAG_RE_G, '').replace(FRAMEWORK_DATA_RE, '').replace(PLEDGE_MANIFEST_RE, '');
 }
 
 /** Inserts tags before `</head>` (or at the start when there is no head). */
@@ -149,9 +180,16 @@ export function injectRouteAssetsStream(body: ReadableStream<Uint8Array>, page: 
   const headTags = zeroJs ? (page.styles.length ? routeHeadTags({ ...page, preload: [] }, o) : '') : routeHeadTags(page, o);
   let headDone = !headTags;
   let pending = '';
+  let scriptsDone = false;
   const rewrite = (text: string): string => {
-    if (page.styles.length) text = text.replace(CLIENT_CSS_RE, '');
-    let t = zeroJs ? stripFrameworkScripts(text) : text.replace(CLIENT_TAG_RE_G, () => routeScriptTags(page, o));
+    if (dropsClientCss(page)) text = text.replace(CLIENT_CSS_RE, '');
+    let t = zeroJs
+      ? stripFrameworkScripts(text)
+      : text.replace(ANY_CLIENT_TAG_RE_G, () => {
+          if (scriptsDone) return '';
+          scriptsDone = true;
+          return routeScriptTags(page, o);
+        });
     if (!headDone) {
       const i = t.search(/<\/head>/i);
       if (i !== -1) {
@@ -232,7 +270,7 @@ export function parseDevRouteAssets(raw: unknown): DevRouteAssets {
 export function devRouteAssetsAsRouteAssets(dev: DevRouteAssets): RouteAssets {
   const pages: Record<string, PageAssets> = {};
   for (const [file, p] of Object.entries(dev.pages)) {
-    pages[file] = { path: p.path, hydration: p.hydration, scripts: p.scripts.map((url) => ({ url, integrity: '' })), preload: [], styles: [], js: { raw: 0, gzip: 0, brotli: 0 } };
+    pages[file] = { path: p.path, hydration: p.hydration, scripts: p.scripts.map((url) => ({ url, integrity: '' })), preload: [], styles: [], js: { raw: 0, gzip: 0, brotli: 0 }, dev: true };
   }
   return { version: 1, pages, integrity: {} };
 }

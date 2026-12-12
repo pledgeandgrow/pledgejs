@@ -7,6 +7,7 @@
 //   APP:      http://localhost:<E2E_PORT>       (default 4173)
 //   ATTACKER: http://127.0.0.1:<E2E_PORT + 1>   (a different site)
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -102,6 +103,56 @@ for (const [dir, src] of [['home', HOME], ['done', DONE]]) {
   mkdirSync(join(root, '.pledge', 'server', dir), { recursive: true });
   writeFileSync(join(root, '.pledge', 'server', dir, 'route.js'), src);
 }
+
+// ROADMAP-2 goal 107: a CONTRACT-V3 build's asset table. pledgepack writes
+// the chunks under <outDir>/client/ and its manifest becomes
+// <outDir>/__pledge__/route-assets.json (url → integrity, per-page entries).
+// The spec checks every /__pledge__/ response against it.
+const CHUNKS = {
+  'runtime.js': 'window.__runtimeLoaded = true;\n',
+  'route-assets-page.js': 'import "./runtime.js";\nwindow.__routeLoaded = true;\ndocument.getElementById("mf").dataset.hydrated = "yes";\n',
+  'app.css': '#mf { color: rgb(1, 2, 3); }\n',
+};
+mkdirSync(join(root, '.pledge', 'client'), { recursive: true });
+mkdirSync(join(root, '.pledge', '__pledge__'), { recursive: true });
+const sri = (s) => `sha384-${createHash('sha384').update(s).digest('base64')}`;
+const integrity = {};
+for (const [name, body] of Object.entries(CHUNKS)) {
+  writeFileSync(join(root, '.pledge', 'client', name), body);
+  integrity[`/__pledge__/client/${name}`] = sri(body);
+}
+// Not in the manifest: must never be served.
+writeFileSync(join(root, '.pledge', 'client', 'unlisted.js'), 'window.__unlisted = true;\n');
+const ref = (name) => ({ url: `/__pledge__/client/${name}`, integrity: integrity[`/__pledge__/client/${name}`] });
+const routeAssets = {
+  version: 1,
+  integrity,
+  pages: {
+    'app/assets-page/page.tsx': {
+      path: '/assets-page', hydration: 'full',
+      scripts: [ref('route-assets-page.js')], preload: [ref('runtime.js')], styles: [ref('app.css')],
+      js: { raw: 0, gzip: 0, brotli: 0 },
+    },
+    'app/slow/page.tsx': { path: '/slow', hydration: 'none', scripts: [], preload: [], styles: [], js: { raw: 0, gzip: 0, brotli: 0 } },
+  },
+};
+writeFileSync(join(root, '.pledge', '__pledge__', 'route-assets.json'), JSON.stringify(routeAssets));
+globalThis.__e2e.routeAssets = routeAssets;
+const ASSETS_PAGE = `
+const { createElement: h } = globalThis.__e2e.React;
+export default function AssetsPage() { return h('main', { id: 'mf' }, 'manifest page'); }
+`;
+const MANIFEST_ROUTE = `
+export async function GET() { return Response.json(globalThis.__e2e.routeAssets); }
+`;
+mkdirSync(join(root, 'app', 'assets-page'), { recursive: true });
+mkdirSync(join(root, '.pledge', 'server', 'assets-page'), { recursive: true });
+writeFileSync(join(root, 'app', 'assets-page', 'page.tsx'), ASSETS_PAGE);
+writeFileSync(join(root, '.pledge', 'server', 'assets-page', 'page.js'), ASSETS_PAGE);
+mkdirSync(join(root, 'app', 'build-manifest'), { recursive: true });
+mkdirSync(join(root, '.pledge', 'server', 'build-manifest'), { recursive: true });
+writeFileSync(join(root, 'app', 'build-manifest', 'route.ts'), MANIFEST_ROUTE);
+writeFileSync(join(root, '.pledge', 'server', 'build-manifest', 'route.js'), MANIFEST_ROUTE);
 
 const config = {
   rootDir: root,
