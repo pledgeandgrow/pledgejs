@@ -28,6 +28,34 @@ import { createPublicKey, verify as cryptoVerify } from 'node:crypto';
 
 /** CONTRACT §1/§5: pledgejs requires route manifest v2 (pledgepack ≥ 0.5.0). */
 export const EXPECTED_MANIFEST_SCHEMA_VERSION = 2;
+/** CONTRACT-V3 §4: newest manifest this adapter understands. */
+export const LATEST_MANIFEST_SCHEMA_VERSION = 3;
+
+/** CONTRACT-V3 §4 `entries[id]`. */
+export interface ManifestEntryV3 {
+  kind: 'runtime' | 'route' | 'island';
+  file: string;
+  integrity: string;
+  bytes: number;
+  gzip: number;
+  brotli: number;
+  imports: string[];
+  css: string[];
+}
+export interface ManifestRouteV3 extends ManifestRouteV2 {
+  entries: string[];
+  preload: string[];
+  js_transfer: { raw: number; gzip: number; brotli: number };
+}
+export interface ManifestV3 extends Omit<ManifestV2, 'schema_version' | 'routes'> {
+  schema_version: 3;
+  entries: Record<string, ManifestEntryV3>;
+  routes: ManifestRouteV3[];
+  server?: { entries: Record<string, { file: string; capabilities: string[] }>; externals: string[] };
+  assets?: Array<{ file: string; integrity: string; bytes: number; routes: string[] }>;
+  lazy?: Record<string, string>;
+  licenses_file?: string;
+}
 
 /** CONTRACT §5 additions over v1. */
 export interface ManifestClientAsset {
@@ -120,6 +148,57 @@ function checkV2Fields(m: Record<string, unknown>, errors: string[]): void {
         errors.push(`"capabilities_report"[${JSON.stringify(k).slice(0, 80)}] must be an array of capabilities`);
       }
     }
+  }
+}
+
+const NON_NEG_INT = (v: unknown) => Number.isInteger(v) && (v as number) >= 0;
+
+/** Validates the CONTRACT-V3 §4 additions; pushes into errors. */
+function checkV3Fields(m: Record<string, unknown>, errors: string[]): void {
+  const entries = m.entries;
+  if (typeof entries !== 'object' || entries === null || Array.isArray(entries)) {
+    errors.push('manifest v3 requires an "entries" object');
+  } else {
+    for (const [id, raw] of Object.entries(entries)) {
+      const at = `"entries"[${JSON.stringify(id).slice(0, 80)}]`;
+      if (typeof raw !== 'object' || raw === null) { errors.push(`${at} is not an object`); continue; }
+      const e = raw as Record<string, unknown>;
+      if (!['runtime', 'route', 'island'].includes(e.kind as string)) errors.push(`${at}.kind is unknown`);
+      if (!isSafeManifestFile(e.file)) errors.push(`${at}.file is not a safe relative path`);
+      if (typeof e.integrity !== 'string' || !SRI_RE.test(e.integrity)) errors.push(`${at}.integrity is not an SRI hash`);
+      for (const k of ['bytes', 'gzip', 'brotli'] as const) if (!NON_NEG_INT(e[k])) errors.push(`${at}.${k} must be a non-negative integer`);
+      for (const k of ['imports', 'css'] as const) {
+        if (!Array.isArray(e[k]) || !(e[k] as unknown[]).every(isSafeManifestFile)) errors.push(`${at}.${k} must be an array of safe relative paths`);
+      }
+    }
+  }
+  const ids = new Set(typeof entries === 'object' && entries ? Object.keys(entries) : []);
+  if (Array.isArray(m.routes)) {
+    m.routes.forEach((r, i) => {
+      if (typeof r !== 'object' || r === null) return;
+      const e = r as Record<string, unknown>;
+      const at = `"routes"[${i}]`;
+      if (!Array.isArray(e.entries) || !e.entries.every((x) => typeof x === 'string' && ids.has(x))) errors.push(`${at}.entries must list ids present in "entries"`);
+      if (!Array.isArray(e.preload) || !e.preload.every(isSafeManifestFile)) errors.push(`${at}.preload must be an array of safe relative paths`);
+      const t = e.js_transfer as Record<string, unknown> | undefined;
+      if (!t || !NON_NEG_INT(t.raw) || !NON_NEG_INT(t.gzip) || !NON_NEG_INT(t.brotli)) errors.push(`${at}.js_transfer must hold raw/gzip/brotli byte counts`);
+      else if (t.raw !== e.js_bytes) errors.push(`${at}.js_transfer.raw must equal js_bytes`);
+    });
+  }
+  const server = m.server as Record<string, unknown> | undefined;
+  if (server !== undefined) {
+    const se = server?.entries as Record<string, unknown> | undefined;
+    if (typeof se !== 'object' || se === null) errors.push('"server".entries must be an object');
+    else for (const [id, v] of Object.entries(se)) {
+      const x = v as Record<string, unknown> | null;
+      if (!x || !isSafeManifestFile(x.file) || !String(x.file).startsWith('server/')) errors.push(`"server".entries[${JSON.stringify(id).slice(0, 80)}].file must be under server/`);
+      if (!x || !Array.isArray(x.capabilities) || !x.capabilities.every((c) => typeof c === 'string' && CAPABILITY_RE.test(c))) errors.push(`"server".entries[${JSON.stringify(id).slice(0, 80)}].capabilities must be contract capabilities`);
+    }
+  }
+  const lazy = m.lazy;
+  if (lazy !== undefined) {
+    if (typeof lazy !== 'object' || lazy === null) errors.push('"lazy" must be an object');
+    else for (const [f, h] of Object.entries(lazy)) if (!isSafeManifestFile(f) || typeof h !== 'string' || !SRI_RE.test(h)) errors.push('"lazy" must map safe paths to SRI hashes');
   }
 }
 
@@ -280,10 +359,13 @@ export function validateRouteManifest(raw: unknown, opts: { strict?: boolean } =
     else warnings.push(msg);
   } else if (typeof schemaVersion !== 'number' || !Number.isInteger(schemaVersion) || schemaVersion < 0) {
     errors.push(`schema_version must be a non-negative integer, got ${JSON.stringify(schemaVersion)}`);
-  } else if (schemaVersion > EXPECTED_MANIFEST_SCHEMA_VERSION) {
+  } else if (schemaVersion === LATEST_MANIFEST_SCHEMA_VERSION) {
+    checkV2Fields(m, errors);
+    checkV3Fields(m, errors);
+  } else if (schemaVersion > LATEST_MANIFEST_SCHEMA_VERSION) {
     const msg =
       `schema_version ${schemaVersion} is newer than this adapter understands ` +
-      `(${EXPECTED_MANIFEST_SCHEMA_VERSION}) — the manifest was built by an incompatible ` +
+      `(${LATEST_MANIFEST_SCHEMA_VERSION}) — the manifest was built by an incompatible ` +
       'PledgePack; upgrade pledgestack-bundler-pledgepack or rebuild with a matching version';
     if (opts.strict) errors.push(msg);
     else warnings.push(`${msg}; proceeding cautiously`);

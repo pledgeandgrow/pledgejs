@@ -1,0 +1,39 @@
+{
+  "schema_version": 2,
+  "mode": "strict",
+  "framework": "pledgestack",
+  "entries": [
+    { "id": "runtime", "kind": "runtime", "file": ".pledge/gen/client/runtime.tsx" },
+    { "id": "route:/orders", "kind": "route", "file": ".pledge/gen/client/routes/orders.tsx", "routes": ["/orders"] },
+    { "id": "island:OrdersTable", "kind": "island", "file": ".pledge/gen/client/islands/OrdersTable.tsx", "routes": ["/orders"] }
+  ],
+  "server": {
+    "entries": [
+      { "id": "server:route:/orders", "file": "app/orders/page.tsx" },
+      { "id": "server:api:/api/orders", "file": "app/api/orders/route.ts" },
+      { "id": "server:main", "file": ".pledge/gen/server/main.ts" }
+    ],
+    "target": "node20",
+    "externals": { "auto": true, "always": ["sharp", "better-sqlite3"] }
+  },
+  "server_only": {
+    "markers": ["server-only", "@pledgestack/server", "@pledgestack/auth", "@pledgestack/secret"],
+    "patterns": ["**/*.server.ts", "**/*.server.tsx", "app/**/actions.ts"]
+  },
+  "capabilities": {
+    "modules": {
+      "app/orders/**": ["db", "net:api.stripe.com"],
+      "app/uploads/**": ["fs:read:./uploads", "fs:write:./uploads"]
+    },
+    "packages": { "sharp": ["fs:read"] },
+    "default_app": [],
+    "default_package": []
+  },
+  "js_budgets": { "measure": "brotli", "default": 90000, "routes": { "/orders": 130000 } },
+  "csp": { "inline_scripts": "forbid", "trusted_types_policies": ["pledge"], "strict_dynamic": false },
+  "secrets": { "markers": ["@pledgestack/secret"], "public_env_prefix": "PUBLIC_", "scan_output": true },
+  "integrity": { "node_modules": "warn" },
+  "dev": { "live_diagnostics": true, "allowed_hosts": ["localhost", "127.0.0.1"], "fast_refresh": true },
+  "sri": "sha384",
+  "reproducible": true
+}

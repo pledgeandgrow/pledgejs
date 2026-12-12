@@ -1,0 +1,276 @@
+/**
+ * CONTRACT-V3 §2 `entries`: the client entry files pledgejs generates for
+ * pledgepack (ROADMAP-2 goals 101–104).
+ *
+ * - `runtime` — framework bootstrap shared by every page that ships JS;
+ * - `route:<path>` — route-level hydration for one page: imports only that
+ *   page and the layout/error/loading/template/not-found files of its
+ *   ancestor segments (goal 102);
+ * - `island:<Name>` — one `*.island.tsx` component, hydrated on its own
+ *   (goal 103).
+ *
+ * A page picks its mode with `export const hydration = 'full' | 'islands' |
+ * 'none'` (default `config.hydration ?? 'full'`). `islands` ships only the
+ * islands the page or its layouts import directly; with none, and with
+ * `none`, the page ships no JS at all (goal 104).
+ */
+
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+
+/** Generated entry files live here, relative to the project root (CONTRACT-V3 §2). */
+export const GEN_CLIENT_DIR = '.pledge/gen/client';
+
+export type HydrationMode = 'full' | 'islands' | 'none';
+export type EntryKind = 'runtime' | 'route' | 'island';
+
+export interface PolicyEntry {
+  id: string;
+  kind: EntryKind;
+  /** Project-relative, forward slashes. */
+  file: string;
+  routes?: string[];
+}
+
+export interface ClientRouteFile {
+  /** Relative to the app dir, forward slashes. */
+  relativePath: string;
+  convention: string;
+  /** pledgestack-client route-map pattern (`/orders/[id]`). */
+  routePattern: string;
+}
+
+export interface PageEntryPlan {
+  /** Project-relative page file (`app/orders/page.tsx`) — the key the server looks pages up by. */
+  pageFile: string;
+  /** pledgepack route path (`/orders/:id`). */
+  path: string;
+  hydration: HydrationMode;
+  /** Entry ids this page loads (runtime first), empty for zero-JS pages. */
+  entries: string[];
+}
+
+export interface ClientEntryPlan {
+  entries: PolicyEntry[];
+  pages: PageEntryPlan[];
+  /** Generated file path (project-relative) → contents. */
+  files: Record<string, string>;
+}
+
+/** Conventions whose default export hydrates client-side. */
+export const CLIENT_ROUTE_CONVENTIONS = new Set(['page', 'layout', 'loading', 'error', 'global-error', 'template', 'not-found']);
+
+const toPosix = (p: string) => p.split(/[\\/]/).join('/');
+
+/** Scans the app dir for component conventions (route groups and parallel slots add no URL segment). */
+export function scanClientRouteFiles(appDir: string): ClientRouteFile[] {
+  const results: ClientRouteFile[] = [];
+  const fileRe = /\.(tsx|ts|jsx|js|mdx)$/;
+  const walk = (dir: string, prefix: string) => {
+    let names: string[];
+    try {
+      names = readdirSync(dir).sort();
+    } catch {
+      return;
+    }
+    for (const entry of names) {
+      const fullPath = join(dir, entry);
+      let st;
+      try {
+        st = statSync(fullPath);
+      } catch {
+        continue;
+      }
+      if (st.isDirectory()) {
+        if (entry.startsWith('.') || entry === 'node_modules') continue;
+        let segment = entry;
+        if (/^\([^)]+\)$/.test(segment) || segment.startsWith('@')) segment = '';
+        walk(fullPath, `${prefix}/${segment}`);
+      } else if (st.isFile() && fileRe.test(entry)) {
+        const base = entry.replace(fileRe, '');
+        if (!CLIENT_ROUTE_CONVENTIONS.has(base)) continue;
+        let pattern = (prefix || '/').replace(/\/+/g, '/') || '/';
+        if (pattern.endsWith('/') && pattern !== '/') pattern = pattern.slice(0, -1);
+        results.push({ relativePath: toPosix(relative(appDir, fullPath)), convention: base, routePattern: pattern });
+      }
+    }
+  };
+  walk(appDir, '');
+  return results;
+}
+
+/** pledgestack-client route-map key (mirrors `routeMapKey`). */
+export function routeMapKey(convention: string, pattern: string): string {
+  return convention === 'page' || convention === 'route' ? pattern : `${convention}:${pattern}`;
+}
+
+/** `/orders/[id]` → `/orders/:id`, `[...slug]`/`[[...slug]]` → `*slug` (pledgepack's route paths). */
+export function toPledgepackPath(pattern: string): string {
+  return pattern
+    .split('/')
+    .map((seg) => {
+      const m = /^\[\[?(\.\.\.)?([^\]]+)\]\]?$/.exec(seg);
+      if (!m) return seg;
+      return m[1] ? `*${m[2]}` : `:${m[2]}`;
+    })
+    .join('/') || '/';
+}
+
+/** Reads `export const hydration = '…'` from a page source. */
+export function readHydrationMode(source: string): HydrationMode | null {
+  const m = /export\s+const\s+hydration\s*(?::[^=]+)?=\s*['"](full|islands|none)['"]/.exec(source);
+  return m ? (m[1] as HydrationMode) : null;
+}
+
+const ISLAND_FILE_RE = /\.island\.(tsx|jsx|ts|js)$/;
+
+/** Static import specifiers of `*.island` modules in `source`. */
+export function islandImports(source: string): string[] {
+  const out: string[] = [];
+  const re = /(?:import|export)\s[^'"]*?from\s*['"]([^'"]+\.island(?:\.(?:tsx|jsx|ts|js))?)['"]|import\s*\(\s*['"]([^'"]+\.island(?:\.(?:tsx|jsx|ts|js))?)['"]\s*\)/g;
+  for (const m of source.matchAll(re)) out.push(m[1] ?? m[2]);
+  return out;
+}
+
+function resolveIsland(fromFile: string, spec: string): string | null {
+  if (!spec.startsWith('.')) return null;
+  const base = resolve(dirname(fromFile), spec);
+  for (const cand of ISLAND_FILE_RE.test(base) ? [base] : ['.tsx', '.jsx', '.ts', '.js'].map((e) => base + e)) {
+    if (existsSync(cand)) return cand;
+  }
+  return null;
+}
+
+function islandName(file: string): string {
+  return file.split(/[\\/]/).pop()!.replace(ISLAND_FILE_RE, '');
+}
+
+/** Stable, file-name-safe stem for a route path. */
+function routeStem(path: string): string {
+  if (path === '/') return 'index';
+  return path.slice(1).replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'route';
+}
+
+/** Specifier from a generated file to a project file (always relative, forward slashes). */
+function specFrom(genFileAbs: string, targetAbs: string): string {
+  let rel = toPosix(relative(dirname(genFileAbs), targetAbs));
+  if (!rel.startsWith('.')) rel = `./${rel}`;
+  return rel.replace(/\.(tsx|ts|jsx|js)$/, '');
+}
+
+/**
+ * Module the generated entries import the client runtime from: the
+ * `pledgestack` meta package's client subpath, which apps depend on (same
+ * target the esbuild bundle aliased `pledgestack-client` to).
+ */
+export const DEFAULT_CLIENT_MODULE = 'pledgestack/client';
+
+const runtimeSource = (mod: string) => `// Generated by pledgestack (CONTRACT-V3 runtime entry). Do not edit.
+import { initPledgeHydration } from ${JSON.stringify(mod)};
+
+try { initPledgeHydration(); } catch (e) { console.error('[pledgestack] pledge hydration failed:', e); }
+`;
+
+/**
+ * Plans the client entries for an app. Pure apart from reading sources;
+ * `writeClientEntries` puts the files on disk.
+ */
+export function planClientEntries(rootDir: string, appDirRel: string, opts: { defaultHydration?: HydrationMode; clientModule?: string } = {}): ClientEntryPlan {
+  const appDir = join(rootDir, appDirRel);
+  const files = scanClientRouteFiles(appDir);
+  const out: ClientEntryPlan = { entries: [], pages: [], files: {} };
+  const mod = JSON.stringify(opts.clientModule ?? DEFAULT_CLIENT_MODULE);
+  const runtimeFile = `${GEN_CLIENT_DIR}/runtime.tsx`;
+  const islandEntries = new Map<string, PolicyEntry>();
+  const islandSources = new Map<string, string>();
+  const routeEntries: PolicyEntry[] = [];
+  const stems = new Set<string>();
+
+  for (const page of files.filter((f) => f.convention === 'page').sort((a, b) => a.routePattern.localeCompare(b.routePattern))) {
+    const pageAbs = join(appDir, page.relativePath);
+    const pageFile = toPosix(relative(rootDir, pageAbs));
+    const path = toPledgepackPath(page.routePattern);
+    const source = existsSync(pageAbs) ? readFileSync(pageAbs, 'utf-8') : '';
+    const hydration = readHydrationMode(source) ?? opts.defaultHydration ?? 'full';
+    const isAncestor = (p: string) => p === '/' || page.routePattern === p || page.routePattern.startsWith(`${p}/`);
+    const chain = files.filter((f) => f.convention !== 'page' && isAncestor(f.routePattern));
+    const ids: string[] = [];
+
+    if (hydration === 'full') {
+      let stem = routeStem(path);
+      while (stems.has(stem)) stem += '_';
+      stems.add(stem);
+      const file = `${GEN_CLIENT_DIR}/routes/${stem}.tsx`;
+      const fileAbs = join(rootDir, file);
+      const imports: string[] = [];
+      const map: string[] = [];
+      [page, ...chain].forEach((f, i) => {
+        imports.push(`import m${i} from ${JSON.stringify(specFrom(fileAbs, join(appDir, f.relativePath)))};`);
+        map.push(`  ${JSON.stringify(routeMapKey(f.convention, f.routePattern))}: { type: ${JSON.stringify(f.convention)}, component: m${i} },`);
+      });
+      out.files[file] = `// Generated by pledgestack (CONTRACT-V3 route entry for ${path}). Do not edit.
+import { hydrateRouteEntry } from ${mod};
+${imports.join('\n')}
+
+hydrateRouteEntry({
+${map.join('\n')}
+});
+`;
+      const e: PolicyEntry = { id: `route:${path}`, kind: 'route', file, routes: [path] };
+      routeEntries.push(e);
+      ids.push(e.id);
+    } else if (hydration === 'islands') {
+      const sources = [pageAbs, ...chain.filter((f) => f.convention === 'layout').map((f) => join(appDir, f.relativePath))];
+      const found = new Set<string>();
+      for (const s of sources) {
+        const src = existsSync(s) ? readFileSync(s, 'utf-8') : '';
+        for (const spec of islandImports(src)) {
+          const abs = resolveIsland(s, spec);
+          if (abs) found.add(abs);
+        }
+      }
+      for (const abs of [...found].sort()) {
+        const name = islandName(abs);
+        const id = `island:${name}`;
+        const existing = islandEntries.get(id);
+        const islandFile = toPosix(relative(rootDir, abs));
+        if (existing) {
+          if (islandSources.get(id) !== abs) {
+            throw new Error(`two island files are named ${name} (${islandFile}, ${toPosix(relative(rootDir, islandSources.get(id)!))}): island names must be unique`);
+          }
+          existing.routes = [...new Set([...(existing.routes ?? []), path])].sort();
+        } else {
+          const file = `${GEN_CLIENT_DIR}/islands/${name}.tsx`;
+          out.files[file] = `// Generated by pledgestack (CONTRACT-V3 island entry for ${islandFile}). Do not edit.
+import { mountIsland } from ${mod};
+import Island from ${JSON.stringify(specFrom(join(rootDir, file), abs))};
+
+mountIsland(${JSON.stringify(name)}, Island);
+`;
+          islandEntries.set(id, { id, kind: 'island', file, routes: [path] });
+          islandSources.set(id, abs);
+        }
+        ids.push(id);
+      }
+    }
+    out.pages.push({ pageFile, path, hydration, entries: ids.length ? ['runtime', ...ids] : [] });
+  }
+
+  const anyJs = out.pages.some((p) => p.entries.length);
+  if (anyJs) {
+    out.files[runtimeFile] = runtimeSource(opts.clientModule ?? DEFAULT_CLIENT_MODULE);
+    out.entries.push({ id: 'runtime', kind: 'runtime', file: runtimeFile });
+  }
+  out.entries.push(...routeEntries, ...[...islandEntries.values()].sort((a, b) => a.id.localeCompare(b.id)));
+  return out;
+}
+
+/** Replaces `<root>/.pledge/gen/client` with the plan's files. */
+export function writeClientEntries(rootDir: string, plan: ClientEntryPlan): void {
+  rmSync(join(rootDir, GEN_CLIENT_DIR), { recursive: true, force: true });
+  for (const [rel, content] of Object.entries(plan.files)) {
+    const abs = join(rootDir, rel);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, content, 'utf-8');
+  }
+}

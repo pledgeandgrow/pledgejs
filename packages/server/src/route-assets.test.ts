@@ -1,0 +1,89 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { injectRouteAssets, pageAssetsFor, parseRouteAssets, type RouteAssets } from './route-assets';
+import { loadRouteAssets, readClientChunk } from './route-assets-fs';
+
+const SRI = 'sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC';
+const SRI2 = 'sha384-k7Pq9Rs2Tu4Vw6Xy8Za0Bc2De4Fg6Hi8Jk0Lm2No4Pq6Rs8Tu0Vw2Xy4Za6Bc8De';
+const assets: RouteAssets = {
+  version: 1,
+  integrity: { '/__pledge__/client/route-orders.js': SRI, '/__pledge__/client/vendor.js': SRI2 },
+  pages: {
+    'app/orders/page.tsx': {
+      path: '/orders',
+      hydration: 'full',
+      scripts: [{ url: '/__pledge__/client/route-orders.js', integrity: SRI }],
+      preload: [{ url: '/__pledge__/client/vendor.js', integrity: SRI2 }],
+      styles: [],
+      js: { raw: 10, gzip: 5, brotli: 4 },
+    },
+    'app/about/page.tsx': { path: '/about', hydration: 'none', scripts: [], preload: [], styles: [], js: { raw: 0, gzip: 0, brotli: 0 } },
+  },
+};
+const html = `<html><head></head><body><div id="__pledge_root__">x</div>
+  <script id="__pledge_manifest__" type="application/json">{"pledges":[]}</script>
+  <script>window.__PLEDGE_ROUTE__={"params":{},"pattern":"/a\\u003cb"}</script>
+  <script type="module" src="/__pledge__/client.js"></script>
+</body></html>`;
+
+let dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  dirs = [];
+});
+
+describe('route assets (CONTRACT-V3 §5)', () => {
+  it('replaces the generic client tag with modulepreload + entry scripts carrying SRI', () => {
+    const out = injectRouteAssets(html, assets.pages['app/orders/page.tsx']);
+    expect(out).not.toContain('/__pledge__/client.js');
+    expect(out).toContain(`<link rel="modulepreload" href="/__pledge__/client/vendor.js" integrity="${SRI2}" crossorigin="anonymous" />`);
+    expect(out).toContain(`<script type="module" src="/__pledge__/client/route-orders.js" integrity="${SRI}" crossorigin="anonymous"></script>`);
+    expect(out.indexOf('modulepreload')).toBeLessThan(out.indexOf('route-orders.js"'));
+    expect(out).toContain('__PLEDGE_ROUTE__');
+  });
+  it('a zero-JS page ships no <script> at all (goal 104)', () => {
+    const out = injectRouteAssets(html, assets.pages['app/about/page.tsx']);
+    expect(out).not.toMatch(/<script/i);
+    expect(out).toContain('__pledge_root__');
+  });
+  it('looks pages up by project-relative file, on Windows and POSIX paths', () => {
+    expect(pageAssetsFor(assets, 'C:\\app-root', 'c:\\app-root\\app\\orders\\page.tsx')?.path).toBe('/orders');
+    expect(pageAssetsFor(assets, '/srv/x', '/srv/x/app/about/page.tsx')?.path).toBe('/about');
+    expect(pageAssetsFor(assets, '/srv/x', '/srv/y/app/about/page.tsx')).toBeNull();
+  });
+  it('fails closed on tampered tables', () => {
+    expect(() => parseRouteAssets({ ...assets, version: 2 })).toThrow();
+    const bad = structuredClone(assets);
+    bad.pages['app/orders/page.tsx'].scripts[0].url = 'https://evil.example/x.js';
+    expect(() => parseRouteAssets(bad)).toThrow(/bad scripts/);
+    const mismatch = structuredClone(assets);
+    mismatch.pages['app/orders/page.tsx'].scripts[0].integrity = SRI2;
+    expect(() => parseRouteAssets(mismatch)).toThrow(/integrity mismatch/);
+    const traversal = structuredClone(assets);
+    traversal.integrity['/__pledge__/client/../../secret.js'] = SRI;
+    expect(() => parseRouteAssets(traversal)).toThrow();
+  });
+  it('serves only listed chunks, preferring brotli', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'pledge-ra-'));
+    dirs.push(root);
+    mkdirSync(join(root, '.pledge', 'client'), { recursive: true });
+    mkdirSync(join(root, '.pledge', '__pledge__'), { recursive: true });
+    writeFileSync(join(root, '.pledge', 'client', 'route-orders.js'), 'raw');
+    writeFileSync(join(root, '.pledge', 'client', 'route-orders.js.br'), 'br');
+    writeFileSync(join(root, '.pledge', 'client', 'other.js'), 'nope');
+    writeFileSync(join(root, '.pledge', '__pledge__', 'route-assets.json'), JSON.stringify(assets));
+    const config = { rootDir: root, outDir: '.pledge' };
+    const loaded = loadRouteAssets(config)!;
+    expect(loaded.pages['app/orders/page.tsx'].path).toBe('/orders');
+    const br = await readClientChunk(config, loaded, '/__pledge__/client/route-orders.js', 'gzip, br');
+    expect(br?.headers['Content-Encoding']).toBe('br');
+    expect(br?.body.toString()).toBe('br');
+    const raw = await readClientChunk(config, loaded, '/__pledge__/client/route-orders.js', '');
+    expect(raw?.body.toString()).toBe('raw');
+    expect(await readClientChunk(config, loaded, '/__pledge__/client/other.js')).toBeNull();
+    writeFileSync(join(root, '.pledge', '__pledge__', 'route-assets.json'), '{oops');
+    expect(() => loadRouteAssets({ rootDir: root, outDir: '.pledge' })).toThrow(/route-assets\.json/);
+  });
+});

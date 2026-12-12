@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { DIAGNOSTICS_EXIT_CODE, PledgepackDiagnosticsError, readDiagnostics } from './diagnostics';
 
 const require = createRequire(import.meta.url);
@@ -167,4 +167,36 @@ export function runPledgepack(
     });
     child.on('error', reject);
   });
+}
+
+/** First pledgepack version that speaks CONTRACT-V3 (policy v2 → manifest v3). */
+export const CONTRACT_V3_PLEDGEPACK_VERSION = '0.6.0';
+
+const versionCache = new Map<string, string | null>();
+
+/** `pledge --version` of the resolved binary (`0.6.0`), or null when unknown. */
+export function pledgepackBinaryVersion(binary: string | null = resolveBinary()): string | null {
+  if (!binary) return null;
+  if (versionCache.has(binary)) return versionCache.get(binary)!;
+  let v: string | null = null;
+  try {
+    const r = spawnSync(binary, ['--version'], { encoding: 'utf-8', timeout: 10_000, windowsHide: true });
+    v = /(\d+\.\d+\.\d+)/.exec(`${r.stdout ?? ''} ${r.stderr ?? ''}`)?.[1] ?? null;
+  } catch {
+    v = null;
+  }
+  versionCache.set(binary, v);
+  return v;
+}
+
+/**
+ * Whether builds use CONTRACT-V3 (policy v2, manifest v3, per-route entries).
+ * `PLEDGE_CONTRACT=v2` forces the v2 path; `v3` forces v3.
+ */
+export function usesContractV3(binary: string | null = resolveBinary()): boolean {
+  const forced = process.env.PLEDGE_CONTRACT;
+  if (forced === 'v2') return false;
+  if (forced === 'v3') return true;
+  const v = pledgepackBinaryVersion(binary);
+  return v !== null && !versionBelow(v, CONTRACT_V3_PLEDGEPACK_VERSION);
 }

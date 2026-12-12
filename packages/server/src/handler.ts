@@ -9,6 +9,7 @@ import { renderRSCStream } from 'pledgestack-core';
 import { renderSSRStream } from 'pledgestack-core';
 import { initRenderer } from 'pledgestack-core';
 import { applyScriptSecurity, generateCspNonce } from 'pledgestack-core';
+import { injectRouteAssets, pageAssetsFor, type RouteAssets } from './route-assets';
 import { resolveClientIdentifier } from './trusted-proxy';
 import type { PageModule, LayoutModule, RouteHandlerModule, MiddlewareModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, TemplateModule } from 'pledgestack-core';
 import type { RouteTree } from 'pledgestack-core';
@@ -338,6 +339,8 @@ interface HandlerContext {
   assetIntegrity: Record<string, string>;
   /** Import map injected into dev HTML so bare specifiers in unbundled modules resolve */
   devImportMap?: string;
+  /** CONTRACT-V3 per-page client assets (null before the pledgepack 0.6 build) */
+  routeAssets?: RouteAssets | null;
 }
 
 export interface RequestHandlerOptions {
@@ -494,6 +497,18 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       // Hashing is best-effort — never block startup on it.
     }
 
+    // CONTRACT-V3 route assets. A corrupt table fails closed: startup errors
+    // rather than serving pages whose scripts have no integrity.
+    let routeAssets: RouteAssets | null = null;
+    if (!isDev) {
+      try {
+        const { loadRouteAssets } = await import('./route-assets-fs');
+        routeAssets = loadRouteAssets(config);
+      } catch (err) {
+        if (err instanceof Error && /route-assets\.json/.test(err.message)) throw err;
+      }
+    }
+
     // Dev-only import map: transformed app modules and the generated
     // router/client scripts use bare specifiers the browser cannot resolve
     // without it. Same pattern as pledgepack's own dev shell.
@@ -518,6 +533,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       pluginRunner,
       assetIntegrity,
       devImportMap,
+      routeAssets,
     };
 
     // Report cold start metrics when enabled (e.g. PLEDGE_COLD_START_METRICS=1)
@@ -1422,6 +1438,14 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           } catch {
             // Overlay package not available — skip
           }
+        }
+
+        // CONTRACT-V3 §5: swap the generic client tag for this page's own
+        // entries (modulepreload + module scripts with SRI), or drop every
+        // framework script on a zero-JS page.
+        if (!isDev && context.routeAssets) {
+          const pageAssets = pageAssetsFor(context.routeAssets, config.rootDir, match.route.filePath);
+          if (pageAssets) finalHtml = injectRouteAssets(finalHtml, pageAssets);
         }
 
         // Stamp CSP nonce + SRI on emitted scripts. ISR-cached HTML is shared

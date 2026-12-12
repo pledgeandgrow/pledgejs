@@ -9,6 +9,9 @@ import type { PledgeConfig } from 'pledgestack-shared';
 vi.mock('./binary-resolver', () => ({
   resolveBinary: vi.fn(() => 'C:\\fake\\pledgepack.exe'),
   runPledgepack: vi.fn(async () => undefined),
+  usesContractV3: vi.fn(() => false),
+  pledgepackBinaryVersion: vi.fn(() => null),
+  CONTRACT_V3_PLEDGEPACK_VERSION: '0.6.0',
 }));
 
 // esbuild is the real bundler at runtime; here we capture every invocation so

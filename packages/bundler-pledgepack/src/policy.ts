@@ -15,6 +15,7 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import type { PledgeConfig } from 'pledgestack-shared';
+import { toPledgepackPath, type PolicyEntry } from './entries';
 
 export const BUILD_POLICY_SCHEMA_VERSION = 1;
 /** Policy path relative to the project root (CONTRACT §3). */
@@ -41,6 +42,29 @@ export interface BuildPolicy {
   sri: 'sha256' | 'sha384' | 'sha512';
   reproducible: boolean;
 }
+
+/** CONTRACT-V3 §2. */
+export const BUILD_POLICY_V2_SCHEMA_VERSION = 2;
+
+export interface BuildPolicyV2 extends Omit<BuildPolicy, 'schema_version' | 'client_entries' | 'js_budgets' | 'csp' | 'secrets'> {
+  schema_version: 2;
+  entries: PolicyEntry[];
+  server?: {
+    entries: Array<{ id: string; file: string }>;
+    target: string;
+    externals: { auto: boolean; always: string[] };
+  };
+  js_budgets: { measure: 'raw' | 'gzip' | 'brotli'; default?: number; routes: Record<string, number> };
+  csp: { inline_scripts: InlineScripts; trusted_types_policies: string[]; strict_dynamic: boolean };
+  secrets: { markers: string[]; public_env_prefix: string; scan_output: boolean };
+  integrity: { node_modules: 'off' | 'warn' | 'error' };
+  dev: { live_diagnostics: boolean; allowed_hosts: string[]; fast_refresh: boolean };
+}
+
+const TOP_LEVEL_KEYS_V2 = new Set([
+  'schema_version', 'mode', 'framework', 'entries', 'server', 'server_only', 'secrets',
+  'capabilities', 'js_budgets', 'csp', 'sri', 'reproducible', 'integrity', 'dev',
+]);
 
 const TOP_LEVEL_KEYS = new Set([
   'schema_version', 'mode', 'framework', 'client_entries', 'server_only', 'secrets',
@@ -72,8 +96,14 @@ export const PUBLIC_ENV_PREFIX = 'PUBLIC_';
 /** Trusted Types policy names the framework creates (CONTRACT §6). */
 export const TRUSTED_TYPES_POLICIES = ['pledge', 'pledge#hmr'] as const;
 
-/** Default per-route JS budget in bytes (ROADMAP goal 79). */
+/** Default per-route JS budget in bytes (ROADMAP goal 79), policy v1 (raw bytes). */
 export const DEFAULT_JS_BUDGET = 150_000;
+
+/**
+ * Default per-route budget for policy v2, in **brotli** bytes of every file
+ * the route loads (ROADMAP-2 goals 105–106). See docs/guides/js-budgets.md.
+ */
+export const DEFAULT_JS_BUDGET_BROTLI = 100_000;
 
 /** Every capability name in the contract vocabulary (§3). */
 export const CAPABILITY_NAMES = ['fs', 'net', 'process', 'env', 'eval', 'db'] as const;
@@ -302,10 +332,31 @@ export function validateBuildPolicy(raw: unknown): string[] {
   // JSON.parse keeps `__proto__` as an own key, so Object.keys sees it.
   walk(raw, '$');
   const p = raw as Record<string, unknown>;
-  if (p.schema_version !== BUILD_POLICY_SCHEMA_VERSION) {
+  const v2 = p.schema_version === BUILD_POLICY_V2_SCHEMA_VERSION;
+  if (p.schema_version !== BUILD_POLICY_SCHEMA_VERSION && !v2) {
     errors.push(`unsupported build policy schema_version ${JSON.stringify(p.schema_version)}`);
   }
-  for (const k of Object.keys(p)) if (!TOP_LEVEL_KEYS.has(k)) errors.push(`unknown top-level key ${JSON.stringify(k)}`);
+  const keys = v2 ? TOP_LEVEL_KEYS_V2 : TOP_LEVEL_KEYS;
+  for (const k of Object.keys(p)) if (!keys.has(k)) errors.push(`unknown top-level key ${JSON.stringify(k)}`);
+  if (v2) {
+    const entries = p.entries;
+    if (!Array.isArray(entries)) errors.push('entries must be an array');
+    else {
+      const ids = new Set<string>();
+      for (const e of entries as Array<Record<string, unknown>>) {
+        if (!e || typeof e !== 'object') { errors.push('entry must be an object'); continue; }
+        if (typeof e.id !== 'string' || !e.id) errors.push('entry without id');
+        else if (ids.has(e.id)) errors.push(`duplicate entry id ${JSON.stringify(e.id)}`);
+        else ids.add(e.id);
+        if (e.kind !== 'runtime' && e.kind !== 'route' && e.kind !== 'island') errors.push(`entry ${JSON.stringify(e.id)}: unknown kind ${JSON.stringify(e.kind)}`);
+        if (typeof e.file !== 'string' || !e.file || e.file.includes('..') || /^([a-zA-Z]:|\/|\\)/.test(e.file)) errors.push(`entry ${JSON.stringify(e.id)}: file must be a project-relative path`);
+        if (e.kind === 'route' && (!Array.isArray(e.routes) || e.routes.length === 0)) errors.push(`route entry ${JSON.stringify(e.id)} lists no routes`);
+        if (Array.isArray(e.routes) && e.routes.some((r) => typeof r !== 'string' || !r.startsWith('/'))) errors.push(`entry ${JSON.stringify(e.id)}: routes must start with /`);
+      }
+    }
+    const jb = p.js_budgets as Record<string, unknown> | undefined;
+    if (jb && jb.measure !== undefined && !['raw', 'gzip', 'brotli'].includes(jb.measure as string)) errors.push('js_budgets.measure must be raw, gzip or brotli');
+  }
   if (p.mode !== undefined && p.mode !== 'strict' && p.mode !== 'standard') errors.push('mode must be "strict" or "standard"');
   if (p.framework !== undefined && p.framework !== 'pledgestack') errors.push('framework must be "pledgestack"');
   const caps = p.capabilities as Record<string, unknown> | undefined;
@@ -340,4 +391,41 @@ export function writeBuildPolicy(rootDir: string, policy: BuildPolicy): string {
 /** The global flags every pledgepack invocation gets (CONTRACT §2). */
 export function contractArgs(policyPath: string): string[] {
   return ['--framework', 'pledgestack', '--policy', policyPath];
+}
+
+export interface PolicyV2Options {
+  dev?: boolean;
+  routeCapabilities?: Record<string, string[]>;
+  entries: PolicyEntry[];
+  server?: BuildPolicyV2['server'];
+  allowedHosts?: string[];
+}
+
+/** Builds a CONTRACT-V3 §2 policy: v1 rules plus entries, brotli budgets and the dev block. */
+export function createBuildPolicyV2(config: PolicyConfig, opts: PolicyV2Options): BuildPolicyV2 {
+  const { schema_version: _v, client_entries: _ce, js_budgets: _jb, csp, secrets, ...v1 } = createBuildPolicy(config, opts);
+  const budgets = config.jsBudgets ?? {};
+  const routes: Record<string, number> = {};
+  for (const [k, v] of Object.entries(budgets.routes ?? {})) routes[toPledgepackPath(k)] = v;
+  return {
+    schema_version: BUILD_POLICY_V2_SCHEMA_VERSION,
+    ...v1,
+    entries: opts.entries,
+    ...(opts.server ? { server: opts.server } : {}),
+    js_budgets: { measure: 'brotli', default: budgets.default ?? DEFAULT_JS_BUDGET_BROTLI, routes: sortKeys(routes) },
+    csp: { ...csp, strict_dynamic: false },
+    secrets: { ...secrets, scan_output: true },
+    integrity: { node_modules: 'warn' },
+    dev: { live_diagnostics: true, allowed_hosts: opts.allowedHosts ?? ['localhost', '127.0.0.1'], fast_refresh: true },
+  };
+}
+
+/** Writes a v2 policy (validated) to `<root>/.pledge/build-policy.json`. */
+export function writeBuildPolicyV2(rootDir: string, policy: BuildPolicyV2): string {
+  const problems = validateBuildPolicy(policy);
+  if (problems.length) throw new Error(`refusing to write an invalid build policy: ${problems.join('; ')}`);
+  const path = join(rootDir, BUILD_POLICY_REL_PATH);
+  mkdirSync(join(rootDir, '.pledge'), { recursive: true });
+  writeFileSync(path, JSON.stringify(policy, null, 2) + '\n', 'utf-8');
+  return path;
 }

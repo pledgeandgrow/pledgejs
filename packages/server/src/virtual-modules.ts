@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { CLIENT_CHUNK_PREFIX } from './route-assets';
+import { loadRouteAssets, readClientChunk } from './route-assets-fs';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join, relative, sep, extname } from 'node:path';
 import { readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
@@ -43,6 +45,21 @@ export async function tryServePledgeVirtual(
 
   if (pathname === '/__pledge__/client.css') {
     return serveClientCss(res, config);
+  }
+
+  // CONTRACT-V3 §5: pledgepack's per-entry chunks under <outDir>/client/.
+  // Only URLs the build's route-assets table lists are served.
+  if (!isDev && pathname.startsWith(CLIENT_CHUNK_PREFIX)) {
+    const assets = loadRouteAssets(config);
+    const chunk = assets ? await readClientChunk(config, assets, pathname, String(req.headers['accept-encoding'] ?? '')) : null;
+    if (!chunk) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('Asset not found');
+      return true;
+    }
+    res.writeHead(200, chunk.headers);
+    res.end(req.method === 'HEAD' ? undefined : chunk.body);
+    return true;
   }
 
   if (pathname === '/__pledge__/client.js') {

@@ -20,7 +20,7 @@ export interface PledgeRouteData {
   searchParams: Record<string, string>;
 }
 
-interface RouteMapEntry {
+export interface RouteMapEntry {
   type: string;
   component?: ComponentType<Record<string, unknown>>;
 }

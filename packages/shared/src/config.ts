@@ -77,6 +77,14 @@ export interface PledgeConfig {
   /** Security headers configuration — when true, auto-applies default security headers to all responses (default: true) */
   securityHeaders?: boolean;
   /**
+   * ROADMAP-2 goals 102–104: default client hydration for pages built with
+   * pledgepack >= 0.6 (CONTRACT-V3). `full` (default) hydrates the whole
+   * page from a per-route entry; `islands` ships only the `*.island.tsx`
+   * components the page imports; `none` ships no JS. A page overrides it
+   * with `export const hydration = '…'`.
+   */
+  hydration?: 'full' | 'islands' | 'none';
+  /**
    * ROADMAP-2 goal 145: cross-origin isolation headers. Defaults: COOP
    * `same-origin-allow-popups` (OAuth popups keep working), CORP
    * `same-origin`, the restrictive `Permissions-Policy`, and no COEP —

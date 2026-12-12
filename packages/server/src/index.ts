@@ -51,3 +51,4 @@ export {
   type Untrusted, type RequestInput, type InputSchema, type ValidationOutcome,
 } from 'pledgestack-shared';
 export * from './os-sandbox';
+export * from './route-assets';

@@ -16,18 +16,25 @@ import type {
   TransformResult,
 } from 'pledgestack-shared';
 import type { PledgeConfig } from 'pledgestack-shared';
-import { resolveBinary, runPledgepack } from './binary-resolver';
+import { resolveBinary, runPledgepack, usesContractV3 } from './binary-resolver';
+import { planClientEntries, writeClientEntries } from './entries';
+import { routeAssetsFromManifest, writeRouteAssets } from './route-assets';
+import { validateManifestFile, type ManifestV3 } from './manifest';
 export { resolveBinary, runPledgepack };
 import { EXPECTED_MANIFEST_SCHEMA_VERSION, isSafeManifestFile, resolveContained } from './manifest';
+export { LATEST_MANIFEST_SCHEMA_VERSION, type ManifestV3, type ManifestEntryV3, type ManifestRouteV3 } from './manifest';
 export { EXPECTED_MANIFEST_SCHEMA_VERSION, isSafeManifestFile, resolveContained, validateManifestFile, validateRouteManifest } from './manifest';
 import { PLEDGEPACK_DEFAULT_PORT } from './transforms';
-import { contractArgs, createBuildPolicy, writeBuildPolicy } from './policy';
+import { contractArgs, createBuildPolicy, createBuildPolicyV2, writeBuildPolicy, writeBuildPolicyV2 } from './policy';
 import { PledgepackDiagnosticsError, formatDiagnostics, readDiagnostics } from './diagnostics';
 export * from './policy';
 export * from './diagnostics';
 export { manifestCapabilities, manifestCspSources, MANIFEST_TRUSTED_KEYS_ENV, canonicalJson } from './manifest';
 export type { ManifestV2, ManifestRouteV2, ManifestClientAsset, ManifestValidation } from './manifest';
 export { MIN_PLEDGEPACK_VERSION } from './binary-resolver';
+export { pledgepackBinaryVersion, usesContractV3, CONTRACT_V3_PLEDGEPACK_VERSION } from './binary-resolver';
+export { planClientEntries, writeClientEntries, toPledgepackPath, readHydrationMode, islandImports, GEN_CLIENT_DIR, DEFAULT_CLIENT_MODULE, type ClientEntryPlan, type PageEntryPlan, type PolicyEntry, type HydrationMode, type EntryKind } from './entries';
+export { routeAssetsFromManifest, writeRouteAssets, clientFileUrl, ROUTE_ASSETS_FILE, type RouteAssets, type PageAssets, type AssetRef } from './route-assets';
 export { securityPanelData, scanRouteSource, collectRouteSecurityFacts, grantedCapabilities, type RouteSecurityFacts, type RouteSecurityPanel } from './security-panel';
 export { jsBudgetReport, jsBudgetReportFromManifest, formatJsBudgetReport, budgetFor, type JsBudgetConfig, type JsBudgetReport, type RouteJsBudget } from './js-budget';
 
@@ -138,6 +145,7 @@ export const pledgepackAdapter: BundlerAdapter = {
     const start = Date.now();
     try {
       await removeDevTransformCaches(config.rootDir);
+      if (usesContractV3()) return await buildContractV3(config, start);
       const policyArgs = preparePolicyArgs(config);
       const aliasArgs = await pledgepackAliasArgs(config);
       await runPledgepack([...policyArgs, ...aliasArgs, 'build', '--out-dir', config.outDir], {
@@ -596,6 +604,46 @@ function scanClientRouteFiles(appDir: string): ClientRouteFile[] {
 
   walk(appDir, '');
   return results;
+}
+
+/**
+ * CONTRACT-V3 build (ROADMAP-2 goals 101–108): pledgejs generates one entry
+ * per route / island plus the runtime, writes policy v2, pledgepack builds
+ * the single client build, and the manifest v3 becomes the per-page asset
+ * table the server injects into HTML. The esbuild `client.js` is not built.
+ */
+export async function buildContractV3(config: PledgeConfig, start = Date.now()): Promise<BuildResult> {
+  const root = config.rootDir;
+  const outAbs = join(root, config.outDir);
+  const plan = planClientEntries(root, config.appDir, {
+    defaultHydration: config.hydration,
+  });
+  writeClientEntries(root, plan);
+  const policy = createBuildPolicyV2(config, { entries: plan.entries });
+  const policyPath = writeBuildPolicyV2(root, policy);
+  const aliasArgs = await pledgepackAliasArgs(config);
+  await runPledgepack([...contractArgs(policyPath), ...aliasArgs, 'build', '--out-dir', config.outDir], {
+    env: securityPresetEnv(config),
+    cwd: root,
+  });
+  const warnings = readDiagnostics(root);
+  const checked = validateManifestFile(join(outAbs, '__pledge_ps_manifest.json'), { strict: true });
+  if (!checked.ok || !checked.manifest) throw new Error(`pledgepack manifest rejected: ${checked.errors.join('; ')}`);
+  if (checked.manifest.schema_version !== 3) {
+    throw new Error(`pledgepack wrote manifest v${String(checked.manifest.schema_version)}; CONTRACT-V3 requires v3 (pledgepack >= 0.6.0)`);
+  }
+  writeRouteAssets(outAbs, routeAssetsFromManifest(checked.manifest as unknown as ManifestV3, plan));
+  await buildServerModules(config);
+  // A stale esbuild bundle from an earlier v2 build must not be served.
+  await rm(join(outAbs, '__pledge__', 'client.js'), { force: true });
+  return {
+    outDir: outAbs,
+    success: true,
+    durationMs: Date.now() - start,
+    ...(warnings && warnings.diagnostics.length
+      ? { diagnostics: { rendered: formatDiagnostics(warnings, { color: process.stdout.isTTY }), items: warnings.diagnostics } }
+      : {}),
+  };
 }
 
 /**
