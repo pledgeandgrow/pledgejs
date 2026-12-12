@@ -83,8 +83,104 @@ export function prefetchPage(href: string, priority: 'high' | 'low' | 'auto' = '
     .then((res) => res.text())
     .then((html) => {
       rememberPrefetch(path, html);
+      prefetchRouteChunks(html);
     })
     .catch(() => {});
+}
+
+// ── Route chunk prefetch (ROADMAP-2 goal 111) ──────────────────────────────
+
+export interface PrefetchBudget {
+  /** Most chunks preloaded for one prefetched page (default 8). */
+  perPage: number;
+  /** Most chunks preloaded over the page's lifetime (default 48). */
+  total: number;
+}
+
+const prefetchBudget: PrefetchBudget = { perPage: 8, total: 48 };
+const preloadedChunks = new Set<string>();
+
+/** Adjusts the chunk prefetch budget (e.g. from `pledge.config` `prefetch`). */
+export function setPrefetchBudget(budget: Partial<PrefetchBudget>): void {
+  if (budget.perPage !== undefined) prefetchBudget.perPage = Math.max(0, Math.floor(budget.perPage));
+  if (budget.total !== undefined) prefetchBudget.total = Math.max(0, Math.floor(budget.total));
+}
+
+/** For tests: forget which chunks were preloaded. */
+export function resetPrefetchedChunks(): void {
+  preloadedChunks.clear();
+}
+
+/** The data-saver / slow-network signals that switch chunk prefetch off. */
+function constrainedNetwork(): boolean {
+  const c = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  return !!c && (c.saveData === true || /(^|-)2g$/.test(c.effectiveType ?? ''));
+}
+
+/**
+ * The same-origin module chunks a page loads (its `modulepreload` links and
+ * module scripts, as the server emitted them), in document order.
+ */
+export function routeChunksOf(html: string, origin: string): string[] {
+  const out: string[] = [];
+  const tagRe = /<(link|script)\b([^>]*)>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = tagRe.exec(html)) !== null) {
+    const attrs = m[2];
+    const attr = (name: string) => new RegExp(`\\s${name}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(attrs);
+    const val = (name: string) => {
+      const a = attr(name);
+      return a ? (a[2] ?? a[3] ?? a[4] ?? '') : null;
+    };
+    const isLink = m[1].toLowerCase() === 'link';
+    const url = isLink ? (val('rel')?.toLowerCase() === 'modulepreload' ? val('href') : null) : val('type') === 'module' ? val('src') : null;
+    if (!url) continue;
+    try {
+      const u = new URL(url.replace(/&amp;/g, '&'), origin);
+      if (u.origin !== origin || !/^https?:$/.test(u.protocol)) continue;
+      const path = u.pathname + u.search;
+      if (!out.includes(path)) out.push(path);
+    } catch {
+      /* not a URL */
+    }
+  }
+  return out;
+}
+
+/**
+ * Preloads the target route's chunks (goal 111) so the navigation that
+ * follows doesn't wait on them. Bounded by the prefetch budget, skipped on
+ * data-saver / 2g, never re-requests a chunk, and only same-origin URLs.
+ */
+export function prefetchRouteChunks(html: string): string[] {
+  if (typeof document === 'undefined' || constrainedNetwork()) return [];
+  const origin = window.location.origin;
+  for (const el of Array.from(document.querySelectorAll('link[rel="modulepreload"][href], script[type="module"][src]'))) {
+    const raw = el.getAttribute('href') ?? el.getAttribute('src');
+    if (raw) {
+      try {
+        const u = new URL(raw, origin);
+        preloadedChunks.add(u.pathname + u.search);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  const nonce = (document.querySelector('script[nonce]') as HTMLScriptElement | null)?.nonce;
+  const added: string[] = [];
+  for (const chunk of routeChunksOf(html, origin)) {
+    if (added.length >= prefetchBudget.perPage || preloadedChunks.size >= prefetchBudget.total) break;
+    if (preloadedChunks.has(chunk)) continue;
+    preloadedChunks.add(chunk);
+    const link = document.createElement('link');
+    link.rel = 'modulepreload';
+    link.href = chunk;
+    if (nonce) link.nonce = nonce;
+    link.setAttribute('data-pledge-prefetch', '');
+    document.head.appendChild(link);
+    added.push(chunk);
+  }
+  return added;
 }
 
 export interface FetchedPage {
