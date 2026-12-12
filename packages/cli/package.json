@@ -31,71 +31,88 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./server": {
       "types": "./dist/server.d.ts",
-      "import": "./dist/server.js"
+      "import": "./dist/server.js",
+      "default": "./dist/server.js"
     },
     "./client": {
       "types": "./dist/client.d.ts",
-      "import": "./dist/client.js"
+      "import": "./dist/client.js",
+      "default": "./dist/client.js"
     },
     "./auth": {
       "types": "./dist/auth.d.ts",
-      "import": "./dist/auth.js"
+      "import": "./dist/auth.js",
+      "default": "./dist/auth.js"
     },
     "./state": {
       "types": "./dist/state.d.ts",
-      "import": "./dist/state.js"
+      "import": "./dist/state.js",
+      "default": "./dist/state.js"
     },
     "./api": {
       "types": "./dist/api.d.ts",
-      "import": "./dist/api.js"
+      "import": "./dist/api.js",
+      "default": "./dist/api.js"
     },
     "./a11y": {
       "types": "./dist/a11y.d.ts",
-      "import": "./dist/a11y.js"
+      "import": "./dist/a11y.js",
+      "default": "./dist/a11y.js"
     },
     "./overlay": {
       "types": "./dist/overlay.d.ts",
-      "import": "./dist/overlay.js"
+      "import": "./dist/overlay.js",
+      "default": "./dist/overlay.js"
     },
     "./seo": {
       "types": "./dist/seo.d.ts",
-      "import": "./dist/seo.js"
+      "import": "./dist/seo.js",
+      "default": "./dist/seo.js"
     },
     "./image": {
       "types": "./dist/image.d.ts",
-      "import": "./dist/image.js"
+      "import": "./dist/image.js",
+      "default": "./dist/image.js"
     },
     "./font": {
       "types": "./dist/font.d.ts",
-      "import": "./dist/font.js"
+      "import": "./dist/font.js",
+      "default": "./dist/font.js"
     },
     "./og": {
       "types": "./dist/og.d.ts",
-      "import": "./dist/og.js"
+      "import": "./dist/og.js",
+      "default": "./dist/og.js"
     },
     "./sitemap": {
       "types": "./dist/sitemap.d.ts",
-      "import": "./dist/sitemap.js"
+      "import": "./dist/sitemap.js",
+      "default": "./dist/sitemap.js"
     },
     "./ws": {
       "types": "./dist/ws.d.ts",
-      "import": "./dist/ws.js"
+      "import": "./dist/ws.js",
+      "default": "./dist/ws.js"
     },
     "./adapters": {
       "types": "./dist/adapters.d.ts",
-      "import": "./dist/adapters.js"
+      "import": "./dist/adapters.js",
+      "default": "./dist/adapters.js"
     },
     "./privacy": {
       "types": "./dist/privacy.d.ts",
-      "import": "./dist/privacy.js"
+      "import": "./dist/privacy.js",
+      "default": "./dist/privacy.js"
     },
     "./server-only": {
       "types": "./dist/server-only.d.ts",
-      "import": "./dist/server-only.js"
+      "import": "./dist/server-only.js",
+      "default": "./dist/server-only.js"
     },
     "./package.json": "./package.json"
   },

@@ -89,6 +89,11 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
     const mod = ctx.modules.get(route.filePath);
     if (!mod) continue;
 
+    // Request-time pages: `export const dynamic = 'force-dynamic'`, and async
+    // server components (they read the session, the database or cookies —
+    // renderToString cannot await them, so prerendering could only fail).
+    if (mod.dynamic === 'force-dynamic' || isAsyncComponent(mod.default)) continue;
+
     // Dynamic routes without generateStaticParams render per-request (SSR) —
     // there are no params to prerender with, so there is nothing to emit here.
     if (route.pattern.includes(':') && !mod.generateStaticParams) continue;
@@ -124,6 +129,10 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
   }
 
   return output;
+}
+
+function isAsyncComponent(component: unknown): boolean {
+  return typeof component === 'function' && component.constructor?.name === 'AsyncFunction';
 }
 
 /**
