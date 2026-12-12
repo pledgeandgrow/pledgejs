@@ -92,6 +92,8 @@ export interface FormProps {
   fields?: FormFieldDescriptor[];
   /** CSRF token issued with the page (`issueCsrfToken()`); rendered as a hidden field. */
   csrfToken: string;
+  /** One-time submission token (`myAction.issueToken()`) for actions declared with `replay` (goal 156). */
+  submissionToken?: string;
   /** Server validation errors from a previous (no-JS) post. */
   errors?: ValidationErrors;
   /** Values to re-fill after a failed post, or to edit an existing record. */
@@ -163,7 +165,7 @@ export function Form(props: FormProps) {
   const baseId = useId();
   const [errors, setErrors] = useState<ValidationErrors>(props.errors ?? {});
   const [pending, setPending] = useState(false);
-  const [submission, setSubmission] = useState(nonce);
+  const [submission, setSubmission] = useState(() => props.submissionToken ?? nonce());
   const inFlight = useRef(false);
   const queryClient = useContext(QueryContext);
 
@@ -184,11 +186,12 @@ export function Form(props: FormProps) {
         headers: { [FORM_FETCH_HEADER]: '1', accept: 'application/json' },
       });
       const result = (await res.json()) as
-        | { ok: true; data: unknown; revalidate: string[] }
-        | { ok: false; error: string; errors?: ValidationErrors };
+        | { ok: true; data: unknown; revalidate: string[]; nextToken?: string }
+        | { ok: false; error: string; errors?: ValidationErrors; nextToken?: string };
+      if (result.nextToken) setSubmission(result.nextToken);
       if (result.ok) {
         setErrors({});
-        setSubmission(nonce());
+        if (!result.nextToken) setSubmission(nonce());
         queryClient?.applyActionResult(result);
         props.onSuccess?.(result);
         if (props.redirectTo?.startsWith('/') && !props.redirectTo.startsWith('//')) window.location.assign(props.redirectTo);

@@ -14,7 +14,8 @@
  *   7. `revalidate` tags returned to the client's query cache.
  */
 
-import { generateCsrfToken, csrfCookie, validateCsrfToken } from 'pledgestack-auth';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { generateCsrfToken, csrfCookie, validateCsrfToken, checkStepUp, type StepUpPolicy, type StepUpSession } from 'pledgestack-auth';
 import { auditDiff, getDefaultAuditLog, type AuditLog } from './audit';
 import { HttpError, type Actor, type Permissions } from './permissions';
 import type { AnySchema, InferInput, ValidationErrors } from './schema';
@@ -27,11 +28,13 @@ export { CSRF_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, SUBMISSION_FIE
 export interface ActionContext {
   user?: (Actor & { id?: string }) | null;
   tenant?: TenantScope;
+  /** The verified session — needed for `stepUp` (its `authAt` / `amr`). */
+  session?: StepUpSession | null;
 }
 
 export type ActionResult<R> =
-  | { ok: true; data: R; revalidate: string[] }
-  | { ok: false; status: number; error: string; errors?: ValidationErrors; values?: Record<string, string> };
+  | { ok: true; data: R; revalidate: string[]; nextToken?: string }
+  | { ok: false; status: number; error: string; errors?: ValidationErrors; values?: Record<string, string>; nextToken?: string; stepUp?: true };
 
 export interface ActionDefinition<S extends AnySchema | undefined, R, P extends string> {
   name: string;
@@ -40,6 +43,18 @@ export interface ActionDefinition<S extends AnySchema | undefined, R, P extends 
   permissions?: Permissions<P>;
   /** Query-cache tags to invalidate on success, e.g. `['orders']`. */
   revalidate?: string[];
+  /**
+   * ROADMAP-2 goal 156: one-time, expiring submission tokens. Every HTTP
+   * submission must carry a token from `issueToken()` (rendered by `<Form
+   * submissionToken>`); a token is accepted once, for this action only, until
+   * it expires. A replayed post gets 409. Success results carry `nextToken`.
+   */
+  replay?: ReplayProtection;
+  /**
+   * ROADMAP-2 goal 141: require a recent passkey/TOTP (`ctx.session.authAt`
+   * / `amr`). A stale session gets 401 with `stepUp: true`.
+   */
+  stepUp?: StepUpPolicy | true;
   /** Audit options; `false` disables (not recommended). */
   audit?:
     | false
@@ -56,9 +71,72 @@ export interface ActionDefinition<S extends AnySchema | undefined, R, P extends 
 
 type ActionInput<S> = S extends AnySchema ? InferInput<S> : unknown;
 
+export interface ReplayStore {
+  /** Records `id` as used until `expiresAt`; resolves false when it was already used. */
+  consume(id: string, expiresAt: number): boolean | Promise<boolean>;
+}
+
+export interface ReplayProtection {
+  /** HMAC key; defaults to `PLEDGE_SECRET` / `SESSION_SECRET`, else a per-process key. Share it across instances. */
+  secret?: string;
+  /** Token lifetime (default 2 h). */
+  ttlMs?: number;
+  /** Used-token store; the default is in memory (one instance). Use a shared store when `instances > 1`. */
+  store?: ReplayStore;
+  now?: () => number;
+}
+
+/** In-memory used-token store, pruned of expired ids. */
+export function memoryReplayStore(max = 100_000): ReplayStore {
+  const used = new Map<string, number>();
+  return {
+    consume(id, expiresAt) {
+      const now = Date.now();
+      if (used.size >= max) for (const [k, exp] of used) if (exp < now) used.delete(k);
+      if (used.has(id)) return false;
+      if (used.size >= max) used.delete(used.keys().next().value as string);
+      used.set(id, expiresAt);
+      return true;
+    },
+  };
+}
+
+let processKey: string | null = null;
+function replaySecret(opt?: string): string {
+  const env = typeof process !== 'undefined' ? process.env.PLEDGE_SECRET ?? process.env.SESSION_SECRET : undefined;
+  return opt ?? env ?? (processKey ??= randomBytes(32).toString('hex'));
+}
+
+function tokenMac(secret: string, actionName: string, id: string, exp: number): string {
+  return createHmac('sha256', secret).update(`pledge-action-token|${actionName}|${id}|${exp}`).digest('base64url');
+}
+
+/** Issues a one-time submission token for `actionName`: `<id>.<expiry>.<mac>`. */
+export function issueActionToken(actionName: string, opts: ReplayProtection = {}): string {
+  const now = (opts.now ?? Date.now)();
+  const id = randomBytes(16).toString('base64url');
+  const exp = now + (opts.ttlMs ?? 2 * 60 * 60_000);
+  return `${id}.${exp}.${tokenMac(replaySecret(opts.secret), actionName, id, exp)}`;
+}
+
+/** Checks signature, action binding and expiry (not single use). */
+export function verifyActionToken(actionName: string, token: unknown, opts: ReplayProtection = {}): { id: string; exp: number } | null {
+  if (typeof token !== 'string' || token.length > 200) return null;
+  const [id, expRaw, mac, extra] = token.split('.');
+  if (!id || !expRaw || !mac || extra !== undefined || !/^\d{1,16}$/.test(expRaw)) return null;
+  const exp = Number(expRaw);
+  if (exp <= (opts.now ?? Date.now)()) return null;
+  const want = Buffer.from(tokenMac(replaySecret(opts.secret), actionName, id, exp));
+  const got = Buffer.from(mac);
+  if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
+  return { id, exp };
+}
+
 export interface Action<S extends AnySchema | undefined, R> {
   readonly name: string;
   readonly revalidate: readonly string[];
+  /** One-time submission token (only meaningful with `replay`). */
+  issueToken(): string;
   /** Runs with already-parsed input (JSON or object); no CSRF check — call from trusted server code. */
   run(input: unknown, ctx?: ActionContext): Promise<ActionResult<R>>;
   /** Runs from an HTTP request (form post or fetch): CSRF + double-submit guard first. */
@@ -135,6 +213,7 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
     throw new Error(`action(${def.name}): "permission" needs "permissions" (definePermissions result)`);
   }
   const guard = new SubmissionGuard();
+  const replay = def.replay ? { ...def.replay, store: def.replay.store ?? memoryReplayStore() } : null;
   const revalidate = [...(def.revalidate ?? [])];
   const auditOpts = def.audit === false ? null : def.audit ?? {};
   const pii = def.input?.piiFields ?? [];
@@ -182,6 +261,13 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
         return { ok: false, status: 403, error: 'Forbidden' };
       }
     }
+    if (def.stepUp) {
+      const check = checkStepUp(ctx.session, def.stepUp === true ? {} : def.stepUp);
+      if (!check.ok) {
+        await audit('denied', ctx, undefined, undefined);
+        return { ok: false, status: 401, error: check.error, stepUp: true };
+      }
+    }
     let input: ActionInput<S>;
     if (def.input) {
       const parsed = raw instanceof FormData || raw instanceof URLSearchParams ? def.input.parseForm(raw) : def.input.parse(raw);
@@ -212,6 +298,7 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
   return {
     name: def.name,
     revalidate,
+    issueToken: () => issueActionToken(def.name, def.replay ?? {}),
     run: (input, ctx = {}) => execute(input, ctx),
     async handleRequest(request, ctx = {}) {
       if (request.method !== 'POST') return { ok: false, status: 405, error: 'Method Not Allowed' };
@@ -248,6 +335,15 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
       if (!validateCsrfToken(cookies[CSRF_COOKIE], csrf)) {
         await audit('denied', ctx, undefined, undefined);
         return { ok: false, status: 403, error: 'Invalid CSRF token' };
+      }
+      if (replay) {
+        const tok = verifyActionToken(def.name, submitted, replay);
+        if (!tok || !(await replay.store.consume(`${def.name}|${tok.id}`, tok.exp))) {
+          await audit('denied', ctx, undefined, undefined);
+          return { ok: false, status: 409, error: 'This form was already submitted or has expired. Reload the page and try again.' };
+        }
+        // A consumed token is gone even when validation fails: hand out the next one.
+        return { ...(await execute(body, ctx, values)), nextToken: issueActionToken(def.name, replay) };
       }
       if (submitted !== undefined && NONCE_RE.test(submitted)) {
         const key = `${ctx.user?.id ?? 'anon'}|${submitted}`;

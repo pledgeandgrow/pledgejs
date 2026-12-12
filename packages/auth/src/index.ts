@@ -24,6 +24,8 @@ export interface SessionData {
   expiresAt?: number;
   /** Session id — set automatically when a `store` is configured (revocation). */
   jti?: string;
+  /** Issued-at (epoch ms) — compared with the user's permission epoch (goal 142). */
+  iat?: number;
 }
 
 export interface AuthConfig {
@@ -90,6 +92,7 @@ const SCRYPT_PARAMS = { N: 1 << 14, r: 8, p: 1 } as const;
 const MIN_ENCRYPT_SECRET_LENGTH = 32;
 const SESSION_STORE_PREFIX = 'pledge:session:';
 const USER_SESSIONS_PREFIX = 'pledge:user-sessions:';
+const USER_EPOCH_PREFIX = 'pledge:user-epoch:';
 
 export class SessionManager {
   private secret: string;
@@ -157,8 +160,9 @@ export class SessionManager {
    * will fail `verifySessionAsync` until issued.
    */
   createSession(data: SessionData): string {
-    const expiresAt = Date.now() + this.ttl * 1000;
-    const payload: SessionData = { ...data, expiresAt };
+    const iat = Date.now();
+    const expiresAt = iat + this.ttl * 1000;
+    const payload: SessionData = { ...data, iat, expiresAt };
     if (this.store && !payload.jti) payload.jti = generateToken(16);
     return this.encodeToken(payload);
   }
@@ -197,8 +201,29 @@ export class SessionManager {
       if (!data.jti) return null;
       const record = await this.store.get(SESSION_STORE_PREFIX + data.jti);
       if (record === null) return null;
+      if (data.userId) {
+        // Sessions issued before the user's last permission change are dead,
+        // even one whose record survived (e.g. issued by another instance).
+        const epoch = Number(await this.store.get(USER_EPOCH_PREFIX + data.userId));
+        if (epoch && (typeof data.iat !== 'number' || data.iat < epoch)) return null;
+      }
     }
     return data;
+  }
+
+  /**
+   * ROADMAP-2 goal 142: call whenever a user's roles or permissions change
+   * (demotion, removal from a tenant, account lock). Every session the user
+   * holds stops verifying at once; they sign in again and get a session that
+   * carries the new permissions. Needs a `store` — stateless cookies cannot
+   * be revoked, so this throws without one instead of silently doing nothing.
+   */
+  async onPermissionsChanged(userId: string): Promise<void> {
+    if (!this.store) {
+      throw new Error('onPermissionsChanged: session revocation needs a server-side session store (AuthConfig.store)');
+    }
+    await this.store.set(USER_EPOCH_PREFIX + userId, String(Date.now()), this.ttl * 1000);
+    await this.revokeAllForUser(userId);
   }
 
   /** Read session from request cookies (see `verifySession`). */
@@ -741,4 +766,5 @@ export { generateSPMetadata, generateAuthnRequest, parseSAMLResponse, verifySAML
 export { createXmlCryptoVerifier } from './saml-xmlcrypto';
 export { InMemorySecurityStore, createSecurityStore, type SecurityKeyValueStore } from './security-store';
 export { createSessionManager, type SessionManagerOptions, type SessionStoreConfig } from './session-factory';
+export { checkStepUp, requireStepUp, markStepUp, StepUpRequiredError, STRONG_AUTH_METHODS, type StepUpPolicy, type StepUpResult, type StepUpSession } from './step-up';
 export { defineAuth, passwordResetTokens, OAUTH_PRESETS, type AuthPresetConfig, type AuthProviderConfig, type OAuthPresetName, type ResolvedAuth, type PasswordResetTokens } from './presets';

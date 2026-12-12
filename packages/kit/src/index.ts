@@ -20,10 +20,12 @@ export {
 } from './permissions';
 export {
   createAuditLog, auditDiff, getDefaultAuditLog, setDefaultAuditLog, MemoryAuditSink, REDACTED, actionAuditHook,
-  type AuditEvent, type AuditSink, type AuditLog, type FrameworkActionAuditEvent,
+  GENESIS_HASH, auditEntryHash, verifyAuditChain, readAuditLogFile, jsonlAuditSink,
+  type AuditEvent, type AuditSink, type AuditLog, type AuditLogOptions, type AuditChainResult, type FrameworkActionAuditEvent,
 } from './audit';
 export {
   action, formResponse, issueCsrfToken, verifyCsrf, parseCookies,
+  issueActionToken, verifyActionToken, memoryReplayStore, type ReplayProtection, type ReplayStore,
   CSRF_COOKIE, CSRF_FIELD, CSRF_HEADER, SUBMISSION_FIELD, FORM_FETCH_HEADER,
   type Action, type ActionContext, type ActionDefinition, type ActionResult,
 } from './action';

@@ -197,6 +197,11 @@ async function main() {
       break;
     }
     case 'audit': {
+      if (positionals[1] === 'verify-log') {
+        const { verifyLogCommand } = await import('./commands/audit');
+        await verifyLogCommand(positionals[2], { json: values.json as boolean | undefined });
+        break;
+      }
       const { auditCommand } = await import('./commands/audit');
       await auditCommand({ json: values.json as boolean | undefined });
       break;

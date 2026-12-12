@@ -21,7 +21,7 @@ export const COMMANDS: ReadonlyArray<readonly [string, string]> = [
   ['codemod', 'Run code transformations (pledge codemod <name> <path>)'],
   ['clean', 'Remove generated artifacts (.pledge, .pledge-cache)'],
   ['typecheck', 'Run TypeScript type checking (tsc --noEmit)'],
-  ['audit', 'List security escape hatches; fails on any without a // SAFETY: comment (--json)'],
+  ['audit', 'List security escape hatches; fails on any without a // SAFETY: comment (--json). audit verify-log <file> checks an audit log hash chain'],
   ['qualify', 'Emit JSON evidence that each security rule holds (--run executes the tests)'],
 ];
 

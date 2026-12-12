@@ -5,7 +5,10 @@
  * reaches any sink.
  */
 
-import { isPii, revealPii } from 'pledgestack-shared';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { GENESIS_HASH, auditEntryHash, isPii, parseAuditLogLines, revealPii, verifyAuditChain, type AuditChainResult } from 'pledgestack-shared';
+
+export { GENESIS_HASH, auditEntryHash, verifyAuditChain, type AuditChainResult };
 
 export interface AuditEvent {
   /** Monotonic per-process sequence number. */
@@ -23,6 +26,25 @@ export interface AuditEvent {
   diff?: Record<string, { from: unknown; to: unknown }>;
   /** Extra non-PII metadata. */
   meta?: Record<string, unknown>;
+  /**
+   * ROADMAP-2 goal 143: hash of the previous entry (`GENESIS_HASH` for the
+   * first), so editing, deleting or reordering any entry breaks the chain.
+   */
+  prevHash?: string;
+  /** sha256 over the canonical JSON of this entry without `hash`. */
+  hash?: string;
+}
+
+/** Parses a JSON-lines audit log file (as written by `jsonlAuditSink`). */
+export function readAuditLogFile(path: string): AuditEvent[] {
+  const { entries, badLine } = parseAuditLogLines(readFileSync(path, 'utf-8'));
+  if (badLine) throw new Error(`${path}:${badLine}: not a JSON audit entry`);
+  return entries as unknown as AuditEvent[];
+}
+
+/** Appends one JSON line per event — `pledge audit verify-log <file>` checks the chain. */
+export function jsonlAuditSink(path: string): AuditSink {
+  return { write: (event) => appendFileSync(path, `${JSON.stringify(event)}\n`, { mode: 0o600 }) };
 }
 
 export interface AuditSink {
@@ -88,10 +110,23 @@ export interface AuditLog {
   readonly sinks: readonly AuditSink[];
 }
 
-export function createAuditLog(options: { sinks?: AuditSink[]; now?: () => Date } = {}): AuditLog {
+export interface AuditLogOptions {
+  sinks?: AuditSink[];
+  now?: () => Date;
+  /** Hash-chain entries (goal 143). Default true. */
+  chain?: boolean;
+  /** Resume a chain after a restart: the hash and seq of the last stored entry. */
+  resume?: { hash: string; seq: number };
+}
+
+export function createAuditLog(options: AuditLogOptions = {}): AuditLog {
   const sinks = options.sinks ?? [new MemoryAuditSink()];
   const now = options.now ?? (() => new Date());
-  let seq = 0;
+  const chain = options.chain !== false;
+  let seq = options.resume?.seq ?? 0;
+  let prevHash = options.resume?.hash ?? GENESIS_HASH;
+  // Entries are chained and written in call order even when record() calls overlap.
+  let tail: Promise<unknown> = Promise.resolve();
   return {
     sinks,
     async record(input) {
@@ -110,9 +145,19 @@ export function createAuditLog(options: { sinks?: AuditSink[]; now?: () => Date 
         for (const [k, v] of Object.entries(event.meta)) meta[k] = pii.includes(k) || PII_META_KEYS.test(k) ? REDACTED : plain(v);
         event.meta = meta;
       }
-      Object.freeze(event);
-      for (const sink of sinks) await sink.write(event);
-      return event;
+      const write = async (): Promise<AuditEvent> => {
+        if (chain) {
+          event.prevHash = prevHash;
+          event.hash = auditEntryHash(event);
+          prevHash = event.hash;
+        }
+        Object.freeze(event);
+        for (const sink of sinks) await sink.write(event);
+        return event;
+      };
+      const p = tail.then(write, write);
+      tail = p.catch(() => undefined);
+      return p;
     },
   };
 }

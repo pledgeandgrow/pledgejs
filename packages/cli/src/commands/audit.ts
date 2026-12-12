@@ -18,7 +18,7 @@
 
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import type { PledgeConfig } from 'pledgestack-shared';
+import type { AuditChainResult, PledgeConfig } from 'pledgestack-shared';
 
 export type EscapeHatchKind =
   | 'dangerously-set-inner-html'
@@ -246,4 +246,24 @@ export async function auditCommand(opts: AuditCommandOptions = {}): Promise<Audi
   else console.log(formatAudit(report));
   if (report.unjustified > 0) process.exitCode = 1;
   return report;
+}
+
+/**
+ * `pledge audit verify-log <file>` (ROADMAP-2 goal 143) — checks the hash
+ * chain of a JSON-lines audit log written by `@pledgestack/kit`'s
+ * `jsonlAuditSink`. Exit code 1 when any entry was edited, removed,
+ * inserted or reordered.
+ */
+export async function verifyLogCommand(file: string | undefined, opts: { from?: string; json?: boolean } = {}): Promise<AuditChainResult> {
+  if (!file) throw new Error('usage: pledge audit verify-log <file.jsonl>');
+  const { parseAuditLogLines, verifyAuditChain, GENESIS_HASH } = await import('pledgestack-shared');
+  const { entries, badLine } = parseAuditLogLines(readFileSync(file, 'utf-8'));
+  const result: AuditChainResult = badLine
+    ? { ok: false, count: entries.length, brokenAt: entries.length, reason: `line ${badLine} is not a JSON entry` }
+    : verifyAuditChain(entries, opts.from ?? GENESIS_HASH);
+  if (opts.json) console.log(JSON.stringify(result));
+  else if (result.ok) console.log(`  ✓ audit log intact: ${result.count} entries, chain verified`);
+  else console.error(`  ✖ audit log tampered at entry ${result.brokenAt}: ${result.reason}`);
+  if (!result.ok) process.exitCode = 1;
+  return result;
 }
