@@ -6,6 +6,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { currentTraceparent, runWithTraceparent, traceSpan } from 'pledgestack-shared';
 
 export interface JobRecord {
   id: string;
@@ -19,6 +20,8 @@ export interface JobRecord {
   lastError?: string;
   createdAt?: number;
   updatedAt?: number;
+  /** W3C trace context of the code that enqueued it (ROADMAP-2 goal 183); the run continues that trace. */
+  traceparent?: string;
 }
 
 export interface JobListFilter {
@@ -134,7 +137,10 @@ export function createQueue(options: QueueOptions = {}) {
         continue;
       }
       try {
-        await h.fn(job.payload, job);
+        await runWithTraceparent(job.traceparent, () =>
+          traceSpan(`job ${job.name}`, { 'messaging.operation': 'process', 'pledge.job': job.name, 'pledge.job.attempt': job.attempts }, async () => {
+            await h.fn(job.payload, job);
+          }));
         await backend.complete(job.id);
       } catch (e) {
         options.onError?.(job, e);
@@ -156,9 +162,11 @@ export function createQueue(options: QueueOptions = {}) {
         name,
         async enqueue(payload, opts = {}) {
           const id = randomUUID();
+          const traceparent = currentTraceparent();
           await backend.push({
             id, name, payload, attempts: 0, maxAttempts: Math.max(1, policy.attempts ?? 5),
             runAt: now() + (opts.delayMs ?? 0), status: 'pending', createdAt: now(), updatedAt: now(),
+            ...(traceparent ? { traceparent } : {}),
           });
           return id;
         },
@@ -196,6 +204,15 @@ export function createQueue(options: QueueOptions = {}) {
     stop(): void {
       if (timer) clearInterval(timer);
       timer = null;
+    },
+    /**
+     * Graceful shutdown (ROADMAP-2 goal 182): stops polling and waits for
+     * the jobs already running to finish. Jobs not yet claimed stay pending
+     * in the backend for the next instance.
+     */
+    async shutdown(): Promise<void> {
+      this.stop();
+      if (ticking) await ticking.catch(() => undefined);
     },
   };
 }

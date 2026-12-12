@@ -46,6 +46,15 @@ export interface NodeServerOptions {
    * fills this from `__pledge_ps_manifest.json`.
    */
   runtimeCsp?: RuntimeCsp;
+  /**
+   * ROADMAP-2 goal 182: run on SIGTERM/SIGINT after in-flight requests have
+   * finished (e.g. `queue.shutdown()` so running jobs complete).
+   */
+  onShutdown?: Array<() => Promise<void> | void>;
+  /** ms that `/ready` answers 503 before the listener closes (default 0; `PLEDGE_SHUTDOWN_DRAIN_MS`). */
+  shutdownDrainMs?: number;
+  /** @internal test hook: replaces `process.exit` at the end of a graceful shutdown. */
+  shutdownExit?: (code: number) => void;
 }
 
 /**
@@ -92,7 +101,7 @@ function writeError(
 }
 
 export function startNodeServer(options: NodeServerOptions) {
-  const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, adapter, wsRoutes = {}, wsAuthenticate, wsLoader, runtimeCsp = {} } = options;
+  const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, adapter, wsRoutes = {}, wsAuthenticate, wsLoader, runtimeCsp = {}, onShutdown = [] } = options;
   // Dev adds pledgepack's HMR policy (CONTRACT §6).
   const trustedTypesPolicies = runtimeCsp.trustedTypesPolicies ?? (isDev ? ['pledge', 'pledge#hmr'] : ['pledge']);
   const { handler, invalidate } = createRequestHandler({ config, isDev, pledgepackPort, adapter });
@@ -134,7 +143,9 @@ export function startNodeServer(options: NodeServerOptions) {
   const shutdownServers: Server[] = [];
   const shutdown = setupGracefulShutdown({
     servers: shutdownServers,
-    onShutdown: [],
+    onShutdown,
+    drainDelayMs: options.shutdownDrainMs ?? (parseInt(process.env.PLEDGE_SHUTDOWN_DRAIN_MS ?? '0', 10) || 0),
+    ...(options.shutdownExit ? { exit: options.shutdownExit } : {}),
   });
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
@@ -153,11 +164,20 @@ export function startNodeServer(options: NodeServerOptions) {
         }
       }
 
-      // Health check endpoint
+      // Liveness: the process is up (ROADMAP-2 goal 182).
       if (url.pathname === '/health') {
         const result = await healthCheck.handler();
-        res.writeHead(result.status, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(result.body));
+        res.writeHead(result.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(result.body);
+        return;
+      }
+
+      // Readiness: 503 once shutdown has started, so load balancers stop
+      // sending new traffic while in-flight requests finish.
+      if (url.pathname === '/ready') {
+        const ready = !shutdown.isShuttingDown();
+        res.writeHead(ready ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ status: ready ? 'ready' : 'shutting-down' }));
         return;
       }
 
@@ -433,6 +453,8 @@ export function startNodeServer(options: NodeServerOptions) {
 
   // Register server with graceful shutdown (push to array captured by closure)
   shutdownServers.push(server);
+  // A closed server no longer needs its signal handlers (tests, embedding).
+  server.on('close', () => shutdown.dispose());
 
   if (devWatcher) {
     const w = devWatcher;
