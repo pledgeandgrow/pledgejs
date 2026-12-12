@@ -31,6 +31,7 @@ const { values, positionals } = parseArgs({
     json: { type: 'boolean' },
     run: { type: 'boolean' },
     sandbox: { type: 'boolean' },
+    verify: { type: 'boolean' },
   },
 });
 
@@ -64,7 +65,7 @@ async function main() {
     }
     case 'start': {
       const { startCommand } = await import('./commands/start');
-      await startCommand({ ...opts, static: values.static as boolean | undefined, sandbox: values.sandbox as boolean | undefined });
+      await startCommand({ ...opts, static: values.static as boolean | undefined, sandbox: values.sandbox as boolean | undefined, verify: values.verify as boolean | undefined });
       break;
     }
     case 'doctor': {

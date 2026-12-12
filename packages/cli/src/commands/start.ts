@@ -6,6 +6,8 @@ import {
   loadEnv,
   reportProductionPosture,
   installRuntimeNetworkGuards,
+  verifyBuildIntegrity,
+  BUILD_INTEGRITY_FILE,
   nodePermissionArgs,
   underNodePermission,
   rateLimitStorePolicy,
@@ -141,7 +143,27 @@ function relaunchInOsSandbox(config: PledgeConfig, capabilities: string[], port:
  * is not available, falls back to PledgeStack's Node.js server with the
  * configured bundler adapter for module resolution.
  */
-export async function startCommand(options: { port?: number; hostname?: string; static?: boolean; sandbox?: boolean } = {}): Promise<void> {
+/**
+ * Checks the build output against `__pledge__/build-integrity.json`
+ * (ROADMAP-2 goal 153). Returns false when serving must not start.
+ */
+export function startupVerification(config: Pick<PledgeConfig, 'rootDir' | 'outDir' | 'security'>, requested: boolean, log = console): boolean {
+  const outAbs = join(config.rootDir, config.outDir);
+  const hasRecord = existsSync(join(outAbs, BUILD_INTEGRITY_FILE));
+  if (!requested && !(config.security === 'strict' && hasRecord)) return true;
+  const report = verifyBuildIntegrity(outAbs);
+  if (!report.ok) {
+    log.error('\n  ✖ Build output failed verification — refusing to serve:\n');
+    for (const e of report.errors.slice(0, 50)) log.error(`    - ${e}`);
+    if (report.errors.length > 50) log.error(`    … and ${report.errors.length - 50} more`);
+    log.error('\n  Redeploy the output of "pledge build".\n');
+    return false;
+  }
+  log.log(`  ✓ Build verified: ${report.signed ? 'signed record, ' : ''}every file matches its integrity record\n`);
+  return true;
+}
+
+export async function startCommand(options: { port?: number; hostname?: string; static?: boolean; sandbox?: boolean; verify?: boolean } = {}): Promise<void> {
   const { loadConfig } = await import('../config-loader');
   let config;
   try {
@@ -178,6 +200,10 @@ export async function startCommand(options: { port?: number; hostname?: string; 
   }
 
   if (process.env.PLEDGE_SANDBOXED !== '1') console.log('\n  PledgeStack — Starting production server...\n');
+
+  // ROADMAP-2 goal 153: `--verify` (and strict mode, when the build wrote a
+  // record) re-hashes the build output before anything is served.
+  if (process.env.PLEDGE_SANDBOXED !== '1' && !startupVerification(config, options.verify === true)) process.exit(1);
 
   // ROADMAP goal 51: every disabled protection is said out loud at startup.
   if (process.env.PLEDGE_SANDBOXED !== '1') {

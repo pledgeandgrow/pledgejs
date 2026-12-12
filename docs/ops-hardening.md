@@ -70,3 +70,17 @@ before you put an app that has a login on the internet.
 - [ ] Follow a supported release channel ([releasing.md](releasing.md)); apply
       `pledge upgrade` with its codemods.
 - [ ] Subscribe to security advisories ([SECURITY.md](../SECURITY.md)).
+
+## Verify the deployed build at startup (`pledge start --verify`)
+
+`pledge build` ends by writing `<outDir>/__pledge__/build-integrity.json`: the
+sha256 of every file in the build output. `pledge start --verify` re-hashes the
+tree before listening and refuses to serve when a file changed, went missing,
+or a `.js`/`.html`/`.json` file appeared that the build did not write. Under
+`security: 'strict'` the check runs without the flag whenever the record exists.
+
+Set `PLEDGE_BUILD_SIGN_KEY` (32-byte hex Ed25519 seed) when building to sign
+the record, and `PLEDGE_BUILD_TRUSTED_KEYS` (comma-separated hex public keys)
+on the server to require that signer. Without trusted keys the check proves
+the tree matches its own record, which catches corrupted or partly tampered
+deploys, but not an attacker who can rewrite every file.

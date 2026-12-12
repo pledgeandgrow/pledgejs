@@ -52,3 +52,4 @@ export {
 } from 'pledgestack-shared';
 export * from './os-sandbox';
 export * from './route-assets';
+export * from './build-integrity';

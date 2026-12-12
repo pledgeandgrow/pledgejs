@@ -47,6 +47,7 @@ ${commands}
     --json                   Machine-readable output (audit)
     --run                    Run the security tests, not just check they exist (qualify)
     --sandbox                Run \`pledge start\` in a Linux Landlock sandbox (landrun/bubblewrap)
+    --verify                 \`pledge start\`: refuse to serve if the build output differs from its integrity record
     --version                Print the pledge CLI version
     -h, --help               Show this help message
 

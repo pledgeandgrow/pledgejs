@@ -358,6 +358,16 @@ export async function buildCommand(): Promise<void> {
     console.warn(`  ⚠ JS budget report skipped: ${err}`);
   }
 
+  // ROADMAP-2 goal 153: record every output file for `pledge start --verify`.
+  try {
+    const { writeBuildIntegrity } = await import('pledgestack-server');
+    const rec = writeBuildIntegrity(join(config.rootDir, config.outDir));
+    console.log(`  ✓ Build integrity record: ${Object.keys(rec.files).length} files${rec.signature ? ', signed' : ''}`);
+  } catch (err) {
+    console.error(`\n  ✗ Could not write the build integrity record: ${err instanceof Error ? err.message : String(err)}\n`);
+    process.exit(1);
+  }
+
   console.log('\n  Build complete!\n');
 }
 
