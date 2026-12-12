@@ -136,3 +136,36 @@ test.describe('Cookie flags', () => {
     expect(visible).not.toContain('__pledge_csrf');
   });
 });
+
+// ROADMAP-2 goal 130: a slow section streams in after the shell, and the
+// streamed boundary scripts satisfy the CSP.
+test.describe('streaming', () => {
+  test('the shell arrives before the slow data, with no CSP violations', async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __violations: string[] }).__violations = [];
+      document.addEventListener('securitypolicyviolation', (e) => (window as unknown as { __violations: string[] }).__violations.push(`${e.effectiveDirective} ${e.blockedURI}`));
+    });
+    const cspErrors: string[] = [];
+    page.on('console', (m) => { if (/Content Security Policy/i.test(m.text())) cspErrors.push(m.text()); });
+    const start = Date.now();
+    const res = await page.goto(`${APP}/slow`, { waitUntil: 'commit' });
+    expect(res?.status()).toBe(200);
+    const csp = res?.headers()['content-security-policy'] ?? '';
+    // Streamed boundary scripts run by nonce, not by 'unsafe-inline'.
+    const scriptSrc = /script-src ([^;]*)/.exec(csp)?.[1] ?? '';
+    expect(scriptSrc).toMatch(/'nonce-[^']+'/);
+    expect(scriptSrc).not.toContain("'unsafe-inline'");
+    await expect(page.locator('#shell')).toHaveText('Orders dashboard');
+    const shellAt = Date.now() - start;
+    // The slow section is still pending when the shell is on screen.
+    await expect(page.locator('#pending')).toBeVisible();
+    expect(await page.locator('#slow').count()).toBe(0);
+    await expect(page.locator('#slow')).toHaveText('slow widget: 42 orders', { timeout: 10_000 });
+    const slowAt = Date.now() - start;
+    expect(shellAt).toBeLessThan(slowAt - 700);
+    await expect(page.locator('#pending')).toHaveCount(0);
+    const violations = await page.evaluate(() => (window as unknown as { __violations: string[] }).__violations);
+    expect(violations).toEqual([]);
+    expect(cspErrors).toEqual([]);
+  });
+});

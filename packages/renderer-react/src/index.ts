@@ -21,7 +21,7 @@ import type {
   HeadMetadata,
   ClientScriptOptions,
 } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest, applyScriptSecurity, escapeJsonForScript, scriptSafeStringLiteral, scriptSecurityAttrs, splitDocumentMarkup, pledgeAssetUrl } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, type PledgeManifest, applyScriptSecurity, escapeJsonForScript, scriptSafeStringLiteral, scriptSecurityAttrs, splitDocumentMarkup, progressiveDocument, pledgeAssetUrl } from 'pledgestack-shared';
 import type { RouteTree } from 'pledgestack-shared';
 import { getLayoutChain } from './layout-chain';
 import { renderHeadTags, renderViewportTags, mergeMetadata } from './head-tags';
@@ -418,24 +418,22 @@ export class ReactRendererAdapter implements RendererAdapter {
 
     return new Promise<ReadableStream<Uint8Array>>((resolve, reject) => {
       let shellReady = false;
-      let resolved = false;
-      const chunks: Buffer[] = [];
-      let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
-      let pendingData: Buffer[] = [];
-      let streamClosed = false;
-
+      // ROADMAP-2 goal 130: the shell goes out at onShellReady and each
+      // Suspense boundary follows as it resolves; the envelope closes when
+      // React ends its output (onAllReady fires before the last flush).
+      const doc = progressiveDocument({
+        before: (head) => (head ? shellBefore.replace('</head>', `${head}\n</head>`) : shellBefore),
+        after: shellAfter,
+      });
       const writable = new Writable({
+        // No backpressure pauses: the ReadableStream queues for the client.
+        highWaterMark: 1 << 30,
         write(chunk: Buffer, _encoding, callback) {
-          if (streamController && !streamClosed) {
-            const desired = streamController.desiredSize;
-            if (desired !== null && desired <= 0) {
-              pendingData.push(chunk);
-            } else {
-              streamController.enqueue(new Uint8Array(chunk));
-            }
-          } else {
-            chunks.push(chunk);
-          }
+          doc.write(new Uint8Array(chunk));
+          callback();
+        },
+        final(callback) {
+          doc.end();
           callback();
         },
       });
@@ -445,34 +443,10 @@ export class ReactRendererAdapter implements RendererAdapter {
         nonce: ctx.security?.cspNonce,
         onShellReady() {
           shellReady = true;
+          // pipe() flushes the shell synchronously; then hand out the stream.
           pipe(writable);
-        },
-        onAllReady() {
-          if (resolved) return;
-          resolved = true;
-
-          const encoder = new TextEncoder();
-          const stream = new ReadableStream<Uint8Array>({
-            start(controller) {
-              streamController = controller;
-              const content = Buffer.concat(chunks).toString('utf-8');
-              // Root layouts that render a full <html> document — hoist the
-              // head children into the shell head, mount only the body.
-              const doc = splitDocumentMarkup(content);
-              controller.enqueue(encoder.encode(
-                doc ? shellBefore.replace('</head>', `${doc.head}\n</head>`) : shellBefore,
-              ));
-              controller.enqueue(encoder.encode(doc ? doc.body : content));
-              for (const chunk of pendingData) {
-                controller.enqueue(new Uint8Array(chunk));
-              }
-              pendingData = [];
-              controller.enqueue(encoder.encode(shellAfter));
-              controller.close();
-              streamClosed = true;
-            },
-          });
-          resolve(stream);
+          doc.start();
+          resolve(doc.stream);
         },
         onShellError(error) { reject(error); },
         onError(error) { if (!shellReady) reject(error); },

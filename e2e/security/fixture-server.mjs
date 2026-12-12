@@ -10,6 +10,8 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 
 const PORT = Number(process.env.E2E_PORT ?? 4173);
 const ATTACKER_PORT = PORT + 1;
@@ -63,7 +65,36 @@ export async function GET() {
 }
 `;
 
+// ROADMAP-2 goal 130: a page whose slow section streams in after the shell.
+// Built output is plain ESM; React comes from the fixture (same instance as
+// the server's renderer).
+const serverRequire = createRequire(new URL('../../packages/cli/dist/server.js', import.meta.url));
+globalThis.__e2e.React = (await import(pathToFileURL(serverRequire.resolve('react')).href)).default;
+globalThis.__e2e.slowData = () => new Promise((r) => setTimeout(() => r('slow widget: 42 orders'), 1500));
+const SLOW_PAGE = `
+const { createElement: h, Suspense, use } = globalThis.__e2e.React;
+function Slow({ data }) {
+  return h('p', { id: 'slow' }, use(data));
+}
+export default function SlowPage() {
+  return h('main', null,
+    h('h1', { id: 'shell' }, 'Orders dashboard'),
+    h(Suspense, { fallback: h('p', { id: 'pending' }, 'Loading slow widget…') }, h(Slow, { data: globalThis.__e2e.slowData() })),
+  );
+}
+`;
+const SLOW_LOADING = `
+const { createElement: h } = globalThis.__e2e.React;
+export default function Loading() { return h('p', { id: 'route-loading' }, 'Loading…'); }
+`;
+
 const root = mkdtempSync(join(tmpdir(), 'pledge-e2e-'));
+mkdirSync(join(root, 'app', 'slow'), { recursive: true });
+mkdirSync(join(root, '.pledge', 'server', 'slow'), { recursive: true });
+for (const [file, src] of [['page', SLOW_PAGE], ['loading', SLOW_LOADING]]) {
+  writeFileSync(join(root, 'app', 'slow', `${file}.tsx`), src);
+  writeFileSync(join(root, '.pledge', 'server', 'slow', `${file}.js`), src);
+}
 writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module' }));
 for (const [dir, src] of [['home', HOME], ['done', DONE]]) {
   mkdirSync(join(root, 'app', dir), { recursive: true });
