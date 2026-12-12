@@ -1,4 +1,5 @@
 import { hydrateRoot, createRoot } from 'react-dom/client';
+import { reportRecoverableError } from './hydration-report';
 import { createElement } from 'react';
 import type { ReactNode } from 'react';
 import { initPledgeHydration } from './hydrate-pledges';
@@ -21,7 +22,7 @@ export function hydrate(element?: ReactNode): void {
       console.error('[pledgestack] Root element #__pledge_root__ not found');
       return;
     }
-    hydrateRoot(root, createElement(() => element));
+    hydrateRoot(root, createElement(() => element), { onRecoverableError: (error, info) => reportRecoverableError(error, info) });
   }
 }
 

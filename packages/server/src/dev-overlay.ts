@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 export const DIAGNOSTICS_DOCS_URL = 'https://github.com/pledgeandgrow/pledgejs/blob/main/docs/diagnostics.md';
 
 export interface DevOverlayItem {
-  kind: 'build' | 'diagnostic' | 'server' | 'action' | 'runtime';
+  kind: 'build' | 'diagnostic' | 'server' | 'action' | 'runtime' | 'hydration';
   code?: string;
   severity?: 'error' | 'warning';
   message: string;
@@ -34,6 +34,10 @@ export interface DevOverlayItem {
   column?: number;
   frame?: string;
   stack?: string;
+  /** Hydration mismatch (goal 112): the component and the two rendered values. */
+  component?: string;
+  server?: string;
+  client?: string;
 }
 
 /** Docs URL for a diagnostic code or an overlay kind. */
@@ -65,6 +69,7 @@ export function installDevOverlay(win: Window & typeof globalThis): { items: () 
   let buildError: DevOverlayItem | null = null;
   let serverError: DevOverlayItem | null = null;
   let actionError: DevOverlayItem | null = null;
+  let hydrationError: DevOverlayItem | null = null;
   let diagnostics: DevOverlayItem[] = [];
   let dismissed = false;
 
@@ -79,7 +84,7 @@ export function installDevOverlay(win: Window & typeof globalThis): { items: () 
   const isTransformCache = (p?: string) => !!p && /[\\/]\.pledge-cache[\\/]/.test(p);
 
   const items = (): DevOverlayItem[] =>
-    [buildError, serverError, actionError, ...diagnostics].filter((x): x is DevOverlayItem => x !== null);
+    [buildError, serverError, actionError, hydrationError, ...diagnostics].filter((x): x is DevOverlayItem => x !== null);
 
   const el = (tag: string, style: string, text?: string) => {
     const n = doc.createElement(tag);
@@ -124,9 +129,24 @@ export function installDevOverlay(win: Window & typeof globalThis): { items: () 
           : item.kind === 'build' ? 'Build error'
             : item.kind === 'server' ? 'Server error'
               : item.kind === 'action' ? 'Action error'
-                : 'Runtime error';
+                : item.kind === 'hydration' ? `Hydration mismatch${item.component ? ` in <${item.component}>` : ''}`
+                  : 'Runtime error';
       box.appendChild(el('div', `color:${item.severity === 'warning' ? '#f5c451' : '#ff6b6b'};font-weight:bold;margin-bottom:4px;`, label));
       box.appendChild(el('div', 'white-space:pre-wrap;word-break:break-word;', item.message));
+      if (item.kind === 'hydration') {
+        const table = el('dl', 'display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:8px 0 0;');
+        const row = (k: string, v: string | undefined, attr: string) => {
+          if (v === undefined) return;
+          table.appendChild(el('dt', 'color:#999;', k));
+          const dd = el('dd', 'margin:0;white-space:pre-wrap;word-break:break-word;', v);
+          dd.setAttribute(attr, '');
+          table.appendChild(dd);
+        };
+        row('Component', item.component, 'data-pledge-component');
+        row('Server', item.server, 'data-pledge-server');
+        row('Client', item.client, 'data-pledge-client');
+        box.appendChild(table);
+      }
       if (item.file) {
         const loc = item.file + (item.line ? `:${item.line}${item.column ? `:${item.column}` : ''}` : '');
         const locEl = el('div', 'color:#8ab4f8;margin-top:6px;', loc);
@@ -186,6 +206,16 @@ export function installDevOverlay(win: Window & typeof globalThis): { items: () 
   win.addEventListener('pledge:action-error', (e) => {
     const d = detailOf(e);
     actionError = { kind: 'action', severity: 'error', message: str(d.message) ?? 'Action failed', file: str(d.file), line: num(d.line), column: num(d.column), frame: str(d.frame), stack: str(d.stack) };
+    update();
+  });
+  // Hydration mismatch reported by pledgestack-client's onRecoverableError (goal 112).
+  win.addEventListener('pledge:hydration-error', (e) => {
+    const d = detailOf(e);
+    hydrationError = {
+      kind: 'hydration', severity: 'error', message: str(d.message) ?? 'Hydration mismatch',
+      component: str(d.component), server: str(d.server), client: str(d.client),
+      file: str(d.file), line: num(d.line), column: num(d.column), stack: str(d.componentStack),
+    };
     update();
   });
   // A page that failed on the server is stale once a module changes:

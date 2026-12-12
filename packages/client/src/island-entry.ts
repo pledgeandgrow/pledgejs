@@ -18,6 +18,7 @@
 
 import { createElement, type ComponentType, type ReactNode } from 'react';
 import { hydrateRoot } from 'react-dom/client';
+import { reportRecoverableError } from './hydration-report';
 import { RouterProvider, resolveRouteElement, type PledgeRouteData, type RouteMapEntry } from './router';
 
 const ISLAND_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
@@ -56,8 +57,8 @@ export function mountIsland<P extends Record<string, unknown>>(name: string, isl
     }
     (el as HTMLElement & { __pledgeHydrated?: boolean }).__pledgeHydrated = true;
     hydrateRoot(el, createElement(islandComp.Component, props), {
-      onRecoverableError(error) {
-        console.error(`[pledgestack] island ${name} hydration error:`, error);
+      onRecoverableError(error, info) {
+        reportRecoverableError(error, info, `[pledgestack] island ${name} hydration error:`);
       },
     });
     n++;
@@ -75,8 +76,8 @@ export function hydrateRouteEntry(routes: Record<string, RouteMapEntry>): void {
   const tree = resolveRouteElement(routes, routeData);
   if (tree === null) return;
   hydrateRoot(root, createElement(RouterProvider, { children: tree }), {
-    onRecoverableError(error) {
-      console.error('[pledgestack] React hydration recoverable error:', error);
+    onRecoverableError(error, info) {
+      reportRecoverableError(error, info);
     },
   });
 }

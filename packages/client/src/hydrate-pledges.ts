@@ -1,4 +1,5 @@
 import { hydrateRoot, createRoot } from 'react-dom/client';
+import { reportRecoverableError } from './hydration-report';
 import { createElement, type ComponentType } from 'react';
 import {
   PLEDGE_MARKER,
@@ -181,7 +182,7 @@ function hydratePledge(entry: PledgeManifestEntry, element: HTMLElement): void {
       hydratedElements.set(element, root);
     } else {
       // Hydrate existing SSR content
-      hydratedElements.set(element, hydrateRoot(element, createElement(Component, props)));
+      hydratedElements.set(element, hydrateRoot(element, createElement(Component, props), { onRecoverableError: (error, info) => reportRecoverableError(error, info) }));
     }
   };
 

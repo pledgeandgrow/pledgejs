@@ -86,6 +86,14 @@ A server action threw. In dev the action response carries the location and
 code frame and the overlay shows them; production responses say only
 "Action failed".
 
+## Hydration errors
+
+The HTML the server rendered differs from the first client render (a value
+that depends on time, randomness, `window` or locale; invalid nesting such
+as `<div>` inside `<p>`). In dev the overlay shows the component, the server
+and client values and the file; React then re-renders that tree on the
+client. Render such values in an effect, or pass them from the server.
+
 ## Runtime errors
 
 An uncaught error in the browser. pledgepack's HMR client shows it with the
