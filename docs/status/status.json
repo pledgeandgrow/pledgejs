@@ -665,11 +665,11 @@
     "measuredAt": "3b6afe5"
   },
   "tests": {
-    "files": 250,
-    "passed": 1969,
+    "files": 276,
+    "passed": 2089,
     "failed": 0,
     "skipped": 5,
-    "total": 1974,
+    "total": 2094,
     "success": true
   },
   "coverage": {
@@ -686,22 +686,22 @@
       "functions": 49.3
     },
     "api": {
-      "lines": 77.08,
-      "branches": 67.68,
-      "statements": 75.14,
+      "lines": 77.21,
+      "branches": 68.11,
+      "statements": 75.26,
       "functions": 67.39
     },
     "auth": {
-      "lines": 65.69,
+      "lines": 65.71,
       "branches": 58.66,
-      "statements": 63.14,
+      "statements": 63.15,
       "functions": 55.04
     },
     "bundler-pledgepack": {
-      "lines": 86.09,
-      "branches": 76.73,
-      "statements": 81.61,
-      "functions": 84.66
+      "lines": 86.33,
+      "branches": 76.94,
+      "statements": 81.93,
+      "functions": 85.13
     },
     "bundler-vite": {
       "lines": 93.98,
@@ -710,16 +710,16 @@
       "functions": 100
     },
     "cli": {
-      "lines": 45.77,
-      "branches": 45.74,
-      "statements": 47.98,
-      "functions": 68.12
+      "lines": 53.76,
+      "branches": 51.75,
+      "statements": 55.61,
+      "functions": 77.46
     },
     "client": {
-      "lines": 25.39,
-      "branches": 25.83,
-      "statements": 24.79,
-      "functions": 21.16
+      "lines": 28.88,
+      "branches": 30.23,
+      "statements": 28.45,
+      "functions": 23.37
     },
     "content": {
       "lines": 97.47,
@@ -728,10 +728,10 @@
       "functions": 97.87
     },
     "core": {
-      "lines": 29.91,
-      "branches": 24.18,
-      "statements": 29.41,
-      "functions": 29.37
+      "lines": 37.94,
+      "branches": 28.27,
+      "statements": 36.92,
+      "functions": 33.47
     },
     "create-pledge-app": {
       "lines": 73.51,
@@ -764,10 +764,10 @@
       "functions": 100
     },
     "kit": {
-      "lines": 91.75,
-      "branches": 80.68,
-      "statements": 86.13,
-      "functions": 87.98
+      "lines": 91.81,
+      "branches": 81.09,
+      "statements": 87.36,
+      "functions": 89.03
     },
     "mdx": {
       "lines": 68.97,
@@ -794,9 +794,9 @@
       "functions": 30.93
     },
     "renderer-react": {
-      "lines": 52.16,
-      "branches": 39.93,
-      "statements": 47.07,
+      "lines": 50.86,
+      "branches": 40.21,
+      "statements": 45.81,
       "functions": 52.46
     },
     "rss": {
@@ -818,16 +818,16 @@
       "functions": 76.92
     },
     "server": {
-      "lines": 70.03,
-      "branches": 63.46,
-      "statements": 67.93,
-      "functions": 70.15
+      "lines": 71.17,
+      "branches": 64.27,
+      "statements": 68.99,
+      "functions": 71.37
     },
     "shared": {
-      "lines": 86.06,
-      "branches": 75.88,
-      "statements": 84.03,
-      "functions": 88.04
+      "lines": 86.58,
+      "branches": 77.01,
+      "statements": 84.65,
+      "functions": 88.72
     },
     "sitemap": {
       "lines": 68.52,
@@ -848,10 +848,10 @@
       "functions": 32.14
     },
     "total": {
-      "lines": 60.35,
-      "branches": 56.54,
-      "statements": 59.03,
-      "functions": 59.44
+      "lines": 64.02,
+      "branches": 59.18,
+      "statements": 62.56,
+      "functions": 62.63
     }
   },
   "commands": [
