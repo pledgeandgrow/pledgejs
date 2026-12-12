@@ -268,6 +268,13 @@ export interface PledgeConfig {
    */
   sandbox?: 'landlock' | false;
   /**
+   * ROADMAP-2 goal 184: how many app instances (processes, containers)
+   * serve this app. Above 1, `pledge doctor` fails when sessions, rate
+   * limits, caches or jobs live in process memory. `PLEDGE_INSTANCES`
+   * overrides it at deploy time.
+   */
+  instances?: number;
+  /**
    * Explicit security opt-outs (ROADMAP goal 51). There is no other way to
    * turn these protections off, and each one set here logs a warning at
    * startup. Under `security: 'strict'` every key is refused.
