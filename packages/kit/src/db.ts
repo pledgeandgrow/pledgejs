@@ -17,7 +17,7 @@
  */
 
 import type { SqlDialect } from './schema';
-import { isSqlQuery, sql, type SqlQuery } from 'pledgestack-shared';
+import { isSqlQuery, sql, traceSpan, type SqlQuery } from 'pledgestack-shared';
 
 export { sql, type SqlQuery };
 
@@ -50,6 +50,16 @@ function assertQuery(q: SqlQuery): void {
     if (n < 1 || n > q.values.length) throw new SqlQueryError(`placeholder $${n} has no value`);
   }
   if (used.size !== q.values.length) throw new SqlQueryError(`query has ${q.values.length} values but ${used.size} placeholders`);
+}
+
+/**
+ * ROADMAP-2 goal 183: each query is a CLIENT span carrying the statement
+ * text with its `$n` placeholders â€” never the bound values, which is where
+ * personal data lives.
+ */
+function dbSpan<T>(system: SqlDialect, op: 'query' | 'execute', q: SqlQuery, fn: () => Promise<T>): Promise<T> {
+  const verb = /^\s*([a-z]+)/i.exec(q.text)?.[1]?.toUpperCase() ?? op.toUpperCase();
+  return traceSpan(`db ${verb}`, { 'db.system': system === 'postgres' ? 'postgresql' : 'sqlite', 'db.operation': verb, 'db.statement': q.text.slice(0, 2000) }, fn);
 }
 
 /** Calls `fn(n)` for each `$n` outside quoted strings/identifiers. */
@@ -119,11 +129,11 @@ export function postgresAdapter(client: PgQueryable | PgPoolLike): Database {
     dialect: 'postgres',
     async query<T>(q: SqlQuery) {
       assertQuery(q);
-      return (await c.query(q.text, [...q.values])).rows as T[];
+      return dbSpan('postgres', 'query', q, async () => (await c.query(q.text, [...q.values])).rows as T[]);
     },
     async execute(q) {
       assertQuery(q);
-      return { rowsAffected: (await c.query(q.text, [...q.values])).rowCount ?? 0 };
+      return dbSpan('postgres', 'execute', q, async () => ({ rowsAffected: (await c.query(q.text, [...q.values])).rowCount ?? 0 }));
     },
     async exec(script) {
       await c.query(script);
@@ -187,11 +197,11 @@ export function sqliteAdapter(handle: SqliteLike): Database {
     dialect: 'sqlite',
     async query<T>(q: SqlQuery) {
       assertQuery(q);
-      return handle.prepare(toSqlitePlaceholders(q.text)).all(...q.values.map(sqliteValue)) as T[];
+      return dbSpan('sqlite', 'query', q, async () => handle.prepare(toSqlitePlaceholders(q.text)).all(...q.values.map(sqliteValue)) as T[]);
     },
     async execute(q) {
       assertQuery(q);
-      return { rowsAffected: Number(handle.prepare(toSqlitePlaceholders(q.text)).run(...q.values.map(sqliteValue)).changes) };
+      return dbSpan('sqlite', 'execute', q, async () => ({ rowsAffected: Number(handle.prepare(toSqlitePlaceholders(q.text)).run(...q.values.map(sqliteValue)).changes) }));
     },
     async exec(script) {
       handle.exec(script);

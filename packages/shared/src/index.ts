@@ -20,3 +20,4 @@ export * from './untrusted';
 export * from './safe-path';
 export * from './external-origins';
 export * from './pii';
+export * from './trace-hooks';

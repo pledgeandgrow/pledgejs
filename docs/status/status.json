@@ -32,7 +32,7 @@
       "version": "0.2.0",
       "private": false,
       "sourceFiles": 33,
-      "testFiles": 28
+      "testFiles": 29
     },
     {
       "dir": "bundler-pledgepack",
@@ -55,8 +55,8 @@
       "name": "pledgestack",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 44,
-      "testFiles": 29
+      "sourceFiles": 46,
+      "testFiles": 32
     },
     {
       "dir": "client",
@@ -103,8 +103,8 @@
       "name": "pledgestack-eslint-plugin",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 3,
-      "testFiles": 3
+      "sourceFiles": 2,
+      "testFiles": 2
     },
     {
       "dir": "font",
@@ -128,7 +128,7 @@
       "version": "0.2.0",
       "private": false,
       "sourceFiles": 42,
-      "testFiles": 44
+      "testFiles": 46
     },
     {
       "dir": "mdx",
@@ -184,7 +184,7 @@
       "version": "0.2.0",
       "private": false,
       "sourceFiles": 1,
-      "testFiles": 1
+      "testFiles": 2
     },
     {
       "dir": "seo",
@@ -199,7 +199,7 @@
       "name": "pledgestack-server",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 56,
+      "sourceFiles": 55,
       "testFiles": 71
     },
     {
@@ -207,8 +207,8 @@
       "name": "pledgestack-shared",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 23,
-      "testFiles": 20
+      "sourceFiles": 24,
+      "testFiles": 21
     },
     {
       "dir": "sitemap",
@@ -236,8 +236,8 @@
     }
   ],
   "roadmap": {
-    "done": 90,
-    "partial": 10,
+    "done": 89,
+    "partial": 11,
     "open": 0,
     "total": 100,
     "partialIds": [
@@ -246,6 +246,7 @@
       53,
       54,
       77,
+      86,
       87,
       90,
       95,
@@ -255,11 +256,13 @@
     "openIds": []
   },
   "security100": {
-    "done": 97,
-    "partial": 1,
+    "done": 95,
+    "partial": 3,
     "open": 2,
     "total": 100,
     "partialIds": [
+      16,
+      23,
       100
     ],
     "openIds": [
@@ -662,11 +665,11 @@
     "measuredAt": "3b6afe5"
   },
   "tests": {
-    "files": 301,
-    "passed": 2268,
+    "files": 308,
+    "passed": 2294,
     "failed": 0,
-    "skipped": 5,
-    "total": 2273,
+    "skipped": 6,
+    "total": 2300,
     "success": true
   },
   "coverage": {
@@ -683,22 +686,22 @@
       "functions": 49.3
     },
     "api": {
-      "lines": 77.37,
-      "branches": 68.35,
-      "statements": 75.32,
+      "lines": 77.46,
+      "branches": 68.54,
+      "statements": 75.49,
       "functions": 67.39
     },
     "auth": {
-      "lines": 65.81,
-      "branches": 58.83,
-      "statements": 63.25,
-      "functions": 55.24
+      "lines": 66.52,
+      "branches": 59.62,
+      "statements": 64.1,
+      "functions": 56.11
     },
     "bundler-pledgepack": {
-      "lines": 87.08,
-      "branches": 77.53,
-      "statements": 82.6,
-      "functions": 84.85
+      "lines": 87.27,
+      "branches": 77.14,
+      "statements": 82.62,
+      "functions": 84.9
     },
     "bundler-vite": {
       "lines": 93.98,
@@ -707,10 +710,10 @@
       "functions": 100
     },
     "cli": {
-      "lines": 57.85,
-      "branches": 55.93,
-      "statements": 59.64,
-      "functions": 79.78
+      "lines": 59.88,
+      "branches": 59.74,
+      "statements": 61.58,
+      "functions": 81.27
     },
     "client": {
       "lines": 28.88,
@@ -743,10 +746,10 @@
       "functions": 100
     },
     "eslint-plugin-pledge": {
-      "lines": 94.71,
-      "branches": 79.53,
-      "statements": 90.87,
-      "functions": 97.92
+      "lines": 96.43,
+      "branches": 83.19,
+      "statements": 96,
+      "functions": 100
     },
     "font": {
       "lines": 69.09,
@@ -761,10 +764,10 @@
       "functions": 100
     },
     "kit": {
-      "lines": 94.08,
-      "branches": 83.49,
-      "statements": 90.54,
-      "functions": 92.28
+      "lines": 94.38,
+      "branches": 83.78,
+      "statements": 90.84,
+      "functions": 92.64
     },
     "mdx": {
       "lines": 68.97,
@@ -803,10 +806,10 @@
       "functions": 100
     },
     "secret": {
-      "lines": 88.16,
-      "branches": 71.88,
-      "statements": 85.26,
-      "functions": 82.86
+      "lines": 100,
+      "branches": 90.63,
+      "statements": 100,
+      "functions": 100
     },
     "seo": {
       "lines": 25,
@@ -815,16 +818,16 @@
       "functions": 76.92
     },
     "server": {
-      "lines": 73.05,
-      "branches": 65.23,
-      "statements": 70.77,
-      "functions": 72.75
+      "lines": 74.35,
+      "branches": 66.82,
+      "statements": 72.11,
+      "functions": 74.94
     },
     "shared": {
-      "lines": 85.54,
-      "branches": 76.04,
-      "statements": 83.45,
-      "functions": 88.89
+      "lines": 85.62,
+      "branches": 75.99,
+      "statements": 83.4,
+      "functions": 89.25
     },
     "sitemap": {
       "lines": 68.52,
@@ -845,10 +848,10 @@
       "functions": 32.14
     },
     "total": {
-      "lines": 67.13,
-      "branches": 62.16,
-      "statements": 65.8,
-      "functions": 66.8
+      "lines": 67.75,
+      "branches": 62.99,
+      "statements": 66.47,
+      "functions": 67.66
     }
   },
   "commands": [

@@ -5,6 +5,7 @@ import { FILE_CONVENTIONS } from 'pledgestack-shared';
 import type { PledgeConfig, ResolvedRoute } from 'pledgestack-shared';
 import { checkVisionPosture } from './doctor-vision';
 import { applyDoctorFixes, type DoctorFixId } from './doctor-fix';
+import { checkHorizontalScaling } from './doctor-scaling';
 
 export interface Diagnostic {
   level: 'error' | 'warning' | 'info' | 'ok';
@@ -91,6 +92,9 @@ export async function runDoctorChecks(config: PledgeConfig, opts?: { production?
   // ROADMAP goal 89: capabilities, secrets, CSP/opt-outs, session mode,
   // pledgepack version, shared rate-limit store.
   checkVisionPosture(config, diagnostics, { production: opts?.production });
+
+  // ROADMAP-2 goal 184: multi-instance apps keep no state in process memory.
+  checkHorizontalScaling(config, diagnostics);
 
   // ROADMAP-2 goal 144: CSP / Trusted Types violations seen by the built-in
   // report endpoint.

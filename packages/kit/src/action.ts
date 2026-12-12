@@ -15,6 +15,7 @@
  */
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { traceSpan } from 'pledgestack-shared';
 import { generateCsrfToken, csrfCookie, validateCsrfToken, checkStepUp, type StepUpPolicy, type StepUpSession } from 'pledgestack-auth';
 import { auditDiff, getDefaultAuditLog, type AuditLog } from './audit';
 import { HttpError, type Actor, type Permissions } from './permissions';
@@ -267,7 +268,13 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
     });
   }
 
-  async function execute(raw: unknown, ctx: ActionContext, values?: Record<string, string>): Promise<ActionResult<R>> {
+  // ROADMAP-2 goal 183: every run is a span (the outcome as a status code,
+  // never the input).
+  function execute(raw: unknown, ctx: ActionContext, values?: Record<string, string>): Promise<ActionResult<R>> {
+    return traceSpan(`action ${def.name}`, { 'pledge.action': def.name }, async () => executeInner(raw, ctx, values));
+  }
+
+  async function executeInner(raw: unknown, ctx: ActionContext, values?: Record<string, string>): Promise<ActionResult<R>> {
     if (def.permission && def.permissions) {
       if (!ctx.user) {
         await audit('denied', ctx, undefined, undefined);

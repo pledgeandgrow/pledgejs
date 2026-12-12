@@ -8,7 +8,7 @@
  *   tracing: { enabled: true, serviceName: 'my-app', exporter: 'otlp' }
  */
 
-import { scrubSensitiveText, truncateIp, type IpLogMode } from 'pledgestack-shared';
+import { formatTraceparent, parseTraceparent, scrubSensitiveText, setTraceHooks, truncateIp, type IpLogMode, type TraceAttributes, type TraceHooks } from 'pledgestack-shared';
 
 export interface TracingConfig {
   /**
@@ -23,8 +23,12 @@ export interface TracingConfig {
   enabled?: boolean;
   /** Service name for traces (default: 'pledgestack-app') */
   serviceName?: string;
-  /** Exporter type: 'otlp', 'console', 'none' (default: 'none') */
-  exporter?: 'otlp' | 'console' | 'none';
+  /**
+   * Exporter: 'otlp' (OTLP/HTTP JSON to `endpoint`), 'console', 'none'
+   * (default), or a function that receives each OTLP/JSON export request
+   * (an in-process collector, ROADMAP-2 goal 183).
+   */
+  exporter?: 'otlp' | 'console' | 'none' | ((request: OtlpExportRequest) => void | Promise<void>);
   /** OTLP endpoint URL (for 'otlp' exporter) */
   endpoint?: string;
   /** Sample rate 0-1 (default: 1.0 = all requests) */
@@ -128,6 +132,9 @@ export function initTracing(config: TracingConfig): void {
     ip: config.ip ?? 'truncate',
   };
   spans = [];
+  // ROADMAP-2 goal 183: kit actions, DB queries and jobs trace through the
+  // shared hooks; they are registered only while tracing is on.
+  setTraceHooks(currentConfig.enabled ? traceHooks : null);
 }
 
 /**
@@ -192,6 +199,8 @@ export function startSpan(
   // sampleRate applies to root spans; children follow their parent's decision
   // (a child only exists if its parent was recorded).
   const rate = currentConfig.sampleRate ?? 1;
+  // An explicit `null` starts a new trace; `undefined` continues the active span.
+  if (parentSpan === undefined) parentSpan = activeSpan();
   const sampled = parentSpan ? parentSpan.spanId !== '' : rate >= 1 || Math.random() < rate;
   if (!isTracingEnabled() || !sampled) {
     const noopSpan: Span = {
@@ -299,6 +308,79 @@ export function httpRequestAttributes(
   };
 }
 
+/** OTLP/HTTP JSON export request (`ExportTraceServiceRequest`). */
+export interface OtlpExportRequest {
+  resourceSpans: Array<{
+    resource: { attributes: OtlpKeyValue[] };
+    scopeSpans: Array<{
+      scope: { name: string };
+      spans: OtlpSpan[];
+    }>;
+  }>;
+}
+
+export interface OtlpSpan {
+  traceId: string;
+  spanId: string;
+  parentSpanId?: string;
+  name: string;
+  kind: number;
+  startTimeUnixNano: string;
+  endTimeUnixNano: string;
+  attributes: OtlpKeyValue[];
+  status: { code: number; message?: string };
+}
+
+export interface OtlpKeyValue {
+  key: string;
+  value: { stringValue: string } | { doubleValue: number } | { boolValue: boolean };
+}
+
+/** SpanKind: SERVER for request spans, CLIENT for DB calls, CONSUMER for jobs, INTERNAL otherwise. */
+function spanKind(s: Span): number {
+  if (s.attributes['http.method'] !== undefined) return 2;
+  if (s.attributes['db.system'] !== undefined) return 3;
+  if (s.attributes['messaging.operation'] !== undefined) return 5;
+  return 1;
+}
+
+/** Builds the OTLP/JSON export request for `toExport`. */
+export function toOtlpExportRequest(toExport: readonly Span[]): OtlpExportRequest {
+  return {
+    resourceSpans: [{
+      resource: {
+        // service.name must be a *resource* attribute — backends group
+        // and label services by it (span attributes alone show up as
+        // "unknown_service").
+        attributes: Object.entries({
+          'service.name': currentConfig.serviceName ?? 'pledgestack-app',
+          ...currentConfig.attributes,
+        }).map(([k, v]) => ({ key: k, value: { stringValue: v } })),
+      },
+      scopeSpans: [{
+        scope: { name: 'pledgestack' },
+        spans: toExport.map((s): OtlpSpan => ({
+          traceId: s.traceId,
+          spanId: s.spanId,
+          ...(s.parentSpanId ? { parentSpanId: s.parentSpanId } : {}),
+          name: s.name,
+          kind: spanKind(s),
+          startTimeUnixNano: String(s.startTime * 1_000_000),
+          endTimeUnixNano: String(s.endTime * 1_000_000),
+          attributes: Object.entries(s.attributes).map(([k, v]): OtlpKeyValue => ({
+            key: k,
+            value: typeof v === 'string' ? { stringValue: v } : typeof v === 'number' ? { doubleValue: v } : { boolValue: v },
+          })),
+          status: {
+            code: s.status === 'error' ? 2 : s.status === 'ok' ? 1 : 0,
+            ...(s.errorMessage ? { message: s.errorMessage } : {}),
+          },
+        })),
+      }],
+    }],
+  };
+}
+
 /**
  * Flush all collected spans to the configured exporter.
  */
@@ -310,7 +392,13 @@ export async function flushTraces(): Promise<void> {
 
   const exporter = currentConfig.exporter ?? 'none';
 
-  if (exporter === 'console') {
+  if (typeof exporter === 'function') {
+    try {
+      await exporter(toOtlpExportRequest(toExport));
+    } catch (err) {
+      console.error('[pledgestack] Failed to export traces:', err);
+    }
+  } else if (exporter === 'console') {
     for (const span of toExport) {
       const duration = span.endTime - span.startTime;
       console.log(`[trace] ${span.name} ${duration}ms ${span.status}${span.errorMessage ? ' — ' + span.errorMessage : ''}`);
@@ -323,37 +411,7 @@ export async function flushTraces(): Promise<void> {
         headers: { 'Content-Type': 'application/json' },
         // A hung collector must not pin the request that triggered the flush.
         signal: AbortSignal.timeout(5000),
-        body: JSON.stringify({
-          resourceSpans: [{
-            resource: {
-              // service.name must be a *resource* attribute — backends group
-              // and label services by it (span attributes alone show up as
-              // "unknown_service").
-              attributes: Object.entries({
-                'service.name': currentConfig.serviceName ?? 'pledgestack-app',
-                ...currentConfig.attributes,
-              }).map(([k, v]) => ({ key: k, value: { stringValue: v } })),
-            },
-            scopeSpans: [{
-              spans: toExport.map((s) => ({
-                traceId: s.traceId,
-                spanId: s.spanId,
-                parentSpanId: s.parentSpanId,
-                name: s.name,
-                startTimeUnixNano: String(s.startTime * 1_000_000),
-                endTimeUnixNano: String(s.endTime * 1_000_000),
-                attributes: Object.entries(s.attributes).map(([k, v]) => ({
-                  key: k,
-                  value: typeof v === 'string' ? { stringValue: v } : typeof v === 'number' ? { doubleValue: v } : { boolValue: v },
-                })),
-                status: {
-                  code: s.status === 'error' ? 2 : s.status === 'ok' ? 1 : 0,
-                  message: s.errorMessage,
-                },
-              })),
-            }],
-          }],
-        }),
+        body: JSON.stringify(toOtlpExportRequest(toExport)),
       });
       if (!response.ok) {
         console.error(`[pledgestack] Trace export rejected by ${currentConfig.endpoint}: HTTP ${response.status}`);
@@ -363,6 +421,73 @@ export async function flushTraces(): Promise<void> {
     }
   }
 }
+
+/** W3C traceparent for `span`, or null for a no-op (unsampled) span. */
+export function spanTraceparent(span: Span | null | undefined): string | null {
+  return span && span.spanId ? formatTraceparent(span.traceId, span.spanId) : null;
+}
+
+/**
+ * A remote parent from a W3C `traceparent` value (an incoming request
+ * header, or the context a job was enqueued with); null when malformed.
+ */
+export function remoteParentSpan(traceparent: string | null | undefined): Span | null {
+  const p = traceparent ? parseTraceparent(traceparent) : null;
+  if (!p) return null;
+  return {
+    name: 'remote',
+    startTime: 0,
+    endTime: 0,
+    attributes: {},
+    status: 'unset',
+    traceId: p.traceId,
+    // An unsampled remote parent yields no-op children.
+    spanId: p.sampled ? p.spanId : '',
+  };
+}
+
+/**
+ * Runs `fn` in a child span of the active span (or of `parent`), scoped to
+ * `fn`'s async context so concurrent work cannot adopt it, and ends the span
+ * when `fn` (or its promise) settles. Errors mark the span and rethrow.
+ */
+export function withSpan<T>(name: string, attributes: TraceAttributes, fn: () => T, parent?: Span | null): T {
+  const outer = activeSpan();
+  const { span, end } = startSpan(name, attributes, parent === undefined ? outer : parent);
+  // startSpan entered the span into the caller's context: restore the
+  // caller's span and scope the new one to fn's context instead.
+  spanStore.enterWith(outer);
+  const fail = (e: unknown): void => end(e instanceof Error ? e : new Error(String(e)));
+  const finish = (): void => {
+    end();
+    spanStore.enterWith(outer);
+  };
+  let result: T;
+  try {
+    result = spanStore.run(span.spanId ? span : outer, fn);
+  } catch (e) {
+    fail(e);
+    spanStore.enterWith(outer);
+    throw e;
+  }
+  if (result && typeof (result as { then?: unknown }).then === 'function') {
+    return (result as unknown as Promise<unknown>).then(
+      (v) => { finish(); return v; },
+      (e: unknown) => { fail(e); spanStore.enterWith(outer); throw e; },
+    ) as T;
+  }
+  finish();
+  return result;
+}
+
+const traceHooks: TraceHooks = {
+  withSpan: (name, attributes, fn) => withSpan(name, attributes, fn),
+  currentTraceparent: () => spanTraceparent(activeSpan()),
+  withTraceparent: (traceparent, fn) => {
+    const parent = remoteParentSpan(traceparent);
+    return parent ? spanStore.run(parent, fn) : fn();
+  },
+};
 
 /**
  * Get all collected spans (for testing/debugging).

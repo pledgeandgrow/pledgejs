@@ -15,9 +15,11 @@ export const COMMANDS: ReadonlyArray<readonly [string, string]> = [
   ['verify', 'Rebuild into a sibling dir and compare byte for byte with the build output'],
   ['doctor', 'Diagnose common issues (--production for prod checks, --fix to apply safe fixes)'],
   ['upgrade', 'Check for a newer version, update package.json and install'],
-  ['deploy', 'Deploy to an optional managed platform (cloudflare, vercel, netlify)'],
+  ['deploy', 'Deploy to an optional managed platform (cloudflare, vercel, netlify); deploy init --target node|docker|procfile|render|fly|helm writes self-hosting templates'],
   ['docker', 'Generate Dockerfile, .dockerignore, docker-compose.yml (first-class self-hosting)'],
-  ['auth', 'Auth/session maintenance (pledge auth rotate-secret)'],
+  ['auth', 'Auth/session maintenance (pledge auth rotate-secret [--revoke-all])'],
+  ['sessions', 'Incident: revoke sessions in the shared store (pledge sessions revoke --all | --user <id>)'],
+  ['maintenance', 'Incident: 503 maintenance page on every instance (pledge maintenance on [--message <text>] | off | status)'],
   ['codemod', 'Run code transformations (pledge codemod <name> <path>)'],
   ['clean', 'Remove generated artifacts (.pledge, .pledge-cache)'],
   ['typecheck', 'Run TypeScript type checking (tsc --noEmit)'],
@@ -68,6 +70,8 @@ ${commands}
     pledge docker compose
     pledge deploy --target vercel --dry-run   (optional managed platform)
     pledge auth rotate-secret
+    pledge sessions revoke --all
+    pledge maintenance on --message "Back at 14:00 UTC"
     pledge audit --json
     pledge audit --diff origin/main --markdown
     pledge qualify > security-evidence.json

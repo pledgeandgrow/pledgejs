@@ -1,0 +1,36 @@
+{
+  "about": "ROADMAP-2 goal 195: web vitals budget. Budgets are the 'good' thresholds of web.dev; a run also fails when a metric regresses beyond baseline * factor + slack. Update with node scripts/web-vitals.mjs --update-baseline and review the diff.",
+  "budgets": {
+    "lcpMs": 2500,
+    "cls": 0.1,
+    "inpMs": 200
+  },
+  "regression": {
+    "factor": 2,
+    "lcpSlackMs": 500,
+    "clsSlack": 0.02,
+    "inpSlackMs": 50
+  },
+  "starters": {
+    "default": {
+      "recorded": "2026-12-12",
+      "routes": {
+        "/": {
+          "lcpMs": 728,
+          "cls": 0,
+          "inpMs": 56
+        },
+        "/blog": {
+          "lcpMs": 392,
+          "cls": 0,
+          "inpMs": 48
+        },
+        "/features": {
+          "lcpMs": 660,
+          "cls": 0,
+          "inpMs": 48
+        }
+      }
+    }
+  }
+}

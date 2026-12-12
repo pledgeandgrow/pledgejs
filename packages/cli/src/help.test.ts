@@ -7,6 +7,8 @@ import { COMMAND_NAMES, helpText, deployOptionalNotice } from './help';
 const SUPPORTED = [
   'init', 'dev', 'build', 'start', 'add', 'verify', 'doctor', 'upgrade', 'deploy',
   'docker', 'auth', 'codemod', 'clean', 'typecheck', 'audit', 'qualify',
+  // ROADMAP-2 goal 190: incident tooling.
+  'sessions', 'maintenance',
 ];
 
 /** Command names in the help's "Commands:" section. */

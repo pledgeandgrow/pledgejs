@@ -740,13 +740,16 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     // Start tracing span for this request
     let tracingSpan: { end: (error?: Error) => void } | null = null;
     try {
-      const { startSpan, isTracingEnabled } = await import('./tracing');
+      const { startSpan, isTracingEnabled, remoteParentSpan } = await import('./tracing');
       if (isTracingEnabled()) {
+        // ROADMAP-2 goal 183: continue an incoming W3C trace; otherwise a new
+        // trace (never a span left active by unrelated work).
+        const traceparent = req.headers['traceparent'];
         const span = startSpan(`HTTP ${req.method} ${req.url.pathname}`, {
           'http.method': req.method,
           'http.url': req.url.toString(),
           'http.request_id': sanitizedRequestId,
-        });
+        }, remoteParentSpan(typeof traceparent === 'string' ? traceparent : null));
         tracingSpan = span;
       }
     } catch {

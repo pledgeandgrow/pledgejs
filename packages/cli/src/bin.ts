@@ -36,6 +36,11 @@ const { values, positionals } = parseArgs({
     diff: { type: 'string' },
     https: { type: 'boolean' },
     markdown: { type: 'boolean' },
+    // Incident tooling (ROADMAP-2 goal 190).
+    all: { type: 'boolean' },
+    user: { type: 'string' },
+    message: { type: 'string' },
+    'revoke-all': { type: 'boolean' },
   },
 });
 
@@ -145,6 +150,10 @@ async function main() {
       } else if (subcommand === 'ignore') {
         await generateDockerIgnore();
         console.log('  ✓ .dockerignore generated');
+      } else if (subcommand === 'check') {
+        // ROADMAP-2 goal 181: static hardening checks for ./Dockerfile and ./docker-compose.yml.
+        const { dockerCheckCommand } = await import('./commands/docker');
+        process.exitCode = dockerCheckCommand(process.cwd()) ? 0 : 1;
       } else {
         await generateDockerfile({ port: opts.port, output: values.output as string | undefined });
         console.log('  ✓ Dockerfile generated');
@@ -152,6 +161,18 @@ async function main() {
       break;
     }
     case 'deploy': {
+      if (positionals[1] === 'init') {
+        // ROADMAP-2 goal 188: self-hosting templates (node, docker, procfile, render, fly, helm).
+        const { writeDeployTarget, DEPLOY_TARGETS } = await import('./commands/deploy-targets');
+        const { readFileSync, existsSync } = await import('node:fs');
+        const target = (values.target as string | undefined) ?? positionals[2];
+        if (!target) throw new Error(`pledge deploy init --target <${DEPLOY_TARGETS.join('|')}>`);
+        const pkgPath = join(process.cwd(), 'package.json');
+        const name = existsSync(pkgPath) ? (JSON.parse(readFileSync(pkgPath, 'utf8')) as { name?: string }).name : undefined;
+        const written = writeDeployTarget(process.cwd(), target, { name, port: opts.port, force: values.force as boolean | undefined });
+        for (const f of written) console.log(`  ✓ ${f}`);
+        break;
+      }
       console.log(deployOptionalNotice());
       const { deploy } = await import('pledgestack-deploy');
       const { loadConfig } = await import('./config-loader');
@@ -198,7 +219,17 @@ async function main() {
     }
     case 'auth': {
       const { authCommand } = await import('./commands/auth');
-      await authCommand({ subcommand: positionals[1] });
+      await authCommand({ subcommand: positionals[1], revokeAll: values['revoke-all'] as boolean | undefined });
+      break;
+    }
+    case 'sessions':
+    case 'maintenance': {
+      // Incident tooling (ROADMAP-2 goal 190).
+      const { sessionsCommand, maintenanceCommand } = await import('./commands/incident');
+      const { loadConfig } = await import('./config-loader');
+      const config = await loadConfig();
+      if (command === 'sessions') await sessionsCommand(config, positionals[1], { all: values.all as boolean | undefined, user: values.user as string | undefined });
+      else maintenanceCommand(config, positionals[1], { message: values.message as string | undefined });
       break;
     }
     case 'audit': {

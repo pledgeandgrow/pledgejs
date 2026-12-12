@@ -17,6 +17,7 @@ import { createMetricsCollector, createMetricsMiddleware } from './metrics';
 import { validateHost } from './dns-rebinding';
 import { isRemoteTrusted } from './trusted-proxy';
 import { setupGracefulShutdown } from './graceful-shutdown';
+import { createMaintenanceGate, isMaintenanceExempt, maintenanceResponse } from './maintenance';
 import { createWsUpgradeHandler, type WsRouteHandler, type WsUpgradeOptions } from './ws-upgrade';
 import { createHMRWatcher, type HMRWatcher } from './hmr';
 import { createHmrFrameFilter } from './hmr-filter';
@@ -60,6 +61,14 @@ export interface NodeServerOptions {
    * `__Host-` cookies behave as in production.
    */
   https?: { key: string; cert: string };
+   * ROADMAP-2 goal 182: run on SIGTERM/SIGINT after in-flight requests have
+   * finished (e.g. `queue.shutdown()` so running jobs complete).
+   */
+  onShutdown?: Array<() => Promise<void> | void>;
+  /** ms that `/ready` answers 503 before the listener closes (default 0; `PLEDGE_SHUTDOWN_DRAIN_MS`). */
+  shutdownDrainMs?: number;
+  /** @internal test hook: replaces `process.exit` at the end of a graceful shutdown. */
+  shutdownExit?: (code: number) => void;
 }
 
 /**
@@ -105,8 +114,22 @@ function writeError(
   res.end(body);
 }
 
+const gracefulShutdowns = new WeakMap<Server, (signal: string) => Promise<void>>();
+
+/**
+ * Starts the same graceful shutdown a SIGTERM would, for one server only
+ * (ROADMAP-2 goals 182, 186): readiness 503, drain delay, listener closed,
+ * in-flight requests finished, `onShutdown` hooks, then the exit hook.
+ * For embedding and for running several servers in one process.
+ */
+export function shutdownNodeServer(server: Server, reason = 'shutdownNodeServer'): Promise<void> {
+  const fn = gracefulShutdowns.get(server);
+  if (!fn) throw new Error('shutdownNodeServer: not a server started by startNodeServer');
+  return fn(reason);
+}
+
 export function startNodeServer(options: NodeServerOptions) {
-  const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, adapter, wsRoutes = {}, wsAuthenticate, wsLoader, runtimeCsp = {}, bundlerReady, https: tls } = options;
+  const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, adapter, wsRoutes = {}, wsAuthenticate, wsLoader, runtimeCsp = {}, bundlerReady, https: tls, onShutdown = [] } = options;
   const scheme = tls ? 'https' : 'http';
   // The caller reports a failed bundler start; here it only gates requests.
   bundlerReady?.catch(() => {});
@@ -152,8 +175,13 @@ export function startNodeServer(options: NodeServerOptions) {
   const shutdownServers: Server[] = [];
   const shutdown = setupGracefulShutdown({
     servers: shutdownServers,
-    onShutdown: [],
+    onShutdown,
+    drainDelayMs: options.shutdownDrainMs ?? (parseInt(process.env.PLEDGE_SHUTDOWN_DRAIN_MS ?? '0', 10) || 0),
+    ...(options.shutdownExit ? { exit: options.shutdownExit } : {}),
   });
+
+  // ROADMAP-2 goal 190: `pledge maintenance on` answers 503 everywhere but the probes.
+  const maintenance = createMaintenanceGate(config.rootDir);
 
   const listener = async (req: IncomingMessage, res: ServerResponse) => {
     // Track in-flight request for graceful shutdown
@@ -180,12 +208,31 @@ export function startNodeServer(options: NodeServerOptions) {
         }
       }
 
-      // Health check endpoint
+      // Liveness: the process is up (ROADMAP-2 goal 182).
       if (url.pathname === '/health') {
         const result = await healthCheck.handler();
-        res.writeHead(result.status, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(result.body));
+        res.writeHead(result.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(result.body);
         return;
+      }
+
+      // Readiness: 503 once shutdown has started, so load balancers stop
+      // sending new traffic while in-flight requests finish.
+      if (url.pathname === '/ready') {
+        const ready = !shutdown.isShuttingDown();
+        res.writeHead(ready ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ status: ready ? 'ready' : 'shutting-down' }));
+        return;
+      }
+
+      if (!isDev && !isMaintenanceExempt(url.pathname)) {
+        const state = maintenance.check();
+        if (state) {
+          const page = maintenanceResponse(state);
+          res.writeHead(page.status, page.headers);
+          res.end(req.method === 'HEAD' ? undefined : page.body);
+          return;
+        }
       }
 
       // Metrics endpoint — require authentication via bearer token to prevent
@@ -480,6 +527,9 @@ export function startNodeServer(options: NodeServerOptions) {
 
   // Register server with graceful shutdown (push to array captured by closure)
   shutdownServers.push(server);
+  // A closed server no longer needs its signal handlers (tests, embedding).
+  server.on('close', () => shutdown.dispose());
+  gracefulShutdowns.set(server, shutdown.shutdown);
 
   if (devWatcher) {
     const w = devWatcher;

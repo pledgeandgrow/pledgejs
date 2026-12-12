@@ -1,0 +1,66 @@
+name: Soak
+
+# ROADMAP-2 goal 197: long-running traffic with flat memory. A hosted runner
+# allows 6 hours per job, so the scheduled soak runs 5.5 hours; run it on a
+# self-hosted runner with SOAK_DURATION_S=86400 for the full 24 hours.
+on:
+  schedule:
+    - cron: "23 1 * * 6"
+  workflow_dispatch:
+    inputs:
+      duration_s:
+        description: "Soak duration in seconds"
+        default: "19800"
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    name: Soak (heap growth)
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: pledgestack
+      - name: Checkout pledgepack (sibling repo)
+        uses: actions/checkout@v5
+        with:
+          repository: pledgeandgrow/pledgepack
+          path: pledgepack
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          package_json_file: pledgestack/package.json
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: pledgestack/pnpm-lock.yaml
+      - name: Build pledgepack release binary
+        working-directory: pledgepack
+        run: cargo build --release --bin pledge
+      - name: Install dependencies
+        working-directory: pledgestack
+        run: pnpm install --frozen-lockfile
+      - name: Build packages
+        working-directory: pledgestack
+        run: pnpm build:packages
+      - name: Soak test
+        working-directory: pledgestack
+        env:
+          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
+          LOAD_STARTER: default
+          LOAD_CONCURRENCY: "8"
+          SOAK_DURATION_S: ${{ github.event.inputs.duration_s || '19800' }}
+          LOAD_OUT: ${{ github.workspace }}/soak-result.json
+        run: node scripts/load-test.mjs --soak
+      - name: Upload soak result (heap samples)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: soak-result
+          path: soak-result.json
+          retention-days: 90

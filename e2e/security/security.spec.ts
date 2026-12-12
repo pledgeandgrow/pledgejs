@@ -50,6 +50,14 @@ test.describe('CSP', () => {
 });
 
 test.describe('Trusted Types', () => {
+  // ROADMAP-2 goal 193: the header is sent to every browser; enforcement
+  // exists only where the browser implements Trusted Types.
+  test.beforeEach(async ({ page }) => {
+    await page.goto(`${APP}/home`);
+    const supported = await page.evaluate(() => typeof (window as unknown as { trustedTypes?: unknown }).trustedTypes !== 'undefined');
+    test.skip(!supported, 'this browser does not implement Trusted Types (the CSP header is still sent)');
+  });
+
   test('raw strings are refused by DOM XSS sinks', async ({ page }) => {
     const response = await page.goto(`${APP}/home`);
     expect(response!.headers()['content-security-policy']).toContain("require-trusted-types-for 'script'");
