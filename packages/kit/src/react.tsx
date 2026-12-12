@@ -178,6 +178,41 @@ export function useOptimisticMutation<V, R>(
   return { mutate: run, pending, error };
 }
 
+// ── Nested and array fields (ROADMAP-2 goal 133) ──────────────────────────
+
+/** Form name for a nested value: `fieldName('items', 2, 'quantity')` → `items.2.quantity`. */
+export function fieldName(...path: Array<string | number>): string {
+  return path.join('.');
+}
+
+let fieldArrayKey = 0;
+
+/**
+ * Rows of an array field (line items, addresses) with stable React keys:
+ * `append`, `remove` and `move` re-number the inputs' names, so a post
+ * always carries `items.0…n-1` in display order. The server validates the
+ * whole list with the schema (`f.array(f.object({...}))`) and returns errors
+ * per path (`items.1.quantity`).
+ */
+export function useFieldArray<T>(initial: readonly T[] = []) {
+  const [rows, setRows] = useState(() => initial.map((value) => ({ key: `fa${++fieldArrayKey}`, value })));
+  const append = useCallback((value: T) => setRows((r) => [...r, { key: `fa${++fieldArrayKey}`, value }]), []);
+  const remove = useCallback((index: number) => setRows((r) => r.filter((_, i) => i !== index)), []);
+  const move = useCallback((from: number, to: number) => setRows((r) => {
+    const next = [...r];
+    const [row] = next.splice(from, 1);
+    if (row) next.splice(Math.max(0, Math.min(to, next.length)), 0, row);
+    return next;
+  }), []);
+  const update = useCallback((index: number, value: T) => setRows((r) => r.map((row, i) => (i === index ? { ...row, value } : row))), []);
+  return { rows, append, remove, move, update };
+}
+
+/** The error for a nested path, from `ParseResult.errors` / `<Form errors>`. */
+export function errorAt(errors: ValidationErrors | undefined, ...path: Array<string | number>): string | undefined {
+  return errors?.[fieldName(...path)];
+}
+
 // ── Virtualized lists and tables (ROADMAP-2 goal 132) ─────────────────────
 
 /** The rows to render for a scroll position (fixed row height). */

@@ -5,7 +5,8 @@
 
 export { Money, MoneyError, parseMoney, currencyExponent } from './money';
 export {
-  defineSchema, f, Field, Schema, quoteIdent,
+  defineSchema, f, Field, Schema, quoteIdent, unflattenForm, MAX_ARRAY_ITEMS,
+  type FieldPath, type TypedErrors,
   type FieldKind, type FieldConfig, type FieldResult, type InferRow, type InferInput, type ValidationErrors,
   type ParseResult, type FormFieldDescriptor, type SqlDialect, type SchemaOptions, type AnySchema,
 } from './schema';

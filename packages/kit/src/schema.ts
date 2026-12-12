@@ -24,7 +24,8 @@ import { Money, MoneyError, parseMoney } from './money';
 import { defineSearchParams, sp, type SearchParamsDef, type SearchParam } from './search-params';
 
 export type FieldKind =
-  | 'id' | 'string' | 'text' | 'email' | 'url' | 'int' | 'number' | 'boolean' | 'date' | 'enum' | 'money';
+  | 'id' | 'string' | 'text' | 'email' | 'url' | 'int' | 'number' | 'boolean' | 'date' | 'enum' | 'money'
+  | 'object' | 'array';
 
 export interface FieldConfig {
   kind: FieldKind;
@@ -40,6 +41,10 @@ export interface FieldConfig {
   pattern?: RegExp;
   values?: readonly string[];
   currency?: string;
+  /** `object` fields: the nested fields (ROADMAP-2 goal 133). */
+  shape?: Record<string, Field<unknown, boolean, boolean>>;
+  /** `array` fields: the item field (`min`/`max` bound the item count). */
+  item?: Field<unknown, boolean, boolean>;
 }
 
 /** Validation outcome for a single field. */
@@ -133,7 +138,45 @@ export const f = {
     Money.zero(currency);
     return new Field<Money>(base('money', { currency }));
   },
+  /**
+   * A nested group of fields (an address), stored as one JSON column.
+   * Errors are reported per leaf: `address.city`.
+   */
+  object: <S extends Fields>(shape: S) => new Field<NestedInput<S>>(base('object', { shape })),
+  /**
+   * A list (line items), stored as one JSON column. `min`/`max` bound the
+   * count (default max 1000); errors per item: `items.2.quantity`, and
+   * `items` itself for the count.
+   */
+  array: <I extends Field<unknown, boolean, boolean>>(item: I, o: { min?: number; max?: number } = {}) =>
+    new Field<Array<ValueOf<I>>>(base('array', { item, min: o.min, max: o.max ?? MAX_ARRAY_ITEMS })),
 };
+
+/** Upper bound on array items, so a crafted post cannot allocate without limit. */
+export const MAX_ARRAY_ITEMS = 1000;
+
+type NestedInput<S> = Simplify<
+  { [K in keyof S as IsOptional<S[K]> extends true ? never : K]: ValueOf<S[K]> } &
+  { [K in keyof S as IsOptional<S[K]> extends true ? K : never]?: ValueOf<S[K]> }
+>;
+
+type Prev = [never, 0, 1, 2, 3, 4];
+/**
+ * Every error key a value of type `T` can produce: `customer`,
+ * `address.city`, `items`, `items.${number}.quantity` (ROADMAP-2 goal 133).
+ */
+export type FieldPath<T, D extends number = 4> = [D] extends [never]
+  ? never
+  : T extends readonly (infer U)[]
+    ? `${number}` | (U extends Money | Date ? never : U extends object ? `${number}.${FieldPath<U, Prev[D]>}` : never)
+    : T extends Money | Date
+      ? never
+      : T extends object
+        ? { [K in keyof T & string]-?: K | (NonNullable<T[K]> extends Money | Date ? never : NonNullable<T[K]> extends object ? `${K}.${FieldPath<NonNullable<T[K]>, Prev[D]>}` : never) }[keyof T & string]
+        : never;
+
+/** Validation errors keyed by typed path, plus `_` for the whole form. */
+export type TypedErrors<S> = Partial<Record<FieldPath<InferInput<S>> | '_', string>>;
 
 // ── Type inference ──────────────────────────────────────────────────────────
 
@@ -214,6 +257,13 @@ function checkValue(c: FieldConfig, raw: unknown): FieldResult<unknown> {
       } catch (e) {
         return { ok: false, error: e instanceof MoneyError ? e.message : 'Invalid amount' };
       }
+    default: {
+      // Nested objects / arrays validate through checkDeep (one error for the whole value here).
+      const errors: ValidationErrors = {};
+      const value = checkDeep(c, raw, '', errors, false);
+      const first = Object.values(errors)[0];
+      return first === undefined ? { ok: true, value } : { ok: false, error: first };
+    }
   }
 }
 
@@ -233,6 +283,128 @@ function coerceString(c: FieldConfig, raw: string | undefined): unknown {
   }
   return raw;
 }
+
+// ── Nested objects and arrays (ROADMAP-2 goal 133) ───────────────────────────
+
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Validates a value against a field, recursing into objects and arrays.
+ * Leaf errors go to `errors[path]`. `fromForm`: leaves are strings from a
+ * post and are coerced first.
+ */
+function checkDeep(c: FieldConfig, raw: unknown, path: string, errors: ValidationErrors, fromForm: boolean): unknown {
+  if (c.kind === 'object') {
+    if (raw === undefined || raw === null || raw === '') {
+      if (c.optional) return c.defaultValue;
+      if (!fromForm) {
+        errors[path] = 'Required';
+        return undefined;
+      }
+      raw = {};
+    }
+    if (typeof raw !== 'object' || Array.isArray(raw)) {
+      errors[path] = 'Expected an object';
+      return undefined;
+    }
+    const o = raw as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const [k, field] of Object.entries(c.shape!)) {
+      const v = checkDeep(field.config, Object.hasOwn(o, k) ? o[k] : undefined, `${path}.${k}`, errors, fromForm);
+      if (v !== undefined) out[k] = v;
+    }
+    return out;
+  }
+  if (c.kind === 'array') {
+    let list: unknown[];
+    if (raw === undefined || raw === null || raw === '') list = [];
+    else if (Array.isArray(raw)) list = raw;
+    else {
+      errors[path] = 'Expected a list';
+      return undefined;
+    }
+    if (list.length === 0 && c.optional && c.min === undefined) return c.defaultValue;
+    if (c.min !== undefined && list.length < c.min) errors[path] = `Add at least ${c.min} item${c.min === 1 ? '' : 's'}`;
+    if (c.max !== undefined && list.length > c.max) {
+      errors[path] = `At most ${c.max} items`;
+      return undefined;
+    }
+    return list.map((item, i) => checkDeep(c.item!.config, item, `${path}.${i}`, errors, fromForm));
+  }
+  const r = checkValue(c, fromForm && (raw === undefined || typeof raw === 'string') ? coerceString(c, raw as string | undefined) : raw);
+  if (r.ok) return r.value;
+  errors[path] = r.error;
+  return undefined;
+}
+
+/**
+ * Rebuilds nested values from flat form names: `items.0.quantity`,
+ * `items[0][quantity]` and `address.city` all work. Prototype keys are
+ * dropped; an index above `MAX_ARRAY_ITEMS` is refused.
+ */
+export function unflattenForm(entries: Iterable<[string, string]>, prefix: string): { value: unknown; tooMany: boolean } {
+  const root: Record<string, unknown> = {};
+  let tooMany = false;
+  for (const [name, v] of entries) {
+    if (name !== prefix && !name.startsWith(`${prefix}.`) && !name.startsWith(`${prefix}[`)) continue;
+    const parts = name.slice(prefix.length).match(/[^.[\]]+/g) ?? [];
+    let node: Record<string, unknown> = root;
+    let key = 'v';
+    let ok = true;
+    for (const part of parts) {
+      if (UNSAFE_KEYS.has(part)) {
+        ok = false;
+        break;
+      }
+      if (/^\d+$/.test(part) && Number(part) >= MAX_ARRAY_ITEMS) {
+        tooMany = true;
+        ok = false;
+        break;
+      }
+      const next = (node[key] ??= {}) as Record<string, unknown>;
+      if (typeof next !== 'object') {
+        ok = false;
+        break;
+      }
+      node = next;
+      key = part;
+    }
+    if (ok) node[key] = v;
+  }
+  // Objects whose keys are all indexes become arrays (holes dropped).
+  const fix = (n: unknown): unknown => {
+    if (!n || typeof n !== 'object') return n;
+    const o = n as Record<string, unknown>;
+    const keys = Object.keys(o);
+    if (keys.length && keys.every((k) => /^\d+$/.test(k))) {
+      return keys.map(Number).sort((a, b) => a - b).map((k) => fix(o[String(k)]));
+    }
+    return Object.fromEntries(keys.map((k) => [k, fix(o[k])]));
+  };
+  return { value: fix(root.v), tooMany };
+}
+
+function serializeDeep(v: unknown): unknown {
+  if (v instanceof Money) return v.toDecimal();
+  if (v instanceof Date) return v.toISOString();
+  if (Array.isArray(v)) return v.map(serializeDeep);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, serializeDeep(x)]));
+  return v;
+}
+
+function reviveDeep(c: FieldConfig, v: unknown): unknown {
+  if (v === undefined || v === null) return undefined;
+  if (c.kind === 'object' && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(c.shape!).map(([k, field]) => [k, reviveDeep(field.config, o[k])]));
+  }
+  if (c.kind === 'array' && Array.isArray(v)) return v.map((x) => reviveDeep(c.item!.config, x));
+  if (c.kind === 'money') return parseMoney(String(v), c.currency!);
+  if (c.kind === 'date') return new Date(String(v));
+  return v;
+}
+
+const isComposite = (c: FieldConfig) => c.kind === 'object' || c.kind === 'array';
 
 export type ValidationErrors = Record<string, string>;
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; errors: ValidationErrors };
@@ -321,6 +493,7 @@ export class Schema<F extends Fields = Fields> {
     get: (key: string, field: Field<unknown, boolean, boolean>) => FieldResult<unknown>,
     opts: { partial?: boolean; includeGenerated?: boolean },
     present: (key: string) => boolean,
+    deep?: (key: string, field: Field<unknown, boolean, boolean>, errors: ValidationErrors) => unknown,
   ): ParseResult<Record<string, unknown>> {
     const errors: ValidationErrors = {};
     const value: Record<string, unknown> = {};
@@ -328,6 +501,11 @@ export class Schema<F extends Fields = Fields> {
       const field = this.fields[key];
       if (field.config.generated && !opts.includeGenerated) continue;
       if (opts.partial && !present(key)) continue;
+      if (isComposite(field.config) && deep) {
+        const v = deep(key, field, errors);
+        if (v !== undefined) value[key] = v;
+        continue;
+      }
       const r = get(key, field);
       if (r.ok) {
         if (r.value !== undefined) value[key] = r.value;
@@ -345,7 +523,12 @@ export class Schema<F extends Fields = Fields> {
       return { ok: false, errors: { _: 'Expected an object' } };
     }
     const o = input as Record<string, unknown>;
-    return this.run((k, field) => field.check(Object.hasOwn(o, k) ? o[k] : undefined), opts, (k) => Object.hasOwn(o, k)) as ParseResult<InferInput<Schema<F>>>;
+    return this.run(
+      (k, field) => field.check(Object.hasOwn(o, k) ? o[k] : undefined),
+      opts,
+      (k) => Object.hasOwn(o, k),
+      (k, field, errors) => checkDeep(field.config, Object.hasOwn(o, k) ? o[k] : undefined, k, errors, false),
+    ) as ParseResult<InferInput<Schema<F>>>;
   }
 
   /** Validates a form post (`FormData`, `URLSearchParams` or a plain record of strings). */
@@ -361,17 +544,31 @@ export class Schema<F extends Fields = Fields> {
       const rec = data as Record<string, string | undefined>;
       return Object.hasOwn(rec, k) ? rec[k] : undefined;
     };
+    const entries = (): Array<[string, string]> =>
+      typeof (data as URLSearchParams).entries === 'function' && typeof (data as URLSearchParams).get === 'function'
+        ? [...(data as URLSearchParams).entries()].filter((e): e is [string, string] => typeof e[1] === 'string')
+        : Object.entries(data as Record<string, string | undefined>).filter((e): e is [string, string] => typeof e[1] === 'string');
+    const nested = (k: string) => entries().some(([n]) => n.startsWith(`${k}.`) || n.startsWith(`${k}[`));
     return this.run(
       (k, field) => field.checkString(get(k)),
       opts,
-      (k) => get(k) !== undefined || this.fields[k].config.kind === 'boolean',
+      (k) => get(k) !== undefined || this.fields[k].config.kind === 'boolean' || (isComposite(this.fields[k].config) && nested(k)),
+      (k, field, errors) => {
+        const { value, tooMany } = unflattenForm(entries(), k);
+        if (tooMany) {
+          errors[k] = `At most ${field.config.max ?? MAX_ARRAY_ITEMS} items`;
+          return undefined;
+        }
+        return checkDeep(field.config, value, k, errors, true);
+      },
     ) as ParseResult<InferInput<Schema<F>>>;
   }
 
   /** Field descriptors for `<Form>` (generated fields omitted). */
   formFields(): FormFieldDescriptor[] {
     return this.fieldNames
-      .filter((k) => !this.fields[k].config.generated)
+      // Nested objects and arrays are rendered with <FieldArray> / fieldName().
+      .filter((k) => !this.fields[k].config.generated && !isComposite(this.fields[k].config))
       .map((name) => {
         const c = this.fields[name].config;
         const d: FormFieldDescriptor = {
@@ -416,6 +613,8 @@ export class Schema<F extends Fields = Fields> {
         case 'boolean': type = dialect === 'postgres' ? 'BOOLEAN' : 'INTEGER'; break;
         case 'date': type = dialect === 'postgres' ? 'TIMESTAMPTZ' : 'TEXT'; break;
         case 'money': type = dialect === 'postgres' ? 'BIGINT' : 'INTEGER'; break;
+        case 'object':
+        case 'array': type = dialect === 'postgres' ? 'JSONB' : 'TEXT'; break;
         default: type = 'TEXT';
       }
       const nullable = c.kind !== 'id' && !c.optional ? ' NOT NULL' : '';
@@ -432,6 +631,7 @@ export class Schema<F extends Fields = Fields> {
       const v = value[name];
       const kind = this.fields[name].config.kind;
       if (v === undefined || v === null) out[name] = null;
+      else if (kind === 'object' || kind === 'array') out[name] = JSON.stringify(serializeDeep(v));
       else if (kind === 'money') out[name] = (v as Money).minor;
       else if (kind === 'date') out[name] = dialect === 'sqlite' ? (v as Date).toISOString() : v;
       else if (kind === 'boolean' && dialect === 'sqlite') out[name] = v ? 1 : 0;
@@ -447,6 +647,7 @@ export class Schema<F extends Fields = Fields> {
       const v = row[name];
       const c = this.fields[name].config;
       if (v === undefined || v === null) out[name] = undefined;
+      else if (c.kind === 'object' || c.kind === 'array') out[name] = reviveDeep(c, typeof v === 'string' ? JSON.parse(v) : v);
       else if (c.kind === 'money') out[name] = Money.fromMinor(typeof v === 'bigint' ? v : BigInt(v as number | string), c.currency!);
       else if (c.kind === 'date') out[name] = v instanceof Date ? v : new Date(String(v));
       else if (c.kind === 'boolean') out[name] = v === true || v === 1 || v === 1n || v === '1' || v === 't';
