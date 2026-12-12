@@ -13,7 +13,7 @@ export const COMMANDS: ReadonlyArray<readonly [string, string]> = [
   ['start', 'Start the production server (Node — first-class self-hosting target)'],
   ['add', 'Generators: pledge add resource <name> [field:type…] | auth | payments'],
   ['verify', 'Rebuild into a sibling dir and compare byte for byte with the build output'],
-  ['doctor', 'Diagnose common issues (--production for prod checks)'],
+  ['doctor', 'Diagnose common issues (--production for prod checks, --fix to apply safe fixes)'],
   ['upgrade', 'Check for a newer version, update package.json and install'],
   ['deploy', 'Deploy to an optional managed platform (cloudflare, vercel, netlify)'],
   ['docker', 'Generate Dockerfile, .dockerignore, docker-compose.yml (first-class self-hosting)'],

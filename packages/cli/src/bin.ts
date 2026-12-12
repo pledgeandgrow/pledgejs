@@ -32,6 +32,7 @@ const { values, positionals } = parseArgs({
     run: { type: 'boolean' },
     sandbox: { type: 'boolean' },
     verify: { type: 'boolean' },
+    fix: { type: 'boolean' },
   },
 });
 
@@ -72,7 +73,7 @@ async function main() {
       const { doctorCommand } = await import('./commands/doctor');
       const { loadConfig } = await import('./config-loader');
       const config = await loadConfig();
-      await doctorCommand(config, { production: values.production as boolean | undefined });
+      await doctorCommand(config, { production: values.production as boolean | undefined, fix: values.fix as boolean | undefined });
       break;
     }
     case 'typecheck': {

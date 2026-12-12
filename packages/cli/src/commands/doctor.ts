@@ -4,12 +4,15 @@ import { scanAppDir, resolveRoutes } from 'pledgestack-core';
 import { FILE_CONVENTIONS } from 'pledgestack-shared';
 import type { PledgeConfig, ResolvedRoute } from 'pledgestack-shared';
 import { checkVisionPosture } from './doctor-vision';
+import { applyDoctorFixes, type DoctorFixId } from './doctor-fix';
 
 export interface Diagnostic {
   level: 'error' | 'warning' | 'info' | 'ok';
   category: string;
   message: string;
   fix?: string;
+  /** Set when `pledge doctor --fix` can apply the fix itself (goal 123). */
+  fixId?: DoctorFixId;
 }
 
 /**
@@ -18,7 +21,40 @@ export interface Diagnostic {
  * With --production flag, also checks production environment settings
  * (debug flags, NODE_ENV, required production env).
  */
-export async function doctorCommand(config: PledgeConfig, opts?: { production?: boolean }): Promise<void> {
+export async function doctorCommand(config: PledgeConfig, opts?: { production?: boolean; fix?: boolean }): Promise<void> {
+  let diagnostics = await runDoctorChecks(config, opts);
+  if (opts?.fix) {
+    // A fix can uncover the next problem (an app/ dir lets the route checks
+    // run), so repeat until nothing changes.
+    const applied: string[] = [];
+    for (let pass = 0; pass < 5; pass++) {
+      const done = applyDoctorFixes(config, diagnostics);
+      if (!done.length) break;
+      applied.push(...done);
+      diagnostics = await runDoctorChecks(config, opts);
+    }
+    console.log(applied.length ? bold('\n[Fixed]') : '\nNothing to fix automatically.');
+    for (const a of applied) console.log(`  ${green('✓')} ${a}`);
+  }
+
+  // Print results
+  printDiagnostics(diagnostics);
+
+  const errors = diagnostics.filter((d) => d.level === 'error');
+  const warnings = diagnostics.filter((d) => d.level === 'warning');
+
+  if (errors.length > 0) {
+    console.log(`\n${red('✗')} ${errors.length} error(s) found`);
+    process.exit(1);
+  } else if (warnings.length > 0) {
+    console.log(`\n${yellow('⚠')} ${warnings.length} warning(s) found`);
+  } else {
+    console.log(`\n${green('✓')} All checks passed!`);
+  }
+}
+
+/** Runs every doctor check and returns the diagnostics (no output). */
+export async function runDoctorChecks(config: PledgeConfig, opts?: { production?: boolean }): Promise<Diagnostic[]> {
   const diagnostics: Diagnostic[] = [];
 
   // Check config file
@@ -65,21 +101,7 @@ export async function doctorCommand(config: PledgeConfig, opts?: { production?: 
     checkNoDebugEnv(config, diagnostics);
     checkProductionEnv(config, diagnostics);
   }
-
-  // Print results
-  printDiagnostics(diagnostics);
-
-  const errors = diagnostics.filter((d) => d.level === 'error');
-  const warnings = diagnostics.filter((d) => d.level === 'warning');
-
-  if (errors.length > 0) {
-    console.log(`\n${red('✗')} ${errors.length} error(s) found`);
-    process.exit(1);
-  } else if (warnings.length > 0) {
-    console.log(`\n${yellow('⚠')} ${warnings.length} warning(s) found`);
-  } else {
-    console.log(`\n${green('✓')} All checks passed!`);
-  }
+  return diagnostics;
 }
 
 function checkConfigFile(config: PledgeConfig, diags: Diagnostic[]): void {
@@ -109,6 +131,7 @@ function checkAppDir(config: PledgeConfig, diags: Diagnostic[]): void {
       category: 'App Dir',
       message: `App directory not found: ${appPath}`,
       fix: `Create the directory: mkdir -p ${config.appDir}`,
+      fixId: 'app-dir',
     });
     return;
   }
@@ -137,13 +160,15 @@ async function checkRoutes(config: PledgeConfig, diags: Diagnostic[]): Promise<v
     diags.push({ level: 'ok', category: 'Routes', message: `Found ${routes.length} route(s)` });
 
     // Check for root page
-    const rootPage = routes.find((r: ResolvedRoute) => r.pattern === '/' || r.pattern === '');
+    // A root layout also has pattern '/', so it must not count as the page.
+    const rootPage = routes.find((r: ResolvedRoute) => !r.isLayout && (r.pattern === '/' || r.pattern === ''));
     if (!rootPage) {
       diags.push({
         level: 'warning',
         category: 'Routes',
         message: 'No root page (app/page.tsx) found',
         fix: 'Create app/page.tsx for the home page',
+        fixId: 'root-page',
       });
     }
 
@@ -160,6 +185,7 @@ async function checkRoutes(config: PledgeConfig, diags: Diagnostic[]): Promise<v
           category: 'Routes',
           message: 'No root layout (app/layout.tsx) found',
           fix: 'Create app/layout.tsx for the root layout',
+          fixId: 'root-layout',
         });
       }
     }
@@ -208,6 +234,7 @@ function checkTsConfig(config: PledgeConfig, diags: Diagnostic[]): void {
         category: 'TypeScript',
         message: 'jsx option not set in tsconfig.json',
         fix: 'Set "compilerOptions.jsx": "react-jsx" in tsconfig.json',
+        fixId: 'tsconfig-jsx',
       });
     }
 
@@ -339,6 +366,7 @@ export function checkSecurityPosture(config: PledgeConfig, diags: Diagnostic[]):
             category: 'Security',
             message: '.env files exist but .gitignore does not ignore .env* — secrets could be committed',
             fix: "Add '.env*' to .gitignore",
+            fixId: 'gitignore-env',
           },
     );
   }
@@ -519,6 +547,7 @@ function checkProductionEnv(config: PledgeConfig, diags: Diagnostic[]): void {
         category: 'Production:Env',
         message: '.gitignore does not exclude .env files — secrets may be committed',
         fix: 'Add .env* to .gitignore',
+        fixId: 'gitignore-env',
       });
     } else {
       diags.push({ level: 'ok', category: 'Production:Env', message: '.gitignore excludes .env files' });
