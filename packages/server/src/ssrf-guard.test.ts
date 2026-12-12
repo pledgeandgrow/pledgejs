@@ -1,3 +1,4 @@
+/* eslint-disable pledge/no-unsafe-fetch -- this suite fires deliberately unsafe URLs at the SSRF guard and asserts they are blocked */
 import { describe, it, expect, afterEach, beforeAll, afterAll } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
