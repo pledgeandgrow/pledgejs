@@ -1,4 +1,5 @@
 import { cookies } from 'pledgestack/server';
+import { secretFromEnv } from '@pledgestack/secret';
 import {
   createAuditLog, createMailer, createRepository, createUploader, defineEmail, devInbox, issueCsrfToken, localDiskStorage,
   MemoryAuditSink, memoryStorage, openSqlite, runMigrations, tenantScope, UnauthorizedError,
@@ -13,8 +14,13 @@ export const storage: StorageDriver = process.env.UPLOAD_DIR ? localDiskStorage(
 
 /** Downloads are signed, short-lived URLs — no guessable public file paths. */
 export function downloadSecret(): string {
-  const secret = process.env.DOWNLOAD_URL_SECRET;
-  if (secret && secret.length >= 32) return secret;
+  let secret = '';
+  try {
+    secret = secretFromEnv('DOWNLOAD_URL_SECRET').reveal();
+  } catch {
+    /* not set */
+  }
+  if (secret.length >= 32) return secret;
   if (process.env.NODE_ENV === 'production') throw new Error('DOWNLOAD_URL_SECRET (>= 32 chars) is required in production');
   return 'development-only-download-secret-change-me';
 }

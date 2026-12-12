@@ -1,4 +1,5 @@
 import { webhook } from '@pledgestack/kit';
+import { secretFromEnv } from '@pledgestack/secret';
 import { auditLog, orders, STORE } from '../../../lib/app';
 
 interface PaymentEvent {
@@ -14,8 +15,13 @@ let handler: ((request: Request) => Promise<Response>) | undefined;
  * IdempotencyStore when running several instances).
  */
 export async function POST(request: Request) {
-  const secret = process.env.PAYMENTS_WEBHOOK_SECRET;
-  if (!secret) return new Response('Webhook secret not configured', { status: 503 });
+  let secret: string;
+  try {
+    // A Secret cannot be logged or serialised; reveal it only for the verifier.
+    secret = secretFromEnv('PAYMENTS_WEBHOOK_SECRET').reveal();
+  } catch {
+    return new Response('Webhook secret not configured', { status: 503 });
+  }
   handler ??= webhook<PaymentEvent>('stripe', async (event) => {
     const ref = event.payload.data?.object?.client_reference_id;
     if (!ref) return;

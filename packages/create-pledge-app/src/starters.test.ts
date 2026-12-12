@@ -46,6 +46,7 @@ function typecheck(template: string): string[] {
     paths: {
       '@pledgestack/kit': [join(REPO, 'packages/kit/src/index.ts')],
       '@pledgestack/kit/react': [join(REPO, 'packages/kit/src/react.tsx')],
+      '@pledgestack/secret': [join(REPO, 'packages/secret/src/index.ts')],
       'pledgestack/auth': [join(REPO, 'packages/auth/src/index.ts')],
       'pledgestack/server': [stub],
       pledgestack: [pledgestack],
@@ -83,8 +84,8 @@ describe('toolkit starters (ROADMAP goals 83–85)', () => {
 
   it('adds @pledgestack/kit to the generated package.json of toolkit starters only', () => {
     const v = { pledgestack: '^0.9.0', pledgepack: '^0.5.0' };
-    expect(starterDependencies('dashboard', v)).toEqual({ '@pledgestack/kit': '^0.9.0' });
-    expect(starterDependencies('portal', v)).toEqual({ '@pledgestack/kit': '^0.9.0' });
+    expect(starterDependencies('dashboard', v)).toEqual({ '@pledgestack/kit': '^0.9.0', '@pledgestack/secret': '^0.9.0' });
+    expect(starterDependencies('portal', v)).toEqual({ '@pledgestack/kit': '^0.9.0', '@pledgestack/secret': '^0.9.0' });
     expect(starterDependencies('blog', v)).toEqual({});
     expect(generatePackageJson('x', v, 'ecommerce').dependencies).toMatchObject({ '@pledgestack/kit': '^0.9.0', pledgestack: '^0.9.0' });
     expect(generatePackageJson('x', v).dependencies).not.toHaveProperty('@pledgestack/kit');

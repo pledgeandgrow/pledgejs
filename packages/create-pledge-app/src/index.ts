@@ -367,12 +367,12 @@ function toPackageName(input: string): string {
   return cleaned || 'my-pledge-app';
 }
 
-/** Starters built on the app toolkit (ROADMAP goals 83–85) also depend on `@pledgestack/kit`. */
+/** Starters built on the app toolkit (ROADMAP goals 83–85) also depend on `@pledgestack/kit` and `@pledgestack/secret`. */
 const TOOLKIT_STARTERS: ReadonlySet<string> = new Set(['dashboard', 'ecommerce', 'portal']);
 
 export function starterDependencies(template: string | undefined, versions: { pledgestack: string }): Record<string, string> {
   // @pledgestack/kit is versioned in lockstep with pledgestack (fixed changeset group).
-  return template && TOOLKIT_STARTERS.has(template) ? { '@pledgestack/kit': versions.pledgestack } : {};
+  return template && TOOLKIT_STARTERS.has(template) ? { '@pledgestack/kit': versions.pledgestack, '@pledgestack/secret': versions.pledgestack } : {};
 }
 
 export function generatePackageJson(name: string, versions: { pledgestack: string; pledgepack: string }, template?: string) {

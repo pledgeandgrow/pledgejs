@@ -13,7 +13,8 @@ let ready: Promise<Database> | undefined;
 
 /**
  * SQLite via Node's built-in node:sqlite (Node >= 22.5) — set SQLITE_PATH to
- * persist. For Postgres: `openPostgres(process.env.DATABASE_URL!)` and add `pg`.
+ * persist. For Postgres: `openPostgres(secretFromEnv('DATABASE_URL').reveal())`
+ * (from `@pledgestack/secret`) and add `pg`.
  */
 export function getDb(): Promise<Database> {
   ready ??= (async () => {

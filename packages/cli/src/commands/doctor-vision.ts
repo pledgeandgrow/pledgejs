@@ -162,10 +162,20 @@ export function checkCspAndOptOuts(config: Partial<PledgeConfig>, diags: Diagnos
 }
 
 /** Session mode: revocable server-side store vs stateless cookies (ROADMAP goal 74). */
-export function checkSessionMode(config: Pick<PledgeConfig, 'session'>, diags: Diagnostic[]): void {
+export function checkSessionMode(
+  config: Pick<PledgeConfig, 'session'>,
+  diags: Diagnostic[],
+  opts: { production?: boolean; env?: Record<string, string | undefined> } = {},
+): void {
   const s = config.session;
+  const production = opts.production === true || (opts.env ?? process.env).NODE_ENV === 'production';
   if (!s) {
     diags.push({ level: 'info', category: CAT_SESSION, message: 'No framework sessions configured' });
+    return;
+  }
+  if (s.store === 'memory' && !production) {
+    // Like the rate-limit store: one process is what development runs.
+    diags.push({ level: 'info', category: CAT_SESSION, message: "Sessions use the 'memory' store (fine in development; use 'redis' or a SecurityKeyValueStore in production)" });
     return;
   }
   if (s.store === undefined || s.store === 'memory') {
@@ -259,7 +269,7 @@ export function checkVisionPosture(config: PledgeConfig, diags: Diagnostic[], op
   checkCapabilities(config, diags);
   checkSecrets(config, diags);
   checkCspAndOptOuts(config, diags);
-  checkSessionMode(config, diags);
+  checkSessionMode(config, diags, opts);
   checkPledgepackVersion(config, diags);
   checkRateLimitStore(config, diags, opts);
 }

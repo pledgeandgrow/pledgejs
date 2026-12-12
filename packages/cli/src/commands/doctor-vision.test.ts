@@ -102,7 +102,8 @@ describe('goal 89: session mode', () => {
   it('stateless and memory sessions warn (not revocable); a store is ok', () => {
     expect(run((x) => checkSessionMode({}, x))[0].level).toBe('info');
     expect(run((x) => checkSessionMode({ session: {} } as never, x))[0]).toMatchObject({ level: 'warning', message: expect.stringContaining('cannot be revoked') });
-    expect(run((x) => checkSessionMode({ session: { store: 'memory' } } as never, x))[0]).toMatchObject({ level: 'warning', message: expect.stringContaining("'memory'") });
+    expect(run((x) => checkSessionMode({ session: { store: 'memory' } } as never, x, { production: true }))[0]).toMatchObject({ level: 'warning', message: expect.stringContaining("'memory'") });
+    expect(run((x) => checkSessionMode({ session: { store: 'memory' } } as never, x, { env: {} }))[0]).toMatchObject({ level: 'info', message: expect.stringContaining('fine in development') });
     expect(run((x) => checkSessionMode({ session: { store: 'redis' } } as never, x))[0]).toMatchObject({ level: 'ok', message: expect.stringContaining('revocable') });
   });
 });
