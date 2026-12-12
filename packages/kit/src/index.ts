@@ -74,3 +74,6 @@ export {
   schemaDataCollector,
   type OwnedDataCollector, type OwnedDataRecord, type SchemaDataCollectorOptions,
 } from './gdpr';
+// ROADMAP-2 goal 134: resumable uploads (server handler + browser client).
+export { createResumableUploads, memoryChunkStore, type ChunkStore, type UploadSession, type ResumableOptions } from './upload-resumable';
+export { uploadFile, UploadFailedError, type UploadFileOptions, type UploadProgress } from './upload-client';

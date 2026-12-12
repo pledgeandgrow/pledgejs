@@ -21,6 +21,7 @@ import { Money } from './money';
 import { createCan } from './permissions';
 import { createQueryClient, hashKey, type OptimisticUpdate, type QueryClient, type QueryKey, type QueryOptions } from './query-cache';
 import type { InferSearchParams, SearchParam, SearchParamsDef } from './search-params';
+import { uploadFile, type UploadFileOptions, type UploadProgress } from './upload-client';
 import type { AnySchema, FormFieldDescriptor, ValidationErrors } from './schema';
 
 // ── Permissions (UI hiding only; the server enforces) ──────────────────────
@@ -176,6 +177,92 @@ export function useOptimisticMutation<V, R>(
     [client, mutation, updates],
   );
   return { mutate: run, pending, error };
+}
+
+// ── Uploads: drag and drop, progress, resume (ROADMAP-2 goal 134) ─────────
+
+export interface DropZoneProps {
+  onFiles: (files: File[]) => void;
+  /** `accept` for the file input (e.g. `image/*`). */
+  accept?: string;
+  multiple?: boolean;
+  label?: ReactNode;
+  className?: string;
+}
+
+/**
+ * A drop target that is also a labelled file input, so it works with the
+ * keyboard, screen readers and without drag and drop.
+ */
+export function DropZone(p: DropZoneProps) {
+  const id = useId();
+  const [over, setOver] = useState(false);
+  return (
+    <div
+      className={p.className}
+      data-pledge-dropzone=""
+      data-dragover={over || undefined}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        const files = Array.from(e.dataTransfer?.files ?? []);
+        if (files.length) p.onFiles(p.multiple ? files : files.slice(0, 1));
+      }}
+    >
+      <label htmlFor={id}>{p.label ?? 'Drop a file here or choose one'}</label>
+      <input
+        id={id}
+        type="file"
+        accept={p.accept}
+        multiple={p.multiple}
+        onChange={(e) => {
+          const files = Array.from(e.currentTarget.files ?? []);
+          if (files.length) p.onFiles(files);
+          e.currentTarget.value = '';
+        }}
+      />
+    </div>
+  );
+}
+
+/** Upload state for one file: progress, result, error, and `resume()` after a failure. */
+export function useUpload<T = { key: string; contentType: string; size: number }>(options: Omit<UploadFileOptions, 'onProgress' | 'signal'> = {}) {
+  const [progress, setProgress] = useState<UploadProgress | null>(null);
+  const [result, setResult] = useState<T | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [pending, setPending] = useState(false);
+  const last = useRef<File | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  const opts = useRef(options);
+  opts.current = options;
+  const start = useCallback(async (file: File): Promise<T | null> => {
+    last.current = file;
+    abort.current?.abort();
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    setPending(true);
+    setError(null);
+    setResult(null);
+    try {
+      const r = await uploadFile<T>(file, { ...opts.current, signal: ctrl.signal, onProgress: setProgress });
+      setResult(r);
+      return r;
+    } catch (err) {
+      setError(err);
+      return null;
+    } finally {
+      setPending(false);
+    }
+  }, []);
+  const resume = useCallback(() => (last.current ? start(last.current) : Promise.resolve(null)), [start]);
+  const cancel = useCallback(() => abort.current?.abort(), []);
+  const percent = progress && progress.total ? Math.floor((progress.sent / progress.total) * 100) : 0;
+  return { upload: start, resume, cancel, progress, percent, result, error, pending };
 }
 
 // ── Nested and array fields (ROADMAP-2 goal 133) ──────────────────────────
