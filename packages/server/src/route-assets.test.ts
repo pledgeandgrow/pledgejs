@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { injectRouteAssets, pageAssetsFor, parseRouteAssets, type RouteAssets } from './route-assets';
+import { injectRouteAssets, injectRouteAssetsStream, pageAssetsFor, parseRouteAssets, type RouteAssets } from './route-assets';
 import { loadRouteAssets, readClientChunk } from './route-assets-fs';
 
 const SRI = 'sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC';
@@ -35,14 +35,42 @@ afterEach(() => {
 });
 
 describe('route assets (CONTRACT-V3 §5)', () => {
-  it('replaces the generic client tag with modulepreload + entry scripts carrying SRI', () => {
+  it('replaces the generic client tag with entry scripts and puts modulepreloads in the head', () => {
     const out = injectRouteAssets(html, assets.pages['app/orders/page.tsx']);
     expect(out).not.toContain('/__pledge__/client.js');
     expect(out).toContain(`<link rel="modulepreload" href="/__pledge__/client/vendor.js" integrity="${SRI2}" crossorigin="anonymous" />`);
     expect(out).toContain(`<script type="module" src="/__pledge__/client/route-orders.js" integrity="${SRI}" crossorigin="anonymous"></script>`);
-    expect(out.indexOf('modulepreload')).toBeLessThan(out.indexOf('route-orders.js"'));
+    expect(out.indexOf('modulepreload')).toBeLessThan(out.indexOf('</head>'));
+    expect(out.indexOf('</head>')).toBeLessThan(out.indexOf('route-orders.js"'));
     expect(out).toContain('__PLEDGE_ROUTE__');
   });
+  it('stamps the per-request nonce on injected scripts and modulepreloads', () => {
+    const out = injectRouteAssets(html, assets.pages['app/orders/page.tsx'], { nonce: 'abc123' });
+    expect(out).toContain('<script type="module" nonce="abc123" src="/__pledge__/client/route-orders.js"');
+    expect(out).toContain('<link rel="modulepreload" nonce="abc123"');
+  });
+
+  it('rewrites streamed HTML even when tags are split across chunks', async () => {
+    const enc = new TextEncoder();
+    const doc = html.replace('<head></head>', '<head><title>t</title></head>');
+    const chunks: string[] = [];
+    for (let i = 0; i < doc.length; i += 7) chunks.push(doc.slice(i, i + 7));
+    const read = async (page: (typeof assets.pages)[string]) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(c) {
+          for (const ch of chunks) c.enqueue(enc.encode(ch));
+          c.close();
+        },
+      });
+      return new Response(injectRouteAssetsStream(stream, page, { nonce: 'n1' })).text();
+    };
+    const orders = await read(assets.pages['app/orders/page.tsx']);
+    expect(orders).toBe(injectRouteAssets(doc, assets.pages['app/orders/page.tsx'], { nonce: 'n1' }));
+    const about = await read(assets.pages['app/about/page.tsx']);
+    expect(about).not.toMatch(/<script/i);
+    expect(about).toContain('<title>t</title>');
+  });
+
   it('a zero-JS page ships no <script> at all (goal 104)', () => {
     const out = injectRouteAssets(html, assets.pages['app/about/page.tsx']);
     expect(out).not.toMatch(/<script/i);

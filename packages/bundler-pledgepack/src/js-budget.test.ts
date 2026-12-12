@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -61,5 +61,22 @@ describe('per-page JS budget report (ROADMAP goal 79)', () => {
     expect(jsBudgetReportFromManifest(file, { default: 300_000 })?.over).toEqual([]);
     writeFileSync(file, JSON.stringify({ schema_version: 1, routes: [] }));
     expect(jsBudgetReportFromManifest(file)).toBeNull();
+  });
+
+  it('reads transferred (brotli) sizes from manifest v3, raw next to them (ROADMAP-2 goal 105)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pledge-budget-v3-'));
+    dirs.push(dir);
+    const file = join(dir, '__pledge_ps_manifest.json');
+    const golden = JSON.parse(readFileSync(join(__dirname, '..', 'test', 'fixtures', 'contract-v3', 'manifest-v3.json'), 'utf-8'));
+    writeFileSync(file, JSON.stringify(golden));
+    const report = jsBudgetReportFromManifest(file, { routes: { '/orders': 30_000 } })!;
+    const orders = report.routes.find((r) => r.path === '/orders')!;
+    expect(orders).toMatchObject({ measure: 'brotli', jsBytes: 27_310, budget: 30_000, transfer: { raw: 98_213, gzip: 31_002, brotli: 27_310 } });
+    expect(orders.status).toBe('warn');
+    expect(formatJsBudgetReport(report)).toContain('(brotli; raw 98.2 kB, gzip 31.0 kB)');
+    // budgets keyed by pledgestack patterns apply to pledgepack paths
+    golden.routes[1].path = '/orders/:id';
+    writeFileSync(file, JSON.stringify(golden));
+    expect(jsBudgetReportFromManifest(file, { routes: { '/orders/[id]': 20_000 } })!.over).toEqual(['/orders/:id']);
   });
 });

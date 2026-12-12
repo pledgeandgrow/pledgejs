@@ -16,9 +16,16 @@ const root = join(__dirname, '..', '..', '..', 'fixtures', 'contract-app');
 describe('CONTRACT §9: contract-app fixtures', () => {
   const variants = readdirSync(join(root, 'variants')).sort();
 
-  it('covers every §4 code exactly once, plus ok', () => {
-    const codes = variants.flatMap((v) => JSON.parse(readFileSync(join(root, 'variants', v, 'expected.json'), 'utf-8')).codes as string[]);
-    expect(codes.sort()).toEqual(Object.keys(DIAGNOSTIC_CODES).sort());
+  it('covers every §4 / CONTRACT-V3 §3 code exactly once, plus ok', () => {
+    const v3 = readdirSync(join(root, 'v3')).filter((v) => existsSync(join(root, 'v3', v, 'expected.json')));
+    const codes = [
+      ...variants.flatMap((v) => JSON.parse(readFileSync(join(root, 'variants', v, 'expected.json'), 'utf-8')).codes as string[]),
+      ...v3.flatMap((v) => JSON.parse(readFileSync(join(root, 'v3', v, 'expected.json'), 'utf-8')).codes as string[]),
+    ];
+    // PP-BUD-001 has a v1 (raw) and a v3 (brotli) variant. PP-INT-001 is
+    // defined by CONTRACT-V3 but not produced yet (CONTRACT-NOTES handoff 1).
+    const want = [...Object.keys(DIAGNOSTIC_CODES).filter((c) => c !== 'PP-INT-001'), 'PP-BUD-001'];
+    expect(codes.sort()).toEqual(want.sort());
     expect(variants).toContain('ok');
   });
 

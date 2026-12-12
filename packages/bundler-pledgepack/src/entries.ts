@@ -65,7 +65,9 @@ const toPosix = (p: string) => p.split(/[\\/]/).join('/');
 /** Scans the app dir for component conventions (route groups and parallel slots add no URL segment). */
 export function scanClientRouteFiles(appDir: string): ClientRouteFile[] {
   const results: ClientRouteFile[] = [];
-  const fileRe = /\.(tsx|ts|jsx|js|mdx)$/;
+  // .mdx pages need pledgejs's own transform, which pledgepack's client
+  // build does not run: they render on the server and ship no JS.
+  const fileRe = /\.(tsx|ts|jsx|js)$/;
   const walk = (dir: string, prefix: string) => {
     let names: string[];
     try {

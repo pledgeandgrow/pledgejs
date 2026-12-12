@@ -53,3 +53,4 @@ export {
 export * from './os-sandbox';
 export * from './route-assets';
 export * from './build-integrity';
+export * from './route-assets-fs';

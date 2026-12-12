@@ -1,0 +1,6 @@
+{
+  "description": "an entry whose file does not exist",
+  "exitCode": 3,
+  "codes": ["PP-ENT-001"],
+  "extraEntries": [{ "id": "island:Ghost", "kind": "island", "file": ".pledge/gen/client/islands/Ghost.tsx", "routes": ["/orders"] }]
+}

@@ -9,7 +9,7 @@ import { renderRSCStream } from 'pledgestack-core';
 import { renderSSRStream } from 'pledgestack-core';
 import { initRenderer } from 'pledgestack-core';
 import { applyScriptSecurity, generateCspNonce } from 'pledgestack-core';
-import { injectRouteAssets, pageAssetsFor, type RouteAssets } from './route-assets';
+import { injectRouteAssets, injectRouteAssetsStream, pageAssetsFor, type RouteAssets } from './route-assets';
 import { egressScopeHook } from './egress-hook';
 import { resolveClientIdentifier } from './trusted-proxy';
 import type { PageModule, LayoutModule, RouteHandlerModule, MiddlewareModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, TemplateModule } from 'pledgestack-core';
@@ -1125,6 +1125,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       }
 
       egressScopeHook()?.enter(match.route.filePath);
+      (req as TransportRequest & { _pledgeRouteFile?: string })._pledgeRouteFile = match.route.filePath;
 
       // Update params in request context
       pledgeReq.params = match.params;
@@ -1448,7 +1449,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         // framework script on a zero-JS page.
         if (!isDev && context.routeAssets) {
           const pageAssets = pageAssetsFor(context.routeAssets, config.rootDir, match.route.filePath);
-          if (pageAssets) finalHtml = injectRouteAssets(finalHtml, pageAssets);
+          if (pageAssets) finalHtml = injectRouteAssets(finalHtml, pageAssets, isrEligible ? undefined : { nonce: cspNonce });
         }
 
         // Stamp CSP nonce + SRI on emitted scripts. ISR-cached HTML is shared
@@ -1564,6 +1565,25 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     }
   }
 
+  /**
+   * CONTRACT-V3 §5 for every HTML page response, whichever render path
+   * produced it (buffered, RSC, streamed, PPR): the page's own entries, or
+   * no script at all on a zero-JS page.
+   */
+  function withRouteAssets(response: PledgeResponse, req: TransportRequest): PledgeResponse {
+    const file = (req as TransportRequest & { _pledgeRouteFile?: string })._pledgeRouteFile;
+    const assets = localCtx?.routeAssets;
+    if (isDev || !file || !assets || response.status === 304) return response;
+    const type = String(response.headers?.['Content-Type'] ?? response.headers?.['content-type'] ?? '');
+    if (!type.startsWith('text/html')) return response;
+    const page = pageAssetsFor(assets, config.rootDir, file);
+    if (!page) return response;
+    const o = response.cspNonce ? { nonce: response.cspNonce } : undefined;
+    if (typeof response.body === 'string') return { ...response, body: injectRouteAssets(response.body, page, o) };
+    if (response.body instanceof ReadableStream) return { ...response, body: injectRouteAssetsStream(response.body, page, o) };
+    return response;
+  }
+
   async function handler(req: TransportRequest): Promise<PledgeResponse> {
     try {
       // ROADMAP-2 goal 146: each request runs in its own egress scope,
@@ -1573,7 +1593,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         ? await egressHook.run(() => withTimeout((signal) => innerHandler(req, signal), REQUEST_TIMEOUT_MS))
         : await withTimeout((signal) => innerHandler(req, signal), REQUEST_TIMEOUT_MS);
       await trackFailedAuth(req, response);
-      return finalizeResponse(response, req, config, localCtx?.devImportMap);
+      return finalizeResponse(withRouteAssets(response, req), req, config, localCtx?.devImportMap);
     } catch (err) {
       // redirect() thrown outside the render tree (route handlers, middleware,
       // module init) lands here — honor it like an in-render redirect.

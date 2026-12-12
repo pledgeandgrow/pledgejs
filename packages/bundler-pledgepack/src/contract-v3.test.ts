@@ -12,6 +12,7 @@ import { islandImports, planClientEntries, readHydrationMode, toPledgepackPath, 
 import { validateRouteManifest, type ManifestV3 } from './manifest';
 import { createBuildPolicyV2, validateBuildPolicy } from './policy';
 import { routeAssetsFromManifest } from './route-assets';
+import { formatDiagnostics, parseDiagnostics } from './diagnostics';
 
 const FIX = join(__dirname, '..', 'test', 'fixtures', 'contract-v3');
 const golden = (f: string) => JSON.parse(readFileSync(join(FIX, f), 'utf-8'));
@@ -114,6 +115,17 @@ describe('planClientEntries', () => {
 });
 
 describe('golden files', () => {
+  it('the golden diagnostics v2 parse and render with file:line and frame', () => {
+    const d = parseDiagnostics(golden('diagnostics-v2.json'));
+    expect(d.schema_version).toBe(2);
+    expect(d.diagnostics.map((x) => x.code)).toContain('PP-BND-002');
+    const first = d.diagnostics[0];
+    expect(first).toMatchObject({ file: 'app/orders/page.tsx', line: 12, column: 5, docs: 'PP-CAP-001' });
+    const text = formatDiagnostics(d);
+    expect(text).toContain('in app/orders/page.tsx:12:5');
+    expect(text).toContain('> 12 | const r = report();');
+    expect(text).toMatch(/PP-SEC-003[\s\S]*fix: remove the key/);
+  });
   it('the golden policy v2 validates', () => {
     expect(validateBuildPolicy(golden('build-policy-v2.json'))).toEqual([]);
   });

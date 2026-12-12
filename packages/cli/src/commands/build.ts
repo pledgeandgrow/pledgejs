@@ -164,6 +164,17 @@ export async function buildCommand(): Promise<void> {
     }
     return applyScriptSecurity(html, { assetIntegrity, strict: config.security === 'strict' });
   };
+  // CONTRACT-V3 §5: static pages get their own entries from pledgepack's
+  // manifest (or no script at all) instead of the generic client.js tag.
+  const { loadRouteAssets, pageAssetsFor, injectRouteAssets } = await import('pledgestack-server');
+  const routeAssets = loadRouteAssets(config);
+  const withRouteAssets = (html: string, filePath: string | undefined) => {
+    if (!routeAssets || !filePath) return html;
+    const page = pageAssetsFor(routeAssets, config.rootDir, filePath);
+    return page ? injectRouteAssets(html, page) : html;
+  };
+  const { createRouter: createStaticRouter } = await import('pledgestack-core');
+  const staticRouter = createStaticRouter(routes, config);
 
   if (config.output === 'export') {
     console.log('  → Generating static export...');
@@ -186,7 +197,7 @@ export async function buildCommand(): Promise<void> {
           tree: router.tree,
           modules: modules as Map<string, import('pledgestack-core').PageModule>,
         });
-        return stampSri(html);
+        return stampSri(withRouteAssets(html, route.filePath));
       },
     });
 
@@ -212,7 +223,7 @@ export async function buildCommand(): Promise<void> {
     for (const [path, html] of staticPages) {
       const filePath = join(outDir, path === '/' ? 'index.html' : `${path}.html`);
       await mkdir(join(filePath, '..'), { recursive: true });
-      await writeFile(filePath, stampSri(html));
+      await writeFile(filePath, stampSri(withRouteAssets(html, staticRouter.match(path)?.route.filePath)));
       console.log(`  ✓ Generated: ${path}`);
     }
   }

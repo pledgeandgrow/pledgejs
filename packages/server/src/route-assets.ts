@@ -70,28 +70,125 @@ export function pageAssetsFor(assets: RouteAssets, rootDir: string, pageFilePath
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
-/** The tags for one page: styles, then modulepreloads (dependencies first), then entry scripts. */
-export function routeAssetTags(page: PageAssets): string {
+export interface InjectOptions {
+  /** Per-request CSP nonce for the injected scripts and modulepreloads. */
+  nonce?: string;
+}
+
+const nonceAttr = (o?: InjectOptions) => (o?.nonce ? ` nonce="${esc(o.nonce)}"` : '');
+
+/** Head tags for one page: styles, then modulepreloads (dependencies first). */
+export function routeHeadTags(page: PageAssets, o?: InjectOptions): string {
   const out: string[] = [];
   for (const s of page.styles) out.push(`<link rel="stylesheet" href="${esc(s.url)}" integrity="${esc(s.integrity)}" crossorigin="anonymous" />`);
-  for (const p of page.preload) out.push(`<link rel="modulepreload" href="${esc(p.url)}" integrity="${esc(p.integrity)}" crossorigin="anonymous" />`);
-  for (const s of page.scripts) out.push(`<script type="module" src="${esc(s.url)}" integrity="${esc(s.integrity)}" crossorigin="anonymous"></script>`);
+  for (const p of page.preload) out.push(`<link rel="modulepreload"${nonceAttr(o)} href="${esc(p.url)}" integrity="${esc(p.integrity)}" crossorigin="anonymous" />`);
   return out.join('\n  ');
 }
 
+/** Entry scripts for one page (runtime first). */
+export function routeScriptTags(page: PageAssets, o?: InjectOptions): string {
+  return page.scripts.map((s) => `<script type="module"${nonceAttr(o)} src="${esc(s.url)}" integrity="${esc(s.integrity)}" crossorigin="anonymous"></script>`).join('\n  ');
+}
+
+/** Every tag for one page (head tags, then scripts). */
+export function routeAssetTags(page: PageAssets, o?: InjectOptions): string {
+  return [routeHeadTags(page, o), routeScriptTags(page, o)].filter(Boolean).join('\n  ');
+}
+
 const CLIENT_TAG_RE = /<script\b[^>]*\bsrc="\/__pledge__\/client(?:\.[0-9a-f]+)?\.js"[^>]*><\/script>/i;
-const FRAMEWORK_DATA_RE = /<script>window\.__PLEDGE_(?:ROUTE|ENV|DEHYDRATED)__=[^<]*<\/script>/gi;
+const CLIENT_TAG_RE_G = new RegExp(CLIENT_TAG_RE.source, 'gi');
+const FRAMEWORK_DATA_RE = /<script\b[^>]*>window\.__PLEDGE_(?:ROUTE|ENV|DEHYDRATED)__=[^<]*<\/script>/gi;
 const PLEDGE_MANIFEST_RE = /<script id="__pledge_manifest__" type="application\/json">[^<]*<\/script>/gi;
 
 /**
  * Rewrites rendered HTML for `page`. With entries: the generic client tag
- * becomes the page's own tags. Without: every framework script (client
- * bundle, route data, pledge manifest) is removed — zero JS.
+ * becomes the page's own module scripts, and styles + modulepreloads go into
+ * the head. Without: every framework script (client bundle, route data,
+ * pledge manifest) is removed — zero JS.
  */
-export function injectRouteAssets(html: string, page: PageAssets): string {
+export function injectRouteAssets(html: string, page: PageAssets, o?: InjectOptions): string {
   if (page.scripts.length === 0) {
-    return html.replace(CLIENT_TAG_RE, '').replace(FRAMEWORK_DATA_RE, '').replace(PLEDGE_MANIFEST_RE, '');
+    const stripped = stripFrameworkScripts(html);
+    const styles = page.styles.length ? routeHeadTags({ ...page, preload: [] }, o) : '';
+    return styles && !stripped.includes(page.styles[0].url) ? addToHead(stripped, styles) : stripped;
   }
   if (!CLIENT_TAG_RE.test(html)) return html;
-  return html.replace(CLIENT_TAG_RE, () => routeAssetTags(page));
+  const withScripts = html.replace(CLIENT_TAG_RE, () => routeScriptTags(page, o));
+  const head = routeHeadTags(page, o);
+  return head ? addToHead(withScripts, head) : withScripts;
+}
+
+function stripFrameworkScripts(html: string): string {
+  return html.replace(CLIENT_TAG_RE_G, '').replace(FRAMEWORK_DATA_RE, '').replace(PLEDGE_MANIFEST_RE, '');
+}
+
+/** Inserts tags before `</head>` (or at the start when there is no head). */
+function addToHead(html: string, tags: string): string {
+  const i = html.search(/<\/head>/i);
+  if (i === -1) return `${tags}\n${html}`;
+  return `${html.slice(0, i)}  ${tags}\n${html.slice(i)}`;
+}
+
+/**
+ * Streaming version of `injectRouteAssets` for streamed HTML responses
+ * (loading.tsx, PPR). Head tags go in before `</head>`; the client tag is
+ * replaced (or, on zero-JS pages, framework scripts removed) wherever it
+ * appears. Text from the last unclosed `<` is held back between chunks so a
+ * tag split across chunks is still matched (flushed past 256 KiB).
+ */
+export function injectRouteAssetsStream(body: ReadableStream<Uint8Array>, page: PageAssets, o?: InjectOptions): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  const zeroJs = page.scripts.length === 0;
+  const headTags = zeroJs ? (page.styles.length ? routeHeadTags({ ...page, preload: [] }, o) : '') : routeHeadTags(page, o);
+  let headDone = !headTags;
+  let pending = '';
+  const rewrite = (text: string): string => {
+    let t = zeroJs ? stripFrameworkScripts(text) : text.replace(CLIENT_TAG_RE_G, () => routeScriptTags(page, o));
+    if (!headDone) {
+      const i = t.search(/<\/head>/i);
+      if (i !== -1) {
+        t = `${t.slice(0, i)}  ${headTags}\n${t.slice(i)}`;
+        headDone = true;
+      }
+    }
+    return t;
+  };
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) {
+            if (pending) controller.enqueue(encoder.encode(rewrite(pending + decoder.decode())));
+            controller.close();
+            return;
+          }
+          pending += decoder.decode(value, { stream: true });
+          const cut = pending.lastIndexOf('<');
+          const closed = cut === -1 || pending.indexOf('>', cut) !== -1;
+          // Hold back an unterminated tag — and a script element whose
+          // closing tag has not arrived — unless the buffer grew too large.
+          const openScript = pending.toLowerCase().lastIndexOf('<script');
+          const scriptOpen = openScript !== -1 && pending.toLowerCase().indexOf('</script>', openScript) === -1;
+          let emitUpTo = pending.length;
+          if (scriptOpen) emitUpTo = openScript;
+          else if (!closed) emitUpTo = cut;
+          if (pending.length > 256 * 1024) emitUpTo = pending.length;
+          if (emitUpTo > 0) {
+            const out = rewrite(pending.slice(0, emitUpTo));
+            pending = pending.slice(emitUpTo);
+            controller.enqueue(encoder.encode(out));
+            return;
+          }
+        }
+      } catch (err) {
+        controller.error(err);
+      }
+    },
+    async cancel(reason) {
+      await reader.cancel(reason);
+    },
+  });
 }

@@ -220,7 +220,26 @@ async function main() {
     const homeHtml = await start.res.text();
     // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
     const health = await fetch(`http://127.0.0.1:${START_PORT}/api/health`).catch(() => null);
+    // CONTRACT-V3 (pledgepack >= 0.6.0): the page loads its own entries from
+    // pledgepack's chunks, each with SRI, and the chunks are served.
+    const v3 = existsSync(join(appDir, '.pledge', '__pledge__', 'route-assets.json'));
+    const v3Problems = [];
+    if (v3) {
+      const tags = [...homeHtml.matchAll(/<(script|link)\b([^>]*)>/gi)]
+        .map((m) => ({ attrs: m[2], src: /\b(?:src|href)="(\/__pledge__\/client\/[^"]+)"/.exec(m[2])?.[1] }))
+        .filter((t) => t.src);
+      if (homeHtml.includes('/__pledge__/client.js')) v3Problems.push('GET / still references the esbuild /__pledge__/client.js');
+      if (!tags.some((t) => /type="module"/.test(t.attrs))) v3Problems.push('GET / has no module script from /__pledge__/client/');
+      for (const t of tags) {
+        if (!/integrity="sha384-/.test(t.attrs)) v3Problems.push(`${t.src} has no integrity`);
+        // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
+        const r = await fetch(`http://127.0.0.1:${START_PORT}${t.src}`, { headers: { 'accept-encoding': 'br' } }).catch(() => null);
+        if (!r?.ok) v3Problems.push(`${t.src} → ${r?.status ?? 'no response'}`);
+      }
+      if (!v3Problems.length) console.log(`  ✓ GET / loads ${tags.length} pledgepack chunk(s) with SRI, all served (CONTRACT-V3)`);
+    }
     await killTree(start.child);
+    if (v3Problems.length) throw new Error(`CONTRACT-V3 page assets:\n  ${v3Problems.join('\n  ')}`);
     assertContains(homeHtml, 'Build faster with PledgeStack', 'GET / (start)');
     console.log('  ✓ GET / → 200 HTML');
     if (!health?.ok) {

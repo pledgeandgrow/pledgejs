@@ -129,7 +129,7 @@ describe('CONTRACT §4: diagnostics', () => {
 
   it('knows every contract code', () => {
     expect(Object.keys(DIAGNOSTIC_CODES).sort()).toEqual(
-      ['PP-BND-001', 'PP-BUD-001', 'PP-CAP-001', 'PP-CSP-001', 'PP-POL-001', 'PP-SEC-001', 'PP-SEC-002'],
+      ['PP-BND-001', 'PP-BND-002', 'PP-BUD-001', 'PP-CAP-001', 'PP-CSP-001', 'PP-ENT-001', 'PP-INT-001', 'PP-POL-001', 'PP-SEC-001', 'PP-SEC-002', 'PP-SEC-003'],
     );
   });
 
@@ -149,7 +149,7 @@ describe('CONTRACT §4: diagnostics', () => {
   });
 
   it('rejects malformed diagnostics', () => {
-    expect(() => parseDiagnostics({ schema_version: 2, diagnostics: [] })).toThrow();
+    expect(() => parseDiagnostics({ schema_version: 3, diagnostics: [] })).toThrow();
     expect(() => parseDiagnostics({ schema_version: 1, diagnostics: [{ code: 'nope', severity: 'error', message: '' }] })).toThrow();
     expect(() => parseDiagnostics({ schema_version: 1, diagnostics: [{ code: 'PP-CAP-001', severity: 'fatal', message: '' }] })).toThrow();
   });

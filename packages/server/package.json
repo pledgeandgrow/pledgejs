@@ -38,6 +38,10 @@
       "types": "./dist/edge.d.ts",
       "import": "./dist/edge.js"
     },
+    "./route-assets": {
+      "types": "./dist/route-assets.d.ts",
+      "import": "./dist/route-assets.js"
+    },
     "./server-only": {
       "types": "./dist/server-only.d.ts",
       "import": "./dist/server-only.js"

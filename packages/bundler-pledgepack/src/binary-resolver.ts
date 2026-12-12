@@ -8,14 +8,14 @@ import { DIAGNOSTICS_EXIT_CODE, PledgepackDiagnosticsError, readDiagnostics } fr
 const require = createRequire(import.meta.url);
 
 /**
- * SECURITY-100 H-80 / ROADMAP goal 19 / CONTRACT §1: minimum pledgepack
- * package version the npm-resolved binary may come from. 0.5.0 is the first
- * release that speaks contract v2 (`--framework`, `--policy`, diagnostics,
- * manifest v2) and carries the HTML-injection fix (PP-1). Older releases are
- * refused rather than silently run. Until 0.5.0 is on npm, point
- * `PLEDGEPACK_BINARY` at a local `pledgepack/target/release/pledge[.exe]`.
+ * SECURITY-100 H-80 / ROADMAP goal 19 / CONTRACT-V3 §1: minimum pledgepack
+ * package version the npm-resolved binary may come from. 0.6.0 is the first
+ * release that speaks CONTRACT-V3 (policy v2, manifest v3, per-route and
+ * island entries, server bundles). Older releases are refused rather than
+ * silently run. 0.6.0 is not on npm yet: point `PLEDGEPACK_BINARY` at a
+ * local `pledgepack/target/release/pledge[.exe]` (or the handoff binary).
  */
-export const MIN_PLEDGEPACK_VERSION = '0.5.0';
+export const MIN_PLEDGEPACK_VERSION = '0.6.0';
 
 function versionBelow(version: string, floor: string): boolean {
   const a = version.split('.').map((n) => parseInt(n, 10) || 0);
@@ -190,13 +190,10 @@ export function pledgepackBinaryVersion(binary: string | null = resolveBinary())
 }
 
 /**
- * Whether builds use CONTRACT-V3 (policy v2, manifest v3, per-route entries).
- * `PLEDGE_CONTRACT=v2` forces the v2 path; `v3` forces v3.
+ * Whether the binary speaks CONTRACT-V3. An unknown version (no
+ * `--version` output) is assumed to: the npm floor already enforces 0.6.0.
  */
 export function usesContractV3(binary: string | null = resolveBinary()): boolean {
-  const forced = process.env.PLEDGE_CONTRACT;
-  if (forced === 'v2') return false;
-  if (forced === 'v3') return true;
   const v = pledgepackBinaryVersion(binary);
-  return v !== null && !versionBelow(v, CONTRACT_V3_PLEDGEPACK_VERSION);
+  return v === null || !versionBelow(v, CONTRACT_V3_PLEDGEPACK_VERSION);
 }

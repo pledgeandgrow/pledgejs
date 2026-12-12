@@ -243,6 +243,277 @@ console.log('\n§7 reproducible build and verify');
   }
 }
 
+// ── CONTRACT-V3: policy v2 → manifest v3, entries, HTML, server bundles ──
+// Only with a binary that speaks v3 (pledgepack >= 0.6.0).
+const v3Version = /(\d+)\.(\d+)\.(\d+)/.exec(version.stdout || '');
+const speaksV3 = v3Version && (Number(v3Version[1]) > 0 || Number(v3Version[2]) >= 6);
+if (!speaksV3) {
+  console.log('\nCONTRACT-V3 skipped: binary is older than 0.6.0');
+} else {
+  console.log('\nCONTRACT-V3 §2–§5 entries, manifest v3, HTML, server bundles');
+  const server = await import(pathToFileURL(join(repoRoot, 'packages', 'server', 'dist', 'route-assets.js')).href);
+  const v3Root = join(fixtures, 'v3');
+
+  /** base + v3/ok + v3/<variant> overlays, generated entries, policy v2. */
+  function prepareV3(variant, expected) {
+    const dir = mkdtempSync(join(tmpdir(), `pledge-contract-v3-${variant}-`));
+    cpSync(join(fixtures, 'base'), dir, { recursive: true });
+    cpSync(join(v3Root, 'ok', 'files'), dir, { recursive: true });
+    const overlay = join(v3Root, variant, 'files');
+    if (variant !== 'ok' && existsSync(overlay)) cpSync(overlay, dir, { recursive: true });
+    // The generated entries import pledgestack/client; the fixture has no
+    // node_modules, so alias it to a stub (pledgejs passes config.alias the
+    // same way through pledge.json resolve.alias).
+    const pj = JSON.parse(readFileSync(join(dir, 'pledge.json'), 'utf-8'));
+    pj.resolve = { alias: { 'pledgestack/client': join(dir, 'lib', 'client-stub.ts') } };
+    writeFileSync(join(dir, 'pledge.json'), JSON.stringify(pj, null, 2));
+    const plan = bp.planClientEntries(dir, 'app');
+    bp.writeClientEntries(dir, plan);
+    const entries = [...plan.entries, ...(expected.extraEntries ?? [])];
+    const policy = bp.createBuildPolicyV2(
+      { rootDir: dir, appDir: 'app', security: 'strict', ...(expected.config ?? {}) },
+      {
+        entries,
+        ...(expected.server ? { server: { entries: expected.server, target: 'node20', externals: { auto: true, always: [] } } } : {}),
+      },
+    );
+    const policyPath = bp.writeBuildPolicyV2(dir, policy);
+    return { dir, policyPath, plan };
+  }
+  const readManifest = (dir) => JSON.parse(readFileSync(join(dir, 'dist', '__pledge_ps_manifest.json'), 'utf-8'));
+  const v3Codes = (dir, exitCode) => {
+    const f = join(dir, bp.DIAGNOSTICS_REL_PATH);
+    if (!existsSync(f)) return { codes: [], diags: [] };
+    const parsed = bp.parseDiagnostics(JSON.parse(readFileSync(f, 'utf-8')));
+    return {
+      codes: [...new Set(parsed.diagnostics.filter((d) => d.severity === 'error' || exitCode === 0).map((d) => d.code))].sort(),
+      diags: parsed.diagnostics,
+      schema: parsed.schema_version,
+    };
+  };
+
+  // Diagnostics per v3 variant (PP-SEC-003, PP-BND-002, PP-ENT-001, PP-BUD-001 in brotli).
+  for (const variant of readdirSync(v3Root).filter((d) => statSync(join(v3Root, d)).isDirectory()).sort()) {
+    const expected = JSON.parse(readFileSync(join(v3Root, variant, 'expected.json'), 'utf-8'));
+    const { dir, policyPath } = prepareV3(variant, expected);
+    cleanup.push(dir);
+    const out = build(dir, policyPath);
+    const { codes, diags, schema } = v3Codes(dir, expected.exitCode);
+    const want = [...expected.codes].sort();
+    if (out.status !== expected.exitCode) fail(`v3 ${variant}: exit ${out.status}, expected ${expected.exitCode}\n${(out.stdout + out.stderr).slice(-1500)}`);
+    else if (JSON.stringify(codes) !== JSON.stringify(want)) fail(`v3 ${variant}: codes ${JSON.stringify(codes)}, expected ${JSON.stringify(want)}`);
+    else if (expected.exitCode !== 0 && schema !== 2) fail(`v3 ${variant}: diagnostics schema ${schema}, expected 2`);
+    else if (expected.message && !diags.some((d) => d.message.includes(expected.message))) fail(`v3 ${variant}: no diagnostic mentions ${JSON.stringify(expected.message)}`);
+    else pass(`v3 ${variant}: exit ${out.status}${want.length ? `, ${want.join(', ')} (diagnostics v2)` : ', no errors'}`);
+  }
+
+  // ok: manifest v3, entries per route, zero-JS, SRI, compression, HTML injection.
+  {
+    const { dir, policyPath, plan } = prepareV3('ok', {});
+    cleanup.push(dir);
+    const out = build(dir, policyPath);
+    if (out.status !== 0) fail(`v3 ok build failed:\n${(out.stdout + out.stderr).slice(-1500)}`);
+    else {
+      const dist = join(dir, 'dist');
+      const m = readManifest(dir);
+      const v = bp.validateRouteManifest(m, { strict: true });
+      if (!v.ok || m.schema_version !== 3) fail(`manifest v3 invalid: schema ${m.schema_version}; ${v.errors.join('; ')}`);
+      else pass(`manifest v3 valid (strict validator, ${Object.keys(m.entries).length} entries, ${m.routes.length} routes)`);
+      const route = (p) => m.routes.find((r) => r.path === p);
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      const chunkText = (f) => readFileSync(join(dist, f), 'utf-8');
+      // PJ-104 zero-JS page
+      const about = route('/about');
+      if (!about) fail('no /about route in manifest v3');
+      else if (about.entries.length || about.client_assets.length || about.js_transfer.raw) fail(`/about ships JS: ${JSON.stringify(about)}`);
+      else pass('zero-JS page /about: no entries, no client assets, 0 bytes');
+      // PJ-103 islands: /orders loads the runtime and its island only
+      const orders = route('/orders');
+      if (!orders || !same(orders.entries, ['runtime', 'island:OrdersTable'])) fail(`/orders entries ${JSON.stringify(orders?.entries)}, expected runtime + island:OrdersTable`);
+      else if (!chunkText(m.entries['island:OrdersTable'].file).includes('orders-table-island-marker')) fail('island chunk lacks the island code');
+      else pass('islands page /orders loads only runtime + island:OrdersTable');
+      // PJ-102 per-route: / loads its own route chunk and never the island's code
+      const home = route('/');
+      if (!home || !same(home.entries, ['runtime', 'route:/'])) fail(`/ entries ${JSON.stringify(home?.entries)}`);
+      else {
+        const loaded = [...new Set([...home.entries.map((id) => m.entries[id].file), ...home.preload])];
+        const leak = loaded.filter((f) => f.endsWith('.js') && chunkText(f).includes('orders-table-island-marker'));
+        if (leak.length) fail(`/ loads island code: ${leak.join(', ')}`);
+        else if (loaded.some((f) => chunkText(f).includes('about-page-marker'))) fail('/ loads the /about page code');
+        else pass(`per-route entry: / loads ${loaded.length} file(s), none from other routes`);
+      }
+      // PJ-108: every static import of a loaded chunk is an entry or preloaded,
+      // so the browser never discovers a chunk late (waterfall depth ≤ 1).
+      {
+        let deep = 0;
+        for (const r of m.routes.filter((x) => x.entries.length)) {
+          const known = new Set([...r.entries.map((id) => m.entries[id].file), ...r.preload]);
+          for (const f of known) {
+            if (!f.endsWith('.js')) continue;
+            for (const imp of chunkText(f).matchAll(/^import\s+"\.\/([^"]+)";/gm)) {
+              if (!known.has(`client/${imp[1]}`)) { deep++; fail(`${r.path}: ${f} imports client/${imp[1]}, which is neither an entry nor preloaded`); }
+            }
+          }
+        }
+        if (!deep) pass('every statically imported chunk is preloaded: no waterfall deeper than one level');
+      }
+      // PJ-103 via the budget report: /orders ships runtime + island only.
+      {
+        const report = bp.jsBudgetReportFromManifest(join(dist, '__pledge_ps_manifest.json'));
+        const ro = report?.routes.find((x) => x.path === '/orders');
+        const islandBytes = ['runtime', 'island:OrdersTable'].map((id) => m.entries[id].file).concat(orders?.preload ?? []);
+        const expectBr = [...new Set(islandBytes)].filter((f) => f.endsWith('.js')).reduce((n, f) => n + (existsSync(join(dist, `${f}.br`)) ? statSync(join(dist, `${f}.br`)).size : statSync(join(dist, f)).size), 0);
+        if (!ro || ro.measure !== 'brotli' || ro.jsBytes !== expectBr) fail(`budget report for /orders: ${JSON.stringify(ro)} (expected brotli ${expectBr})`);
+        else pass(`budget report: /orders ships ${ro.jsBytes} brotli bytes = runtime + its island and their chunks only`);
+      }
+      // PJ-107 SRI + PJ-105 transfer sizes + .br/.gz siblings
+      let checked = 0;
+      let bad = 0;
+      const files = new Set();
+      for (const e of Object.values(m.entries)) [e.file, ...e.imports, ...e.css].forEach((f) => files.add(f));
+      for (const r of m.routes) r.preload.forEach((f) => files.add(f));
+      const integrityOf = new Map();
+      for (const e of Object.values(m.entries)) integrityOf.set(e.file, e.integrity);
+      for (const r of m.routes) for (const a of r.client_assets) integrityOf.set(a.file, a.integrity);
+      for (const f of files) {
+        const p = bp.resolveContained(dist, f);
+        if (!p || !existsSync(p)) { fail(`${f} listed but not emitted`); bad++; continue; }
+        const want = integrityOf.get(f);
+        if (!want) { fail(`${f} has no integrity in the manifest`); bad++; continue; }
+        if (sri(want.split('-')[0], readFileSync(p)) !== want) { fail(`SRI mismatch for ${f}`); bad++; continue; }
+        if (statSync(p).size > 1024 && (!existsSync(`${p}.br`) || !existsSync(`${p}.gz`))) { fail(`${f} > 1 kB has no .br/.gz sibling`); bad++; continue; }
+        checked++;
+      }
+      if (!bad) pass(`${checked} client file(s): SRI matches, .br/.gz written for files over 1 kB`);
+      if (home) {
+        const js = [...new Set([...home.entries.map((id) => m.entries[id].file), ...home.preload])].filter((f) => f.endsWith('.js'));
+        const raw = js.reduce((n, f) => n + statSync(join(dist, f)).size, 0);
+        const br = js.reduce((n, f) => n + (existsSync(join(dist, `${f}.br`)) ? statSync(join(dist, `${f}.br`)).size : statSync(join(dist, f)).size), 0);
+        if (home.js_transfer.raw !== raw || home.js_bytes !== raw) fail(`/ js_transfer.raw ${home.js_transfer.raw} ≠ ${raw} bytes of loaded JS`);
+        else if (home.js_transfer.brotli !== br) fail(`/ js_transfer.brotli ${home.js_transfer.brotli} ≠ ${br} (sum of .br files)`);
+        else pass(`js_transfer for / matches the files it loads (raw ${raw}, brotli ${br})`);
+      }
+      // PJ-101/107/108: HTML from the manifest via pledgejs's own code
+      try {
+        const assets = server.parseRouteAssets(JSON.parse(JSON.stringify(bp.routeAssetsFromManifest(m, plan))));
+        const shell = '<html><head></head><body><div id="__pledge_root__">x</div><script>window.__PLEDGE_ROUTE__={"pattern":"/"}</script><script type="module" src="/__pledge__/client.js"></script></body></html>';
+        const aboutHtml = server.injectRouteAssets(shell, assets.pages['app/about/page.tsx']);
+        if (/<script/i.test(aboutHtml)) fail('zero-JS page HTML still has a <script>');
+        else pass('zero-JS page HTML has no <script> tag');
+        const ordersHtml = server.injectRouteAssets(shell, assets.pages['app/orders/page.tsx']);
+        let tags = 0;
+        for (const t of ordersHtml.matchAll(/<(script|link)\b([^>]*)>/gi)) {
+          const src = /\b(?:src|href)="([^"]+)"/.exec(t[2])?.[1];
+          if (!src) continue;
+          const integrity = /\bintegrity="([^"]+)"/.exec(t[2])?.[1];
+          const file = join(dist, src.replace(/^\/__pledge__\//, ''));
+          if (!integrity || !/crossorigin="anonymous"/.test(t[2])) fail(`${src}: missing integrity/crossorigin`);
+          else if (!existsSync(file) || sri(integrity.split('-')[0], readFileSync(file)) !== integrity) fail(`${src}: integrity does not match the served file`);
+          else tags++;
+        }
+        const preloads = (ordersHtml.match(/rel="modulepreload"/g) ?? []).length;
+        const scripts = (ordersHtml.match(/<script type="module"/g) ?? []).length;
+        const expectPreload = orders.preload.filter((f) => !orders.entries.some((id) => m.entries[id].file === f)).length;
+        if (ordersHtml.includes('/__pledge__/client.js')) fail('the esbuild client.js tag survived injection');
+        else if (scripts !== orders.entries.length || preloads !== expectPreload) fail(`/orders HTML: ${scripts} scripts / ${preloads} modulepreloads, expected ${orders.entries.length} / ${expectPreload}`);
+        else pass(`/orders HTML: ${scripts} module script(s) + ${preloads} modulepreload(s), ${tags} tag(s) with matching SRI`);
+      } catch (err) {
+        fail(`route assets from manifest v3: ${err.message}`);
+      }
+    }
+  }
+
+  // PJ-102 with 20 routes: each page loads its own route chunk plus shared
+  // chunks only — at most 1.2× (own chunk + runtime + chunks every route shares).
+  {
+    const { dir } = prepareV3('ok', {});
+    cleanup.push(dir);
+    rmSync(join(dir, 'app', 'orders'), { recursive: true, force: true });
+    rmSync(join(dir, 'app', 'about'), { recursive: true, force: true });
+    for (let i = 1; i <= 20; i++) {
+      mkdirSync(join(dir, 'app', `r${i}`), { recursive: true });
+      const body = Array.from({ length: 40 }, (_, j) => `'route-${i}-line-${j}-${(i * 7919 + j * 104729).toString(36)}'`).join(',\n  ');
+      writeFileSync(join(dir, 'app', `r${i}`, 'page.tsx'), `const lines = [\n  ${body},\n];\nexport default function R${i}(): string {\n  return lines.join(' ');\n}\n`);
+    }
+    const plan = bp.planClientEntries(dir, 'app');
+    bp.writeClientEntries(dir, plan);
+    const policyPath = bp.writeBuildPolicyV2(dir, bp.createBuildPolicyV2({ rootDir: dir, appDir: 'app', security: 'strict' }, { entries: plan.entries }));
+    const out = build(dir, policyPath);
+    if (out.status !== 0) fail(`20-route build failed:\n${(out.stdout + out.stderr).slice(-1500)}`);
+    else {
+      const m = readManifest(dir);
+      const size = (f) => statSync(join(dir, 'dist', f)).size;
+      const pages = m.routes.filter((r) => /^\/r\d+$/.test(r.path));
+      const loads = pages.map((r) => new Set([...r.entries.map((id) => m.entries[id].file), ...r.preload].filter((f) => f.endsWith('.js'))));
+      const common = [...loads[0]].filter((f) => loads.every((l) => l.has(f)));
+      let worst = 0;
+      let leaks = 0;
+      pages.forEach((r, i) => {
+        const own = m.entries[`route:${r.path}`].file;
+        const loaded = [...loads[i]].reduce((n, f) => n + size(f), 0);
+        const base = size(own) + common.filter((f) => f !== own).reduce((n, f) => n + size(f), 0);
+        worst = Math.max(worst, loaded / base);
+        for (const f of loads[i]) {
+          const text = readFileSync(join(dir, 'dist', f), 'utf-8');
+          if (pages.some((p) => p !== r && text.includes(`'route-${p.path.slice(2)}-line-0-`))) leaks++;
+        }
+      });
+      if (pages.length !== 20) fail(`20-route fixture: manifest has ${pages.length} page routes`);
+      else if (leaks) fail(`20-route fixture: ${leaks} loaded file(s) carry another route's code`);
+      else if (worst > 1.2) fail(`20-route fixture: worst page loads ${worst.toFixed(2)}× its own code plus shared`);
+      else pass(`20 routes: every page loads ≤ ${worst.toFixed(2)}× its own chunk plus shared chunks, no other route's code`);
+    }
+  }
+
+  // PJ-110 long-term caching: editing one page changes only that page's chunk.
+  {
+    const a = prepareV3('ok', {});
+    cleanup.push(a.dir);
+    const first = build(a.dir, a.policyPath);
+    const names = () => new Set(readdirSync(join(a.dir, 'dist', 'client')).filter((f) => f.endsWith('.js')));
+    const before = first.status === 0 ? names() : new Set();
+    writeFileSync(join(a.dir, 'app', 'page.tsx'), "export default function Home(): string {\n  return 'home, edited';\n}\n");
+    const second = build(a.dir, a.policyPath);
+    if (first.status !== 0 || second.status !== 0) fail('long-term caching: builds failed');
+    else {
+      const after = names();
+      const changed = [...after].filter((f) => !before.has(f));
+      const m = readManifest(a.dir);
+      const routeChunk = m.entries['route:/'].file.replace(/^client\//, '');
+      if (changed.length !== 1 || changed[0] !== routeChunk) fail(`editing app/page.tsx changed ${JSON.stringify(changed)}, expected only ${routeChunk}`);
+      else pass(`editing one page changes one chunk name (${routeChunk}); ${after.size - 1} other chunk(s) keep their hash`);
+    }
+  }
+
+  // PJ-109 server bundles: route and API modules built by pledgepack, importable by Node.
+  {
+    const expected = JSON.parse(readFileSync(join(v3Root, 'server', 'expected.json'), 'utf-8'));
+    const { dir, policyPath } = prepareV3('server', expected);
+    cleanup.push(dir);
+    const out = build(dir, policyPath);
+    if (out.status !== 0) fail(`server build failed:\n${(out.stdout + out.stderr).slice(-1500)}`);
+    else {
+      const m = readManifest(dir);
+      const ok = bp.validateRouteManifest(m, { strict: true });
+      const se = m.server?.entries ?? {};
+      if (!ok.ok) fail(`server manifest invalid: ${ok.errors.join('; ')}`);
+      else if (!se['server:route:/orders'] || !se['server:api:/api/orders']) fail(`manifest server.entries ${JSON.stringify(Object.keys(se))}`);
+      else {
+        try {
+          const page = await import(pathToFileURL(join(dir, 'dist', se['server:route:/orders'].file)).href);
+          const api = await import(pathToFileURL(join(dir, 'dist', se['server:api:/api/orders'].file)).href);
+          const html = page.default();
+          const res = api.GET();
+          if (!String(html).startsWith('orders ') || res.status !== 200) fail(`server modules ran wrong: ${html} / ${res.status}`);
+          else pass(`server bundles: ${Object.keys(se).length} entries under dist/server/ import and run in Node (page + API)`);
+        } catch (err) {
+          fail(`server bundle import failed: ${err.message}`);
+        }
+      }
+    }
+  }
+}
+
 if (!keep) for (const d of cleanup) rmSync(d, { recursive: true, force: true });
 else console.log(`\n(kept: ${cleanup.join(', ')})`);
 

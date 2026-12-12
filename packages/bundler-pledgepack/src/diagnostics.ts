@@ -10,6 +10,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const DIAGNOSTICS_SCHEMA_VERSION = 1;
+/** CONTRACT-V3 §3: written by pledgepack >= 0.6.0 for a v2 policy (all v1 fields kept). */
+export const DIAGNOSTICS_V2_SCHEMA_VERSION = 2;
 export const DIAGNOSTICS_EXIT_CODE = 3;
 export const DIAGNOSTICS_REL_PATH = '.pledge/build-diagnostics.json';
 
@@ -21,6 +23,10 @@ export const DIAGNOSTIC_CODES = {
   'PP-BUD-001': 'Route JS exceeds its budget',
   'PP-CSP-001': 'Inline script emitted where inline_scripts: forbid',
   'PP-POL-001': 'Invalid build policy',
+  'PP-SEC-003': 'A secret-looking token is in the emitted client output',
+  'PP-INT-001': 'A package differs from its lockfile integrity',
+  'PP-ENT-001': 'A build entry is malformed or its file is missing',
+  'PP-BND-002': 'A client entry reaches a module that is only a server entry',
 } as const;
 export type DiagnosticCode = keyof typeof DIAGNOSTIC_CODES;
 
@@ -32,10 +38,18 @@ export interface BuildDiagnostic {
   capability?: string;
   import_chain?: string[];
   route?: string;
+  /** Diagnostics v2 (CONTRACT-V3 §3). */
+  file?: string;
+  line?: number;
+  column?: number;
+  frame?: string;
+  docs?: string;
+  package?: string;
+  host?: string;
 }
 
 export interface DiagnosticsFile {
-  schema_version: 1;
+  schema_version: 1 | 2;
   diagnostics: BuildDiagnostic[];
 }
 
@@ -48,6 +62,10 @@ const HINTS: Record<string, string> = {
   'PP-BUD-001': 'split the route into islands, lazy-load heavy widgets, or raise `jsBudgets` deliberately',
   'PP-CSP-001': 'move the inline script into a module file; inline scripts break the strict CSP',
   'PP-POL-001': 'this is a framework bug or a hand-edited .pledge/build-policy.json; delete it and rebuild',
+  'PP-SEC-003': 'remove the key from client code and rotate it; read secrets on the server only',
+  'PP-INT-001': 'reinstall from the lockfile (`pnpm install --frozen-lockfile`) and check the package for tampering',
+  'PP-ENT-001': 'rebuild so pledgestack regenerates .pledge/gen/; a hand-edited policy entry points at a missing file',
+  'PP-BND-002': 'call the server module through an action or API route instead of importing it in client code',
 };
 
 /**
@@ -59,7 +77,7 @@ export function parseDiagnostics(raw: unknown): DiagnosticsFile {
     throw new Error('build diagnostics must be a JSON object');
   }
   const r = raw as Record<string, unknown>;
-  if (r.schema_version !== DIAGNOSTICS_SCHEMA_VERSION) {
+  if (r.schema_version !== DIAGNOSTICS_SCHEMA_VERSION && r.schema_version !== DIAGNOSTICS_V2_SCHEMA_VERSION) {
     throw new Error(`unsupported build diagnostics schema_version ${JSON.stringify(r.schema_version)}`);
   }
   if (!Array.isArray(r.diagnostics)) throw new Error('build diagnostics: "diagnostics" must be an array');
@@ -70,10 +88,16 @@ export function parseDiagnostics(raw: unknown): DiagnosticsFile {
     if (e.severity !== 'error' && e.severity !== 'warning') throw new Error(`diagnostics[${i}].severity must be "error" or "warning"`);
     if (typeof e.message !== 'string') throw new Error(`diagnostics[${i}].message must be a string`);
     const out: BuildDiagnostic = { code: e.code, severity: e.severity, message: e.message };
-    for (const k of ['module', 'capability', 'route'] as const) {
+    for (const k of ['module', 'capability', 'route', 'file', 'frame', 'docs', 'package', 'host'] as const) {
       if (e[k] !== undefined && e[k] !== null) {
         if (typeof e[k] !== 'string') throw new Error(`diagnostics[${i}].${k} must be a string`);
         out[k] = e[k] as string;
+      }
+    }
+    for (const k of ['line', 'column'] as const) {
+      if (e[k] !== undefined && e[k] !== null) {
+        if (!Number.isInteger(e[k]) || (e[k] as number) < 0) throw new Error(`diagnostics[${i}].${k} must be a non-negative integer`);
+        out[k] = e[k] as number;
       }
     }
     if (e.import_chain !== undefined && e.import_chain !== null) {
@@ -84,7 +108,7 @@ export function parseDiagnostics(raw: unknown): DiagnosticsFile {
     }
     return out;
   });
-  return { schema_version: 1, diagnostics };
+  return { schema_version: r.schema_version as 1 | 2, diagnostics };
 }
 
 /** Reads `<root>/.pledge/build-diagnostics.json`; null when absent or unreadable. */
@@ -127,6 +151,8 @@ export function formatDiagnostics(file: DiagnosticsFile, opts: { color?: boolean
     lines.push(`  ${tag} ${clean(d.message)}`);
     const where = [d.route && `route ${clean(d.route)}`, d.module && `module ${clean(d.module)}`].filter(Boolean).join(', ');
     if (where) lines.push(dim(`      at ${where}`));
+    if (d.file) lines.push(dim(`      in ${clean(d.file)}${d.line ? `:${d.line}${d.column ? `:${d.column}` : ''}` : ''}`));
+    if (d.frame) for (const f of d.frame.split('\n')) lines.push(dim(`      ${clean(f)}`));
     if (d.import_chain?.length) lines.push(dim(`      via ${d.import_chain.map(clean).join(' → ')}`));
     const hint = HINTS[d.code];
     if (hint) lines.push(dim(`      fix: ${hint}`));
