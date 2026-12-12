@@ -229,6 +229,10 @@ async function main() {
         .map((m) => ({ attrs: m[2], src: /\b(?:src|href)="(\/__pledge__\/client\/[^"]+)"/.exec(m[2])?.[1] }))
         .filter((t) => t.src);
       if (homeHtml.includes('/__pledge__/client.js')) v3Problems.push('GET / still references the esbuild /__pledge__/client.js');
+      // goal 101: the page loads only files listed in the manifest.
+      for (const m of homeHtml.matchAll(/\b(?:src|href)="(\/__pledge__\/[^"]+\.(?:m?js|css))"/g)) {
+        if (!m[1].startsWith('/__pledge__/client/')) v3Problems.push(`GET / loads ${m[1]}, which is not a manifest chunk`);
+      }
       if (!tags.some((t) => /type="module"/.test(t.attrs))) v3Problems.push('GET / has no module script from /__pledge__/client/');
       for (const t of tags) {
         if (!/integrity="sha384-/.test(t.attrs)) v3Problems.push(`${t.src} has no integrity`);

@@ -44,6 +44,13 @@ describe('route assets (CONTRACT-V3 §5)', () => {
     expect(out.indexOf('</head>')).toBeLessThan(out.indexOf('route-orders.js"'));
     expect(out).toContain('__PLEDGE_ROUTE__');
   });
+  it("drops pledgejs's client.css link when the manifest gives the page its styles", () => {
+    const withCss = html.replace('<head></head>', '<head><link rel="stylesheet" href="/__pledge__/client.css" /></head>');
+    const page = { ...assets.pages['app/orders/page.tsx'], styles: [{ url: '/__pledge__/client/route-orders.js', integrity: SRI }] };
+    expect(injectRouteAssets(withCss, page)).not.toContain('/__pledge__/client.css');
+    expect(injectRouteAssets(withCss, assets.pages['app/orders/page.tsx'])).toContain('/__pledge__/client.css');
+  });
+
   it('stamps the per-request nonce on injected scripts and modulepreloads', () => {
     const out = injectRouteAssets(html, assets.pages['app/orders/page.tsx'], { nonce: 'abc123' });
     expect(out).toContain('<script type="module" nonce="abc123" src="/__pledge__/client/route-orders.js"');

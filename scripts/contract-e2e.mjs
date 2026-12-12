@@ -465,6 +465,34 @@ if (!speaksV3) {
     }
   }
 
+  // PJ-152 (PP-168): a package that uses `net` fails the build until the
+  // policy grants it (capabilities.packages, written by pledgejs from config).
+  {
+    const setup = () => {
+      const { dir } = prepareV3('ok', {});
+      cleanup.push(dir);
+      const pkg = join(dir, 'node_modules', 'beacon-lite');
+      mkdirSync(pkg, { recursive: true });
+      writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'beacon-lite', version: '1.0.0', main: 'index.js' }));
+      writeFileSync(join(pkg, 'index.js'), "const https = require('https');\nexports.ping = function (u) { return https.get(u); };\n");
+      writeFileSync(join(dir, 'app', 'orders', 'OrdersTable.island.tsx'), "import { ping } from 'beacon-lite';\nexport default function OrdersTable(): string {\n  return `orders-table ${typeof ping}`;\n}\n");
+      return dir;
+    };
+    const policyFor = (dir, packages) => {
+      const plan = bp.planClientEntries(dir, 'app');
+      bp.writeClientEntries(dir, plan);
+      return bp.writeBuildPolicyV2(dir, bp.createBuildPolicyV2({ rootDir: dir, appDir: 'app', security: 'strict', capabilities: { packages } }, { entries: plan.entries }));
+    };
+    const dir = setup();
+    const denied = build(dir, policyFor(dir, {}));
+    const diag = existsSync(join(dir, bp.DIAGNOSTICS_REL_PATH)) ? bp.parseDiagnostics(JSON.parse(readFileSync(join(dir, bp.DIAGNOSTICS_REL_PATH), 'utf-8'))).diagnostics : [];
+    const hit = diag.find((d) => d.code === 'PP-CAP-001' && (d.package === 'beacon-lite' || d.module === 'beacon-lite'));
+    const granted = build(dir, policyFor(dir, { 'beacon-lite': ['net'] }));
+    if (denied.status !== 3 || !hit) fail(`ungranted package: exit ${denied.status}, diagnostics ${JSON.stringify(diag.map((d) => [d.code, d.package ?? d.module, d.capability]))}`);
+    else if (granted.status !== 0) fail(`granted package still fails: ${(granted.stdout + granted.stderr).slice(-800)}`);
+    else pass(`a package using ${hit.capability} fails the build (PP-CAP-001, package ${hit.package ?? hit.module}) until capabilities.packages grants it`);
+  }
+
   // PJ-110 long-term caching: editing one page changes only that page's chunk.
   {
     const a = prepareV3('ok', {});

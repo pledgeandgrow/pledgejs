@@ -98,6 +98,8 @@ export function routeAssetTags(page: PageAssets, o?: InjectOptions): string {
 const CLIENT_TAG_RE = /<script\b[^>]*\bsrc="\/__pledge__\/client(?:\.[0-9a-f]+)?\.js"[^>]*><\/script>/i;
 const CLIENT_TAG_RE_G = new RegExp(CLIENT_TAG_RE.source, 'gi');
 const FRAMEWORK_DATA_RE = /<script\b[^>]*>window\.__PLEDGE_(?:ROUTE|ENV|DEHYDRATED)__=[^<]*<\/script>/gi;
+/** pledgejs's own stylesheet; pledgepack's CSS replaces it when the manifest lists the page's styles. */
+const CLIENT_CSS_RE = /<link\b[^>]*\bhref="\/__pledge__\/client(?:\.[0-9a-f]+)?\.css"[^>]*>\s*/gi;
 const PLEDGE_MANIFEST_RE = /<script id="__pledge_manifest__" type="application\/json">[^<]*<\/script>/gi;
 
 /**
@@ -107,6 +109,7 @@ const PLEDGE_MANIFEST_RE = /<script id="__pledge_manifest__" type="application\/
  * pledge manifest) is removed — zero JS.
  */
 export function injectRouteAssets(html: string, page: PageAssets, o?: InjectOptions): string {
+  if (page.styles.length) html = html.replace(CLIENT_CSS_RE, '');
   if (page.scripts.length === 0) {
     const stripped = stripFrameworkScripts(html);
     const styles = page.styles.length ? routeHeadTags({ ...page, preload: [] }, o) : '';
@@ -145,6 +148,7 @@ export function injectRouteAssetsStream(body: ReadableStream<Uint8Array>, page: 
   let headDone = !headTags;
   let pending = '';
   const rewrite = (text: string): string => {
+    if (page.styles.length) text = text.replace(CLIENT_CSS_RE, '');
     let t = zeroJs ? stripFrameworkScripts(text) : text.replace(CLIENT_TAG_RE_G, () => routeScriptTags(page, o));
     if (!headDone) {
       const i = t.search(/<\/head>/i);
