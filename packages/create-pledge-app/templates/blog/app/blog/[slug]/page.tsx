@@ -32,7 +32,8 @@ export function generateStaticParams() {
   return Object.keys(posts).map((slug) => ({ slug }));
 }
 
-export function generateMetadata({ params }: { params: { slug: string } }) {
+// generateMetadata receives the route params directly (unlike the page component's props).
+export function generateMetadata(params: { slug: string }) {
   const post = Object.prototype.hasOwnProperty.call(posts, params.slug) ? posts[params.slug] : undefined;
   if (!post) return { title: 'Post not found' };
   return {

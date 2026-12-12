@@ -30,6 +30,14 @@ of the template loads 80.5 kB. 100 kB leaves room for a route's own code and a
 few islands while still flagging a page that pulls in a charting library or a
 second framework.
 
+Every starter is checked against it: `PLEDGEPACK_BINARY=… node
+scripts/starters-build.mjs` scaffolds each template in
+`packages/create-pledge-app/templates`, switches it to `security: 'strict'`
+(where an over-budget route is a build error, PP-BUD-001), builds it with the
+binary and checks each route's brotli size from pledgepack's manifest. With
+the 0.6.0 handoff binary (2026-12-12) the api, blog, default and portfolio
+starters build at 79.2–81.4 kB per page.
+
 Raise it per route, deliberately:
 
 ```ts
