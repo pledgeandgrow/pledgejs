@@ -2,7 +2,7 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PledgeConfig } from 'pledgestack-shared';
 import { resolveBundlerAdapter } from '../bundler-resolver';
-import { startNodeServer, loadEnv } from 'pledgestack-server';
+import { startNodeServer, loadEnv, loadOrCreateDevCertificate } from 'pledgestack-server';
 import { processTailwind, isTailwindInstalled } from '../tailwind';
 import { assertEnv } from 'pledgestack-shared';
 
@@ -66,7 +66,7 @@ export function resetViteDevWarningForTests(): void {
  *
  * Module/asset/HMR requests are proxied to the bundler's dev server.
  */
-export async function devCommand(options: { port?: number; hostname?: string } = {}): Promise<void> {
+export async function devCommand(options: { port?: number; hostname?: string; https?: boolean } = {}): Promise<void> {
   const { loadConfig } = await import('../config-loader');
   let config: PledgeConfig;
   try {
@@ -101,6 +101,17 @@ export async function devCommand(options: { port?: number; hostname?: string } =
   if (bindWarning) console.warn(bindWarning);
   const bundlerPort = config.pledgepack?.devServer?.port ?? DEFAULT_BUNDLER_PORT;
 
+  // ROADMAP-2 goal 121: `pledge dev --https` — a self-signed certificate
+  // made with node:crypto (cached in .pledge/dev-https/, nothing installed
+  // in any trust store), so Secure / __Host- cookies work as in production.
+  let tls: { key: string; cert: string } | undefined;
+  if (options.https) {
+    const devCert = loadOrCreateDevCertificate(config.rootDir, hostname);
+    tls = { key: devCert.key, cert: devCert.cert };
+    console.log(`  → https: ${devCert.created ? 'generated a' : 'reusing the'} self-signed certificate for ${devCert.hosts.join(', ')} (.pledge/dev-https/, valid until ${devCert.notAfter.toISOString().slice(0, 10)}).`);
+    console.log('    Your browser will warn once: the certificate is not in any trust store.');
+  }
+
   console.log('\n  PledgeStack — Starting dev server...\n');
 
   if (config.tailwind && isTailwindInstalled(config.rootDir)) {
@@ -129,25 +140,45 @@ export async function devCommand(options: { port?: number; hostname?: string } =
   }
 
   const adapter = await resolveBundlerAdapter(bundlerName);
-  const devServer = await adapter.startDevServer(config, {
+  const devServerStart = adapter.startDevServer(config, {
     port,
     bundlerPort,
     hostname,
   });
 
+  // ROADMAP-2 goal 117: pledgepack serves on the port it is given, so the
+  // Node SSR server starts while it boots; requests wait for it
+  // (`bundlerReady`). Other bundlers may pick their own port: start after.
+  if (bundlerName === 'pledgepack') {
+    startNodeServer({
+      config,
+      port,
+      hostname,
+      isDev: true,
+      pledgepackPort: bundlerPort,
+      adapter,
+      bundlerReady: devServerStart,
+      https: tls,
+    });
+  }
+  const devServer = await devServerStart;
+
   // The bundler port is internal (module transforms/HMR only) — opening it in
   // a browser shows a bare client-only shell, so don't present it as a URL.
   console.log(`  → ${bundlerName} ready (internal port ${devServer.port})`);
 
-  // Start PledgeStack's Node.js SSR server
-  startNodeServer({
-    config,
-    port,
-    hostname,
-    isDev: true,
-    pledgepackPort: devServer.port,
-    adapter,
-  });
+  if (bundlerName !== 'pledgepack') {
+    // Start PledgeStack's Node.js SSR server
+    startNodeServer({
+      config,
+      port,
+      hostname,
+      isDev: true,
+      pledgepackPort: devServer.port,
+      adapter,
+      https: tls,
+    });
+  }
 }
 
 export type { PledgeConfig };

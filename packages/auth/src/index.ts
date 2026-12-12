@@ -246,6 +246,28 @@ export class SessionManager {
     await this.revokeAllForUser(userId);
   }
 
+  /** The session cookie's name: `__Host-pledge_session` whenever it is Secure, Path=/ and has no Domain. */
+  get sessionCookieName(): string {
+    return this.cookieName;
+  }
+
+  /**
+   * The session token from a raw `Cookie` header (web `Request` handlers:
+   * `sessions.sessionToken(request.headers.get('cookie'))`), under the name
+   * this manager issues — so a handler does not hard-code `__pledge_session`
+   * and miss the `__Host-` cookie.
+   */
+  sessionToken(cookieHeader: string | null | undefined): string | null {
+    for (const part of (cookieHeader ?? '').split(';')) {
+      const eq = part.indexOf('=');
+      if (eq > 0 && part.slice(0, eq).trim() === this.cookieName) {
+        const value = part.slice(eq + 1).trim();
+        return value || null;
+      }
+    }
+    return null;
+  }
+
   /** Read session from request cookies (see `verifySession`). */
   getSession(req: PledgeRequest): SessionData | null {
     const token = req.cookies[this.cookieName];

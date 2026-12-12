@@ -27,6 +27,7 @@ const entryPoints = [
   { in: join(srcDir, 'adapters.ts'), out: 'adapters' },
   { in: join(srcDir, 'privacy.ts'), out: 'privacy' },
   { in: join(srcDir, 'server-only.ts'), out: 'server-only' },
+  { in: join(srcDir, 'config.ts'), out: 'config' },
 ];
 
 const commonOptions = {

@@ -84,6 +84,13 @@ export default tseslint.config(
     rules: { 'pledge/no-async-in-client-component': 'off' },
   },
   {
+    // ROADMAP-2 goal 139: app code (starters, fixtures) reads request inputs
+    // only through validate() — the same reads UntrustedRequest makes type
+    // errors. Framework internals (middleware helpers) are out of scope.
+    files: ['packages/create-pledge-app/templates/*/app/**/*.{ts,tsx}', 'fixtures/**/app/**/*.{ts,tsx}'],
+    rules: { 'pledge/no-unvalidated-input': 'error' },
+  },
+  {
     // SECURITY-100 #7 — streaming render paths must never write markup via
     // innerHTML/outerHTML/insertAdjacentHTML/document.write or
     // dangerouslySetInnerHTML: those sinks bypass every output encoder

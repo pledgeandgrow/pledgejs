@@ -4,6 +4,7 @@ export * from './handler';
 export * from './og-response';
 export * from './module-loader';
 export * from './hmr';
+export { loadOrCreateDevCertificate, createSelfSignedCertificate, devCertHosts, type DevCertificate } from './dev-cert';
 export * from './server-utils';
 export * from './thenable';
 export * from './fetch-cache';
@@ -49,7 +50,7 @@ export {
   sql, unsafeSql, isSqlQuery, assertSqlQuery, type SqlQuery, type SqlDialect, type CompiledSql,
   safePath, trySafePath, unsafePath, PathEscapeError, type SafePath,
   untrusted, validate, safeValidate, unsafeUnwrap, isUntrusted, requestInput, InputValidationError,
-  type Untrusted, type RequestInput, type InputSchema, type ValidationOutcome,
+  type Untrusted, type RequestInput, type UntrustedRequest, type InputSchema, type ValidationOutcome,
 } from 'pledgestack-shared';
 export * from './os-sandbox';
 export * from './route-assets';

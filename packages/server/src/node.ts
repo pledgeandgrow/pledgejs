@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server, request as httpRequest } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import { join, extname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -19,6 +20,7 @@ import { setupGracefulShutdown } from './graceful-shutdown';
 import { createWsUpgradeHandler, type WsRouteHandler, type WsUpgradeOptions } from './ws-upgrade';
 import { createHMRWatcher, type HMRWatcher } from './hmr';
 import { createHmrFrameFilter } from './hmr-filter';
+import { prewarmDevSsr } from './dev-prewarm';
 import type { RuntimeCsp } from './runtime-security';
 
 export interface NodeServerOptions {
@@ -46,6 +48,18 @@ export interface NodeServerOptions {
    * fills this from `__pledge_ps_manifest.json`.
    */
   runtimeCsp?: RuntimeCsp;
+  /**
+   * Dev only (ROADMAP-2 goal 117): resolves when the bundler's dev server is
+   * up. `pledge dev` opens this server while pledgepack is still starting;
+   * every request and HMR upgrade waits for it (a failed start answers 503).
+   */
+  bundlerReady?: Promise<unknown>;
+  /**
+   * Serve over TLS with this key and certificate (PEM) — `pledge dev --https`
+   * (ROADMAP-2 goal 121). Requests then see an `https:` URL, so `Secure` and
+   * `__Host-` cookies behave as in production.
+   */
+  https?: { key: string; cert: string };
 }
 
 /**
@@ -92,7 +106,11 @@ function writeError(
 }
 
 export function startNodeServer(options: NodeServerOptions) {
-  const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, adapter, wsRoutes = {}, wsAuthenticate, wsLoader, runtimeCsp = {} } = options;
+  const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, adapter, wsRoutes = {}, wsAuthenticate, wsLoader, runtimeCsp = {}, bundlerReady, https: tls } = options;
+  const scheme = tls ? 'https' : 'http';
+  // The caller reports a failed bundler start; here it only gates requests.
+  bundlerReady?.catch(() => {});
+  if (isDev && bundlerReady) void prewarmDevSsr(config.rootDir);
   // Dev adds pledgepack's HMR policy (CONTRACT §6).
   const trustedTypesPolicies = runtimeCsp.trustedTypesPolicies ?? (isDev ? ['pledge', 'pledge#hmr'] : ['pledge']);
   const { handler, invalidate } = createRequestHandler({ config, isDev, pledgepackPort, adapter });
@@ -137,12 +155,21 @@ export function startNodeServer(options: NodeServerOptions) {
     onShutdown: [],
   });
 
-  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+  const listener = async (req: IncomingMessage, res: ServerResponse) => {
     // Track in-flight request for graceful shutdown
     shutdown.trackRequest(req, res);
 
+    if (bundlerReady) {
+      try {
+        await bundlerReady;
+      } catch {
+        writeError(res, 503, 'The bundler dev server failed to start');
+        return;
+      }
+    }
+
     try {
-      const url = new URL(req.url ?? '/', `http://${hostname}:${port}`);
+      const url = new URL(req.url ?? '/', `${scheme}://${hostname}:${port}`);
 
       // DNS rebinding protection in dev mode
       if (isDev) {
@@ -175,6 +202,19 @@ export function startNodeServer(options: NodeServerOptions) {
         const metrics = JSON.stringify(metricsCollector.export(), null, 2);
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(metrics);
+        return;
+      }
+
+      // ROADMAP-2 goal 122: the dev overlay's Security panel reads this (dev only).
+      if (isDev && url.pathname === '/__pledge__/security-panel.json') {
+        let body: unknown;
+        try {
+          body = adapter?.securityPanel ? await adapter.securityPanel(config) : { source: 'none', mode: 'unknown', routes: [], unavailable: 'this bundler has no security panel' };
+        } catch (err) {
+          body = { source: 'none', mode: 'unknown', routes: [], unavailable: String((err as Error)?.message ?? err) };
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        res.end(JSON.stringify(body));
         return;
       }
 
@@ -267,6 +307,11 @@ export function startNodeServer(options: NodeServerOptions) {
       // Dev servers are discoverable — keep them out of search indexes even
       // if the port leaks to the public internet.
       if (isDev) headers['X-Robots-Tag'] = 'noindex, nofollow';
+      // `pledge dev --https`: no HSTS from a dev server — it would pin
+      // localhost to https in the browser for a year (goal 121).
+      if (isDev && tls && !Object.keys(response.headers ?? {}).some((k) => k.toLowerCase() === 'strict-transport-security')) {
+        delete headers['Strict-Transport-Security'];
+      }
       // Emit each Set-Cookie as its own header (Node's writeHead accepts an
       // array value for a header field).
       if (response.cookies && response.cookies.length > 0) {
@@ -287,12 +332,12 @@ export function startNodeServer(options: NodeServerOptions) {
           // side-channel. Responses that mutate credentials (Set-Cookie) are
           // the riskiest class — they're the moments apps also render
           // token-bearing HTML — so they skip compression entirely. The
-          // framework's own `pledge_at` action-token cookie is exempt: it is
+          // framework's own `pledge_at` / `__Host-pledge_at` action-token cookie is exempt: it is
           // a constant anti-CSRF marker, not a user credential. Steady pages
           // without credential Set-Cookie still compress.
           // config.compression === false is the global opt-out.
           const credentialMutation = (response.cookies ?? []).some(
-            (c) => !c.startsWith('pledge_at='),
+            (c) => !c.startsWith('pledge_at=') && !c.startsWith('__Host-pledge_at='),
           );
           const compressionEnabled = config.compression !== false && !credentialMutation;
           if (acceptEncoding && compressionEnabled) {
@@ -370,7 +415,8 @@ export function startNodeServer(options: NodeServerOptions) {
 </html>`;
       writeError(res, 500, errorHtml, 'text/html; charset=utf-8');
     }
-  });
+  };
+  const server: Server = tls ? createHttpsServer({ key: tls.key, cert: tls.cert }, listener) : createServer(listener);
 
   const wsUpgrade = createWsUpgradeHandler({
     routes: wsRoutes,
@@ -384,8 +430,9 @@ export function startNodeServer(options: NodeServerOptions) {
     const upgradeUrl = req.url ?? '';
     // PledgePack HMR
     if (upgradeUrl.includes('/__pledge_hmr')) {
-      if (proxyTarget) proxyUpgrade(req, socket, head, proxyTarget);
-      else socket.destroy();
+      if (!proxyTarget) socket.destroy();
+      else if (bundlerReady) bundlerReady.then(() => proxyUpgrade(req, socket, head, proxyTarget), () => socket.destroy());
+      else proxyUpgrade(req, socket, head, proxyTarget);
       return;
     }
     // Vite HMR
@@ -404,7 +451,7 @@ export function startNodeServer(options: NodeServerOptions) {
   });
 
   server.listen(port, hostname, async () => {
-    console.log(`\n  PledgeStack ${isDev ? 'dev' : 'production'} server running at http://${hostname}:${port}\n`);
+    console.log(`\n  PledgeStack ${isDev ? 'dev' : 'production'} server running at ${scheme}://${hostname}:${port}\n`);
 
     // Restore fetch cache from KV store on startup (production only)
     if (!isDev) {

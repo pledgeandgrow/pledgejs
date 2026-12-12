@@ -1,6 +1,6 @@
 /**
  * Browser checks for `pledge dev` on pledgepack's dev server (CONTRACT-V3 §6,
- * ROADMAP-2 goals 113, 114, 118 and 119). Used by e2e-smoke.mjs step 6; can
+ * ROADMAP-2 goals 113, 114, 118, 119 and 122). Used by e2e-smoke.mjs step 6; can
  * also run alone against a scaffolded app with `pledge dev` already running:
  *
  *   node scripts/dev-e2e-checks.mjs <appDir> <origin>
@@ -193,6 +193,29 @@ export async function runDevChecks(appDir, origin) {
       server ? `${server.location}` : `status ${res?.status()}, no server item`,
     );
     await boom.close();
+
+    // 122: the Security panel opens from the dev overlay's button and lists
+    // every route with its capabilities, permissions, inputs and JS.
+    const devtools = await browser.newPage();
+    await devtools.goto(`${origin}/`, { waitUntil: 'networkidle' });
+    const toggled = await waitFor(devtools, () => !!document.querySelector('#__pledge_devtools_toggle__'), null, 10_000);
+    if (toggled) await devtools.click('#__pledge_devtools_toggle__');
+    const panelShown = toggled && await waitFor(devtools, () => document.querySelectorAll('#__pledge_security_panel__ [data-pledge-route]').length > 0, null, 10_000);
+    const panel = panelShown
+      ? await devtools.evaluate(() => ({
+        routes: [...document.querySelectorAll('#__pledge_security_panel__ [data-pledge-route]')].map((s) => s.getAttribute('data-pledge-route')),
+        current: document.querySelector('#__pledge_security_panel__ [data-pledge-current]')?.getAttribute('data-pledge-route') ?? null,
+        fields: [...document.querySelectorAll('#__pledge_security_panel__ [data-pledge-route="/"] [data-pledge-field]')].map((d) => d.getAttribute('data-pledge-field')),
+        expanded: document.querySelector('#__pledge_devtools_toggle__')?.getAttribute('aria-expanded'),
+      }))
+      : null;
+    record(
+      '122 devtools: the Security panel opens and shows capabilities, permissions, inputs and JS per route',
+      !!panel && panel.routes.includes('/') && panel.current === '/' && panel.expanded === 'true'
+        && ['capabilities', 'granted', 'ungranted', 'permissions', 'inputs', 'js'].every((f) => panel.fields.includes(f)),
+      panel ? `${panel.routes.length} route(s): ${panel.routes.join(', ')}` : 'panel did not open',
+    );
+    await devtools.close();
     record('dev page raised no uncaught errors', errors.length === 0, errors.join(' | '));
   } finally {
     restore();

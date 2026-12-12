@@ -114,6 +114,11 @@
       "import": "./dist/server-only.js",
       "default": "./dist/server-only.js"
     },
+    "./config": {
+      "types": "./dist/config.d.ts",
+      "import": "./dist/config.js",
+      "default": "./dist/config.js"
+    },
     "./package.json": "./package.json"
   },
   "bin": {

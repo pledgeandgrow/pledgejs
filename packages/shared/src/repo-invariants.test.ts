@@ -274,6 +274,46 @@ describe('ROADMAP goal 18: e2e smoke runs on Linux and Windows for every PR', ()
   });
 });
 
+describe('ROADMAP-2 goals 117, 124 and 151: dev-loop budgets and the audit diff run in CI', () => {
+  const ci = read('.github', 'workflows', 'ci.yml');
+
+  it('117: the dev-startup job runs scripts/dev-startup.mjs with a 1500 ms budget against a built pledgepack', () => {
+    const job = jobBlock(ci, 'dev-startup');
+    expect(job).toMatch(/run:\s*node scripts\/dev-startup\.mjs\s*$/m);
+    expect(job).toMatch(/DEV_STARTUP_BUDGET_MS:\s*"1500"/);
+    expect(job).toMatch(/run:\s*cargo build --release --bin pledge\s*$/m);
+    expect(job).toMatch(/PLEDGEPACK_BINARY:.*pledgepack\/target\/release\/pledge/);
+    expect(job).not.toMatch(/continue-on-error:\s*true/);
+    const script = read('scripts', 'dev-startup.mjs');
+    expect(script).toMatch(/DEV_STARTUP_BUDGET_MS/);
+    expect(script).toMatch(/process\.exit(Code\s*=\s*1|\(1\))/);
+  });
+
+  it('124: the test-duration job runs the fast loop with a 60 s budget, then the slow files', () => {
+    const job = jobBlock(ci, 'test-duration');
+    expect(job).toMatch(/run:\s*node scripts\/test-loop\.mjs --budget 60000\s*$/m);
+    expect(job).toMatch(/run:\s*node scripts\/test-loop\.mjs --slow\s*$/m);
+    expect(job).not.toMatch(/continue-on-error:\s*true/);
+    expect(read('package.json')).toMatch(/"test":\s*"node scripts\/test-loop\.mjs"/);
+    const slow = JSON.parse(read('test', 'slow-tests.json')) as { files: Array<{ file: string }> };
+    expect(slow.files.length).toBeGreaterThan(0);
+    for (const { file } of slow.files) expect(existsSync(join(repoRoot, file)), file).toBe(true);
+  });
+
+  it('151: the audit-diff job proves the fixture, diffs every starter against the PR base and comments', () => {
+    const job = jobBlock(ci, 'audit-diff');
+    expect(job).toMatch(/if:\s*github\.event_name == 'pull_request'/);
+    expect(job).toMatch(/fetch-depth:\s*0/);
+    expect(job).toMatch(/pull-requests:\s*write/);
+    expect(job).toMatch(/run:\s*node scripts\/audit-diff-fixture\.mjs\s*$/m);
+    expect(job).toMatch(/audit "\$t" --diff "origin\/\$BASE_REF" --markdown/);
+    expect(job).toMatch(/gh pr comment "\$PR" --body-file audit-diff\.md/);
+    // Only the comment step may fail softly (fork PRs get a read-only token).
+    expect(job.match(/continue-on-error:\s*true/g) ?? []).toHaveLength(1);
+    expect(job).toMatch(/Comment the audit diff[\s\S]*continue-on-error:\s*true/);
+  });
+});
+
 describe('ROADMAP goal 92: the untested vscode-extension is removed, not left to rot', () => {
   it('the package, its build exclusion and its typecheck entry are gone, and a changeset records the removal', () => {
     expect(existsSync(join(repoRoot, 'packages', 'vscode-extension'))).toBe(false);

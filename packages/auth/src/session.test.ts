@@ -29,6 +29,19 @@ describe('SessionManager — __Host- cookie pinning (C-23)', () => {
     expect(cookie).toContain('Domain=example.com');
   });
 
+  it('sessionToken() reads the token from a Cookie header under the issued name (and only that name)', () => {
+    const m = new SessionManager({ secret: SECRET });
+    expect(m.sessionCookieName).toBe('__Host-pledge_session');
+    const token = m.sessionCookie({ userId: 'u1' }).split(';')[0].split('=').slice(1).join('=');
+    expect(m.sessionToken(`a=1; __Host-pledge_session=${token}; b=2`)).toBe(token);
+    // A plain-name cookie (e.g. planted by a sibling subdomain) is not read.
+    expect(m.sessionToken(`__pledge_session=${token}`)).toBeNull();
+    expect(m.sessionToken(null)).toBeNull();
+    expect(m.sessionToken('__Host-pledge_session=')).toBeNull();
+    const plain = new SessionManager({ secret: SECRET, cookie: { secure: false } });
+    expect(plain.sessionToken(`__pledge_session=${token}`)).toBe(token);
+  });
+
   it('does not double-prefix an already __Host- cookie name', () => {
     const m = new SessionManager({ secret: SECRET, cookieName: '__Host-custom' });
     expect(m.sessionCookie({ userId: 'u1' }).startsWith('__Host-custom=')).toBe(true);

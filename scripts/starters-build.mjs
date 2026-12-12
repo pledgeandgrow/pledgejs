@@ -131,7 +131,7 @@ async function main() {
   // pnpm pack rewrites workspace:* to the packages' versions; the overrides
   // below point those at the tarballs too, so nothing comes from the registry.
   const workspaceTgz = {};
-  for (const [name, dir] of [['@pledgestack/kit', 'kit'], ['@pledgestack/secret', 'secret'], ['pledgestack-auth', 'auth'], ['pledgestack-shared', 'shared']]) {
+  for (const [name, dir] of [['@pledgestack/kit', 'kit'], ['@pledgestack/secret', 'secret'], ['pledgestack-api', 'api'], ['pledgestack-auth', 'auth'], ['pledgestack-shared', 'shared']]) {
     workspaceTgz[name] = pack(join(repoRoot, 'packages', dir), 'pnpm');
     tarballs.push(workspaceTgz[name]);
   }
@@ -192,6 +192,8 @@ async function main() {
         result.ok = result.problems.length === 0;
       } catch (err) {
         result.problems.push(err.message);
+        // The failed step's own output (pnpm/pledge errors), last lines only.
+        if (err.output) console.log(String(err.output).trim().split('\n').slice(-25).map((l) => `    | ${l}`).join('\n'));
       }
       console.log(result.ok ? `  ✓ ${template}: strict build, ${result.rows.length} route(s) within budget` : `  ✗ ${template}: ${result.problems.join('; ')}`);
     }

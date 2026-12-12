@@ -21,7 +21,7 @@ export const COMMANDS: ReadonlyArray<readonly [string, string]> = [
   ['codemod', 'Run code transformations (pledge codemod <name> <path>)'],
   ['clean', 'Remove generated artifacts (.pledge, .pledge-cache)'],
   ['typecheck', 'Run TypeScript type checking (tsc --noEmit)'],
-  ['audit', 'List security escape hatches; fails on any without a // SAFETY: comment (--json). audit verify-log <file> checks an audit log hash chain'],
+  ['audit', 'List security escape hatches; fails on any without a // SAFETY: comment (--json). audit --diff <ref> [--markdown] shows only what changed since a git ref (PR comment); audit verify-log <file> checks an audit log hash chain'],
   ['qualify', 'Emit JSON evidence that each security rule holds (--run executes the tests)'],
 ];
 
@@ -44,6 +44,7 @@ ${commands}
     -H, --hostname <string>  Server hostname (default: localhost)
     -v, --verbose            Show detailed output
     -c, --check              Report only, write nothing (upgrade, codemod)
+    --https                  \`pledge dev\` over https with a self-signed certificate made at startup (Secure cookies as in production)
     --json                   Machine-readable output (audit)
     --run                    Run the security tests, not just check they exist (qualify)
     --sandbox                Run \`pledge start\` in a Linux Landlock sandbox (landrun/bubblewrap)
@@ -57,6 +58,7 @@ ${commands}
 
   Examples:
     pledge dev --port 8080
+    pledge dev --https
     pledge build
     pledge start
     pledge doctor --production
@@ -67,6 +69,7 @@ ${commands}
     pledge deploy --target vercel --dry-run   (optional managed platform)
     pledge auth rotate-secret
     pledge audit --json
+    pledge audit --diff origin/main --markdown
     pledge qualify > security-evidence.json
 
   New project: npm create pledge-app@latest

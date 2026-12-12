@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createBuildPolicy } from './policy';
-import { collectRouteSecurityFacts, grantedCapabilities, scanRouteSource, securityPanelData } from './security-panel';
+import { collectRouteSecurityFacts, devSecurityPanel, grantedCapabilities, scanRouteSource, securityPanelData } from './security-panel';
 
 const ORDERS_PAGE = `
 import { createRepository, loadTable } from '@pledgestack/kit';
@@ -76,5 +76,48 @@ describe('devtools security panel data (ROADMAP goal 86)', () => {
       'ships 180000 bytes of JS (budget 100000)',
       'reads data but checks no permission',
     ]);
+  });
+});
+
+describe('devSecurityPanel (ROADMAP-2 goal 122: what pledge dev serves to the Security panel)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pledge-devpanel-'));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'app', 'orders'), { recursive: true });
+  mkdirSync(join(root, '.pledge'), { recursive: true });
+  writeFileSync(join(root, 'app', 'orders', 'page.tsx'), ORDERS_PAGE);
+  writeFileSync(join(root, '.pledge', 'build-policy.json'), JSON.stringify({ mode: 'strict', capabilities: { modules: { 'app/orders/page.tsx': ['db'] }, packages: {}, default_app: [], default_package: [] }, js_budgets: { routes: {} } }));
+  const input = { rootDir: root, appDir: 'app', outDir: 'dist', pages: [{ path: '/orders', pageFile: 'app/orders/page.tsx' }], declaredCapabilities: { 'app/orders/page.tsx': ['db', 'net'] } };
+
+  it('without a build: the pages, declared capabilities, the dev policy and the source scan', () => {
+    const panel = devSecurityPanel(input);
+    expect(panel.source).toBe('dev');
+    expect(panel.mode).toBe('strict');
+    expect(panel.routes).toHaveLength(1);
+    expect(panel.routes[0].capabilities).toEqual({ used: ['db', 'net'], granted: ['db'], ungranted: ['net'] });
+    expect(panel.routes[0].permissions).toEqual(['orders.create', 'orders.read']);
+    expect(panel.routes[0].validatedInputs).toEqual(['searchParams:ordersTable']);
+    expect(panel.routes[0].js.bytes).toBe(0);
+  });
+
+  it('after pledge build: used capabilities and shipped JS from the manifest', () => {
+    mkdirSync(join(root, 'dist'), { recursive: true });
+    writeFileSync(join(root, 'dist', '__pledge_ps_manifest.json'), JSON.stringify({ routes: [{ path: '/orders', file: 'app/orders/page.tsx', js_bytes: 999_999, client_assets: [{ file: 'a.js' }], capabilities: ['db'] }] }));
+    const panel = devSecurityPanel(input);
+    expect(panel.source).toBe('build');
+    expect(panel.routes[0].capabilities.ungranted).toEqual([]);
+    expect(panel.routes[0].js).toMatchObject({ bytes: 999_999, assets: ['a.js'], overBudget: true });
+    expect(panel.routes[0].warnings.join(' ')).toMatch(/ships 999999 bytes/);
+  });
+
+  it('a missing or malformed policy gives an empty grant set, not a crash', () => {
+    const bare = mkdtempSync(join(tmpdir(), 'pledge-devpanel-bare-'));
+    try {
+      writeFileSync(join(bare, 'x'), '');
+      const panel = devSecurityPanel({ ...input, rootDir: bare });
+      expect(panel.mode).toBe('unknown');
+      expect(panel.routes[0].capabilities.ungranted).toEqual(['db', 'net']);
+    } finally {
+      rmSync(bare, { recursive: true, force: true });
+    }
   });
 });

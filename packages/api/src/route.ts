@@ -6,6 +6,7 @@ import {
   type PledgeRequest,
   type PledgeResponse,
   type SafeParseSchema,
+  type UntrustedRequest,
 } from 'pledgestack-shared';
 
 export type ApiRouteHandler = (
@@ -28,8 +29,13 @@ export type SchemaOutput<S> =
 /** Validated, typed inputs handed to a handler declared with `validate`. */
 export type ValidatedInput<V extends ApiValidateSpec> = { readonly [K in keyof V]: SchemaOutput<V[K]> };
 
+/**
+ * A handler declared with `validate`. Its request is an `UntrustedRequest`
+ * (ROADMAP-2 goal 139): the raw inputs are not on it, so the handler reads
+ * the validated values from `input` (or validates more of `req.input`).
+ */
 export type ValidatedApiRouteHandler<V extends ApiValidateSpec> = (
-  req: PledgeRequest,
+  req: UntrustedRequest,
   input: ValidatedInput<V>,
 ) => Promise<PledgeResponse> | PledgeResponse;
 
@@ -110,7 +116,10 @@ export function defineApiRoute(
     if (!spec) return (handler as ApiRouteHandler)(req);
     const v = validateRequestInput(req, spec);
     if (!v.ok) return v.response;
-    return (handler as ValidatedApiRouteHandler<ApiValidateSpec>)(req, v.input);
+    // The raw fields stay on the runtime object for compatibility; the type
+    // hides them. `input` is always present for the handler.
+    if (!req.input) req.input = requestInput(req);
+    return (handler as ValidatedApiRouteHandler<ApiValidateSpec>)(req as UntrustedRequest, v.input);
   };
   if (!options || (!options.middleware && !options.rateLimit)) {
     return spec ? run : (handler as ApiRouteHandler);

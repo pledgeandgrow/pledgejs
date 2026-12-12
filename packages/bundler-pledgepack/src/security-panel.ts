@@ -136,3 +136,61 @@ export function securityPanelData(input: {
     })
     .sort((a, b) => a.path.localeCompare(b.path));
 }
+
+/** What `pledge dev` serves at `/__pledge__/security-panel.json` (ROADMAP-2 goal 122). */
+export interface DevSecurityPanel {
+  /** `build`: routes, used capabilities and JS from the last `pledge build`; `dev`: declared capabilities only, JS unknown. */
+  source: 'build' | 'dev';
+  mode: string;
+  routes: RouteSecurityPanel[];
+}
+
+type PanelPolicy = Pick<BuildPolicy, 'capabilities' | 'js_budgets'> & { mode?: string };
+
+function readJson(file: string): unknown {
+  try {
+    return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The panel for a running dev server: the policy `pledge dev` wrote
+ * (`.pledge/build-policy.json`), the last build's manifest when there is one
+ * (used capabilities and shipped JS per route), else the app's pages with
+ * their declared capabilities (`export const capabilities`); permissions and
+ * validated inputs from a scan of the sources.
+ */
+export function devSecurityPanel(input: {
+  rootDir: string;
+  appDir: string;
+  outDir: string;
+  pages: ReadonlyArray<{ path: string; pageFile: string }>;
+  declaredCapabilities: Record<string, string[]>;
+}): DevSecurityPanel {
+  const rawPolicy = readJson(join(input.rootDir, '.pledge', 'build-policy.json')) as Partial<PanelPolicy> | null;
+  const policy: PanelPolicy = {
+    mode: typeof rawPolicy?.mode === 'string' ? rawPolicy.mode : 'unknown',
+    capabilities: {
+      modules: rawPolicy?.capabilities?.modules ?? {},
+      packages: rawPolicy?.capabilities?.packages ?? {},
+      default_app: rawPolicy?.capabilities?.default_app ?? [],
+      default_package: rawPolicy?.capabilities?.default_package ?? [],
+    },
+    js_budgets: { routes: rawPolicy?.js_budgets?.routes ?? {}, ...(rawPolicy?.js_budgets?.default !== undefined ? { default: rawPolicy.js_budgets.default } : {}) },
+  };
+  const facts = collectRouteSecurityFacts(input.rootDir, input.appDir);
+  const manifest = readJson(join(input.rootDir, input.outDir, '__pledge_ps_manifest.json')) as { routes?: unknown } | null;
+  const built = Array.isArray(manifest?.routes)
+    ? (manifest.routes as Array<Partial<ManifestRouteV2>>).filter((r): r is ManifestRouteV2 => typeof r?.path === 'string' && typeof r.file === 'string')
+    : null;
+  const routes = built?.length
+    ? built.map((r) => ({ ...r, capabilities: Array.isArray(r.capabilities) ? r.capabilities : [], js_bytes: Number(r.js_bytes) || 0 }))
+    : input.pages.map((p) => ({ path: p.path, file: p.pageFile, js_bytes: 0, client_assets: [], capabilities: input.declaredCapabilities[p.pageFile] ?? [] }));
+  return {
+    source: built?.length ? 'build' : 'dev',
+    mode: policy.mode ?? 'unknown',
+    routes: securityPanelData({ routes, policy, facts }),
+  };
+}

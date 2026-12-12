@@ -1,4 +1,6 @@
-import { defineConfig } from 'pledgestack';
+// `pledgestack/config` (not `pledgestack`): app/api/session/route.ts imports
+// this file, and the CLI barrel must not enter the server bundle.
+import { defineConfig } from 'pledgestack/config';
 
 export default defineConfig({
   rsc: true,

@@ -124,8 +124,13 @@ test.describe('Cookie flags', () => {
   test('framework cookies are HttpOnly + SameSite=Lax and invisible to scripts', async ({ page, context }) => {
     await page.goto(`${APP}/home`);
     const cookies = await context.cookies(APP);
-    const actionToken = cookies.find((c) => c.name === 'pledge_at');
-    expect(actionToken, 'pledge_at action-token cookie').toBeDefined();
+    // The fixture runs with NODE_ENV=production, so the token is Secure and
+    // carries the __Host- prefix (ROADMAP goal 53 / SECURITY-100 C-23).
+    const actionToken = cookies.find((c) => c.name === '__Host-pledge_at');
+    expect(actionToken, '__Host-pledge_at action-token cookie').toBeDefined();
+    expect(cookies.find((c) => c.name === 'pledge_at')).toBeUndefined();
+    expect(actionToken!.secure).toBe(true);
+    expect(actionToken!.domain).toBe('localhost');
     expect(actionToken!.httpOnly).toBe(true);
     expect(actionToken!.sameSite).toBe('Lax');
     expect(actionToken!.path).toBe('/');

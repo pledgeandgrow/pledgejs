@@ -2,6 +2,10 @@ import { Money } from '@pledgestack/kit';
 import { getDb, orders, requireContext } from './lib/app';
 import { permissions } from './lib/permissions';
 
+// Server-rendered with no client JS: the page reads the database and
+// secrets through ./lib/app (server-only). Interactive parts go in islands.
+export const hydration = 'none';
+
 /** Server-rendered overview: zero client JS. Interactive widgets belong in islands. */
 export default async function OverviewPage() {
   const ctx = await requireContext();

@@ -35,7 +35,9 @@ export { pledgepackBinaryVersion, usesContractV3, CONTRACT_V3_PLEDGEPACK_VERSION
 export { planClientEntries, writeClientEntries, toPledgepackPath, readHydrationMode, islandImports, GEN_CLIENT_DIR, DEFAULT_CLIENT_MODULE, type ClientEntryPlan, type PageEntryPlan, type PolicyEntry, type HydrationMode, type EntryKind } from './entries';
 export { routeAssetsFromManifest, writeRouteAssets, clientFileUrl, ROUTE_ASSETS_FILE, type RouteAssets, type PageAssets, type AssetRef } from './route-assets';
 export { devRouteAssetsFromPlan, writeDevRouteAssets, DEV_ROUTE_ASSETS_FILE, type DevRouteAssets, type DevPageAssets } from './route-assets';
-export { securityPanelData, scanRouteSource, collectRouteSecurityFacts, grantedCapabilities, type RouteSecurityFacts, type RouteSecurityPanel } from './security-panel';
+export { securityPanelData, scanRouteSource, collectRouteSecurityFacts, grantedCapabilities, devSecurityPanel, type RouteSecurityFacts, type RouteSecurityPanel, type DevSecurityPanel } from './security-panel';
+import { devSecurityPanel } from './security-panel';
+import { collectRouteCapabilities } from './policy';
 export { jsBudgetReport, jsBudgetReportFromManifest, formatJsBudgetReport, budgetFor, type JsBudgetConfig, type JsBudgetReport, type RouteJsBudget } from './js-budget';
 
 /**
@@ -170,6 +172,18 @@ export function securityPresetEnv(config: PledgeConfig): Record<string, string> 
 
 export const pledgepackAdapter: BundlerAdapter = {
   name: 'pledgepack',
+
+  securityPanel(config: PledgeConfig) {
+    const root = config.rootDir;
+    const plan = planClientEntries(root, config.appDir, { defaultHydration: config.hydration });
+    return devSecurityPanel({
+      rootDir: root,
+      appDir: config.appDir,
+      outDir: config.outDir,
+      pages: plan.pages,
+      declaredCapabilities: collectRouteCapabilities(root, config.appDir),
+    });
+  },
 
   async build(config: PledgeConfig): Promise<BuildResult> {
     const start = Date.now();
@@ -805,9 +819,10 @@ export function waitForServer(
       });
       req.on('error', (err: NodeJS.ErrnoException) => {
         lastErrorCode = err.code;
-        setTimeout(attempt, 200);
+        // Short interval: this wait is on the `pledge dev` startup path (goal 117).
+        setTimeout(attempt, 25);
       });
-      req.on('timeout', () => { req.destroy(); setTimeout(attempt, 200); });
+      req.on('timeout', () => { req.destroy(); setTimeout(attempt, 25); });
       req.end();
     }
     attempt();

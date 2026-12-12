@@ -159,7 +159,9 @@ describe('SECURITY-100 #35: x-forwarded-host / Host discipline', () => {
 
   it('the node server builds request URLs from its configured bind address, not the Host header', () => {
     const src = readFileSync(join(packagesDir, 'server', 'src', 'node.ts'), 'utf-8');
-    expect(src).toContain('new URL(req.url ?? \'/\', `http://${hostname}:${port}`)');
+    expect(src).toContain('new URL(req.url ?? \'/\', `${scheme}://${hostname}:${port}`)');
+    // The scheme comes from the server's own TLS option (`pledge dev --https`), never from the request.
+    expect(src).toContain("const scheme = tls ? 'https' : 'http';");
     // Host is consumed only by the dev-mode DNS-rebinding allowlist.
     const hostReads = src.match(/req\.headers\[['"]host['"]\]|req\.headers\.host\b/g) ?? [];
     expect(hostReads).toHaveLength(1);

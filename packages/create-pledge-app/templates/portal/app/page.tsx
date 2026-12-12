@@ -1,3 +1,6 @@
+// Static page: no client JS.
+export const hydration = 'none';
+
 export default function HomePage() {
   return (
     <div className="table-container" style={{ padding: '1.5rem' }}>

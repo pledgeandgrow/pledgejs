@@ -3,6 +3,10 @@ import { csrfToken, requireContext } from '../../lib/app';
 import { permissions } from '../../lib/permissions';
 import { Order } from '../../lib/schema';
 
+// Server-rendered with no client JS: the page reads the database and
+// secrets through ../lib/app (server-only). Interactive parts go in islands.
+export const hydration = 'none';
+
 export default async function NewOrderPage({ searchParams }: { searchParams: Record<string, string> }) {
   const ctx = await requireContext();
   permissions.assert(ctx.user, 'orders.create');

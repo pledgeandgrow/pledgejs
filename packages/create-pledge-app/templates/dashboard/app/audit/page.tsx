@@ -1,6 +1,10 @@
 import { auditSink, requireContext } from '../lib/app';
 import { permissions } from '../lib/permissions';
 
+// Server-rendered with no client JS: the page reads the database and
+// secrets through ../lib/app (server-only). Interactive parts go in islands.
+export const hydration = 'none';
+
 /** Who changed what: recorded automatically by every action(), PII redacted. */
 export default async function AuditPage() {
   const ctx = await requireContext();
