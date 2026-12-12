@@ -25,6 +25,8 @@ import { assertEnv, listSecurityOptOuts, type PledgeConfig } from 'pledgestack-s
 interface RuntimeSecurity {
   csp: RuntimeCsp;
   capabilities: string[];
+  /** Manifest routes with their capabilities (per-route egress, ROADMAP-2 goal 146). */
+  routes: Array<{ path: string; file: string; capabilities: string[] }>;
 }
 
 /**
@@ -192,7 +194,7 @@ export async function startCommand(options: { port?: number; hostname?: string; 
   }
 
   const bundlerName = config.bundler ?? 'pledgepack';
-  const runtime: RuntimeSecurity = { csp: {}, capabilities: [] };
+  const runtime: RuntimeSecurity = { csp: {}, capabilities: [], routes: [] };
 
   // For pledgepack, try the native Rust production server first — but only
   // when the app has no API routes: `pledge serve` is a static file server
@@ -224,6 +226,7 @@ export async function startCommand(options: { port?: number; hostname?: string; 
       const sources = manifestCspSources(m);
       runtime.csp = { scriptHashes: sources.scriptHashes, styleHashes: sources.styleHashes };
       runtime.capabilities = manifestCapabilities(m);
+      runtime.routes = (m.routes ?? []).map((r) => ({ path: r.path, file: r.file, capabilities: [...(r.capabilities ?? [])] }));
     } else if (config.security === 'strict') {
       console.error('\n  ✖ No __pledge_ps_manifest.json in the build output — security: \'strict\' requires a manifest v2 build.\n');
       process.exit(1);
@@ -283,6 +286,8 @@ export async function startCommand(options: { port?: number; hostname?: string; 
     ssrf: config.ssrf,
     unsafe: config.unsafe,
     selfHosts: [`localhost:${port}`, `127.0.0.1:${port}`, `${hostname}:${port}`],
+    routes: runtime.routes,
+    rootDir: config.rootDir,
     onDeny: (host) => console.warn(`  ⚠ egress blocked: ${host} (not a declared net:<host> capability)`),
   });
   if (guards.ssrf) console.log('  → SSRF guard: server fetch refuses private, loopback and link-local addresses\n');

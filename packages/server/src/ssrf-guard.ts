@@ -14,7 +14,7 @@
  */
 
 import { createSafeFetch } from 'pledgestack-auth';
-import { egressDecision, hostAllowed, installEgressAllowlist } from './runtime-security';
+import { egressDecision, hostAllowed, installEgressAllowlist, installRouteEgressScopes, type RouteEgressInput } from './runtime-security';
 
 export class SsrfBlockedError extends Error {
   constructor(readonly url: string, readonly reason: string) {
@@ -87,6 +87,9 @@ export interface NetworkGuardsInput {
   /** `host:port` the app itself listens on — server code may call its own API. */
   selfHosts?: string[];
   onDeny?: (host: string) => void;
+  /** Manifest routes for per-route egress (ROADMAP-2 goal 146). */
+  routes?: RouteEgressInput['routes'];
+  rootDir?: string;
 }
 
 /**
@@ -100,6 +103,14 @@ export function installRuntimeNetworkGuards(input: NetworkGuardsInput): { ssrf: 
   const self = input.selfHosts ?? [];
   if (ssrf) restores.push(installSsrfGuard({ ...input.ssrf, allowHosts: [...(input.ssrf?.allowHosts ?? []), ...self] }));
   const egress = egressDecision({ capabilities: input.capabilities, egress: input.egress, unsafe: input.unsafe, selfHosts: self });
-  if (egress.enforce) restores.push(installEgressAllowlist({ allow: egress.allow, onDeny: input.onDeny }));
+  // Per-route scoping needs the interceptor even when one route's bare `net`
+  // switches the global allowlist off: the union is then unrestricted.
+  const perRoute = input.unsafe?.egress !== false && !!input.routes?.length && !!input.rootDir;
+  if (egress.enforce || perRoute) {
+    restores.push(installEgressAllowlist({ allow: egress.enforce ? egress.allow : ['*'], onDeny: input.onDeny }));
+  }
+  if (perRoute) {
+    restores.push(installRouteEgressScopes({ routes: input.routes!, rootDir: input.rootDir!, base: [...(input.egress?.allow ?? []), ...self] }));
+  }
   return { ssrf, egress, restore: () => { for (const r of restores.reverse()) r(); } };
 }

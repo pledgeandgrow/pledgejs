@@ -10,6 +10,7 @@ import { renderSSRStream } from 'pledgestack-core';
 import { initRenderer } from 'pledgestack-core';
 import { applyScriptSecurity, generateCspNonce } from 'pledgestack-core';
 import { injectRouteAssets, pageAssetsFor, type RouteAssets } from './route-assets';
+import { egressScopeHook } from './egress-hook';
 import { resolveClientIdentifier } from './trusted-proxy';
 import type { PageModule, LayoutModule, RouteHandlerModule, MiddlewareModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, TemplateModule } from 'pledgestack-core';
 import type { RouteTree } from 'pledgestack-core';
@@ -1123,6 +1124,8 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         return await renderNotFoundResponse(context, req.url.pathname, security, cspNonce);
       }
 
+      egressScopeHook()?.enter(match.route.filePath);
+
       // Update params in request context
       pledgeReq.params = match.params;
       setRequestContext(pledgeReq);
@@ -1563,7 +1566,12 @@ export function createRequestHandler(options: RequestHandlerOptions) {
 
   async function handler(req: TransportRequest): Promise<PledgeResponse> {
     try {
-      const response = await withTimeout((signal) => innerHandler(req, signal), REQUEST_TIMEOUT_MS);
+      // ROADMAP-2 goal 146: each request runs in its own egress scope,
+      // narrowed to the matched route once routing is done.
+      const egressHook = egressScopeHook();
+      const response = egressHook
+        ? await egressHook.run(() => withTimeout((signal) => innerHandler(req, signal), REQUEST_TIMEOUT_MS))
+        : await withTimeout((signal) => innerHandler(req, signal), REQUEST_TIMEOUT_MS);
       await trackFailedAuth(req, response);
       return finalizeResponse(response, req, config, localCtx?.devImportMap);
     } catch (err) {

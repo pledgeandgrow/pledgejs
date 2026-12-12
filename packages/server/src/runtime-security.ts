@@ -16,13 +16,18 @@ import { tmpdir } from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
 import http from 'node:http';
 import https from 'node:https';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { setEgressScopeHook } from './egress-hook';
 
 /** Thrown when server code reaches a host the app did not declare. */
 export class EgressDeniedError extends Error {
-  constructor(readonly host: string) {
+  constructor(readonly host: string, readonly route?: string) {
     super(
-      `Outbound request to "${host}" blocked: the host is not in the egress allowlist. ` +
-        `Declare it with a \`net:${host}\` capability or \`egress.allow\` in pledge.config.ts.`,
+      route
+        ? `Outbound request to "${host}" blocked: route ${route} has no \`net:${host}\` capability. ` +
+            'Each route may reach only the hosts its own modules were built with (ROADMAP-2 goal 146).'
+        : `Outbound request to "${host}" blocked: the host is not in the egress allowlist. ` +
+            `Declare it with a \`net:${host}\` capability or \`egress.allow\` in pledge.config.ts.`,
     );
     this.name = 'EgressDeniedError';
   }
@@ -41,6 +46,7 @@ export function egressHostsFromCapabilities(capabilities: readonly string[]): { 
 
 /** Whether `host` (optionally `host:port`) matches an allowlist entry (`*.x.com` wildcards). */
 export function hostAllowed(host: string, port: string | number | undefined, allow: readonly string[]): boolean {
+  if (allow.includes('*')) return true;
   const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   const withPort = port !== undefined && port !== '' ? `${h}:${port}` : h;
   for (const raw of allow) {
@@ -107,6 +113,12 @@ export function installEgressAllowlist(opts: EgressOptions): () => void {
       }
       throw new EgressDeniedError(t.host);
     }
+    // ROADMAP-2 goal 146: inside a request, the matched route's own grants.
+    const scope = egressScopeStore.getStore();
+    if (scope?.allow && !hostAllowed(t.host, t.port, scope.allow)) {
+      opts.onDeny?.(`${t.host} (route ${scope.route})`);
+      throw new EgressDeniedError(t.host, scope.route);
+    }
   };
 
   const origFetch = globalThis.fetch;
@@ -153,6 +165,61 @@ export function installEgressAllowlist(opts: EgressOptions): () => void {
     installed?.restore();
     installed = null;
   };
+}
+
+interface EgressScope {
+  route?: string;
+  /** null/undefined: no narrowing (outside a route, or the route has bare `net`). */
+  allow?: string[] | null;
+}
+
+const egressScopeStore = new AsyncLocalStorage<EgressScope>();
+
+export interface RouteEgressInput {
+  /** Manifest `routes[]`: project-relative module file and its capabilities. */
+  routes: ReadonlyArray<{ path?: string; file: string; capabilities: readonly string[] }>;
+  rootDir: string;
+  /** Always reachable from every route (`egress.allow`, the server's own address). */
+  base?: readonly string[];
+}
+
+/** Per-route allowlists: file → hosts (null = bare `net`, unrestricted). */
+export function routeEgressScopes(input: RouteEgressInput): Map<string, { route: string; allow: string[] | null }> {
+  const out = new Map<string, { route: string; allow: string[] | null }>();
+  for (const r of input.routes) {
+    const { hosts, unrestricted } = egressHostsFromCapabilities(r.capabilities);
+    out.set(r.file.replace(/\\/g, '/'), {
+      route: r.path ?? r.file,
+      allow: unrestricted ? null : [...new Set([...hosts, ...(input.base ?? []).map((h) => h.toLowerCase())])].sort(),
+    });
+  }
+  return out;
+}
+
+/**
+ * Installs the hook the request handler uses to run each request in an
+ * egress scope narrowed to the matched route (ROADMAP-2 goal 146). Only takes
+ * effect where the egress allowlist is installed. Returns an uninstaller.
+ */
+export function installRouteEgressScopes(input: RouteEgressInput): () => void {
+  const scopes = routeEgressScopes(input);
+  const root = input.rootDir.replace(/\\/g, '/').replace(/\/+$/, '');
+  const fold = /^[A-Za-z]:/.test(root);
+  setEgressScopeHook({
+    run: (fn) => egressScopeStore.run({}, fn),
+    enter(filePath) {
+      const store = egressScopeStore.getStore();
+      if (!store) return;
+      const f = filePath.replace(/\\/g, '/');
+      const inRoot = fold ? f.toLowerCase().startsWith(root.toLowerCase() + '/') : f.startsWith(root + '/');
+      const rel = inRoot ? f.slice(root.length + 1) : f;
+      const s = scopes.get(rel);
+      // A route the manifest does not know gets only the base hosts.
+      store.route = s?.route ?? rel;
+      store.allow = s ? s.allow : [...(input.base ?? [])];
+    },
+  });
+  return () => setEgressScopeHook(null);
 }
 
 export interface EgressDecisionInput {
