@@ -82,3 +82,5 @@ export {
   apiRoute, apiManifest, createApiClient, openApiDocument, fieldJsonSchema, ApiError,
   type ApiRoute, type ApiRouteDef, type ApiClient, type ApiManifest, type ApiHandlerInput, type Wire,
 } from './api-route';
+// ROADMAP-2 goal 137: real-time subscriptions with auth, permission and tenant checks.
+export { createRealtime, connectRealtime, type Realtime, type RealtimeOptions, type RealtimeIdentity, type RealtimeConnection, type RealtimeSocket } from './realtime';
