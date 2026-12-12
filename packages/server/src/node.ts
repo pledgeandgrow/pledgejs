@@ -61,6 +61,7 @@ export interface NodeServerOptions {
    * `__Host-` cookies behave as in production.
    */
   https?: { key: string; cert: string };
+  /**
    * ROADMAP-2 goal 182: run on SIGTERM/SIGINT after in-flight requests have
    * finished (e.g. `queue.shutdown()` so running jobs complete).
    */
