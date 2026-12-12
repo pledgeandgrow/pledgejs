@@ -8,14 +8,15 @@ import { Money } from './money';
 import { defineSearchParams, sp, type InferSearchParams, type SearchParamsDef } from './search-params';
 import type { Repository, Scope } from './tenancy';
 import type { AnySchema } from './schema';
+import { offsetPageInfo, pageParams, paginate, paginateAll, type OffsetPageInfo } from './pagination';
 
 export function tableParams<const C extends readonly [string, ...string[]]>(
   sortable: C,
   opts: { defaultSort?: C[number]; defaultDir?: 'asc' | 'desc'; pageSize?: number } = {},
 ) {
   return defineSearchParams({
-    page: sp.int({ min: 1, max: 1_000_000 }).default(1),
-    pageSize: sp.int({ min: 1, max: 200 }).default(opts.pageSize ?? 20),
+    // The shared pagination params (ROADMAP-2 goal 138).
+    ...pageParams({ pageSize: opts.pageSize }),
     sort: sp.enum(sortable).default(opts.defaultSort ?? sortable[0]),
     dir: sp.enum(['asc', 'desc'] as const).default(opts.defaultDir ?? 'asc'),
     q: sp.string({ max: 200 }).default(''),
@@ -87,21 +88,18 @@ export async function loadTable<S extends AnySchema>(
   scope: Scope,
   state: TableState,
   opts: { searchFields?: string[]; filters?: Record<string, unknown> } = {},
-): Promise<{ rows: Record<string, unknown>[]; total: number }> {
+): Promise<{ rows: Record<string, unknown>[]; total: number; pageInfo: OffsetPageInfo }> {
   const base = { sort: state.sort, dir: state.dir, q: state.q || undefined, searchFields: opts.searchFields, filters: opts.filters };
   if (state.format === 'html') {
-    const r = await repo.list(scope, { ...base, page: state.page, pageSize: state.pageSize });
-    return { rows: r.rows as Record<string, unknown>[], total: r.total };
+    const p = await paginate(repo, scope, { page: state.page, pageSize: state.pageSize }, base);
+    return { rows: p.items as Record<string, unknown>[], total: p.pageInfo.total, pageInfo: p.pageInfo as OffsetPageInfo };
   }
   const rows: Record<string, unknown>[] = [];
-  let total = 0;
-  for (let page = 1; rows.length < MAX_EXPORT_ROWS; page++) {
-    const r = await repo.list(scope, { ...base, page, pageSize: 200 });
-    total = r.total;
-    rows.push(...(r.rows as Record<string, unknown>[]));
-    if (r.rows.length < 200) break;
+  for await (const row of paginateAll(repo, scope, base)) {
+    rows.push(row as Record<string, unknown>);
+    if (rows.length >= MAX_EXPORT_ROWS) break;
   }
-  return { rows: rows.slice(0, MAX_EXPORT_ROWS), total };
+  return { rows, total: rows.length, pageInfo: offsetPageInfo(1, Math.max(1, rows.length), rows.length) };
 }
 
 export type { SearchParamsDef };

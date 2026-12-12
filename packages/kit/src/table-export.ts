@@ -11,6 +11,7 @@ export { visibleColumns } from './data-table';
 import type { Repository, Scope } from './tenancy';
 import type { AnySchema } from './schema';
 import { Money } from './money';
+import { paginateAll } from './pagination';
 
 /** Upper bound for a streamed export (rows). */
 export const MAX_STREAM_EXPORT_ROWS = 1_000_000;
@@ -28,16 +29,14 @@ export async function* exportRows<S extends AnySchema>(
   const max = Math.min(opts.maxRows ?? MAX_STREAM_EXPORT_ROWS, MAX_STREAM_EXPORT_ROWS);
   const pageSize = Math.min(opts.pageSize ?? 200, 200);
   let sent = 0;
-  for (let page = 1; sent < max; page++) {
-    const r = await repo.list(scope, {
-      sort: state.sort, dir: state.dir, q: state.q || undefined, searchFields: opts.searchFields, filters: opts.filters, page, pageSize,
-    });
-    for (const row of r.rows as Record<string, unknown>[]) {
-      if (sent >= max) return;
-      sent++;
-      yield row;
-    }
-    if (r.rows.length < pageSize) return;
+  // Keyset paging (goal 138): constant cost per page at any depth, and no
+  // skipped or repeated rows if rows are added during the export.
+  for await (const row of paginateAll(repo, scope, {
+    sort: state.sort, dir: state.dir, q: state.q || undefined, searchFields: opts.searchFields, filters: opts.filters, pageSize,
+  })) {
+    if (sent >= max) return;
+    sent++;
+    yield row as Record<string, unknown>;
   }
 }
 

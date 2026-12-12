@@ -62,11 +62,59 @@ export interface ListOptions {
   /** Case-insensitive substring search over `searchFields`. */
   q?: string;
   searchFields?: string[];
+  /**
+   * Keyset ("cursor") paging (ROADMAP-2 goal 138): rows after `cursor`
+   * (from a previous `nextCursor`; empty for the first page) in
+   * `sort`/`dir` order, ties broken by the primary key. `page` is ignored.
+   * Stable under inserts and deletes, and O(pageSize) at any depth.
+   */
+  cursor?: string;
+  /** `false` skips the COUNT query (`total` is then -1): for walks over every page. */
+  count?: boolean;
+}
+
+export interface ListResult<Row> {
+  rows: Row[];
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Cursor mode: the cursor for the next page, or null on the last page. */
+  nextCursor?: string | null;
+}
+
+/** A cursor that does not decode or was made for another sort (HTTP 400). */
+export class CursorError extends Error {
+  readonly status = 400;
+  constructor(message = 'Invalid cursor') {
+    super(message);
+    this.name = 'CursorError';
+  }
+}
+
+const MAX_CURSOR_LENGTH = 512;
+
+function encodeCursor(c: { s: string; d: 'asc' | 'desc'; v: unknown; k: string }): string {
+  return Buffer.from(JSON.stringify(c), 'utf8').toString('base64url');
+}
+
+function decodeCursor(raw: string, sort: string, dir: 'asc' | 'desc'): { v: string | number | boolean | null; k: string } {
+  if (raw.length > MAX_CURSOR_LENGTH || !/^[A-Za-z0-9_-]+$/.test(raw)) throw new CursorError();
+  let c: unknown;
+  try {
+    c = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+  } catch {
+    throw new CursorError();
+  }
+  const o = c as { s?: unknown; d?: unknown; v?: unknown; k?: unknown };
+  if (!o || typeof o !== 'object' || typeof o.k !== 'string' || !o.k) throw new CursorError();
+  if (o.v !== null && !['string', 'number', 'boolean'].includes(typeof o.v)) throw new CursorError();
+  if (o.s !== sort || o.d !== dir) throw new CursorError('Cursor was made for a different sort order');
+  return { v: o.v as string | number | boolean | null, k: o.k };
 }
 
 export interface Repository<S extends AnySchema> {
   readonly schema: S;
-  list(scope: Scope, opts?: ListOptions): Promise<{ rows: InferRow<S>[]; total: number; page: number; pageSize: number }>;
+  list(scope: Scope, opts?: ListOptions): Promise<ListResult<InferRow<S>>>;
   get(scope: Scope, id: string): Promise<InferRow<S> | null>;
   create(scope: Scope, input: InferInput<S>): Promise<InferRow<S>>;
   update(scope: Scope, id: string, patch: Partial<InferInput<S>>): Promise<InferRow<S> | null>;
@@ -166,10 +214,51 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S, o
       // Sort column must be a schema field: identifiers can't be parameters,
       // so an allowlist is the only safe option.
       const sortCol = opts.sort && fields.has(opts.sort) ? opts.sort : pk;
-      const order = sortCol ? ` ORDER BY ${quoteIdent(sortCol)} ${opts.dir === 'desc' ? 'DESC' : 'ASC'}` : '';
+      const dir = opts.dir === 'desc' ? 'desc' : 'asc';
       const countB = new Builder();
       countB.values.push(...b.values);
-      const [{ n }] = await db.query<{ n: number | string | bigint }>(countB.q(`SELECT COUNT(*) AS n FROM ${table}${where(clauses)}`));
+      const n = opts.count === false
+        ? -1
+        : (await db.query<{ n: number | string | bigint }>(countB.q(`SELECT COUNT(*) AS n FROM ${table}${where(clauses)}`)))[0].n;
+      if (opts.cursor !== undefined) {
+        // Keyset paging: ORDER BY sort NULLS FIRST (asc) / NULLS LAST (desc), then the key.
+        const key = requirePk();
+        const sc = sortCol ?? key;
+        const S = quoteIdent(sc);
+        const K = quoteIdent(key);
+        if (opts.cursor) {
+          const c = decodeCursor(opts.cursor, sc, dir);
+          // Placeholders are added in the order they appear in the text.
+          const op = dir === 'asc' ? '>' : '<';
+          if (sc === key) clauses.push(`${K} ${op} ${b.add(c.k)}`);
+          else if (c.v === null) {
+            clauses.push(dir === 'asc' ? `((${S} IS NULL AND ${K} > ${b.add(c.k)}) OR ${S} IS NOT NULL)` : `(${S} IS NULL AND ${K} < ${b.add(c.k)})`);
+          } else {
+            const v1 = b.add(c.v);
+            const v2 = b.add(c.v);
+            const k = b.add(c.k);
+            clauses.push(`(${S} ${op} ${v1} OR (${S} = ${v2} AND ${K} ${op} ${k})${dir === 'desc' ? ` OR ${S} IS NULL` : ''})`);
+          }
+        }
+        const order = sc === key
+          ? ` ORDER BY ${K} ${dir.toUpperCase()}`
+          : ` ORDER BY ${S} ${dir === 'asc' ? 'ASC NULLS FIRST' : 'DESC NULLS LAST'}, ${K} ${dir.toUpperCase()}`;
+        const limit = b.add(pageSize + 1);
+        const raw = await db.query<Record<string, unknown>>(b.q(`SELECT ${columnList} FROM ${table}${where(clauses)}${order} LIMIT ${limit}`));
+        const more = raw.length > pageSize;
+        const rows = more ? raw.slice(0, pageSize) : raw;
+        const last = rows.at(-1);
+        let nextCursor: string | null = null;
+        if (more && last) {
+          const v = last[sc];
+          nextCursor = encodeCursor({ s: sc, d: dir, v: typeof v === 'bigint' ? Number(v) : v instanceof Date ? v.toISOString() : (v ?? null), k: String(last[key]) });
+        }
+        return { rows: await Promise.all(rows.map(fromDb)), total: Number(n), page: 1, pageSize, nextCursor };
+      }
+      // Ties are broken by the key so offset pages are stable too.
+      const order = sortCol
+        ? ` ORDER BY ${quoteIdent(sortCol)} ${dir.toUpperCase()}${pk && sortCol !== pk ? `, ${quoteIdent(pk)} ${dir.toUpperCase()}` : ''}`
+        : '';
       const limit = b.add(pageSize);
       const offset = b.add((page - 1) * pageSize);
       const rows = await db.query<Record<string, unknown>>(b.q(`SELECT ${columnList} FROM ${table}${where(clauses)}${order} LIMIT ${limit} OFFSET ${offset}`));

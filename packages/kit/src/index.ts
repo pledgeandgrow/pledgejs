@@ -79,8 +79,14 @@ export { createResumableUploads, memoryChunkStore, type ChunkStore, type UploadS
 export { uploadFile, UploadFailedError, type UploadFileOptions, type UploadProgress } from './upload-client';
 // ROADMAP-2 goals 135-136: typed API routes, typed client, OpenAPI 3.1.
 export {
-  apiRoute, apiManifest, createApiClient, openApiDocument, fieldJsonSchema, ApiError,
+  apiRoute, apiManifest, createApiClient, openApiDocument, fieldJsonSchema, ApiError, paged, type PagedOutput,
   type ApiRoute, type ApiRouteDef, type ApiClient, type ApiManifest, type ApiHandlerInput, type Wire,
 } from './api-route';
 // ROADMAP-2 goal 137: real-time subscriptions with auth, permission and tenant checks.
 export { createRealtime, connectRealtime, type Realtime, type RealtimeOptions, type RealtimeIdentity, type RealtimeConnection, type RealtimeSocket } from './realtime';
+// ROADMAP-2 goal 138: pagination shared by loaders, DataTable and API routes.
+export {
+  paginate, paginateAll, pageParams, cursorParams, pageHref, offsetPageInfo,
+  type Page, type PageInfo, type OffsetPageInfo, type CursorPageInfo, type PageRequest,
+} from './pagination';
+export { CursorError, type ListResult } from './tenancy';

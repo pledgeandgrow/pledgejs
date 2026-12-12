@@ -22,6 +22,7 @@ import { createCan } from './permissions';
 import { createQueryClient, hashKey, type OptimisticUpdate, type QueryClient, type QueryKey, type QueryOptions } from './query-cache';
 import type { InferSearchParams, SearchParam, SearchParamsDef } from './search-params';
 import { uploadFile, type UploadFileOptions, type UploadProgress } from './upload-client';
+import { offsetPageInfo, type OffsetPageInfo } from './pagination';
 import type { AnySchema, FormFieldDescriptor, ValidationErrors } from './schema';
 
 // ── Permissions (UI hiding only; the server enforces) ──────────────────────
@@ -668,6 +669,8 @@ export interface DataTableProps<R extends Record<string, unknown>> {
   columns: DataTableColumn<R>[];
   rows: R[];
   total: number;
+  /** From `loadTable()`; when given, the pager uses it (goal 138). */
+  pageInfo?: OffsetPageInfo;
   state: TableState;
   params: TableParams;
   /** Page path the table lives on (links are built from it). */
@@ -691,7 +694,8 @@ export interface DataTableProps<R extends Record<string, unknown>> {
  */
 export function DataTable<R extends Record<string, unknown>>(p: DataTableProps<R>) {
   const { state, params, basePath } = p;
-  const pages = Math.max(1, Math.ceil(p.total / state.pageSize));
+  const info = p.pageInfo ?? offsetPageInfo(state.page, state.pageSize, p.total);
+  const pages = info.pageCount;
   const href = (patch: Partial<TableState>) => params.href(basePath, { ...state, ...patch });
   const columns = visibleColumns(p.columns, state);
   const keep = (omit: string[]) =>
@@ -753,9 +757,9 @@ export function DataTable<R extends Record<string, unknown>>(p: DataTableProps<R
         </tbody>
       </table>
       <nav aria-label="Pagination">
-        {state.page > 1 ? <a rel="prev" href={href({ page: state.page - 1 })}>Previous</a> : <span aria-disabled="true">Previous</span>}
-        <span>Page {Math.min(state.page, pages)} of {pages} ({p.total} total)</span>
-        {state.page < pages ? <a rel="next" href={href({ page: state.page + 1 })}>Next</a> : <span aria-disabled="true">Next</span>}
+        {info.hasPrev ? <a rel="prev" href={href({ page: info.page - 1 })}>Previous</a> : <span aria-disabled="true">Previous</span>}
+        <span>Page {Math.min(info.page, pages)} of {pages} ({info.total} total)</span>
+        {info.hasNext ? <a rel="next" href={href({ page: info.page + 1 })}>Next</a> : <span aria-disabled="true">Next</span>}
       </nav>
       {p.exportable !== false && <a href={params.href(p.exportPath ?? basePath, { ...state, format: 'csv', page: 1 })} download>Export CSV</a>}
       {p.exportable !== false && <a href={params.href(p.exportPath ?? basePath, { ...state, format: 'xlsx', page: 1 })} download>Export XLSX</a>}

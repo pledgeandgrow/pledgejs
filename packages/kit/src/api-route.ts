@@ -15,6 +15,7 @@
 import { Money } from './money';
 import { Field, Schema, type AnySchema, type InferInput, type InferOutput, type ValidationErrors } from './schema';
 import type { InferSearchParams, SearchParam, SearchParamsDef } from './search-params';
+import type { Page } from './pagination';
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 type AnyField = Field<any, boolean, boolean>;
@@ -32,7 +33,19 @@ export type Wire<T> = T extends Money
         : T;
 
 type BodyOf<B> = B extends AnySchema ? InferInput<B> : B extends Field<infer T, boolean, boolean> ? T : undefined;
-type OutputOf<O> = O extends AnySchema ? InferOutput<O> : O extends Field<infer T, boolean, boolean> ? T : O extends 'empty' ? null : never;
+/** A paginated output (`{ items, pageInfo }`, goal 138): `output: paged(Order)`. */
+export interface PagedOutput<I> {
+  readonly kind: 'page';
+  readonly item: I;
+  readonly mode: 'offset' | 'cursor';
+}
+
+/** Declares a route that returns `paginate()`'s `{ items, pageInfo }` of `item`. */
+export function paged<I extends AnySchema | AnyField>(item: I, mode: 'offset' | 'cursor' = 'offset'): PagedOutput<I> {
+  return { kind: 'page', item, mode };
+}
+
+type OutputOf<O> = O extends PagedOutput<infer I> ? Page<OutputOf<I>> : O extends AnySchema ? InferOutput<O> : O extends Field<infer T, boolean, boolean> ? T : O extends 'empty' ? null : never;
 type QueryOf<Q> = Q extends SearchParamsDef<infer S> ? InferSearchParams<S> : Record<string, never>;
 
 type ParamNames<P extends string> = P extends `${string}:${infer N}/${infer R}` ? N | ParamNames<`/${R}`> : P extends `${string}:${infer N}` ? N : never;
@@ -106,7 +119,7 @@ function matchParams(pattern: string, pathname: string): Record<string, string> 
 
 const MAX_BODY = 1024 * 1024;
 
-export function apiRoute<const P extends `/${string}`, B extends AnySchema | AnyField | undefined = undefined, Q extends AnyQuery | undefined = undefined, O extends AnySchema | AnyField | 'empty' = 'empty'>(
+export function apiRoute<const P extends `/${string}`, B extends AnySchema | AnyField | undefined = undefined, Q extends AnyQuery | undefined = undefined, O extends AnySchema | AnyField | PagedOutput<AnySchema | AnyField> | 'empty' = 'empty'>(
   def: ApiRouteDef<P, B, Q, O>,
   handler: (input: ApiHandlerInput<P, B, Q>) => Promise<OutputOf<O>> | OutputOf<O>,
 ): ApiRoute<P, B, Q, O> {
@@ -146,7 +159,14 @@ export function apiRoute<const P extends `/${string}`, B extends AnySchema | Any
           body = r.value;
         }
       }
-      const result = await handler({ body, query, params, request } as ApiHandlerInput<P, B, Q>);
+      let result: unknown;
+      try {
+        result = await handler({ body, query, params, request } as ApiHandlerInput<P, B, Q>);
+      } catch (err) {
+        // A tampered or stale pagination cursor is the client's mistake.
+        if (err instanceof Error && err.name === 'CursorError') return json(400, { error: 'invalid_cursor' });
+        throw err;
+      }
       if (def.output === 'empty' || status === 204) return new Response(null, { status: 204 });
       return json(status, wire(result));
     },
@@ -273,6 +293,28 @@ function queryParamSchema(p: SearchParam<unknown>): JsonSchema {
   }
 }
 
+function outputSchema(o: AnySchema | AnyField | PagedOutput<AnySchema | AnyField>): JsonSchema {
+  if (!(o instanceof Schema) && (o as PagedOutput<unknown>).kind === 'page') {
+    const p = o as PagedOutput<AnySchema | AnyField>;
+    const int = { type: 'integer', minimum: 0 };
+    const pageInfo: JsonSchema = p.mode === 'cursor'
+      ? {
+          type: 'object',
+          properties: { mode: { const: 'cursor' }, pageSize: int, total: int, nextCursor: { type: ['string', 'null'] }, hasNext: { type: 'boolean' } },
+          required: ['mode', 'pageSize', 'total', 'nextCursor', 'hasNext'],
+          additionalProperties: false,
+        }
+      : {
+          type: 'object',
+          properties: { mode: { const: 'offset' }, page: int, pageSize: int, total: int, pageCount: int, hasNext: { type: 'boolean' }, hasPrev: { type: 'boolean' } },
+          required: ['mode', 'page', 'pageSize', 'total', 'pageCount', 'hasNext', 'hasPrev'],
+          additionalProperties: false,
+        };
+    return { type: 'object', properties: { items: { type: 'array', items: schemaOf(p.item, 'output') }, pageInfo }, required: ['items', 'pageInfo'], additionalProperties: false };
+  }
+  return schemaOf(o as AnySchema | AnyField, 'output');
+}
+
 const ERROR_SCHEMA: JsonSchema = {
   type: 'object',
   properties: { error: { type: 'string' }, errors: { type: 'object', additionalProperties: { type: 'string' } }, issues: { type: 'array' } },
@@ -296,7 +338,7 @@ export function openApiDocument(routes: Routes, info: { title: string; version: 
     const responses: Record<string, unknown> = {
       [String(status)]: d.output === 'empty'
         ? { description: 'No content' }
-        : { description: 'Success', content: { 'application/json': { schema: schemaOf(d.output as AnySchema | AnyField, 'output') } } },
+        : { description: 'Success', content: { 'application/json': { schema: outputSchema(d.output as AnySchema | AnyField | PagedOutput<AnySchema | AnyField>) } } },
       ...(d.query ? { 400: { description: 'Invalid query', content: { 'application/json': { schema: ERROR_SCHEMA } } } } : {}),
       ...(d.body ? { 422: { description: 'Validation failed', content: { 'application/json': { schema: ERROR_SCHEMA } } } } : {}),
     };

@@ -117,7 +117,8 @@ describe('server-side DataTable at 100k rows (goal 131)', () => {
     expect(lines[1]).toBe(`'=cmd|' /C calc'!A0,1.99,open`);
     expect(lines[2]).toBe('Customer 000002,2.99,open');
     expect(lines[N]).toBe('Customer 100000,10000099.99,open'.replace('10000099.99', String((N * 100 + 99) / 100)));
-    expect(calls() - before).toBe(N / 200 + 1);
+    // Keyset pages (goal 138): the last full page already knows it is the last.
+    expect(calls() - before).toBe(N / 200);
     expect(lines.join('\n')).not.toContain('HYPERLINK');
   }, 60_000);
 
