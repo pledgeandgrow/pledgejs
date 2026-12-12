@@ -40,7 +40,7 @@
       "version": "0.2.0",
       "private": false,
       "sourceFiles": 10,
-      "testFiles": 12
+      "testFiles": 13
     },
     {
       "dir": "bundler-vite",
@@ -55,16 +55,16 @@
       "name": "pledgestack",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 41,
-      "testFiles": 23
+      "sourceFiles": 42,
+      "testFiles": 27
     },
     {
       "dir": "client",
       "name": "pledgestack-client",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 27,
-      "testFiles": 14
+      "sourceFiles": 28,
+      "testFiles": 16
     },
     {
       "dir": "content",
@@ -80,7 +80,7 @@
       "version": "0.2.0",
       "private": false,
       "sourceFiles": 47,
-      "testFiles": 21
+      "testFiles": 22
     },
     {
       "dir": "create-pledge-app",
@@ -127,8 +127,8 @@
       "name": "@pledgestack/kit",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 22,
-      "testFiles": 23
+      "sourceFiles": 28,
+      "testFiles": 33
     },
     {
       "dir": "mdx",
@@ -199,16 +199,16 @@
       "name": "pledgestack-server",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 51,
-      "testFiles": 63
+      "sourceFiles": 54,
+      "testFiles": 66
     },
     {
       "dir": "shared",
       "name": "pledgestack-shared",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 21,
-      "testFiles": 16
+      "sourceFiles": 22,
+      "testFiles": 20
     },
     {
       "dir": "sitemap",
