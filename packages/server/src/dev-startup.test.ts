@@ -79,3 +79,31 @@ describe('dev startup: Node server opens before the bundler is ready (goal 117)'
     expect(readFileSync(file, 'utf8')).toBe('export const warm: number = 1;\n');
   });
 });
+
+describe('dev security panel endpoint (ROADMAP-2 goal 122)', () => {
+  async function serve(isDev: boolean, adapter?: unknown): Promise<number> {
+    const server = startNodeServer({ config: app(), port: 0, hostname: '127.0.0.1', isDev, ...(isDev ? { pledgepackPort: 1 } : {}), ...(adapter ? { adapter } : {}) } as Parameters<typeof startNodeServer>[0]);
+    servers.push(server);
+    return new Promise<number>((resolve) => server.on('listening', () => resolve((server.address() as AddressInfo).port)));
+  }
+
+  it('serves the adapter\'s panel data as JSON in dev', async () => {
+    const port = await serve(true, { name: 'pledgepack', securityPanel: () => ({ source: 'dev', mode: 'strict', routes: [{ path: '/' }] }) });
+    const res = await get(port, '/__pledge__/security-panel.json');
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ source: 'dev', mode: 'strict', routes: [{ path: '/' }] });
+  });
+
+  it('reports a panel failure instead of crashing', async () => {
+    const port = await serve(true, { name: 'pledgepack', securityPanel: () => { throw new Error('boom'); } });
+    const res = await get(port, '/__pledge__/security-panel.json');
+    expect(JSON.parse(res.body)).toMatchObject({ routes: [], unavailable: 'boom' });
+  });
+
+  it('is not served outside dev', async () => {
+    const port = await serve(false, { name: 'pledgepack', securityPanel: () => ({ routes: [{ path: '/secret' }] }) });
+    const res = await get(port, '/__pledge__/security-panel.json');
+    expect(res.body).not.toContain('/secret');
+    expect(res.status).not.toBe(200);
+  });
+});

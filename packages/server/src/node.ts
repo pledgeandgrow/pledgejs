@@ -205,6 +205,19 @@ export function startNodeServer(options: NodeServerOptions) {
         return;
       }
 
+      // ROADMAP-2 goal 122: the dev overlay's Security panel reads this (dev only).
+      if (isDev && url.pathname === '/__pledge__/security-panel.json') {
+        let body: unknown;
+        try {
+          body = adapter?.securityPanel ? await adapter.securityPanel(config) : { source: 'none', mode: 'unknown', routes: [], unavailable: 'this bundler has no security panel' };
+        } catch (err) {
+          body = { source: 'none', mode: 'unknown', routes: [], unavailable: String((err as Error)?.message ?? err) };
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        res.end(JSON.stringify(body));
+        return;
+      }
+
       if (await tryServePledgeVirtual(req, res, config, isDev, pledgepackPort)) return;
 
       if (tryServeRouterModule(req, res, config)) return;

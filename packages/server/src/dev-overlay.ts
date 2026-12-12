@@ -59,7 +59,7 @@ export function diagnosticFamily(code: string): string {
  * Installs the overlay on `win`. Returns a handle for tests. Must stay
  * self-contained: it is serialized with `Function.prototype.toString`.
  */
-export function installDevOverlay(win: Window & typeof globalThis): { items: () => DevOverlayItem[]; render: () => void } {
+export function installDevOverlay(win: Window & typeof globalThis): { items: () => DevOverlayItem[]; render: () => void; openSecurityPanel: () => Promise<void> } {
   const DOCS = 'https://github.com/pledgeandgrow/pledgejs/blob/main/docs/diagnostics.md';
   const FAMILIES: Record<string, string> = {
     CAP: 'Capability', SEC: 'Secret', BND: 'Boundary', BUD: 'Budget', CSP: 'CSP',
@@ -287,7 +287,120 @@ export function installDevOverlay(win: Window & typeof globalThis): { items: () 
   if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', readServerError, { once: true });
   else readServerError();
 
-  return { items, render };
+  // ── Security panel (ROADMAP-2 goal 122, ROADMAP goal 86) ────────────────
+  // Per route: capabilities used / granted / ungranted, permissions checked,
+  // validated inputs and shipped JS, from /__pledge__/security-panel.json.
+  // Opened from the "Security" button or Alt+Shift+S.
+  const PANEL_ID = '__pledge_security_panel__';
+  let panelOpen = false;
+  const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  const closeSecurityPanel = () => {
+    panelOpen = false;
+    doc.getElementById(PANEL_ID)?.remove();
+    doc.getElementById('__pledge_devtools_toggle__')?.setAttribute('aria-expanded', 'false');
+  };
+  const routeMatches = (pattern: string, path: string) => {
+    const re = '^' + pattern.split('/').map((seg) => (seg.startsWith(':') || seg.startsWith('*') ? '[^/]+' : seg.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))).join('/') + '/?$';
+    try {
+      return new RegExp(re).test(path);
+    } catch {
+      return pattern === path;
+    }
+  };
+  const renderSecurityPanel = (data: Record<string, unknown>) => {
+    doc.getElementById(PANEL_ID)?.remove();
+    const panel = el('aside', 'position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);z-index:2147483646;background:#111;color:#e6e6e6;border-left:1px solid #333;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:auto;padding:16px;box-shadow:-8px 0 24px rgba(0,0,0,0.5);');
+    panel.id = PANEL_ID;
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'PledgeStack security panel');
+    const routes = Array.isArray(data.routes) ? (data.routes as Array<Record<string, unknown>>) : [];
+    const head = el('div', 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;');
+    const title = el('strong', 'font-size:15px;', `Security · ${routes.length} route(s) · policy ${str(data.mode) ?? 'unknown'}`);
+    title.setAttribute('data-pledge-panel-title', '');
+    head.appendChild(title);
+    const close = el('button', 'background:#333;color:#fff;border:1px solid #555;border-radius:4px;padding:4px 10px;cursor:pointer;', 'Close');
+    close.addEventListener('click', closeSecurityPanel);
+    head.appendChild(close);
+    panel.appendChild(head);
+    const note = data.source === 'build'
+      ? 'Used capabilities and JS from the last `pledge build`.'
+      : data.source === 'dev'
+        ? 'Declared capabilities (export const capabilities); used capabilities and JS sizes come from `pledge build`.'
+        : str(data.unavailable) ?? 'No data.';
+    panel.appendChild(el('p', 'color:#999;margin:0 0 12px;', note));
+    for (const r of routes) {
+      const path = str(r.path) ?? '?';
+      const current = routeMatches(path, win.location.pathname);
+      const box = el('section', `border:1px solid ${current ? '#6c63ff' : '#2a2a2a'};border-radius:8px;padding:10px 12px;margin-bottom:10px;background:#161616;`);
+      box.setAttribute('data-pledge-route', path);
+      if (current) box.setAttribute('data-pledge-current', '');
+      box.appendChild(el('div', 'font-weight:bold;color:#fff;', path + (current ? '  (this page)' : '')));
+      box.appendChild(el('div', 'color:#888;margin-bottom:6px;', str(r.file) ?? ''));
+      const caps = (r.capabilities && typeof r.capabilities === 'object' ? r.capabilities : {}) as Record<string, unknown>;
+      const js = (r.js && typeof r.js === 'object' ? r.js : {}) as Record<string, unknown>;
+      const bytes = typeof js.bytes === 'number' ? js.bytes : 0;
+      const budget = typeof js.budget === 'number' ? js.budget : 0;
+      const kb = (n: number) => `${(n / 1000).toFixed(1)} kB`;
+      const dl = el('dl', 'display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:0;');
+      const row = (label: string, field: string, value: string, color = '#e6e6e6') => {
+        dl.appendChild(el('dt', 'color:#999;', label));
+        const dd = el('dd', `margin:0;color:${color};word-break:break-word;`, value);
+        dd.setAttribute('data-pledge-field', field);
+        dl.appendChild(dd);
+      };
+      const ungranted = list(caps.ungranted);
+      row('Capabilities', 'capabilities', list(caps.used).join(', ') || 'none');
+      row('Granted', 'granted', list(caps.granted).join(', ') || 'none');
+      row('Ungranted', 'ungranted', ungranted.join(', ') || 'none', ungranted.length ? '#ff6b6b' : '#7bd88f');
+      row('Permissions', 'permissions', list(r.permissions).join(', ') || 'none checked');
+      row('Validated inputs', 'inputs', list(r.validatedInputs).join(', ') || 'none');
+      row('JS', 'js', data.source === 'dev' && bytes === 0 ? `measured by pledge build (budget ${kb(budget)})` : `${kb(bytes)} of ${kb(budget)}`, js.overBudget === true ? '#ff6b6b' : '#e6e6e6');
+      box.appendChild(dl);
+      for (const w of list(r.warnings)) {
+        const warn = el('div', 'color:#f5c451;margin-top:6px;', `⚠ ${w}`);
+        warn.setAttribute('data-pledge-warning', '');
+        box.appendChild(warn);
+      }
+      panel.appendChild(box);
+    }
+    (doc.body ?? doc.documentElement).appendChild(panel);
+    doc.getElementById('__pledge_devtools_toggle__')?.setAttribute('aria-expanded', 'true');
+  };
+  const openSecurityPanel = async (): Promise<void> => {
+    panelOpen = true;
+    let data: Record<string, unknown>;
+    try {
+      const r = await win.fetch('/__pledge__/security-panel.json', { cache: 'no-store', headers: { accept: 'application/json' } });
+      const parsed: unknown = await r.json();
+      data = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+    } catch (err) {
+      data = { routes: [], unavailable: `Could not load the security panel: ${String(err)}` };
+    }
+    if (panelOpen) renderSecurityPanel(data);
+  };
+  const mountToggle = () => {
+    if (doc.getElementById('__pledge_devtools_toggle__')) return;
+    const toggle = el('button', 'position:fixed;right:12px;bottom:12px;z-index:2147483645;background:#1b1b1b;color:#e6e6e6;border:1px solid #444;border-radius:999px;padding:6px 12px;font:12px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;cursor:pointer;opacity:0.85;', 'Security');
+    toggle.id = '__pledge_devtools_toggle__';
+    toggle.setAttribute('type', 'button');
+    toggle.setAttribute('aria-label', 'Open the PledgeStack security panel (Alt+Shift+S)');
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.addEventListener('click', () => {
+      if (panelOpen) closeSecurityPanel();
+      else void openSecurityPanel();
+    });
+    (doc.body ?? doc.documentElement).appendChild(toggle);
+  };
+  win.addEventListener('keydown', (e) => {
+    if (e.altKey && e.shiftKey && (e.key === 'S' || e.key === 's')) {
+      if (panelOpen) closeSecurityPanel();
+      else void openSecurityPanel();
+    }
+  });
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', mountToggle, { once: true });
+  else mountToggle();
+
+  return { items, render, openSecurityPanel };
 }
 
 /** The ES module served at `/__pledge__/dev-overlay.js`. */

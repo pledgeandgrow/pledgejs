@@ -134,6 +134,14 @@ export interface BundlerAdapter {
   resolveProductionPath(sourcePath: string, config: PledgeConfig): string;
 
   /**
+   * Dev only (ROADMAP-2 goal 122): the devtools security panel data — per
+   * route, capabilities (used, granted, ungranted), permissions, validated
+   * inputs and shipped JS. `pledge dev` serves it at
+   * `/__pledge__/security-panel.json` for the dev overlay's Security panel.
+   */
+  securityPanel?(config: PledgeConfig): unknown;
+
+  /**
    * Clean up any resources (temp files, caches, etc.)
    */
   dispose?(): Promise<void>;
