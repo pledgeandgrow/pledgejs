@@ -24,6 +24,8 @@ export interface SearchParam<T> {
   decode(raw: string[]): T | undefined;
   encode(value: T): string[];
   readonly fallback: T;
+  /** Describes the param for OpenAPI (ROADMAP-2 goal 136). */
+  readonly meta?: { values?: readonly string[]; item?: SearchParam<unknown>; min?: number; max?: number; optional?: boolean };
   optional(): SearchParam<T | undefined>;
   default(value: NonNullable<T>): SearchParam<NonNullable<T>>;
 }
@@ -36,18 +38,20 @@ function param<T>(
   decodeOne: (raw: string) => T | undefined,
   encodeOne: (value: T) => string,
   fallback: T,
+  meta: SearchParam<T>['meta'] = {},
 ): SearchParam<T> {
   const self: SearchParam<T> = {
     kind,
     fallback,
+    meta,
     decode(raw) {
       const last = raw[raw.length - 1];
       if (last === undefined || last.length > MAX_PARAM_LENGTH) return undefined;
       return decodeOne(last);
     },
     encode: (v) => (v === undefined ? [] : [encodeOne(v)]),
-    optional: () => param<T | undefined>(kind, decodeOne, encodeOne as (v: T | undefined) => string, undefined),
-    default: (value) => param<NonNullable<T>>(kind, decodeOne as (r: string) => NonNullable<T> | undefined, encodeOne, value),
+    optional: () => param<T | undefined>(kind, decodeOne, encodeOne as (v: T | undefined) => string, undefined, { ...meta, optional: true }),
+    default: (value) => param<NonNullable<T>>(kind, decodeOne as (r: string) => NonNullable<T> | undefined, encodeOne, value, meta),
   };
   return self;
 }
@@ -61,23 +65,23 @@ function inRange(n: number, o: NumberParamOpts): boolean {
 /** Search-param builders. A param without `.default()`/`.optional()` falls back to its zero value. */
 export const sp = {
   string: (o: { max?: number } = {}) =>
-    param<string>('string', (r) => (o.max !== undefined && r.length > o.max ? undefined : r), (v) => v, ''),
+    param<string>('string', (r) => (o.max !== undefined && r.length > o.max ? undefined : r), (v) => v, '', { max: o.max }),
   int: (o: NumberParamOpts = {}) =>
     param<number>('int', (r) => {
       if (!/^-?\d{1,15}$/.test(r)) return undefined;
       const n = Number(r);
       return inRange(n, o) ? n : undefined;
-    }, (v) => String(v), o.min !== undefined && o.min > 0 ? o.min : 0),
+    }, (v) => String(v), o.min !== undefined && o.min > 0 ? o.min : 0, { min: o.min, max: o.max }),
   number: (o: NumberParamOpts = {}) =>
     param<number>('number', (r) => {
       if (!/^-?(\d+\.?\d*|\.\d+)$/.test(r)) return undefined;
       const n = Number(r);
       return Number.isFinite(n) && inRange(n, o) ? n : undefined;
-    }, (v) => String(v), 0),
+    }, (v) => String(v), 0, { min: o.min, max: o.max }),
   boolean: () =>
     param<boolean>('boolean', (r) => (r === 'true' || r === '1' ? true : r === 'false' || r === '0' ? false : undefined), (v) => (v ? 'true' : 'false'), false),
   enum: <const V extends readonly string[]>(values: V) =>
-    param<V[number]>('enum', (r) => (values.includes(r) ? r : undefined), (v) => v, values[0]),
+    param<V[number]>('enum', (r) => (values.includes(r) ? r : undefined), (v) => v, values[0], { values }),
   date: () =>
     param<Date | undefined>('date', (r) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(r)) return undefined;
@@ -89,6 +93,7 @@ export const sp = {
     const self: SearchParam<T[]> = {
       kind: 'array',
       fallback: [],
+      meta: { item: item as SearchParam<unknown> },
       decode: (raw) => raw.slice(0, MAX_ARRAY_ITEMS).map((r) => item.decode([r])).filter((v): v is T => v !== undefined),
       encode: (vs) => vs.flatMap((v) => item.encode(v)),
       optional: () => self as unknown as SearchParam<T[] | undefined>,

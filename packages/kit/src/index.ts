@@ -6,7 +6,7 @@
 export { Money, MoneyError, parseMoney, currencyExponent } from './money';
 export {
   defineSchema, f, Field, Schema, quoteIdent, unflattenForm, MAX_ARRAY_ITEMS,
-  type FieldPath, type TypedErrors,
+  type FieldPath, type TypedErrors, type InferOutput,
   type FieldKind, type FieldConfig, type FieldResult, type InferRow, type InferInput, type ValidationErrors,
   type ParseResult, type FormFieldDescriptor, type SqlDialect, type SchemaOptions, type AnySchema,
 } from './schema';
@@ -77,3 +77,8 @@ export {
 // ROADMAP-2 goal 134: resumable uploads (server handler + browser client).
 export { createResumableUploads, memoryChunkStore, type ChunkStore, type UploadSession, type ResumableOptions } from './upload-resumable';
 export { uploadFile, UploadFailedError, type UploadFileOptions, type UploadProgress } from './upload-client';
+// ROADMAP-2 goals 135-136: typed API routes, typed client, OpenAPI 3.1.
+export {
+  apiRoute, apiManifest, createApiClient, openApiDocument, fieldJsonSchema, ApiError,
+  type ApiRoute, type ApiRouteDef, type ApiClient, type ApiManifest, type ApiHandlerInput, type Wire,
+} from './api-route';

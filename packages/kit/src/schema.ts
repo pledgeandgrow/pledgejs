@@ -155,6 +155,9 @@ export const f = {
 /** Upper bound on array items, so a crafted post cannot allocate without limit. */
 export const MAX_ARRAY_ITEMS = 1000;
 
+/** Every field, optional ones as optional keys: what an API handler returns (goal 135). */
+export type InferOutput<S> = S extends Schema<infer F> ? NestedInput<F> : never;
+
 type NestedInput<S> = Simplify<
   { [K in keyof S as IsOptional<S[K]> extends true ? never : K]: ValueOf<S[K]> } &
   { [K in keyof S as IsOptional<S[K]> extends true ? K : never]?: ValueOf<S[K]> }
