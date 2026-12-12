@@ -19,7 +19,7 @@ import { CONFIRM_FIELD, CSRF_FIELD, FORM_FETCH_HEADER, SUBMISSION_FIELD } from '
 import { formatCell, type TableColumn, type TableParams, type TableState } from './data-table';
 import { Money } from './money';
 import { createCan } from './permissions';
-import { createQueryClient, hashKey, type QueryClient, type QueryKey, type QueryOptions } from './query-cache';
+import { createQueryClient, hashKey, type OptimisticUpdate, type QueryClient, type QueryKey, type QueryOptions } from './query-cache';
 import type { InferSearchParams, SearchParam, SearchParamsDef } from './search-params';
 import type { AnySchema, FormFieldDescriptor, ValidationErrors } from './schema';
 
@@ -56,12 +56,40 @@ export function useQueryClient(): QueryClient {
   return fallbackClient;
 }
 
-export function useQuery<T>(key: QueryKey, fn: () => Promise<T>, opts?: QueryOptions & { initialData?: T }) {
+export interface UseQueryOptions<T> extends QueryOptions {
+  initialData?: T;
+  /** Refetch stale data when the window regains focus or the network returns (default true). */
+  refetchOnWindowFocus?: boolean;
+}
+
+let focusClients: WeakSet<QueryClient> | null = null;
+/** One focus/online/visibility listener per client (goal 127). */
+function watchFocus(client: QueryClient): void {
+  if (typeof window === 'undefined') return;
+  focusClients ??= new WeakSet();
+  if (focusClients.has(client)) return;
+  focusClients.add(client);
+  const onFocus = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    client.focus();
+  };
+  window.addEventListener('focus', onFocus);
+  window.addEventListener('online', onFocus);
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onFocus);
+}
+
+/**
+ * Cached, de-duplicated data for a key. Stale data stays on screen while a
+ * refetch runs (stale-while-revalidate); invalidation, a tag named by an
+ * action's `revalidate`, or regaining window focus after `staleTime` all
+ * refetch.
+ */
+export function useQuery<T>(key: QueryKey, fn: () => Promise<T>, opts?: UseQueryOptions<T>) {
   const client = useQueryClient();
   const h = hashKey(key);
   const [error, setError] = useState<unknown>(undefined);
   const [version, setVersion] = useState(0);
-  if (opts?.initialData !== undefined && client.getQueryData(key) === undefined) client.setQueryData(key, opts.initialData);
+  if (opts?.initialData !== undefined && client.getQueryData(key) === undefined) client.setQueryData(key, opts.initialData, opts);
   const subscribe = useCallback(
     (cb: () => void) => client.subscribe(key, () => { setVersion((v) => v + 1); cb(); }),
     // The hashed key is the identity (deps are intentionally h, not key).
@@ -71,10 +99,83 @@ export function useQuery<T>(key: QueryKey, fn: () => Promise<T>, opts?: QueryOpt
   const fnRef = useRef(fn);
   fnRef.current = fn;
   useEffect(() => {
-    if (client.isStale(key, opts)) client.fetchQuery(key, () => fnRef.current(), opts).catch(setError);
-    // Refetch on key change or invalidation.
+    if (opts?.refetchOnWindowFocus !== false) watchFocus(client);
+  }, [client]);
+  useEffect(() => {
+    if (client.isStale(key, opts)) {
+      client.fetchQuery(key, () => fnRef.current(), opts).then(() => setError(undefined), setError);
+    }
+    // Refetch on key change, invalidation or focus.
   }, [client, h, version]);
-  return { data, error, isLoading: data === undefined && error === undefined };
+  return {
+    data,
+    error,
+    isLoading: data === undefined && error === undefined,
+    isFetching: client.isFetching(key),
+  };
+}
+
+/** A route loader with a cache key and tags (ROADMAP-2 goal 127). */
+export interface Loader<A, T> {
+  readonly name: string;
+  key(args: A): QueryKey;
+  readonly options: QueryOptions;
+  load(args: A): Promise<T>;
+  /** Fetches through a client (server prefetch, or imperative client use). */
+  fetch(client: QueryClient, args: A): Promise<T>;
+}
+
+/**
+ * Defines route data once for the server render and the client cache:
+ * `defineLoader('orders', ({ page }) => api.orders(page), { tags: ['orders'], staleTime: 30_000 })`.
+ */
+export function defineLoader<A, T>(name: string, load: (args: A) => Promise<T>, options: QueryOptions = {}): Loader<A, T> {
+  const loader: Loader<A, T> = {
+    name,
+    key: (args) => [name, args as unknown],
+    options: { ...options, tags: [name, ...(options.tags ?? [])] },
+    load,
+    fetch: (client, args) => client.fetchQuery(loader.key(args), () => load(args), loader.options),
+  };
+  return loader;
+}
+
+/** `useQuery` for a loader; `initialData` is what the server rendered with. */
+export function useLoader<A, T>(loader: Loader<A, T>, args: A, opts?: Omit<UseQueryOptions<T>, 'tags' | 'staleTime'>) {
+  return useQuery(loader.key(args), () => loader.load(args), { ...loader.options, ...opts });
+}
+
+/**
+ * Runs a mutation with optimistic cache edits (ROADMAP-2 goal 129): the
+ * edits show at once and are rolled back if the server call throws or
+ * answers `{ ok: false }`; on success the action's `revalidate` tags refetch.
+ */
+export function useOptimisticMutation<V, R>(
+  mutation: (vars: V) => Promise<R>,
+  updates: (vars: V) => readonly OptimisticUpdate<any>[],
+) {
+  const client = useQueryClient();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<unknown>(undefined);
+  const run = useCallback(
+    async (vars: V): Promise<R | undefined> => {
+      setPending(true);
+      setError(undefined);
+      try {
+        const r = await client.mutate(updates(vars), () => mutation(vars));
+        const failed = r && typeof r === 'object' && (r as { ok?: boolean }).ok === false;
+        if (failed) setError((r as { error?: unknown }).error ?? 'failed');
+        return r;
+      } catch (err) {
+        setError(err);
+        return undefined;
+      } finally {
+        setPending(false);
+      }
+    },
+    [client, mutation, updates],
+  );
+  return { mutate: run, pending, error };
 }
 
 // ── Typed search params (ROADMAP-2 goal 126) ───────────────────────────────
@@ -147,6 +248,12 @@ export interface FormProps {
   onSuccess?: (result: { ok: true; data: unknown; revalidate: string[] }) => void;
   /** Navigate here after an enhanced success (same-origin path). */
   redirectTo?: string;
+  /**
+   * Optimistic cache edits for an enhanced submission (ROADMAP-2 goal 129),
+   * from the submitted values. Rolled back if the action fails or the
+   * network does; needs a `QueryClientProvider`.
+   */
+  optimistic?: (values: Record<string, string>) => readonly OptimisticUpdate<any>[];
   children?: ReactNode;
   className?: string;
 }
@@ -222,21 +329,29 @@ export function Form(props: FormProps) {
     setPending(true);
     try {
       if (!props.action.startsWith('/') || props.action.startsWith('//')) throw new Error('Form action must be a same-origin path');
-      // eslint-disable-next-line pledge/no-unsafe-fetch -- browser-side POST to a same-origin path checked on the line above
-      const res = await fetch(props.action, {
-        method: 'POST',
-        body: new FormData(e.currentTarget),
-        credentials: 'same-origin',
-        headers: { [FORM_FETCH_HEADER]: '1', accept: 'application/json' },
-      });
-      const result = (await res.json()) as
+      const body = new FormData(e.currentTarget);
+      type Result =
         | { ok: true; data: unknown; revalidate: string[]; nextToken?: string }
         | { ok: false; error: string; errors?: ValidationErrors; nextToken?: string };
+      const submit = async (): Promise<Result> => {
+        // eslint-disable-next-line pledge/no-unsafe-fetch -- browser-side POST to a same-origin path checked above
+        const res = await fetch(props.action, {
+          method: 'POST',
+          body,
+          credentials: 'same-origin',
+          headers: { [FORM_FETCH_HEADER]: '1', accept: 'application/json' },
+        });
+        return (await res.json()) as Result;
+      };
+      const optimistic = queryClient && props.optimistic;
+      const result = optimistic
+        ? await queryClient.mutate(props.optimistic!(Object.fromEntries([...body.entries()].filter((kv): kv is [string, string] => typeof kv[1] === 'string' && kv[0] !== CSRF_FIELD && kv[0] !== SUBMISSION_FIELD))), submit)
+        : await submit();
       if (result.nextToken) setSubmission(result.nextToken);
       if (result.ok) {
         setErrors({});
         if (!result.nextToken) setSubmission(nonce());
-        queryClient?.applyActionResult(result);
+        if (!optimistic) queryClient?.applyActionResult(result);
         props.onSuccess?.(result);
         if (props.redirectTo?.startsWith('/') && !props.redirectTo.startsWith('//')) window.location.assign(props.redirectTo);
       } else {

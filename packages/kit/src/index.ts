@@ -67,7 +67,7 @@ export {
   type FieldKeyring, type KmsClient, type WrappedKeyStore,
 } from './field-encryption';
 export { awsKms, gcpKms, azureKeyVault, type AwsKmsLike, type AwsCommandCtor, type GcpKmsLike, type AzureCryptoLike } from './kms';
-export { createQueryClient, hashKey, type QueryClient, type QueryKey, type QueryOptions } from './query-cache';
+export { createQueryClient, hashKey, type QueryClient, type QueryKey, type QueryOptions, type OptimisticUpdate } from './query-cache';
 export {
   schemaDataCollector,
   type OwnedDataCollector, type OwnedDataRecord, type SchemaDataCollectorOptions,

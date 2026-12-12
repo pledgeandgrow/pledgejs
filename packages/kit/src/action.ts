@@ -212,6 +212,13 @@ function formValues(data: FormData): Record<string, string> {
   return out;
 }
 
+/** FormData / URLSearchParams, also from another realm (a test DOM, a worker). */
+function isFormLike(raw: unknown): raw is FormData | URLSearchParams {
+  if (raw instanceof FormData || raw instanceof URLSearchParams) return true;
+  const r = raw as { getAll?: unknown; entries?: unknown; append?: unknown } | null;
+  return !!r && typeof r === 'object' && typeof r.getAll === 'function' && typeof r.entries === 'function' && typeof r.append === 'function';
+}
+
 /** `Sec-Fetch-Dest` values of requests made from a framed document (Fetch Metadata). */
 const FRAMED_DEST = new Set(['iframe', 'frame', 'embed', 'object']);
 
@@ -280,7 +287,7 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
     }
     let input: ActionInput<S>;
     if (def.input) {
-      const parsed = raw instanceof FormData || raw instanceof URLSearchParams ? def.input.parseForm(raw) : def.input.parse(raw);
+      const parsed = isFormLike(raw) ? def.input.parseForm(raw) : def.input.parse(raw);
       if (!parsed.ok) {
         await audit('invalid', ctx, undefined, undefined);
         return { ok: false, status: 422, error: 'Validation failed', errors: parsed.errors, values };
