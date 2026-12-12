@@ -420,6 +420,59 @@ REGISTERED_CODEMODS.push({
   },
 });
 
+/** The npm names `bundler: 'vite'` resolved to (ROADMAP-2 goal 115). */
+export const VITE_BUNDLER_PACKAGES = ['pledgestack-bundler-vite', '@pledgestack/bundler-vite'];
+
+/**
+ * ROADMAP-2 goal 115: `bundler: 'vite'` ends on 2027-06-30 (ROADMAP goal
+ * 29). In `pledge.config.*` it drops `bundler: 'vite'` (PledgePack is the
+ * default), and in any file it removes imports of the Vite adapter package.
+ * `retireViteInPackageJson` does the same for package.json.
+ */
+REGISTERED_CODEMODS.push({
+  name: 'retire-vite',
+  description: "Remove bundler: 'vite' and the Vite adapter (supported until 2027-06-30); PledgePack becomes the bundler",
+  transform: (source, file) => {
+    let code = source;
+    let changes = 0;
+    if (/(^|[\\/])pledge\.config(\.[\w-]+)?\.[cm]?[jt]s$/.test(file)) {
+      const r = removeConfigProperty(code, 'bundler', (v) => stringLiteral(v) !== 'vite');
+      code = r.code;
+      changes += r.changes;
+    }
+    const pkgs = VITE_BUNDLER_PACKAGES.map((p) => p.replace(/[/@-]/g, '\\$&')).join('|');
+    const importLine = new RegExp(`^[ \\t]*import\\s+(?:[^'"\`;]*?\\s+from\\s+)?(['"\`])(?:${pkgs})\\1\\s*;?[ \\t]*\\r?\\n?`, 'gm');
+    code = code.replace(importLine, () => {
+      changes++;
+      return '';
+    });
+    return { code, changes };
+  },
+});
+
+/**
+ * Removes the Vite adapter from a package.json text (any dependency
+ * section). Returns the new text and how many entries went.
+ */
+export function retireViteInPackageJson(text: string): { code: string; changes: number } {
+  const pkg = JSON.parse(text) as Record<string, unknown>;
+  let changes = 0;
+  for (const section of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+    const deps = pkg[section] as Record<string, string> | undefined;
+    if (!deps) continue;
+    for (const name of VITE_BUNDLER_PACKAGES) {
+      if (name in deps) {
+        delete deps[name];
+        changes++;
+      }
+    }
+  }
+  if (changes === 0) return { code: text, changes };
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const indent = /^\{\r?\n([ \t]+)/.exec(text)?.[1] ?? '  ';
+  return { code: JSON.stringify(pkg, null, indent).replace(/\n/g, eol) + (/\r?\n$/.test(text) ? eol : ''), changes };
+}
+
 /**
  * Runs the {@link UPGRADE_CODEMODS} that apply to an upgrade from `from` to
  * `to` over the project's config files. `compare` is semver-ordering
@@ -522,6 +575,22 @@ export async function runCodemod(options: CodemodOptions): Promise<{ filesChange
     } catch (err) {
       console.error(`  Error processing ${file}: ${err}`);
       process.exitCode = 1;
+    }
+  }
+
+  // retire-vite also drops the adapter from the project's package.json.
+  if (options.name === 'retire-vite') {
+    const pkgFile = join(options.path, 'package.json');
+    try {
+      const result = retireViteInPackageJson(await readFile(pkgFile, 'utf-8'));
+      if (result.changes > 0) {
+        filesChanged++;
+        totalChanges += result.changes;
+        if (!dryRun) await writeFile(pkgFile, result.code, 'utf-8');
+        console.log(`  ${dryRun ? '[dry-run] ' : ''}${pkgFile}: ${result.changes} change(s)`);
+      }
+    } catch {
+      /* not a project directory, or no package.json */
     }
   }
 

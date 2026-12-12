@@ -37,8 +37,8 @@ export function viteDevWarning(bundler: string | undefined): string | null {
   viteWarningPrinted = true;
   return (
     `\n  ⚠ bundler: 'vite' is a dev-only fallback, supported until ${VITE_DEV_END_DATE}.\n` +
-    '    `pledge build` refuses it; PledgePack is the supported bundler. Remove\n' +
-    "    bundler: 'vite' from pledge.config.ts to use PledgePack in dev as well.\n"
+    '    `pledge build` refuses it; PledgePack is the supported bundler. Run\n' +
+    '    `pledge codemod retire-vite .` to switch (see docs/guides/retire-vite.md).\n'
   );
 }
 
