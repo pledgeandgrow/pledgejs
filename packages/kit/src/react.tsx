@@ -178,6 +178,72 @@ export function useOptimisticMutation<V, R>(
   return { mutate: run, pending, error };
 }
 
+// ── Virtualized lists and tables (ROADMAP-2 goal 132) ─────────────────────
+
+/** The rows to render for a scroll position (fixed row height). */
+export function virtualWindow(opts: { count: number; rowHeight: number; viewportHeight: number; scrollTop: number; overscan?: number }) {
+  const { count, rowHeight, viewportHeight } = opts;
+  const overscan = opts.overscan ?? 8;
+  const maxTop = Math.max(0, count * rowHeight - viewportHeight);
+  const top = Math.min(Math.max(0, opts.scrollTop), maxTop);
+  const first = Math.floor(top / rowHeight);
+  const visible = Math.ceil(viewportHeight / rowHeight) + 1;
+  const start = Math.max(0, first - overscan);
+  const end = Math.min(count, first + visible + overscan);
+  return { start, end, offsetTop: start * rowHeight, totalHeight: count * rowHeight };
+}
+
+export interface VirtualListProps<T> {
+  items: readonly T[];
+  /** Fixed row height in px. */
+  rowHeight: number;
+  /** Viewport height in px. */
+  height: number;
+  overscan?: number;
+  renderRow: (item: T, index: number) => ReactNode;
+  getKey?: (item: T, index: number) => string | number;
+  /** Accessible name of the list. */
+  label?: string;
+  className?: string;
+}
+
+/**
+ * Renders only the rows in view (plus `overscan`) of a large client-side
+ * dataset: a 50k-row list mounts a few dozen DOM rows, and scrolling
+ * re-renders that window only.
+ */
+export function VirtualList<T>(p: VirtualListProps<T>) {
+  const [scrollTop, setScrollTop] = useState(0);
+  const w = virtualWindow({ count: p.items.length, rowHeight: p.rowHeight, viewportHeight: p.height, scrollTop, overscan: p.overscan });
+  const rows: ReactNode[] = [];
+  for (let i = w.start; i < w.end; i++) {
+    rows.push(
+      <div
+        key={p.getKey ? p.getKey(p.items[i], i) : i}
+        role="listitem"
+        aria-setsize={p.items.length}
+        aria-posinset={i + 1}
+        style={{ position: 'absolute', top: i * p.rowHeight, left: 0, right: 0, height: p.rowHeight }}
+      >
+        {p.renderRow(p.items[i], i)}
+      </div>,
+    );
+  }
+  return (
+    <div
+      role="list"
+      aria-label={p.label}
+      className={p.className}
+      tabIndex={0}
+      data-pledge-virtual=""
+      style={{ height: p.height, overflowY: 'auto', position: 'relative' }}
+      onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+    >
+      <div style={{ height: w.totalHeight, position: 'relative' }}>{rows}</div>
+    </div>
+  );
+}
+
 // ── Typed search params (ROADMAP-2 goal 126) ───────────────────────────────
 
 const SEARCH_EVENT = 'pledge:search-params';
