@@ -224,7 +224,8 @@ export class SessionManager {
         // Sessions issued before the user's last permission change are dead,
         // even one whose record survived (e.g. issued by another instance).
         const epoch = Number(await this.store.get(USER_EPOCH_PREFIX + data.userId));
-        if (epoch && (typeof data.iat !== 'number' || data.iat < epoch)) return null;
+        // <=: a session issued in the same millisecond as the change predates it.
+        if (epoch && (typeof data.iat !== 'number' || data.iat <= epoch)) return null;
       }
     }
     return data;
