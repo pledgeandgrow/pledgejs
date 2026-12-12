@@ -1,0 +1,19 @@
+{
+  "description": "PJ-146: an API route fetching one literal host gets net:<host> from pledgepack (PP-167), enforced per route at run time",
+  "exitCode": 0,
+  "codes": [],
+  "server": [
+    {
+      "id": "server:api:/api/rates",
+      "file": "app/api/rates/route.ts"
+    },
+    {
+      "id": "server:api:/api/geo",
+      "file": "app/api/geo/route.ts"
+    },
+    {
+      "id": "server:api:/api/orders",
+      "file": "app/api/orders/route.ts"
+    }
+  ]
+}

@@ -542,6 +542,97 @@ if (!speaksV3) {
   }
 }
 
+// PJ-146 ↔ PP-167: pledgepack names the hosts a route reaches; `pledge start`
+// narrows each request's egress to them. An ungranted host is a typed error.
+if (speaksV3) {
+  const expected = JSON.parse(readFileSync(join(fixtures, 'v3', 'egress', 'expected.json'), 'utf-8'));
+  const { dir, policyPath } = prepareV3Egress(expected);
+  cleanup.push(dir);
+  const out = build(dir, policyPath);
+  if (out.status !== 0) fail(`egress build failed:\n${(out.stdout + out.stderr).slice(-1500)}`);
+  else {
+    const m = JSON.parse(readFileSync(join(dir, 'dist', '__pledge_ps_manifest.json'), 'utf-8'));
+    const se = m.server?.entries ?? {};
+    const caps = se['server:api:/api/rates']?.capabilities ?? [];
+    const route = (m.routes ?? []).find((r) => r.path === '/api/rates');
+    if (!caps.includes('net:api.rates.example') || caps.includes('net')) {
+      fail(`egress: server entry capabilities ${JSON.stringify(caps)}, expected net:api.rates.example without bare net`);
+    } else if (!route || !(route.capabilities ?? []).includes('net:api.rates.example')) {
+      fail(`egress: routes[] /api/rates capabilities ${JSON.stringify(route?.capabilities)} lack net:api.rates.example`);
+    } else {
+      // The guards from source (the server's dist entry also pulls in React):
+      // bundled next to the server package so its dependencies resolve.
+      const guardsFile = join(repoRoot, 'packages', 'server', 'dist', '.contract-e2e-guards.mjs');
+      const { build: esbuild } = await import('esbuild');
+      await esbuild({ entryPoints: [join(repoRoot, 'packages', 'server', 'src', 'ssrf-guard.ts')], bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: guardsFile, logLevel: 'silent' });
+      const rs = await import(pathToFileURL(guardsFile).href);
+      rmSync(guardsFile, { force: true });
+      const realFetch = globalThis.fetch;
+      const seen = [];
+      globalThis.fetch = async (u) => {
+        seen.push(String(u));
+        return new Response('ok', { status: 200 });
+      };
+      // The same inputs `pledge start` passes (manifest routes[]), SSRF guard
+      // off so the stub answers instead of DNS.
+      const guards = rs.installRuntimeNetworkGuards({
+        capabilities: bp.manifestCapabilities(m),
+        unsafe: { ssrfGuard: false },
+        routes: (m.routes ?? []).map((r) => ({ path: r.path, file: r.file, capabilities: [...(r.capabilities ?? [])] })),
+        rootDir: dir,
+        selfHosts: ['127.0.0.1:4999'],
+      });
+      try {
+        const hook = globalThis[Symbol.for('pledgestack.egressScope')];
+        const api = await import(pathToFileURL(join(dir, 'dist', se['server:api:/api/rates'].file)).href);
+        const routeFile = join(dir, route.file);
+        const granted = await hook.run(async () => {
+          hook.enter(routeFile);
+          return (await api.GET()).text();
+        });
+        const attempt = async (url) => hook.run(async () => {
+          hook.enter(routeFile);
+          try {
+            // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: the egress guard under test must refuse it; the stub never reaches the network
+            await fetch(url);
+            return null;
+          } catch (err) {
+            return err;
+          }
+        });
+        // evil.example: granted to no route. api.geo.example: granted to
+        // /api/geo only, so /api/rates must not reach it.
+        const denied = await attempt('https://evil.example/collect');
+        const crossRoute = await attempt('https://api.geo.example/v2/lookup');
+        if (granted !== '200' || !seen.includes('https://api.rates.example/v1/latest')) fail(`egress: the granted host was not reachable (${granted}, ${JSON.stringify(seen)})`);
+        else if (denied?.name !== 'EgressDeniedError' || !/evil\.example/.test(denied.message)) fail(`egress: ungranted host gave ${denied ? `${denied.name}: ${denied.message}` : 'no error'}`);
+        else if (crossRoute?.name !== 'EgressDeniedError' || !/api\.geo\.example/.test(crossRoute.message) || !/\/api\/rates/.test(crossRoute.message)) fail(`egress: another route's host gave ${crossRoute ? `${crossRoute.name}: ${crossRoute.message}` : 'no error'}`);
+        else pass(`egress per route: /api/rates reaches net:api.rates.example (pledgepack PP-167); evil.example and /api/geo's host throw EgressDeniedError`);
+      } finally {
+        guards.restore();
+        globalThis.fetch = realFetch;
+      }
+    }
+  }
+
+  function prepareV3Egress(exp) {
+    const d = mkdtempSync(join(tmpdir(), 'pledge-contract-v3-egress-'));
+    cpSync(join(fixtures, 'base'), d, { recursive: true });
+    cpSync(join(fixtures, 'v3', 'ok', 'files'), d, { recursive: true });
+    cpSync(join(fixtures, 'v3', 'egress', 'files'), d, { recursive: true });
+    const pj = JSON.parse(readFileSync(join(d, 'pledge.json'), 'utf-8'));
+    pj.resolve = { alias: { 'pledgestack/client': join(d, 'lib', 'client-stub.ts') } };
+    writeFileSync(join(d, 'pledge.json'), JSON.stringify(pj, null, 2));
+    const plan = bp.planClientEntries(d, 'app');
+    bp.writeClientEntries(d, plan);
+    const policy = bp.createBuildPolicyV2(
+      { rootDir: d, appDir: 'app', security: 'strict' },
+      { entries: plan.entries, server: { entries: exp.server, target: 'node20', externals: { auto: true, always: [] } } },
+    );
+    return { dir: d, policyPath: bp.writeBuildPolicyV2(d, policy) };
+  }
+}
+
 if (!keep) for (const d of cleanup) rmSync(d, { recursive: true, force: true });
 else console.log(`\n(kept: ${cleanup.join(', ')})`);
 

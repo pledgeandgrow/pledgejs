@@ -396,6 +396,9 @@ export function generatePackageJson(name: string, versions: { pledgestack: strin
     },
     devDependencies: {
       pledgepack: versions.pledgepack,
+      // pledgepack's dev server loads the React Refresh runtime from the app
+      // (CONTRACT-V3 §6 `dev.fast_refresh`, ROADMAP-2 goal 114).
+      'react-refresh': '^0.19.0',
       typescript: '^5.7.0',
       '@types/node': '^22.0.0',
       '@types/react': '^19.2.0',

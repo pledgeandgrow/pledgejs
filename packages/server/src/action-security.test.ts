@@ -257,6 +257,28 @@ describe('B-15/17: error bodies and result serialization', () => {
     }
   });
 
+  it('in dev, carries the location and code frame for the overlay (goal 118)', async () => {
+    process.env.PLEDGE_DEV_SSR_LOADER = '0';
+    try {
+      const { root, config } = makeApp();
+      writeFileSync(join(root, 'app', 'refund.ts'), 'export function refund() {\n  throw new Error("refund failed");\n}\n');
+      const act = serverAction(async () => {
+        const err = new Error('refund failed');
+        err.stack = `Error: refund failed\n    at refund (${join(root, 'app', 'refund.ts')}:2:9)`;
+        throw err;
+      }, { id: 'sec-b#deverr' });
+      const { handler } = createRequestHandler({ config, isDev: true });
+      const res = await handler(actionReq(actionIdOf(act)));
+      expect(res.status).toBe(500);
+      const body = JSON.parse(String(res.body));
+      expect(body.message).toBe('refund failed');
+      expect(body.devError).toMatchObject({ file: 'app/refund.ts', line: 2, column: 9 });
+      expect(body.devError.frame).toContain('> 2 |   throw new Error("refund failed");');
+    } finally {
+      delete process.env.PLEDGE_DEV_SSR_LOADER;
+    }
+  });
+
   it('sanitizes prototype-pollution keys out of action results', async () => {
     const { config } = makeApp();
     const act = serverAction(

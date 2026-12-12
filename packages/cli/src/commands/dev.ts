@@ -1,3 +1,5 @@
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import type { PledgeConfig } from 'pledgestack-shared';
 import { resolveBundlerAdapter } from '../bundler-resolver';
 import { startNodeServer, loadEnv } from 'pledgestack-server';
@@ -110,6 +112,13 @@ export async function devCommand(options: { port?: number; hostname?: string } =
   const viteWarning = viteDevWarning(bundlerName);
   if (viteWarning) console.warn(viteWarning);
   console.log(`  → Starting ${bundlerName} dev server...`);
+
+  // A dev route table from an earlier pledgepack session must not steer
+  // another bundler's pages (the pledgepack adapter rewrites it on start).
+  rmSync(join(config.rootDir, '.pledge', 'dev-route-assets.json'), { force: true });
+  // Server errors in dev point at the source line (transforms carry inline
+  // source maps), for the overlay's code frame (ROADMAP-2 goal 118).
+  process.setSourceMapsEnabled?.(true);
 
   const adapter = await resolveBundlerAdapter(bundlerName);
   const devServer = await adapter.startDevServer(config, {

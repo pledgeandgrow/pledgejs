@@ -261,19 +261,27 @@ export function stubAssetImports(code: string): string {
 export function devImportMapScript(versions?: {
   react?: string;
   reactDom?: string;
-}): string {
+  reactRefresh?: string;
+}, devTools?: DevToolsTags): string {
   const react = versions?.react ? `react@${versions.react}` : 'react';
   const reactDom = versions?.reactDom ? `react-dom@${versions.reactDom}` : 'react-dom';
+  // With pledgepack's dev tooling, React's development builds: Fast Refresh
+  // needs them (production react-dom has no refresh hooks and the production
+  // react-refresh runtime refuses to run).
+  const dev = devTools ? '?dev' : '';
   const map = {
     imports: {
-      react: `https://esm.sh/${react}`,
-      'react/jsx-runtime': `https://esm.sh/${react}/jsx-runtime`,
-      'react/jsx-dev-runtime': `https://esm.sh/${react}/jsx-dev-runtime`,
-      'react-dom': `https://esm.sh/${reactDom}`,
-      'react-dom/client': `https://esm.sh/${reactDom}/client`,
+      react: `https://esm.sh/${react}${dev}`,
+      'react/jsx-runtime': `https://esm.sh/${react}/jsx-runtime${dev}`,
+      'react/jsx-dev-runtime': `https://esm.sh/${react}/jsx-dev-runtime${dev}`,
+      'react-dom': `https://esm.sh/${reactDom}${dev}`,
+      'react-dom/client': `https://esm.sh/${reactDom}/client${dev}`,
       'react-server-dom-webpack/client': 'https://esm.sh/react-server-dom-webpack/client',
       'pledgestack-client': '/node_modules/pledgestack/dist/client.js',
       'pledgestack/client': '/node_modules/pledgestack/dist/client.js',
+      ...(devTools?.fastRefresh
+        ? { 'react-refresh/runtime': `https://esm.sh/${versions?.reactRefresh ? `react-refresh@${versions.reactRefresh}` : 'react-refresh'}/runtime${dev}` }
+        : {}),
     },
   };
   // Bundled deps (react-refresh, config defaults) evaluate `process.env` /
@@ -282,7 +290,24 @@ export function devImportMapScript(versions?: {
   const shim =
     `<script>window.process=window.process||{env:{NODE_ENV:"development"},cwd:function(){return"/"},browser:true};</script>`;
   // Escape `</` so the JSON can never prematurely close the script tag.
-  return `${shim}<script type="importmap">${JSON.stringify(map).replace(/</g, '\\u003c')}</script>`;
+  const importMap = `${shim}<script type="importmap">${JSON.stringify(map).replace(/</g, '\\u003c')}</script>`;
+  if (!devTools) return importMap;
+  // CONTRACT-V3 §6 dev tooling, after the import map (a module script before
+  // it would freeze module resolution): the React Refresh runtime first, so it
+  // hooks React before react-dom loads; then pledgejs's overlay; then
+  // pledgepack's HMR client (classic script, deferred).
+  const tags = [
+    devTools.fastRefresh ? '<script type="module" src="/__pledge_refresh_runtime.js"></script>' : '',
+    '<script type="module" src="/__pledge__/dev-overlay.js"></script>',
+    '<script defer src="/__pledge_hmr_client.js"></script>',
+  ];
+  return importMap + tags.join('');
+}
+
+/** pledgepack dev tooling injected next to the dev import map (CONTRACT-V3 §6). */
+export interface DevToolsTags {
+  /** `dev.fast_refresh`: load pledgepack's React Refresh runtime. */
+  fastRefresh: boolean;
 }
 
 /**

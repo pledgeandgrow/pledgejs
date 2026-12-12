@@ -87,7 +87,9 @@ export function routeHeadTags(page: PageAssets, o?: InjectOptions): string {
 
 /** Entry scripts for one page (runtime first). */
 export function routeScriptTags(page: PageAssets, o?: InjectOptions): string {
-  return page.scripts.map((s) => `<script type="module"${nonceAttr(o)} src="${esc(s.url)}" integrity="${esc(s.integrity)}" crossorigin="anonymous"></script>`).join('\n  ');
+  // Dev entries (pledgepack's dev server, transformed on demand) carry no integrity.
+  const sri = (s: AssetRef) => (s.integrity ? ` integrity="${esc(s.integrity)}" crossorigin="anonymous"` : '');
+  return page.scripts.map((s) => `<script type="module"${nonceAttr(o)} src="${esc(s.url)}"${sri(s)}></script>`).join('\n  ');
 }
 
 /** Every tag for one page (head tags, then scripts). */
@@ -195,4 +197,42 @@ export function injectRouteAssetsStream(body: ReadableStream<Uint8Array>, page: 
       await reader.cancel(reason);
     },
   });
+}
+
+/**
+ * CONTRACT-V3 §6 (ROADMAP-2 goals 113, 116): the dev route table written by
+ * `pledge dev` (`.pledge/dev-route-assets.json`). Each page loads the same
+ * generated entries as in production, served and transformed by pledgepack's
+ * dev server under `/.pledge/gen/client/`.
+ */
+export interface DevRouteAssets {
+  version: 1;
+  fastRefresh: boolean;
+  pages: Record<string, { path: string; hydration: 'full' | 'islands' | 'none'; scripts: string[] }>;
+}
+
+const DEV_ENTRY_URL_RE = /^\/\.pledge\/gen\/client\/[A-Za-z0-9._@/-]+\.(?:tsx|ts|jsx|js)$/;
+
+/** Validates a parsed dev route table; throws on anything unexpected. */
+export function parseDevRouteAssets(raw: unknown): DevRouteAssets {
+  const r = raw as DevRouteAssets;
+  if (!r || r.version !== 1 || typeof r.pages !== 'object' || r.pages === null || typeof r.fastRefresh !== 'boolean') {
+    throw new Error('dev-route-assets.json: unsupported or malformed document');
+  }
+  for (const [file, p] of Object.entries(r.pages)) {
+    if (!p || !Array.isArray(p.scripts) || !p.scripts.every((u) => typeof u === 'string' && DEV_ENTRY_URL_RE.test(u) && !u.includes('..'))) {
+      throw new Error(`dev-route-assets.json: bad scripts for ${file.slice(0, 80)}`);
+    }
+    if (p.hydration !== 'full' && p.hydration !== 'islands' && p.hydration !== 'none') throw new Error(`dev-route-assets.json: bad hydration for ${file.slice(0, 80)}`);
+  }
+  return r;
+}
+
+/** The dev route table as a `RouteAssets` (no integrity, no preload: dev modules are fetched on demand). */
+export function devRouteAssetsAsRouteAssets(dev: DevRouteAssets): RouteAssets {
+  const pages: Record<string, PageAssets> = {};
+  for (const [file, p] of Object.entries(dev.pages)) {
+    pages[file] = { path: p.path, hydration: p.hydration, scripts: p.scripts.map((url) => ({ url, integrity: '' })), preload: [], styles: [], js: { raw: 0, gzip: 0, brotli: 0 } };
+  }
+  return { version: 1, pages, integrity: {} };
 }

@@ -18,7 +18,7 @@ import type {
 import type { PledgeConfig } from 'pledgestack-shared';
 import { CONTRACT_V3_PLEDGEPACK_VERSION, pledgepackBinaryVersion, resolveBinary, runPledgepack, usesContractV3 } from './binary-resolver';
 import { planClientEntries, writeClientEntries } from './entries';
-import { routeAssetsFromManifest, writeRouteAssets } from './route-assets';
+import { devRouteAssetsFromPlan, routeAssetsFromManifest, writeDevRouteAssets, writeRouteAssets } from './route-assets';
 import { LATEST_MANIFEST_SCHEMA_VERSION, validateManifestFile, type ManifestV3 } from './manifest';
 export { resolveBinary, runPledgepack };
 import { EXPECTED_MANIFEST_SCHEMA_VERSION, isSafeManifestFile, resolveContained } from './manifest';
@@ -35,6 +35,7 @@ export { MIN_PLEDGEPACK_VERSION } from './binary-resolver';
 export { pledgepackBinaryVersion, usesContractV3, CONTRACT_V3_PLEDGEPACK_VERSION } from './binary-resolver';
 export { planClientEntries, writeClientEntries, toPledgepackPath, readHydrationMode, islandImports, GEN_CLIENT_DIR, DEFAULT_CLIENT_MODULE, type ClientEntryPlan, type PageEntryPlan, type PolicyEntry, type HydrationMode, type EntryKind } from './entries';
 export { routeAssetsFromManifest, writeRouteAssets, clientFileUrl, ROUTE_ASSETS_FILE, type RouteAssets, type PageAssets, type AssetRef } from './route-assets';
+export { devRouteAssetsFromPlan, writeDevRouteAssets, DEV_ROUTE_ASSETS_FILE, type DevRouteAssets, type DevPageAssets } from './route-assets';
 export { securityPanelData, scanRouteSource, collectRouteSecurityFacts, grantedCapabilities, type RouteSecurityFacts, type RouteSecurityPanel } from './security-panel';
 export { jsBudgetReport, jsBudgetReportFromManifest, formatJsBudgetReport, budgetFor, type JsBudgetConfig, type JsBudgetReport, type RouteJsBudget } from './js-budget';
 
@@ -45,6 +46,36 @@ export { jsBudgetReport, jsBudgetReportFromManifest, formatJsBudgetReport, budge
  */
 export function preparePolicyArgs(config: PledgeConfig, opts: { dev?: boolean } = {}): string[] {
   const policyPath = writeBuildPolicy(config.rootDir, createBuildPolicy(config, opts));
+  return contractArgs(policyPath);
+}
+
+/**
+ * CONTRACT-V3 §6 `dev.allowed_hosts`: the hosts pledgepack's dev server
+ * accepts (port ignored). The browser talks to pledgejs's server, whose
+ * proxy forwards the browser's `Host`, so the bind hostname is added unless
+ * it is a wildcard address.
+ */
+export function devAllowedHosts(hostname?: string): string[] {
+  const hosts = ['localhost', '127.0.0.1'];
+  const h = (hostname ?? '').replace(/^\[|\]$/g, '').toLowerCase();
+  if (h && h !== '0.0.0.0' && h !== '::' && !hosts.includes(h)) hosts.push(h);
+  return hosts;
+}
+
+/**
+ * ROADMAP-2 goals 113/114/119: `pledge dev` runs pledgepack's dev server on a
+ * CONTRACT-V3 policy v2. Generates the same client entries as `pledge build`
+ * (so dev loads what production loads), writes the policy with the `dev`
+ * block (live diagnostics, Fast Refresh, allowed hosts) and the dev route
+ * table the server injects into HTML. Returns the global flags.
+ */
+export function prepareDevPolicyArgs(config: PledgeConfig, opts: { hostname?: string } = {}): string[] {
+  const root = config.rootDir;
+  const plan = planClientEntries(root, config.appDir, { defaultHydration: config.hydration });
+  writeClientEntries(root, plan);
+  const policy = createBuildPolicyV2(config, { dev: true, entries: plan.entries, allowedHosts: devAllowedHosts(opts.hostname) });
+  const policyPath = writeBuildPolicyV2(root, policy);
+  writeDevRouteAssets(root, devRouteAssetsFromPlan(plan, { fastRefresh: policy.dev.fast_refresh }));
   return contractArgs(policyPath);
 }
 
@@ -205,7 +236,9 @@ export const pledgepackAdapter: BundlerAdapter = {
     await checkPortAvailable(hostname, port);
 
     const aliasArgs = await pledgepackAliasArgs(config);
-    const spawnArgs = [...preparePolicyArgs(config, { dev: true }), ...aliasArgs, 'dev', '--port', String(port), '--host', hostname];
+    // Dev app transforms from an earlier session would enter the policy graph.
+    await removeDevTransformCaches(config.rootDir);
+    const spawnArgs = [...prepareDevPolicyArgs(config, { hostname }), ...aliasArgs, 'dev', '--port', String(port), '--host', hostname];
     // Access token for the internal PledgePack dev server. PledgePack reads
     // PLEDGEPACK_DEV_TOKEN (consumed-and-removed on its side, so it can't be
     // inlined into client modules) and requires it on every request; this

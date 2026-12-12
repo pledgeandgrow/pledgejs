@@ -93,4 +93,22 @@ describe('devImportMapScript', () => {
     const tag = devImportMapScript();
     expect(tag).toContain('"react":"https://esm.sh/react"');
   });
+
+  it('with pledgepack dev tooling: React dev builds, react-refresh, then refresh runtime, overlay and HMR client after the map', () => {
+    const tag = devImportMapScript({ react: '19.3.0', reactDom: '19.3.0', reactRefresh: '0.19.0' }, { fastRefresh: true });
+    expect(tag).toContain('"react":"https://esm.sh/react@19.3.0?dev"');
+    expect(tag).toContain('"react-dom/client":"https://esm.sh/react-dom@19.3.0/client?dev"');
+    expect(tag).toContain('"react-refresh/runtime":"https://esm.sh/react-refresh@0.19.0/runtime?dev"');
+    const map = tag.indexOf('type="importmap"');
+    const refresh = tag.indexOf('/__pledge_refresh_runtime.js');
+    const overlay = tag.indexOf('/__pledge__/dev-overlay.js');
+    const hmr = tag.indexOf('/__pledge_hmr_client.js');
+    expect(map).toBeGreaterThan(-1);
+    expect(refresh).toBeGreaterThan(map);
+    expect(overlay).toBeGreaterThan(refresh);
+    expect(hmr).toBeGreaterThan(overlay);
+    const noRefresh = devImportMapScript({}, { fastRefresh: false });
+    expect(noRefresh).not.toContain('react-refresh');
+    expect(noRefresh).toContain('/__pledge_hmr_client.js');
+  });
 });

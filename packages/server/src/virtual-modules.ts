@@ -7,6 +7,7 @@ import { readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import type { PledgeConfig, RendererAdapter, ClientScriptOptions, PledgeAssetManifest } from 'pledgestack-shared';
 import { FILE_CONVENTIONS, getRendererRegistry, devImportMapScript, trySafePath } from 'pledgestack-shared';
+import { devOverlayModuleSource } from './dev-overlay';
 
 /** Cache-Control for content-hashed assets — safe to cache forever. */
 const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
@@ -64,6 +65,13 @@ export async function tryServePledgeVirtual(
 
   if (pathname === '/__pledge__/client.js') {
     return serveClientJs(res, config, isDev, pledgepackPort);
+  }
+
+  // CONTRACT-V3 §6 / ROADMAP-2 goals 118–119: the dev overlay (dev only).
+  if (isDev && pathname === '/__pledge__/dev-overlay.js') {
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(req.method === 'HEAD' ? undefined : devOverlayModuleSource());
+    return true;
   }
 
   if (pathname === '/__pledge__/rsc-client.js') {
@@ -545,11 +553,12 @@ function installedPkgVersion(rootDir: string, pkg: string): string | undefined {
  * resolve the bare specifiers in pledgepack-transformed modules (`react`,
  * `react-dom/client`, …) and the generated router/client scripts.
  */
-export function buildDevImportMap(config: PledgeConfig): string {
+export function buildDevImportMap(config: PledgeConfig, devTools?: { fastRefresh: boolean }): string {
   return devImportMapScript({
     react: installedPkgVersion(config.rootDir, 'react'),
     reactDom: installedPkgVersion(config.rootDir, 'react-dom'),
-  });
+    reactRefresh: installedPkgVersion(config.rootDir, 'react-refresh'),
+  }, devTools);
 }
 
 /** SHA-384 SRI hash. Uses WebCrypto so it works in Node and edge runtimes. */

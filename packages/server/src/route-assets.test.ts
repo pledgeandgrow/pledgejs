@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { injectRouteAssets, injectRouteAssetsStream, pageAssetsFor, parseRouteAssets, type RouteAssets } from './route-assets';
-import { loadRouteAssets, readClientChunk } from './route-assets-fs';
+import { devRouteAssetsAsRouteAssets, injectRouteAssets, injectRouteAssetsStream, pageAssetsFor, parseDevRouteAssets, parseRouteAssets, type RouteAssets } from './route-assets';
+import { loadDevRouteAssets, loadRouteAssets, readClientChunk } from './route-assets-fs';
 
 const SRI = 'sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC';
 const SRI2 = 'sha384-k7Pq9Rs2Tu4Vw6Xy8Za0Bc2De4Fg6Hi8Jk0Lm2No4Pq6Rs8Tu0Vw2Xy4Za6Bc8De';
@@ -120,5 +120,47 @@ describe('route assets (CONTRACT-V3 §5)', () => {
     expect(await readClientChunk(config, loaded, '/__pledge__/client/other.js')).toBeNull();
     writeFileSync(join(root, '.pledge', '__pledge__', 'route-assets.json'), '{oops');
     expect(() => loadRouteAssets({ rootDir: root, outDir: '.pledge' })).toThrow(/route-assets\.json/);
+  });
+});
+
+describe('dev route assets (CONTRACT-V3 §6, goal 113)', () => {
+  const dev = {
+    version: 1 as const,
+    fastRefresh: true,
+    pages: {
+      'app/page.tsx': { path: '/', hydration: 'full' as const, scripts: ['/.pledge/gen/client/runtime.tsx', '/.pledge/gen/client/routes/index.tsx'] },
+      'app/about/page.tsx': { path: '/about', hydration: 'none' as const, scripts: [] },
+    },
+  };
+
+  it('swaps the generic client tag for the page entries, without integrity', () => {
+    const table = devRouteAssetsAsRouteAssets(parseDevRouteAssets(dev));
+    const html = '<html><head></head><body><div id="__pledge_root__"></div><script type="module" src="/__pledge__/client.js"></script></body></html>';
+    const out = injectRouteAssets(html, table.pages['app/page.tsx'], { nonce: 'n1' });
+    expect(out).toContain('<script type="module" nonce="n1" src="/.pledge/gen/client/runtime.tsx"></script>');
+    expect(out).toContain('src="/.pledge/gen/client/routes/index.tsx"');
+    expect(out).not.toContain('/__pledge__/client.js');
+    expect(out).not.toContain('integrity');
+    // Zero-JS pages ship no framework script in dev either (dev/prod parity).
+    expect(injectRouteAssets(html, table.pages['app/about/page.tsx'])).not.toContain('<script');
+  });
+
+  it('rejects entries outside the generated dir and malformed tables', () => {
+    expect(() => parseDevRouteAssets({ ...dev, pages: { 'app/page.tsx': { path: '/', hydration: 'full', scripts: ['/node_modules/x.js'] } } })).toThrow(/bad scripts/);
+    expect(() => parseDevRouteAssets({ ...dev, pages: { 'app/page.tsx': { path: '/', hydration: 'full', scripts: ['/.pledge/gen/client/../../build-policy.json'] } } })).toThrow(/bad scripts/);
+    expect(() => parseDevRouteAssets({ version: 2, pages: {} })).toThrow(/malformed/);
+    expect(() => parseDevRouteAssets({ ...dev, pages: { 'app/page.tsx': { path: '/', hydration: 'all', scripts: [] } } })).toThrow(/hydration/);
+  });
+
+  it('loads .pledge/dev-route-assets.json when present', () => {
+    const root = mkdtempSync(join(tmpdir(), 'pledge-dev-assets-'));
+    try {
+      expect(loadDevRouteAssets({ rootDir: root })).toBeNull();
+      mkdirSync(join(root, '.pledge'), { recursive: true });
+      writeFileSync(join(root, '.pledge', 'dev-route-assets.json'), JSON.stringify(dev));
+      expect(loadDevRouteAssets({ rootDir: root })?.pages['app/page.tsx'].scripts).toHaveLength(2);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

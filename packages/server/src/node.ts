@@ -18,6 +18,7 @@ import { isRemoteTrusted } from './trusted-proxy';
 import { setupGracefulShutdown } from './graceful-shutdown';
 import { createWsUpgradeHandler, type WsRouteHandler, type WsUpgradeOptions } from './ws-upgrade';
 import { createHMRWatcher, type HMRWatcher } from './hmr';
+import { createHmrFrameFilter } from './hmr-filter';
 import type { RuntimeCsp } from './runtime-security';
 
 export interface NodeServerOptions {
@@ -226,7 +227,9 @@ export function startNodeServer(options: NodeServerOptions) {
       // origin — allow it in CSP so strict script-src doesn't break HMR.
       const cspExtras = isDev && pledgepackPort
         ? {
-            scriptSrc: [`http://${hostname}:${pledgepackPort}`, `http://localhost:${pledgepackPort}`],
+            // React and react-refresh come from esm.sh in dev (the dev import
+            // map); hash-only CSPs (error pages, no nonce) need the host.
+            scriptSrc: [`http://${hostname}:${pledgepackPort}`, `http://localhost:${pledgepackPort}`, 'https://esm.sh'],
             connectSrc: [
               `http://${hostname}:${pledgepackPort}`, `http://localhost:${pledgepackPort}`,
               `ws://${hostname}:${pledgepackPort}`, `ws://localhost:${pledgepackPort}`,
@@ -507,6 +510,17 @@ function proxyRequest(req: IncomingMessage, res: ServerResponse, target: string)
   req.pipe(proxyReq);
 }
 
+/**
+ * The proxy answers the browser's handshake without extensions, so the
+ * upstream must not negotiate any (a compressed frame would reach a browser
+ * that never agreed to it, and the HMR filter reads plain frames).
+ */
+function withoutWsExtensions(headers: Record<string, string | string[] | undefined>): Record<string, string | string[] | undefined> {
+  const out = { ...headers };
+  for (const k of Object.keys(out)) if (k.toLowerCase() === 'sec-websocket-extensions') delete out[k];
+  return out;
+}
+
 function proxyUpgrade(req: IncomingMessage, socket: import('node:stream').Duplex, _head: Buffer, target: string) {
   const targetUrl = new URL(target);
   const proxyReq = httpRequest({
@@ -515,7 +529,7 @@ function proxyUpgrade(req: IncomingMessage, socket: import('node:stream').Duplex
     path: bundlerProxyPath(req.url),
     method: 'GET',
     headers: {
-      ...bundlerProxyHeaders(req),
+      ...withoutWsExtensions(bundlerProxyHeaders(req)),
       host: targetUrl.host,
     },
   });
@@ -530,8 +544,17 @@ function proxyUpgrade(req: IncomingMessage, socket: import('node:stream').Duplex
         : '') +
       `\r\n`
     );
-    if (proxyHead.length > 0) socket.write(proxyHead);
-    proxySocket.pipe(socket);
+    // pledgepack's HMR socket goes through a frame filter (hmr-filter.ts);
+    // other upgrades (Vite) are piped as they are.
+    const toClient = String(req.url ?? '').includes('/__pledge_hmr') ? createHmrFrameFilter() : null;
+    if (toClient) {
+      toClient.pipe(socket);
+      if (proxyHead.length > 0) toClient.write(proxyHead);
+      proxySocket.pipe(toClient);
+    } else {
+      if (proxyHead.length > 0) socket.write(proxyHead);
+      proxySocket.pipe(socket);
+    }
     socket.pipe(proxySocket);
     proxySocket.on('error', () => socket.destroy());
     socket.on('error', () => proxySocket.destroy());

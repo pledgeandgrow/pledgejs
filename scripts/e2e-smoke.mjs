@@ -19,6 +19,8 @@ import { tmpdir, platform, arch } from 'node:os';
 import { join, resolve, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { prepareDevFixture, runDevChecks } from './dev-e2e-checks.mjs';
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
 const keep = process.argv.includes('--keep');
@@ -319,6 +321,10 @@ async function main() {
 
     // ── 6. pledge dev → curl ──────────────────────────────────────────────
     console.log('\n\x1b[1m[6/6] pledge dev → curl\x1b[0m');
+    // CONTRACT-V3 §6 (ROADMAP-2 goals 113, 114, 118, 119): a component, a
+    // server-only module and a page that throws, for the browser checks below.
+    const browserChecks = process.env.PLEDGE_E2E_NO_BROWSER !== '1';
+    if (browserChecks) prepareDevFixture(appDir);
     const dev = await waitForServer(
       'node', [appBin, 'dev', '--port', String(DEV_PORT), '--hostname', '127.0.0.1'],
       appDir,
@@ -326,9 +332,17 @@ async function main() {
       { timeoutMs: 180_000 },
     );
     const devHtml = await dev.res.text();
-    await killTree(dev.child);
-    assertContains(devHtml, 'Build faster with PledgeStack', 'GET / (dev)');
-    console.log('  ✓ GET / → 200 HTML (dev server)');
+    let devResults = [];
+    try {
+      assertContains(devHtml, 'Build faster with PledgeStack', 'GET / (dev)');
+      console.log('  ✓ GET / → 200 HTML (dev server)');
+      if (browserChecks) devResults = await runDevChecks(appDir, `http://127.0.0.1:${DEV_PORT}`);
+      else console.log('  ⚠ dev browser checks skipped (PLEDGE_E2E_NO_BROWSER=1)');
+    } finally {
+      await killTree(dev.child);
+    }
+    const devFailed = devResults.filter((r) => !r.ok);
+    if (devFailed.length) throw new Error(`pledge dev checks failed:\n  ${devFailed.map((r) => `${r.name}${r.detail ? ` (${r.detail})` : ''}`).join('\n  ')}`);
 
     console.log('\n\x1b[32m✓ E2E smoke passed\x1b[0m — scaffold → install → build → start → dev all serve real responses\n');
   } finally {

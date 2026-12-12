@@ -9,7 +9,8 @@ import { renderRSCStream } from 'pledgestack-core';
 import { renderSSRStream } from 'pledgestack-core';
 import { initRenderer } from 'pledgestack-core';
 import { applyScriptSecurity, generateCspNonce } from 'pledgestack-core';
-import { injectRouteAssets, injectRouteAssetsStream, pageAssetsFor, type RouteAssets } from './route-assets';
+import { devRouteAssetsAsRouteAssets, injectRouteAssets, injectRouteAssetsStream, pageAssetsFor, type RouteAssets } from './route-assets';
+import { devErrorPayload, devErrorScriptTag } from './dev-overlay';
 import { egressScopeHook } from './egress-hook';
 import { resolveClientIdentifier } from './trusted-proxy';
 import type { PageModule, LayoutModule, RouteHandlerModule, MiddlewareModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, TemplateModule } from 'pledgestack-core';
@@ -509,6 +510,22 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         if (err instanceof Error && /route-assets\.json/.test(err.message)) throw err;
       }
     }
+    // CONTRACT-V3 §6 (goals 113/114): `pledge dev` on pledgepack's dev server
+    // writes the dev route table; pages load the same generated entries as
+    // in production, plus the dev tooling (Fast Refresh, overlay, HMR).
+    let devTools: { fastRefresh: boolean } | undefined;
+    if (isDev) {
+      try {
+        const { loadDevRouteAssets } = await import('./route-assets-fs');
+        const dev = loadDevRouteAssets(config);
+        if (dev) {
+          routeAssets = devRouteAssetsAsRouteAssets(dev);
+          devTools = { fastRefresh: dev.fastRefresh };
+        }
+      } catch (err) {
+        console.warn(`[pledgestack] ignoring the dev route table: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
 
     // Dev-only import map: transformed app modules and the generated
     // router/client scripts use bare specifiers the browser cannot resolve
@@ -517,7 +534,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     if (isDev) {
       try {
         const { buildDevImportMap } = await import('./virtual-modules');
-        devImportMap = buildDevImportMap(config);
+        devImportMap = buildDevImportMap(config, devTools);
       } catch {
         // Missing node_modules must never block startup.
       }
@@ -985,7 +1002,11 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           return {
             status: 500,
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: isProd ? 'Action failed' : (err instanceof Error ? err.message : 'Action failed') }),
+            body: JSON.stringify({
+              message: isProd ? 'Action failed' : (err instanceof Error ? err.message : 'Action failed'),
+              // Dev only (goal 118): location and code frame for the overlay.
+              ...(isDev ? { devError: devErrorPayload(err, config.rootDir) } : {}),
+            }),
           };
         }
       }
@@ -1447,7 +1468,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         // CONTRACT-V3 §5: swap the generic client tag for this page's own
         // entries (modulepreload + module scripts with SRI), or drop every
         // framework script on a zero-JS page.
-        if (!isDev && context.routeAssets) {
+        if (context.routeAssets) {
           const pageAssets = pageAssetsFor(context.routeAssets, config.rootDir, match.route.filePath);
           if (pageAssets) finalHtml = injectRouteAssets(finalHtml, pageAssets, isrEligible ? undefined : { nonce: cspNonce });
         }
@@ -1498,7 +1519,9 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         return {
           status: 500,
           headers: { 'Content-Type': 'text/html; charset=utf-8' },
-          body: renderErrorPage(500, 'Internal Server Error', 'Something went wrong while rendering this page.'),
+          // In dev, a page whose module failed to load reports the load error
+          // (e.g. a syntax error in a component it imports), not "not found".
+          body: renderErrorPage(500, 'Internal Server Error', 'Something went wrong while rendering this page.', isDev ? devErrorScriptTag(devErrorPayload(context.moduleLoader.loadError?.(match.route.filePath) ?? err, config.rootDir)) : ''),
         };
       }
     } finally {
@@ -1573,7 +1596,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
   function withRouteAssets(response: PledgeResponse, req: TransportRequest): PledgeResponse {
     const file = (req as TransportRequest & { _pledgeRouteFile?: string })._pledgeRouteFile;
     const assets = localCtx?.routeAssets;
-    if (isDev || !file || !assets || response.status === 304) return response;
+    if (!file || !assets || response.status === 304) return response;
     const type = String(response.headers?.['Content-Type'] ?? response.headers?.['content-type'] ?? '');
     if (!type.startsWith('text/html')) return response;
     const page = pageAssetsFor(assets, config.rootDir, file);
@@ -1629,11 +1652,14 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         };
       }
       console.error('[pledgestack] Unhandled request error:', err);
-      return {
+      // ROADMAP-2 goal 118: in dev the page carries the error (message,
+      // file:line:column, code frame) for the overlay. Never in production.
+      const devError = isDev ? devErrorScriptTag(devErrorPayload(err, config.rootDir)) : '';
+      return finalizeResponse({
         status: 500,
         headers: { 'Content-Type': 'text/html; charset=utf-8' },
-        body: renderErrorPage(500, 'Internal Server Error', 'Something went wrong on the server.'),
-      };
+        body: renderErrorPage(500, 'Internal Server Error', 'Something went wrong on the server.', devError),
+      }, req, config, localCtx?.devImportMap);
     }
   }
 
@@ -1946,7 +1972,7 @@ export function parseCookies(headers: Record<string, string>): Record<string, st
  * If a global-error.tsx module is available, it would be rendered here —
  * for now we use a built-in fallback that matches PledgeStack's styling.
  */
-function renderErrorPage(status: number, title: string, message: string): string {
+function renderErrorPage(status: number, title: string, message: string, devExtra = ''): string {
   const isDev = process.env.NODE_ENV !== 'production';
   const devDetails = isDev ? `\n    <p class="detail">${message}</p>` : '';
 
@@ -1974,7 +2000,7 @@ function renderErrorPage(status: number, title: string, message: string): string
     <h1 class="title">${title}</h1>
     <p class="message">${message}</p>${devDetails}
     <p><a href="/">Go home</a></p>
-  </div>
+  </div>${devExtra}
 </body>
 </html>`;
 }

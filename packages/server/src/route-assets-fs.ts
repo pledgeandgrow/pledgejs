@@ -6,7 +6,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import type { PledgeConfig } from 'pledgestack-shared';
-import { CLIENT_CHUNK_PREFIX, parseRouteAssets, type RouteAssets } from './route-assets';
+import { CLIENT_CHUNK_PREFIX, parseDevRouteAssets, parseRouteAssets, type DevRouteAssets, type RouteAssets } from './route-assets';
 
 let cache: { path: string; mtime: number; size: number; assets: RouteAssets } | null = null;
 
@@ -31,6 +31,20 @@ export function loadRouteAssets(config: Pick<PledgeConfig, 'rootDir' | 'outDir'>
   const assets = parseRouteAssets(raw);
   cache = { path, mtime, size, assets };
   return assets;
+}
+
+export const DEV_ROUTE_ASSETS_REL = '.pledge/dev-route-assets.json';
+
+/**
+ * Loads the table `pledge dev` writes for pledgepack's dev server (CONTRACT-V3
+ * §6). Null when absent (another bundler, or an older pledgepack). Read fresh
+ * on every handler context, so a restart of the dev server's entries is
+ * picked up after the next file change.
+ */
+export function loadDevRouteAssets(config: Pick<PledgeConfig, 'rootDir'>): DevRouteAssets | null {
+  const path = join(config.rootDir, DEV_ROUTE_ASSETS_REL);
+  if (!existsSync(path)) return null;
+  return parseDevRouteAssets(JSON.parse(readFileSync(path, 'utf-8')));
 }
 
 /**

@@ -98,3 +98,50 @@ export function writeRouteAssets(outDirAbs: string, assets: RouteAssets): string
   writeFileSync(path, JSON.stringify(assets, null, 2) + '\n', 'utf-8');
   return path;
 }
+
+/**
+ * CONTRACT-V3 §6 (ROADMAP-2 goals 113, 116): the dev twin of the route-assets
+ * table. `pledge dev` writes `.pledge/dev-route-assets.json` mapping each page
+ * to the generated entry files pledgepack's dev server transforms on demand
+ * (`/.pledge/gen/client/…`), so dev loads the same entries as production.
+ * No integrity: dev modules change on every edit.
+ */
+export const DEV_ROUTE_ASSETS_FILE = '.pledge/dev-route-assets.json';
+
+export interface DevPageAssets {
+  path: string;
+  hydration: 'full' | 'islands' | 'none';
+  /** Root-relative URLs of the page's entry modules (runtime first). */
+  scripts: string[];
+}
+
+export interface DevRouteAssets {
+  version: 1;
+  /** pledgepack serves the React Refresh runtime (`dev.fast_refresh`). */
+  fastRefresh: boolean;
+  pages: Record<string, DevPageAssets>;
+}
+
+export function devRouteAssetsFromPlan(plan: Pick<ClientEntryPlan, 'pages' | 'entries'>, opts: { fastRefresh?: boolean } = {}): DevRouteAssets {
+  const files = new Map(plan.entries.map((e) => [e.id, e.file]));
+  const pages: Record<string, DevPageAssets> = {};
+  for (const page of plan.pages) {
+    pages[page.pageFile] = {
+      path: page.path,
+      hydration: page.hydration,
+      scripts: page.entries.map((id) => {
+        const file = files.get(id);
+        if (!file) throw new Error(`dev entries: page ${page.pageFile} names unknown entry ${id}`);
+        return `/${file}`;
+      }),
+    };
+  }
+  return { version: 1, fastRefresh: opts.fastRefresh ?? true, pages };
+}
+
+export function writeDevRouteAssets(rootDir: string, assets: DevRouteAssets): string {
+  const path = join(rootDir, DEV_ROUTE_ASSETS_FILE);
+  mkdirSync(join(rootDir, '.pledge'), { recursive: true });
+  writeFileSync(path, JSON.stringify(assets, null, 2) + '\n', 'utf-8');
+  return path;
+}

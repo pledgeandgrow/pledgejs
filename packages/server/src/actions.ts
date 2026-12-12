@@ -79,6 +79,11 @@ export function serverAction<TArgs extends unknown[], TReturn>(
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({ message: 'Action failed' }));
+      // ROADMAP-2 goal 118: dev responses carry the server-side location and
+      // code frame; the dev overlay shows them.
+      if (error.devError && typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('pledge:action-error', { detail: { ...error.devError, action: name } }));
+      }
       throw new Error(error.message ?? `Server action "${name}" failed`);
     }
 
