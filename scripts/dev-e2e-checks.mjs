@@ -64,8 +64,25 @@ async function launch() {
   throw new Error('no browser for the dev checks (npx playwright install chromium, or set PLEDGE_E2E_NO_BROWSER=1)');
 }
 
+// pledgepack may full-reload the page while a check waits (e.g. after a
+// build error is fixed). A reload destroys the execution context; retry on
+// the new document instead of failing the check.
+const isNavigationRace = (e) => /Execution context was destroyed|because of a navigation/i.test(String(e?.message ?? e));
+
+async function retryOnNavigation(page, run, timeout = 20_000) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    try {
+      return await run();
+    } catch (e) {
+      if (!isNavigationRace(e) || Date.now() > end) throw e;
+      await page.waitForLoadState('domcontentloaded').catch(() => {});
+    }
+  }
+}
+
 const overlayItems = (page) =>
-  page.evaluate(() =>
+  retryOnNavigation(page, () => page.evaluate(() =>
     [...document.querySelectorAll('#__pledge_dev_overlay__ section')].map((s) => ({
       kind: s.getAttribute('data-pledge-kind'),
       code: s.getAttribute('data-pledge-code'),
@@ -74,14 +91,19 @@ const overlayItems = (page) =>
       frame: s.querySelector('[data-pledge-frame]')?.textContent ?? null,
       docs: s.querySelector('[data-pledge-docs]')?.getAttribute('href') ?? null,
     })),
-  );
+  ));
 
 async function waitFor(page, fn, arg, timeout = 20_000) {
-  try {
-    await page.waitForFunction(fn, arg, { timeout });
-    return true;
-  } catch {
-    return false;
+  const end = Date.now() + timeout;
+  for (;;) {
+    try {
+      await page.waitForFunction(fn, arg, { timeout: Math.max(1, end - Date.now()) });
+      return true;
+    } catch (e) {
+      // A reload mid-wait is not a failed check: wait again on the new page.
+      if (!isNavigationRace(e) || Date.now() > end) return false;
+      await page.waitForLoadState('domcontentloaded').catch(() => {});
+    }
   }
 }
 

@@ -117,6 +117,35 @@ describe('dev overlay (installDevOverlay)', () => {
     expect(s.querySelector('a')?.getAttribute('href')).toBe(devOverlayDocsUrl('server-errors'));
   });
 
+  it('after an edit, reloads a failed page only once the server renders it again', async () => {
+    document.body.insertAdjacentHTML('beforeend', devErrorScriptTag({ kind: 'build', message: 'Unexpected token', file: 'app/components/Counter.tsx', line: 7 }));
+    // The dev SSR may still serve the old 500 when pledgepack's update arrives.
+    const statuses = [500, 500, 200];
+    const fetches: string[] = [];
+    let reloads = 0;
+    const fakeLocation = { href: 'http://127.0.0.1:3000/', reload: () => void reloads++ };
+    const fakeFetch = async (url: string) => {
+      fetches.push(url);
+      return { status: statuses.shift() ?? 200 } as Response;
+    };
+    const win = new Proxy(window, {
+      get(target, key) {
+        if (key === 'location') return fakeLocation;
+        if (key === 'fetch') return fakeFetch;
+        if (key === 'setTimeout') return (fn: () => void) => setTimeout(fn, 0);
+        const v = Reflect.get(target, key) as unknown;
+        return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    }) as Window & typeof globalThis;
+    installDevOverlay(win);
+    expect(sections()[0].getAttribute('data-pledge-kind')).toBe('build');
+    emit('pledge:update', { kind: 'refresh', modules: ['app/components/Counter.tsx'] });
+    emit('pledge:hmr-success', null);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fetches).toEqual(['http://127.0.0.1:3000/', 'http://127.0.0.1:3000/', 'http://127.0.0.1:3000/']);
+    expect(reloads).toBe(1);
+  });
+
   it('shows an action error with its server-side location', () => {
     installDevOverlay(window);
     emit('pledge:action-error', { message: 'Error: refund failed', file: 'app/actions.ts', line: 9, column: 11, frame: '> 9 | throw new Error()' });

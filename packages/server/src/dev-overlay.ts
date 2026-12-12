@@ -219,10 +219,30 @@ export function installDevOverlay(win: Window & typeof globalThis): { items: () 
     update();
   });
   // A page that failed on the server is stale once a module changes:
-  // reload it to render again.
+  // reload it to render again. pledgepack's update can arrive before the
+  // dev SSR has picked up the edit, and reloading then shows the same 500
+  // with no further update to recover from. So first ask the server for the
+  // page until it no longer fails (or ~10 s pass), then reload.
+  let recovering = false;
+  const reloadWhenServerRecovers = () => {
+    if (recovering) return;
+    recovering = true;
+    let tries = 0;
+    const retryOrReload = (failed: boolean) => {
+      tries++;
+      if (!failed || tries >= 40) win.location.reload();
+      else win.setTimeout(attempt, 250);
+    };
+    const attempt = () => {
+      win.fetch(win.location.href, { headers: { accept: 'text/html' }, cache: 'no-store' })
+        .then((r) => retryOrReload(r.status >= 500))
+        .catch(() => retryOrReload(true));
+    };
+    attempt();
+  };
   const afterChange = () => {
     if (serverError) {
-      win.location.reload();
+      reloadWhenServerRecovers();
       return;
     }
     buildError = null;
