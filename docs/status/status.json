@@ -55,8 +55,8 @@
       "name": "pledgestack",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 46,
-      "testFiles": 32
+      "sourceFiles": 47,
+      "testFiles": 33
     },
     {
       "dir": "client",
@@ -103,8 +103,8 @@
       "name": "pledgestack-eslint-plugin",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 2,
-      "testFiles": 2
+      "sourceFiles": 3,
+      "testFiles": 3
     },
     {
       "dir": "font",
@@ -199,8 +199,8 @@
       "name": "pledgestack-server",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 55,
-      "testFiles": 71
+      "sourceFiles": 57,
+      "testFiles": 73
     },
     {
       "dir": "shared",
@@ -236,8 +236,8 @@
     }
   ],
   "roadmap": {
-    "done": 89,
-    "partial": 11,
+    "done": 90,
+    "partial": 10,
     "open": 0,
     "total": 100,
     "partialIds": [
@@ -246,7 +246,6 @@
       53,
       54,
       77,
-      86,
       87,
       90,
       95,
@@ -256,13 +255,11 @@
     "openIds": []
   },
   "security100": {
-    "done": 95,
-    "partial": 3,
+    "done": 97,
+    "partial": 1,
     "open": 2,
     "total": 100,
     "partialIds": [
-      16,
-      23,
       100
     ],
     "openIds": [
@@ -665,11 +662,11 @@
     "measuredAt": "3b6afe5"
   },
   "tests": {
-    "files": 308,
-    "passed": 2294,
+    "files": 312,
+    "passed": 2344,
     "failed": 0,
     "skipped": 6,
-    "total": 2300,
+    "total": 2350,
     "success": true
   },
   "coverage": {
@@ -686,22 +683,22 @@
       "functions": 49.3
     },
     "api": {
-      "lines": 77.46,
-      "branches": 68.54,
-      "statements": 75.49,
+      "lines": 77.37,
+      "branches": 67.91,
+      "statements": 75.2,
       "functions": 67.39
     },
     "auth": {
-      "lines": 66.52,
-      "branches": 59.62,
-      "statements": 64.1,
-      "functions": 56.11
+      "lines": 66.62,
+      "branches": 59.79,
+      "statements": 64.2,
+      "functions": 56.3
     },
     "bundler-pledgepack": {
-      "lines": 87.27,
-      "branches": 77.14,
-      "statements": 82.62,
-      "functions": 84.9
+      "lines": 87.08,
+      "branches": 77.53,
+      "statements": 82.6,
+      "functions": 84.85
     },
     "bundler-vite": {
       "lines": 93.98,
@@ -710,10 +707,10 @@
       "functions": 100
     },
     "cli": {
-      "lines": 59.88,
-      "branches": 59.74,
-      "statements": 61.58,
-      "functions": 81.27
+      "lines": 60.65,
+      "branches": 60.11,
+      "statements": 62.22,
+      "functions": 81.52
     },
     "client": {
       "lines": 28.88,
@@ -746,10 +743,10 @@
       "functions": 100
     },
     "eslint-plugin-pledge": {
-      "lines": 96.43,
-      "branches": 83.19,
-      "statements": 96,
-      "functions": 100
+      "lines": 94.71,
+      "branches": 79.53,
+      "statements": 90.87,
+      "functions": 97.92
     },
     "font": {
       "lines": 69.09,
@@ -818,15 +815,15 @@
       "functions": 76.92
     },
     "server": {
-      "lines": 74.35,
-      "branches": 66.82,
-      "statements": 72.11,
-      "functions": 74.94
+      "lines": 73.96,
+      "branches": 65.83,
+      "statements": 71.72,
+      "functions": 74.55
     },
     "shared": {
-      "lines": 85.62,
-      "branches": 75.99,
-      "statements": 83.4,
+      "lines": 85.71,
+      "branches": 76.3,
+      "statements": 83.55,
       "functions": 89.25
     },
     "sitemap": {
@@ -848,10 +845,10 @@
       "functions": 32.14
     },
     "total": {
-      "lines": 67.75,
-      "branches": 62.99,
-      "statements": 66.47,
-      "functions": 67.66
+      "lines": 67.87,
+      "branches": 62.94,
+      "statements": 66.56,
+      "functions": 67.81
     }
   },
   "commands": [
