@@ -65,7 +65,7 @@ async function resolveLatestVersions(): Promise<{ pledgestack: string; pledgepac
   };
 }
 
-export const TEMPLATES = ['default', 'blog', 'api', 'saas', 'portfolio', 'dashboard', 'ecommerce', 'portal'] as const;
+export const TEMPLATES = ['default', 'blog', 'api', 'saas', 'portfolio', 'dashboard', 'ecommerce', 'portal', 'admin'] as const;
 export type Template = (typeof TEMPLATES)[number];
 
 /** PledgeStack renders with React only; `--framework react` is still accepted. */
@@ -160,6 +160,7 @@ export async function createApp(): Promise<void> {
           { title: 'Dashboard — Admin app: orders table, forms, roles, refunds, audit log', value: 'dashboard' },
           { title: 'E-commerce — Catalog, cart, checkout, payment webhooks, admin', value: 'ecommerce' },
           { title: 'Client portal — Per-client projects, invites, uploads, signed downloads', value: 'portal' },
+          { title: 'Admin — Users, roles, tenants, audit log, settings, jobs, notifications', value: 'admin' },
         ];
       },
       initial: 0,
@@ -368,7 +369,7 @@ function toPackageName(input: string): string {
 }
 
 /** Starters built on the app toolkit (ROADMAP goals 83–85) also depend on `@pledgestack/kit` and `@pledgestack/secret`. */
-const TOOLKIT_STARTERS: ReadonlySet<string> = new Set(['dashboard', 'ecommerce', 'portal']);
+const TOOLKIT_STARTERS: ReadonlySet<string> = new Set(['dashboard', 'ecommerce', 'portal', 'admin']);
 
 export function starterDependencies(template: string | undefined, versions: { pledgestack: string }): Record<string, string> {
   // @pledgestack/kit is versioned in lockstep with pledgestack (fixed changeset group).

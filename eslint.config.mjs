@@ -77,6 +77,9 @@ export default tseslint.config(
       'packages/create-pledge-app/templates/dashboard/app/**/page.tsx',
       'packages/create-pledge-app/templates/ecommerce/app/**/page.tsx',
       'packages/create-pledge-app/templates/portal/app/**/page.tsx',
+      // Admin starter (ROADMAP-2 goal 168): its root layout loads the notification bell too.
+      'packages/create-pledge-app/templates/admin/app/**/page.tsx',
+      'packages/create-pledge-app/templates/admin/app/layout.tsx',
     ],
     rules: { 'pledge/no-async-in-client-component': 'off' },
   },

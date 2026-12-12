@@ -63,3 +63,14 @@ describe('<Chart> (ROADMAP-2 goal 178)', () => {
     await act(async () => { root.unmount(); });
   });
 });
+
+describe('Chart ids', () => {
+  it('are the same wherever the chart renders, so a page render and an island hydration match', () => {
+    const ids = (html: string) => [...html.matchAll(/ (?:id|aria-labelledby|aria-describedby)="([^"]+)"/g)].map((m) => m[1]);
+    const inPage = renderToString(<main><h1>Page</h1><section><p>x</p><Chart {...props} /></section></main>);
+    const alone = renderToString(<Chart {...props} />);
+    expect(ids(inPage)).toEqual(ids(alone));
+    expect(ids(alone).length).toBeGreaterThan(0);
+    expect(renderToString(<Chart {...props} id="second" />)).toContain('id="second-title"');
+  });
+});

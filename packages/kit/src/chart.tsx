@@ -16,7 +16,7 @@
  *   and marker too, not by colour alone.
  */
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 export interface ChartPoint {
   x: string;
@@ -41,6 +41,13 @@ export interface ChartProps {
   locale?: string;
   width?: number;
   height?: number;
+  /**
+   * Prefix for the element ids (title, summary). Defaults to one derived from
+   * the title: `useId()` would differ between the page render and the island
+   * hydrating on its own, and the ids must match. Set it when one page shows
+   * two charts with the same title.
+   */
+  id?: string;
 }
 
 const COLORS = ['#1f5fbf', '#b4441b', '#2e7d32', '#6a1b9a', '#8a6d00'];
@@ -85,7 +92,7 @@ export function chartSummary(props: ChartProps, fmt: (n: number) => string = (n)
 
 export function Chart(props: ChartProps) {
   const { kind = 'bar', width = 640, height = 280 } = props;
-  const id = useId();
+  const id = props.id ?? `chart-${props.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'x'}`;
   const [hidden, setHidden] = useState<readonly string[]>([]);
   const [hover, setHover] = useState<string>('');
   const [interactive, setInteractive] = useState(false);
