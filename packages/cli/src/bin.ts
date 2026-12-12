@@ -33,6 +33,11 @@ const { values, positionals } = parseArgs({
     sandbox: { type: 'boolean' },
     verify: { type: 'boolean' },
     fix: { type: 'boolean' },
+    // Incident tooling (ROADMAP-2 goal 190).
+    all: { type: 'boolean' },
+    user: { type: 'string' },
+    message: { type: 'string' },
+    'revoke-all': { type: 'boolean' },
   },
 });
 
@@ -195,7 +200,17 @@ async function main() {
     }
     case 'auth': {
       const { authCommand } = await import('./commands/auth');
-      await authCommand({ subcommand: positionals[1] });
+      await authCommand({ subcommand: positionals[1], revokeAll: values['revoke-all'] as boolean | undefined });
+      break;
+    }
+    case 'sessions':
+    case 'maintenance': {
+      // Incident tooling (ROADMAP-2 goal 190).
+      const { sessionsCommand, maintenanceCommand } = await import('./commands/incident');
+      const { loadConfig } = await import('./config-loader');
+      const config = await loadConfig();
+      if (command === 'sessions') await sessionsCommand(config, positionals[1], { all: values.all as boolean | undefined, user: values.user as string | undefined });
+      else maintenanceCommand(config, positionals[1], { message: values.message as string | undefined });
       break;
     }
     case 'audit': {

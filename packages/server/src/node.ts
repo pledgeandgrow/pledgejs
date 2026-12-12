@@ -16,6 +16,7 @@ import { createMetricsCollector, createMetricsMiddleware } from './metrics';
 import { validateHost } from './dns-rebinding';
 import { isRemoteTrusted } from './trusted-proxy';
 import { setupGracefulShutdown } from './graceful-shutdown';
+import { createMaintenanceGate, isMaintenanceExempt, maintenanceResponse } from './maintenance';
 import { createWsUpgradeHandler, type WsRouteHandler, type WsUpgradeOptions } from './ws-upgrade';
 import { createHMRWatcher, type HMRWatcher } from './hmr';
 import { createHmrFrameFilter } from './hmr-filter';
@@ -148,6 +149,9 @@ export function startNodeServer(options: NodeServerOptions) {
     ...(options.shutdownExit ? { exit: options.shutdownExit } : {}),
   });
 
+  // ROADMAP-2 goal 190: `pledge maintenance on` answers 503 everywhere but the probes.
+  const maintenance = createMaintenanceGate(config.rootDir);
+
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     // Track in-flight request for graceful shutdown
     shutdown.trackRequest(req, res);
@@ -179,6 +183,16 @@ export function startNodeServer(options: NodeServerOptions) {
         res.writeHead(ready ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify({ status: ready ? 'ready' : 'shutting-down' }));
         return;
+      }
+
+      if (!isDev && !isMaintenanceExempt(url.pathname)) {
+        const state = maintenance.check();
+        if (state) {
+          const page = maintenanceResponse(state);
+          res.writeHead(page.status, page.headers);
+          res.end(req.method === 'HEAD' ? undefined : page.body);
+          return;
+        }
       }
 
       // Metrics endpoint — require authentication via bearer token to prevent

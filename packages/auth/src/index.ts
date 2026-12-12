@@ -100,6 +100,20 @@ const MIN_ENCRYPT_SECRET_LENGTH = 32;
 const SESSION_STORE_PREFIX = 'pledge:session:';
 const USER_SESSIONS_PREFIX = 'pledge:user-sessions:';
 const USER_EPOCH_PREFIX = 'pledge:user-epoch:';
+/** ROADMAP-2 goal 190: sessions issued at or before this time (ms) are dead (`pledge sessions revoke --all`). */
+export const GLOBAL_SESSION_EPOCH_KEY = 'pledge:sessions:epoch';
+
+/**
+ * Incident response (ROADMAP-2 goal 190): revoke every session in a shared
+ * store at once. Each instance's `verifySessionAsync` rejects sessions
+ * issued at or before the stored epoch. The epoch expires with the longest
+ * session lifetime (`ttlSeconds`), after which every older session has
+ * expired anyway. Returns the epoch.
+ */
+export async function revokeAllSessions(store: SecurityKeyValueStore, ttlSeconds = 7 * 24 * 60 * 60, now = Date.now()): Promise<number> {
+  await store.set(GLOBAL_SESSION_EPOCH_KEY, String(now), Math.max(1, ttlSeconds) * 1000);
+  return now;
+}
 
 export class SessionManager {
   private staticSecret: string;
@@ -220,6 +234,9 @@ export class SessionManager {
       if (!data.jti) return null;
       const record = await this.store.get(SESSION_STORE_PREFIX + data.jti);
       if (record === null) return null;
+      // A global revocation (incident) kills everything issued before it.
+      const globalEpoch = Number(await this.store.get(GLOBAL_SESSION_EPOCH_KEY));
+      if (globalEpoch && (typeof data.iat !== 'number' || data.iat <= globalEpoch)) return null;
       if (data.userId) {
         // Sessions issued before the user's last permission change are dead,
         // even one whose record survived (e.g. issued by another instance).
@@ -792,7 +809,7 @@ export { ApiKeyManager, type ApiKeyScope, type ApiKeyRateLimit, type ManagedApiK
 export { generateSPMetadata, generateAuthnRequest, parseSAMLResponse, verifySAMLSignature, generateLogoutRequest, type SAMLConfig, type SAMLAuthnRequest, type SAMLUserInfo } from './saml';
 export { createXmlCryptoVerifier } from './saml-xmlcrypto';
 export { InMemorySecurityStore, createSecurityStore, type SecurityKeyValueStore } from './security-store';
-export { createSessionManager, type SessionManagerOptions, type SessionStoreConfig } from './session-factory';
+export { createSessionManager, resolveSessionStore, type SessionManagerOptions, type SessionStoreConfig } from './session-factory';
 export { checkStepUp, requireStepUp, markStepUp, StepUpRequiredError, STRONG_AUTH_METHODS, type StepUpPolicy, type StepUpResult, type StepUpSession } from './step-up';
 export { defineAuth, passwordResetTokens, OAUTH_PRESETS, type AuthPresetConfig, type AuthProviderConfig, type OAuthPresetName, type ResolvedAuth, type PasswordResetTokens } from './presets';
 export { CredentialStuffingDetector, checkBreachedPassword, NewDeviceNotifier, truncateIp, validateNewPassword, type CredentialStuffingOptions, type StuffingVerdict, type BreachedPasswordOptions, type BreachedPasswordResult, type LoginDevice, type NewDeviceNotice, type NewDeviceNotifierOptions, type NewPasswordOptions, type NewPasswordResult } from './account-takeover';

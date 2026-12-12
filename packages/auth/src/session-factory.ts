@@ -71,6 +71,11 @@ function redisStore(client: {
   };
 }
 
+/** Resolves a `session.store` config value to a store (used by `pledge sessions revoke`, ROADMAP-2 goal 190). */
+export function resolveSessionStore(store: SessionStoreConfig): Promise<SecurityKeyValueStore> {
+  return resolveStore(store);
+}
+
 async function resolveStore(store: SessionStoreConfig): Promise<SecurityKeyValueStore> {
   if (store === 'memory') return new InMemorySecurityStore();
   if (isKeyValueStore(store)) return store;

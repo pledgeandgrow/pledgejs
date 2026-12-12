@@ -5,6 +5,10 @@
  * 256-bit session secret and prints the zero-downtime rotation recipe —
  * the retired secret moves to `PLEDGE_SESSION_PREVIOUS_SECRETS` so
  * already-issued sessions keep verifying until they expire.
+ *
+ * `pledge auth rotate-secret --revoke-all` (ROADMAP-2 goal 190) is the
+ * incident variant for a leaked secret: the old secret is NOT kept, so
+ * every session signed with it stops verifying on the next deploy.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -13,8 +17,30 @@ export function rotateSecret(): string {
   return randomBytes(32).toString('hex');
 }
 
-export async function authCommand(opts: { subcommand?: string }): Promise<void> {
+export async function authCommand(opts: { subcommand?: string; revokeAll?: boolean }): Promise<void> {
   const sub = opts.subcommand ?? 'help';
+  if (sub === 'rotate-secret' && opts.revokeAll) {
+    const secret = rotateSecret();
+    console.log(`
+  New session secret (256-bit, random):
+
+    ${secret}
+
+  Incident rotation — revokes EVERY session (a leaked or compromised secret):
+
+    1. Set the new secret and REMOVE the old one everywhere:
+
+         PLEDGE_SESSION_SECRET=${secret}
+         PLEDGE_SESSION_PREVIOUS_SECRETS=   (empty — do not keep the leaked secret)
+
+    2. Redeploy every instance. Sessions signed with the old secret no
+       longer verify: every user signs in again.
+
+    3. With a shared session store, also run \`pledge sessions revoke --all\`
+       so sessions die on instances that are not redeployed yet.
+`);
+    return;
+  }
   if (sub === 'rotate-secret') {
     const secret = rotateSecret();
     console.log(`
@@ -51,5 +77,6 @@ export async function authCommand(opts: { subcommand?: string }): Promise<void> 
 
   Subcommands:
     rotate-secret   Generate a fresh session secret + rotation recipe
+                    (--revoke-all: incident rotation, the old secret is dropped)
 `);
 }
