@@ -27,7 +27,16 @@ interface RequestContext extends PledgeRequest {
   _redirectStatus?: number;
 }
 
-const requestStorage = new AsyncLocalStorage<RequestContext>();
+/**
+ * One store per process, shared through a global symbol: the running server
+ * (`pledge start`, bundled into the CLI) and the app's server bundle (which
+ * loads `pledgestack/server` as a separate module) must see the same request,
+ * or cookies()/headers() in app code throw outside request handling.
+ */
+const STORAGE_KEY = Symbol.for('pledgestack.requestStorage');
+const requestStorage: AsyncLocalStorage<RequestContext> =
+  ((globalThis as Record<symbol, unknown>)[STORAGE_KEY] as AsyncLocalStorage<RequestContext> | undefined)
+  ?? ((globalThis as Record<symbol, unknown>)[STORAGE_KEY] = new AsyncLocalStorage<RequestContext>()) as AsyncLocalStorage<RequestContext>;
 
 /**
  * Sets the current request context for server utilities.

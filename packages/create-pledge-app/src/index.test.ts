@@ -48,7 +48,7 @@ describe('create-pledge-app parseArgs', () => {
   });
 
   it('exposes every documented template and framework', () => {
-    expect([...TEMPLATES]).toEqual(['default', 'blog', 'api', 'saas', 'portfolio', 'dashboard', 'ecommerce', 'portal']);
+    expect([...TEMPLATES]).toEqual(['default', 'blog', 'api', 'saas', 'portfolio', 'dashboard', 'ecommerce', 'portal', 'admin']);
     expect([...FRAMEWORKS]).toEqual(['react']);
   });
 });

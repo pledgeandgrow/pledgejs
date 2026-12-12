@@ -90,3 +90,33 @@ export {
   type Page, type PageInfo, type OffsetPageInfo, type CursorPageInfo, type PageRequest,
 } from './pagination';
 export { CursorError, type ListResult } from './tenancy';
+// ROADMAP-2 goals 169-179: app toolkit (notifications, schedules, jobs dashboard, email preview,
+// outbound webhooks, feature flags, i18n, tax/multi-currency, PDFs, SCIM). Charts: @pledgestack/kit/chart.
+export {
+  createNotifications, memoryNotificationStore, notificationEmail,
+  type Notification, type NotificationStore, type NotificationRecipient, type NotificationsOptions, type NotifyInput, type NotificationReader, type Notifications,
+} from './notifications';
+export { sqlJobBackend, ensureJobTables, type SqlJobBackendOptions } from './sql-jobs';
+export type { JobListFilter } from './jobs';
+export { createScheduler, memoryScheduleStore, sqlScheduleStore, type ScheduleStore, type SchedulerOptions, type ScheduleInfo, type Scheduler } from './schedules';
+export { loadJobsDashboard, jobRetryAction, JobRetryInput, type DashboardJob, type JobsDashboardData } from './jobs-dashboard';
+export { renderEmailPreviews, emailPreviewRoute, type EmailPreview } from './email-preview';
+export {
+  createWebhookSender, memoryWebhookEndpointStore, memoryDeliveryLog, validateEndpointUrl,
+  type WebhookEndpoint, type DeliveryAttempt, type WebhookEndpointStore, type DeliveryLogStore, type WebhookSenderOptions, type WebhookSender,
+} from './outbound-webhooks';
+export { defineFlags, memoryFlagStore, type FlagDefinition, type FlagRule, type FlagStore, type FlagContext, type Flags } from './flags';
+export { createI18n, defineMessages, type Message, type Messages, type PluralMessage, type MessageParams, type Translation, type Translator, type I18nOptions } from './i18n';
+export {
+  computeTax, addTax, extractTax, multiplyRate, roundMoney, roundingRule, cashRounding, parseRate, divRound, convert, convertAll, exchangeRates,
+  type RoundingMode, type RoundingRule, type TaxAmounts, type TaxLineInput, type TaxLine, type TaxTotals, type TaxOptions, type ExchangeRate,
+} from './tax';
+export {
+  PdfDocument, PdfPage, renderInvoicePdf, renderReportPdf, drawTable, pdfResponse, formatAmount, textWidth, fitText, winAnsi,
+  type PdfFont, type PdfMeta, type PdfColumn, type InvoiceInput, type InvoiceLine, type InvoiceParty,
+} from './pdf';
+export {
+  createScimServer, createScimToken, hashScimToken, memoryScimStore, parseScimFilter, matchesScimFilter, applyScimPatch, ScimError,
+  SCIM_USER, SCIM_GROUP, SCIM_ENTERPRISE_USER, SCIM_LIST, SCIM_PATCH, SCIM_ERROR,
+  type ScimStore, type ScimResource, type ScimFilter, type ScimEvent, type ScimServerOptions, type ScimServer,
+} from './scim';

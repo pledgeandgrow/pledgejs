@@ -1,10 +1,11 @@
 import { cookies } from 'pledgestack/server';
 import { secretFromEnv } from '@pledgestack/secret';
 import {
-  createAuditLog, createMailer, createRepository, createUploader, defineEmail, devInbox, issueCsrfToken, localDiskStorage,
+  createAuditLog, createMailer, createRepository, createUploader, devInbox, issueCsrfToken, localDiskStorage,
   MemoryAuditSink, memoryStorage, openSqlite, runMigrations, tenantScope, UnauthorizedError,
   type Database, type StorageDriver, type TenantScope,
 } from '@pledgestack/kit';
+import { inviteEmail } from './emails';
 import { Invite, Project, ProjectFile } from './schema';
 
 export const auditLog = createAuditLog({ sinks: [new MemoryAuditSink()] });
@@ -36,10 +37,7 @@ export const mailer = createMailer({
   from: 'portal@example.com',
   transport: inbox,
   templates: {
-    invite: defineEmail<{ org: string; url: string }>({
-      subject: (p) => `You're invited to the ${p.org} client portal`,
-      text: (p) => `Join the ${p.org} portal: ${p.url}\n\nThis link expires in 7 days.`,
-    }),
+    invite: inviteEmail,
   },
 });
 

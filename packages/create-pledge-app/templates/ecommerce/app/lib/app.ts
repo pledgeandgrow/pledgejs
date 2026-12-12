@@ -10,11 +10,12 @@ export const auditLog = createAuditLog({ sinks: [new MemoryAuditSink()] });
 /** One store = one tenant; add more stores by adding scopes. */
 export const STORE: TenantScope = tenantScope('shop');
 
-let ready: Promise<Database> | undefined;
+// One database per process, shared by every route (and across module reloads in development).
+const g = globalThis as unknown as { __pledgeShopDb?: Promise<Database> };
 
 /** SQLite via node:sqlite (set SQLITE_PATH to persist); swap in openPostgres(DATABASE_URL) for production. */
 export function getDb(): Promise<Database> {
-  ready ??= (async () => {
+  g.__pledgeShopDb ??= (async () => {
     const db = await openSqlite(process.env.SQLITE_PATH ?? ':memory:');
     await runMigrations(db, [
       { id: '0001_products', sql: `${Product.createTableSql(db.dialect)};` },
@@ -36,7 +37,7 @@ export function getDb(): Promise<Database> {
     }
     return db;
   })();
-  return ready;
+  return g.__pledgeShopDb;
 }
 
 export const products = async () => createRepository(await getDb(), Product);

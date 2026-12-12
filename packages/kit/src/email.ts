@@ -40,9 +40,15 @@ export interface EmailTemplate<P> {
   text: (props: P) => string;
   /** Build with the `html` tag so interpolations are escaped. */
   html?: (props: P) => string;
+  /**
+   * Sample props for the dev preview and snapshot tests (ROADMAP-2 goal
+   * 172). Typed as `P` by `defineEmail`; `unknown` here so templates with
+   * different props fit one mailer.
+   */
+  preview?: unknown;
 }
 
-export function defineEmail<P>(template: EmailTemplate<P>): EmailTemplate<P> {
+export function defineEmail<P>(template: EmailTemplate<P> & { preview?: P }): EmailTemplate<P> {
   return template;
 }
 

@@ -18,6 +18,9 @@
   "references": [
     {
       "path": "../auth"
+    },
+    {
+      "path": "../api"
     }
   ],
   "exclude": [

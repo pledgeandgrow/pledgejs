@@ -27,6 +27,8 @@ function typecheck(template: string): string[] {
   dirs.push(stubDir);
   const stub = join(stubDir, 'pledgestack-server.d.ts');
   writeFileSync(stub, `export declare function cookies(setter?: (jar: { set(name: string, value: string, o?: Record<string, unknown>): void }) => void): Promise<Record<string, string>> & Record<string, string>;\n`);
+  const client = join(stubDir, 'pledgestack-client.d.ts');
+  writeFileSync(client, `export declare function island<P>(name: string, component: (props: P) => unknown): (props: P) => import('react').ReactNode;\n`);
   const pledgestack = join(stubDir, 'pledgestack.d.ts');
   writeFileSync(pledgestack, `export declare function defineConfig<T>(c: T): T;\n`);
   const types = join(REPO, 'packages/kit/node_modules/@types');
@@ -46,6 +48,8 @@ function typecheck(template: string): string[] {
     paths: {
       '@pledgestack/kit': [join(REPO, 'packages/kit/src/index.ts')],
       '@pledgestack/kit/react': [join(REPO, 'packages/kit/src/react.tsx')],
+      '@pledgestack/kit/chart': [join(REPO, 'packages/kit/src/chart.tsx')],
+      'pledgestack/client': [client],
       '@pledgestack/secret': [join(REPO, 'packages/secret/src/index.ts')],
       'pledgestack/auth': [join(REPO, 'packages/auth/src/index.ts')],
       'pledgestack/server': [stub],
@@ -63,7 +67,8 @@ function typecheck(template: string): string[] {
 
 const STARTERS = {
   dashboard: ['app/orders/page.tsx', 'app/orders/new/page.tsx', 'app/api/orders/route.ts', 'app/api/orders/refund/route.ts', 'app/audit/page.tsx', 'app/lib/permissions.ts'],
-  ecommerce: ['app/products/[slug]/page.tsx', 'app/cart/page.tsx', 'app/api/cart/route.ts', 'app/api/checkout/route.ts', 'app/api/webhooks/payments/route.ts', 'app/admin/products/page.tsx'],
+  ecommerce: ['app/products/[slug]/page.tsx', 'app/cart/page.tsx', 'app/api/cart/route.ts', 'app/api/checkout/route.ts', 'app/api/webhooks/payments/route.ts', 'app/admin/products/page.tsx', 'app/checkout/test/page.tsx', 'app/orders/[id]/page.tsx', 'app/admin/orders/page.tsx', 'app/api/orders/refund/route.ts'],
+  admin: ['app/users/page.tsx', 'app/roles/page.tsx', 'app/tenants/page.tsx', 'app/audit/page.tsx', 'app/settings/page.tsx', 'app/jobs/page.tsx', 'app/SignupsChart.island.tsx', 'app/dev/emails/route.ts'],
   portal: ['app/projects/page.tsx', 'app/projects/[id]/page.tsx', 'app/api/projects/[id]/files/route.ts', 'app/files/[...key]/route.ts', 'app/api/invites/route.ts', 'app/lib/permissions.ts'],
 } as const;
 

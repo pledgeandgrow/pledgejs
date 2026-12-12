@@ -95,6 +95,21 @@ function fieldExpr(f: FieldSpec): string {
   return e;
 }
 
+/** A valid sample value (as TS source) for generated tests. */
+function sampleValue(f: FieldSpec, variant = 0): string {
+  switch (f.type) {
+    case 'string': case 'text': return `'${variant ? 'Updated' : 'Sample'} ${humanize(f.name).toLowerCase()}'`;
+    case 'email': return `'${variant ? 'updated' : 'sample'}@example.com'`;
+    case 'url': return `'https://example.com/${variant ? 'updated' : 'sample'}'`;
+    case 'enum': return `'${f.values![variant % f.values!.length]}'`;
+    case 'int': return String(3 + variant);
+    case 'number': return String(1.5 + variant);
+    case 'boolean': return variant ? 'false' : 'true';
+    case 'money': return `'${12 + variant}.50'`;
+    case 'date': return `'2026-01-${15 + variant}'`;
+  }
+}
+
 const SQL_TYPES: Record<FieldType, string> = {
   string: 'TEXT', text: 'TEXT', email: 'TEXT', url: 'TEXT', enum: 'TEXT',
   int: 'BIGINT', money: 'BIGINT', number: 'DOUBLE PRECISION', boolean: 'BOOLEAN', date: 'TIMESTAMPTZ',
@@ -184,7 +199,11 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   ];
 }
 
-/** `pledge add resource <name> [fields…]` — schema, table page, form, API route, permissions, migration. */
+/**
+ * `pledge add resource <name> [fields…]` — schema, migration, list / detail /
+ * new / edit pages, create / update / delete actions, API routes,
+ * permissions and a test file (ROADMAP goal 81, ROADMAP-2 goal 167).
+ */
 export function generateResource(name: string, fieldSpecs: readonly string[] = [], opts: GenerateOptions = {}): GeneratedFile[] {
   if (!IDENT_RE.test(name)) throw new Error(`resource name must be lowercase snake_case (e.g. orders): ${JSON.stringify(name)}`);
   const appDir = (opts.appDir ?? 'app').replace(/\/+$/, '');
@@ -206,6 +225,10 @@ export function generateResource(name: string, fieldSpecs: readonly string[] = [
     .map((f) => `  { key: '${f.name}', label: '${humanize(f.name)}'${sortable.includes(f.name) ? ', sortable: true' : ''} },`)
     .join('\n');
   const migration = nextMigrationId(opts.existing ?? [], `create_${name}`);
+  const label = humanize(singular(name)).toLowerCase();
+  const first = fields[0];
+  const sample = fields.filter((f) => !f.optional).map((f) => `${f.name}: ${sampleValue(f)}`).join(', ');
+  const idPattern = `^\\/api\\/${name}\\/([A-Za-z0-9-]{1,64})\\/?$`;
 
   return [
     ...appContextFiles(appDir),
@@ -253,7 +276,7 @@ export const searchFields = [${textFields.map((t) => `'${t}'`).join(', ')}];
     },
     {
       path: `${appDir}/${name}/actions.ts`,
-      contents: `import { action, createRepository } from '@pledgestack/kit';
+      contents: `import { action, createRepository, HttpError } from '@pledgestack/kit';
 import { getDb } from '../lib/app-context';
 import { ${Model} } from './schema';
 import { ${perms} } from './permissions';
@@ -268,12 +291,21 @@ export const create${Model} = action(
   async (input, ctx) => (await repo()).create(ctx.tenant!, input),
 );
 
-export const delete${Model} = action(
-  { name: '${p('delete')}', permission: '${p('delete')}', permissions: ${perms}, revalidate: ['${name}'] },
+/** Update one ${label} (the id comes from the URL; another tenant's id is simply not found). */
+export const update${Model} = (id: string) => action(
+  { name: '${p('update')}', input: ${Model}, permission: '${p('update')}', permissions: ${perms}, revalidate: ['${name}'] },
   async (input, ctx) => {
-    const id = (input as { id?: unknown }).id;
-    if (typeof id !== 'string') throw new Error('id required');
-    return { id, deleted: await (await repo()).remove(ctx.tenant!, id) };
+    const row = await (await repo()).update(ctx.tenant!, id, input);
+    if (!row) throw new HttpError(404, '${Model} not found');
+    return row;
+  },
+);
+
+export const delete${Model} = (id: string) => action(
+  { name: '${p('delete')}', permission: '${p('delete')}', permissions: ${perms}, revalidate: ['${name}'] },
+  async (_input, ctx) => {
+    if (!(await (await repo()).remove(ctx.tenant!, id))) throw new HttpError(404, '${Model} not found');
+    return { id, deleted: true };
   },
 );
 `,
@@ -323,6 +355,9 @@ import { ${Model} } from './schema';
 import { ${perms} } from './permissions';
 import { columns, searchFields, ${table} } from './table';
 
+// Server-rendered: the table, links and forms work without client JS.
+export const hydration = 'none';
+
 export default async function ${pascal(name)}Page({ searchParams }: { searchParams: Record<string, string> }) {
   const ctx = await requireContext();
   ${perms}.assert(ctx.user, '${p('read')}');
@@ -345,6 +380,9 @@ import { csrfToken, requireContext } from '../../lib/app-context';
 import { ${Model} } from '../schema';
 import { ${perms} } from '../permissions';
 
+// Server-rendered: the table, links and forms work without client JS.
+export const hydration = 'none';
+
 export default async function New${Model}Page() {
   const ctx = await requireContext();
   ${perms}.assert(ctx.user, '${p('create')}');
@@ -358,8 +396,181 @@ export default async function New${Model}Page() {
 `,
     },
     {
+      path: `${appDir}/${name}/[id]/page.tsx`,
+      contents: `import { createRepository, HttpError } from '@pledgestack/kit';
+import { csrfToken, getDb, requireContext } from '../../lib/app-context';
+import { ${Model} } from '../schema';
+import { ${perms} } from '../permissions';
+
+// Server-rendered: the table, links and forms work without client JS.
+export const hydration = 'none';
+
+export default async function ${Model}Page({ params }: { params: { id: string } }) {
+  const ctx = await requireContext();
+  ${perms}.assert(ctx.user, '${p('read')}');
+  // Tenant-scoped lookup: another tenant's id is simply not found.
+  const row = await createRepository(await getDb(), ${Model}).get(ctx.tenant, params.id);
+  if (!row) throw new HttpError(404, '${Model} not found');
+  return (
+    <main>
+      <h1>${humanize(singular(name))}</h1>
+      <dl>
+${fields.map((f) => `        <dt>${humanize(f.name)}</dt>\n        <dd>{String(row.${f.name} ?? '')}</dd>`).join('\n')}
+      </dl>
+      {${perms}.can(ctx.user, '${p('update')}') && <a href={\`/${name}/\${row.id}/edit\`}>Edit</a>}
+      {${perms}.can(ctx.user, '${p('delete')}') && (
+        <form method="post" action={\`/api/${name}/\${row.id}\`}>
+          <input type="hidden" name="_csrf" value={await csrfToken()} />
+          <input type="hidden" name="_intent" value="delete" />
+          <button type="submit">Delete</button>
+        </form>
+      )}
+      <a href="/${name}">Back to ${humanize(name).toLowerCase()}</a>
+    </main>
+  );
+}
+`,
+    },
+    {
+      path: `${appDir}/${name}/[id]/edit/page.tsx`,
+      contents: `import { createRepository, HttpError } from '@pledgestack/kit';
+import { Form } from '@pledgestack/kit/react';
+import { csrfToken, getDb, requireContext } from '../../../lib/app-context';
+import { ${Model} } from '../../schema';
+import { ${perms} } from '../../permissions';
+
+// Server-rendered: the table, links and forms work without client JS.
+export const hydration = 'none';
+
+export default async function Edit${Model}Page({ params }: { params: { id: string } }) {
+  const ctx = await requireContext();
+  ${perms}.assert(ctx.user, '${p('update')}');
+  const row = await createRepository(await getDb(), ${Model}).get(ctx.tenant, params.id);
+  if (!row) throw new HttpError(404, '${Model} not found');
+  return (
+    <main>
+      <h1>Edit ${label}</h1>
+      <Form action={\`/api/${name}/\${row.id}\`} schema={${Model}} values={row} csrfToken={await csrfToken()} redirectTo={\`/${name}/\${row.id}\`} submitLabel="Save" />
+    </main>
+  );
+}
+`,
+    },
+    {
+      path: `${appDir}/api/${name}/[id]/route.ts`,
+      contents: `import { createRepository, formResponse, HttpError, httpErrorResponse } from '@pledgestack/kit';
+import { getDb, requireContext } from '../../../lib/app-context';
+import { ${Model} } from '../../../${name}/schema';
+import { ${perms} } from '../../../${name}/permissions';
+import { delete${Model}, update${Model} } from '../../../${name}/actions';
+
+/** Route handlers receive only the Request: the id comes from the path. */
+function idFrom(request: Request): string {
+  const id = /${idPattern}/.exec(new URL(request.url).pathname)?.[1];
+  if (!id) throw new HttpError(404, '${Model} not found');
+  return id;
+}
+
+/** One ${label} as JSON, tenant-scoped and permission-checked. */
+export async function GET(request: Request) {
+  try {
+    const ctx = await requireContext();
+    ${perms}.assert(ctx.user, '${p('read')}');
+    const row = await createRepository(await getDb(), ${Model}).get(ctx.tenant, idFrom(request));
+    if (!row) throw new HttpError(404, '${Model} not found');
+    return Response.json(row);
+  } catch (e) {
+    return httpErrorResponse(e);
+  }
+}
+
+/** Edit form target (update), or delete with _intent=delete. Plain HTML POST or enhanced fetch. */
+export async function POST(request: Request) {
+  try {
+    const ctx = await requireContext();
+    const id = idFrom(request);
+    const intent = new URL(request.url).searchParams.get('_intent') ?? (await request.clone().formData().catch(() => null))?.get('_intent');
+    if (intent === 'delete') {
+      const result = await delete${Model}(id).handleRequest(request, ctx);
+      return formResponse(result, request, { redirectTo: '/${name}' }) ?? Response.redirect(new URL(\`/${name}/\${id}?error=1\`, request.url), 303);
+    }
+    const result = await update${Model}(id).handleRequest(request, ctx);
+    return formResponse(result, request, { redirectTo: \`/${name}/\${id}\` })
+      ?? Response.redirect(new URL(\`/${name}/\${id}/edit?error=1\`, request.url), 303);
+  } catch (e) {
+    return httpErrorResponse(e);
+  }
+}
+`,
+    },
+    {
       path: `migrations/${migration}.sql`,
       contents: createTableSql(name, fields),
+    },
+    {
+      path: `tests/${name}.test.ts`,
+      contents: `// Generated by \`pledge add resource ${name}\`. Run with: npx vitest run tests/${name}.test.ts
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRepository, loadMigrations, runMigrations, tenantScope } from '@pledgestack/kit';
+import { beforeAll, describe, expect, it } from 'vitest';
+
+// A throwaway SQLite database for this test run (read lazily by getDb()).
+process.env.SQLITE_PATH = join(mkdtempSync(join(tmpdir(), '${name}-test-')), 'test.db');
+
+const { getDb } = await import('../${appDir}/lib/app-context');
+const { ${Model} } = await import('../${appDir}/${name}/schema');
+const { ${perms} } = await import('../${appDir}/${name}/permissions');
+const { create${Model}, update${Model}, delete${Model} } = await import('../${appDir}/${name}/actions');
+
+const sample = { ${sample} };
+const admin = { id: 'u-admin', role: 'admin', tenantId: 'acme' };
+const editor = { id: 'u-editor', role: 'editor', tenantId: 'acme' };
+const viewer = { id: 'u-viewer', role: 'viewer', tenantId: 'acme' };
+const outsider = { id: 'u-outsider', role: 'editor', tenantId: 'globex' };
+const acme = tenantScope('acme');
+const globex = tenantScope('globex');
+
+beforeAll(async () => {
+  await runMigrations(await getDb(), loadMigrations(fileURLToPath(new URL('../migrations', import.meta.url))));
+});
+
+describe('${name}', () => {
+  it('schema accepts a valid ${label} and rejects an empty one', () => {
+    expect(${Model}.parse(sample).ok).toBe(true);
+    expect(${Model}.parse({}).ok).toBe(${fields.every((f) => f.optional) ? 'true' : 'false'});
+  });
+
+  it('permissions: viewers read, editors write, only admins delete', () => {
+    expect(${perms}.can(viewer, '${p('read')}')).toBe(true);
+    expect(${perms}.can(viewer, '${p('create')}')).toBe(false);
+    expect(${perms}.can(editor, '${p('update')}')).toBe(true);
+    expect(${perms}.can(editor, '${p('delete')}')).toBe(false);
+    expect(${perms}.can(admin, '${p('delete')}')).toBe(true);
+  });
+
+  it('create, update and delete through the actions, tenant-scoped', async () => {
+    expect(await create${Model}.run(sample, { user: viewer, tenant: acme })).toMatchObject({ ok: false, status: 403 });
+    expect(await create${Model}.run({ ...sample, ${first.name}: undefined }, { user: editor, tenant: acme })).toMatchObject({ ok: ${first.optional ? 'true' : 'false'} });
+    const created = await create${Model}.run(sample, { user: editor, tenant: acme });
+    if (!created.ok) throw new Error(created.error);
+    const id = created.data.id;
+    const repo = createRepository(await getDb(), ${Model});
+    expect(await repo.get(acme, id)).toMatchObject({ id });
+    expect(await repo.get(globex, id)).toBeNull();
+
+    const updated = await update${Model}(id).run({ ...sample, ${first.name}: ${sampleValue(first, 1)} }, { user: editor, tenant: acme });
+    expect(updated.ok).toBe(true);
+    expect(await update${Model}(id).run(sample, { user: outsider, tenant: globex })).toMatchObject({ ok: false, status: 404 });
+
+    expect(await delete${Model}(id).run({}, { user: editor, tenant: acme })).toMatchObject({ ok: false, status: 403 });
+    expect(await delete${Model}(id).run({}, { user: admin, tenant: acme })).toMatchObject({ ok: true });
+    expect(await repo.get(acme, id)).toBeNull();
+  });
+});
+`,
     },
   ];
 }
@@ -686,6 +897,9 @@ export function addCommand(args: readonly string[], opts: { cwd?: string; force?
   for (const f of skipped) console.log(`  skipped ${f} (exists)`);
   if (!existsSync(join(root, 'node_modules', '@pledgestack', 'kit'))) {
     console.log('\n  Next: add the toolkit — pnpm add @pledgestack/kit');
+  }
+  if (what === 'resource' && !existsSync(join(root, 'node_modules', 'vitest'))) {
+    console.log('  The generated tests use Vitest — pnpm add -D vitest, then npx vitest run tests');
   }
   return 0;
 }

@@ -47,6 +47,7 @@ function typecheck(root: string, files: string[]): string[] {
       'pledgestack/auth': [join(REPO, 'packages/auth/src/index.ts')],
       'pledgestack/server': [stub],
       'pledgestack-shared': [join(REPO, 'packages/shared/src/index.ts')],
+      vitest: [join(REPO, 'node_modules/vitest/dist/index.d.ts')],
       react: [join(types, 'react/index.d.ts')],
       'react/jsx-runtime': [join(types, 'react/jsx-runtime.d.ts')],
     },
@@ -68,15 +69,22 @@ describe('pledge add resource (ROADMAP goal 81)', () => {
     expect(() => parseFieldSpec("status:enum:a'b")).toThrow(/values/);
   });
 
-  it('scaffolds schema, table page, form, API route, permissions and a migration', () => {
+  it('scaffolds schema, migration, list/detail/new/edit pages, actions, API routes, permissions and tests (ROADMAP-2 goal 167)', () => {
     const files = generateResource('orders', ['customer:string', 'email:email:pii', 'total:money:EUR', 'status:enum:open|paid|refunded', 'notes?:text'], {
       existing: ['migrations/0001_init.sql'],
     });
     const byPath = Object.fromEntries(files.map((f) => [f.path, f.contents]));
     expect(Object.keys(byPath).sort()).toEqual([
-      'app/api/orders/route.ts', 'app/lib/app-context.ts', 'app/lib/session.ts', 'app/orders/actions.ts', 'app/orders/new/page.tsx',
-      'app/orders/page.tsx', 'app/orders/permissions.ts', 'app/orders/schema.ts', 'app/orders/table.ts', 'migrations/0002_create_orders.sql',
+      'app/api/orders/[id]/route.ts', 'app/api/orders/route.ts', 'app/lib/app-context.ts', 'app/lib/session.ts', 'app/orders/[id]/edit/page.tsx',
+      'app/orders/[id]/page.tsx', 'app/orders/actions.ts', 'app/orders/new/page.tsx', 'app/orders/page.tsx', 'app/orders/permissions.ts',
+      'app/orders/schema.ts', 'app/orders/table.ts', 'migrations/0002_create_orders.sql', 'tests/orders.test.ts',
     ]);
+    expect(byPath['app/orders/actions.ts']).toContain("export const updateOrder = (id: string) => action(");
+    expect(byPath['app/orders/actions.ts']).toContain("permission: 'orders.delete'");
+    expect(byPath['app/orders/[id]/page.tsx']).toContain('.get(ctx.tenant, params.id)');
+    expect(byPath['app/orders/[id]/edit/page.tsx']).toContain('<Form action={`/api/orders/${row.id}`} schema={Order} values={row}');
+    expect(byPath['app/api/orders/[id]/route.ts']).toContain("if (intent === 'delete')");
+    expect(byPath['tests/orders.test.ts']).toContain("const sample = { customer: 'Sample customer', email: 'sample@example.com', total: '12.50', status: 'open' };");
     expect(byPath['app/orders/schema.ts']).toContain("export const Order = defineSchema('orders'");
     expect(byPath['app/orders/schema.ts']).toContain("email: f.email().pii(),");
     expect(byPath['app/orders/schema.ts']).toContain("total: f.money('EUR'),");

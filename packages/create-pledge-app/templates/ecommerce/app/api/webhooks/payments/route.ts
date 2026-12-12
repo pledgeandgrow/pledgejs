@@ -28,8 +28,12 @@ export async function POST(request: Request) {
     const repo = await orders();
     const order = await repo.get(STORE, ref);
     if (!order) return;
-    const status = event.type === 'checkout.session.completed' ? 'paid' : event.type === 'checkout.session.expired' ? 'failed' : null;
+    const status = event.type === 'checkout.session.completed' ? 'paid'
+      : event.type === 'checkout.session.expired' ? 'failed'
+      : event.type === 'charge.refunded' ? 'refunded' : null;
     if (!status || order.status === status) return;
+    // Only a paid order can be refunded; a late expiry never overrides a payment.
+    if (status === 'refunded' ? order.status !== 'paid' : order.status !== 'pending') return;
     await repo.update(STORE, ref, { status });
     await auditLog.record({ actor: 'payments-webhook', action: `orders.${status}`, target: `orders/${ref}`, outcome: 'success', diff: { status: { from: order.status, to: status } } });
   }, { secret });

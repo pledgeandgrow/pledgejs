@@ -141,7 +141,7 @@ export class CronScheduler {
 }
 
 /** Whether a schedule string is a standard 5-field cron expression. */
-function isStandardCron(schedule: string): boolean {
+export function isStandardCron(schedule: string): boolean {
   if (schedule.startsWith('every-')) return false;
   return schedule.trim().split(/\s+/).length === 5;
 }
@@ -218,9 +218,10 @@ function wallToInstant(wall: number, timezone: string): number {
 
 /**
  * Compute milliseconds from `from` until the next time the cron expression
- * matches, evaluated on the wall clock of `timezone`.
+ * matches, evaluated on the wall clock of `timezone`. Exported for
+ * `@pledgestack/kit` schedules (ROADMAP-2 goal 170).
  */
-function cronNextDelay(expr: string, from: Date, timezone = 'UTC'): number {
+export function cronNextDelay(expr: string, from: Date, timezone = 'UTC'): number {
   const [m, h, dom, mon, dow] = expr.trim().split(/\s+/);
   const minutes = parseCronField(m, 0, 59);
   const hours = parseCronField(h, 0, 23);

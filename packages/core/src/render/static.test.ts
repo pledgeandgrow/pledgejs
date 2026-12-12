@@ -41,6 +41,21 @@ describe('generateStaticPages', () => {
     expect(out.size).toBe(0);
   });
 
+  it('renders request-time pages per request: async server components and force-dynamic (ROADMAP-2 goal 167)', async () => {
+    // Generated resource pages are async (session, database): renderToString
+    // cannot await them, so prerendering them could only fail the build.
+    const asyncPage = route('/orders', { filePath: '/app/orders/page.tsx' });
+    const forced = route('/live', { filePath: '/app/live/page.tsx' });
+    const plain = route('/about', { filePath: '/app/about/page.tsx' });
+    const modules = new Map<string, PageModule>([
+      [asyncPage.filePath, { default: async () => 'orders' } as unknown as PageModule],
+      [forced.filePath, { default: () => 'live', dynamic: 'force-dynamic' } as unknown as PageModule],
+      [plain.filePath, { default: () => 'about' } as unknown as PageModule],
+    ]);
+    const out = await generateStaticPages({ config, routes: [asyncPage, forced, plain], modules });
+    expect([...out.keys()]).toEqual(['/about']);
+  });
+
   it('a page that throws fails the build naming its URL and file', async () => {
     // Regression: the build stopped with only "Cannot read properties of
     // undefined (reading 'map')", without saying which page threw.

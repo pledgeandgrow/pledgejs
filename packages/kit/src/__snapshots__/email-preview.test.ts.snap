@@ -1,0 +1,14 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`email template preview (ROADMAP-2 goal 172) > snapshot: every kit template rendered with its sample data > notification 1`] = `
+{
+  "html": "<h1 style="font-size:18px">Refund requested for order 1042</h1><p>Sam asked for a refund of €49.90.</p><p><a href="https://admin.example.com/orders/1042">Open in Acme Admin</a></p><p style="color:#666;font-size:12px">You received this because a notification in Acme Admin stayed unread.</p>",
+  "name": "notification",
+  "subject": "Acme Admin: Refund requested for order 1042",
+  "text": "Refund requested for order 1042
+Sam asked for a refund of €49.90.
+Open: https://admin.example.com/orders/1042
+
+You received this because a notification in Acme Admin stayed unread.",
+}
+`;

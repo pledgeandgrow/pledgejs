@@ -115,7 +115,9 @@ export type CapabilityName = (typeof CAPABILITY_NAMES)[number];
  * grants it in `config.capabilities.packages` (supply-chain defence).
  */
 export const FRAMEWORK_PACKAGE_GRANTS: Record<string, string[]> = {
-  pledgestack: ['fs', 'net', 'env', 'process', 'db'],
+  // `pledgestack/server` loads renderer adapters and optional drivers with
+  // computed import() specifiers (eval in pledgepack's model).
+  pledgestack: ['fs', 'net', 'env', 'process', 'db', 'eval'],
   'pledgestack-server': ['fs', 'net', 'env', 'process', 'db'],
   'pledgestack-core': ['fs', 'net', 'env', 'process', 'db'],
   'pledgestack-shared': ['fs', 'env'],
@@ -124,8 +126,13 @@ export const FRAMEWORK_PACKAGE_GRANTS: Record<string, string[]> = {
   'pledgestack-api': ['net', 'env', 'db'],
   '@pledgestack/secret': ['env'],
   '@pledgestack/db': ['db', 'net', 'fs'],
-  // App toolkit: data layer (db), local-disk uploads/migrations/file mail (fs), dev-inbox gate (env).
-  '@pledgestack/kit': ['db', 'env', 'fs'],
+  // App toolkit: data layer (db), local-disk uploads/migrations/file mail (fs), dev-inbox gate (env),
+  // outbound webhooks through the SSRF-safe fetch (net; ROADMAP-2 goal 173).
+  '@pledgestack/kit': ['db', 'env', 'fs', 'net'],
+  // Reached through `pledgestack/server`: on-demand TS transforms (esbuild) and
+  // React's RSC client, whose development build evaluates server-sent code frames.
+  esbuild: ['env', 'fs', 'process'],
+  'react-server-dom-webpack': ['eval'],
   react: ['env'],
   'react-dom': ['env'],
   scheduler: ['env'],

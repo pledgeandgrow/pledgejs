@@ -766,3 +766,7 @@ export function DataTable<R extends Record<string, unknown>>(p: DataTableProps<R
     </div>
   );
 }
+
+// ROADMAP-2 goals 169, 171: server-rendered, no-JS notification bell and jobs dashboard.
+export { NotificationBell, type NotificationBellProps } from './notification-bell';
+export { JobsDashboard, type JobsDashboardProps } from './jobs-table';

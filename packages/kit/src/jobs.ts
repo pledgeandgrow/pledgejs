@@ -14,8 +14,17 @@ export interface JobRecord {
   attempts: number;
   maxAttempts: number;
   runAt: number;
+  /** `failed` = dead letter: every attempt failed (retry it from the jobs dashboard). */
   status: 'pending' | 'running' | 'done' | 'failed';
   lastError?: string;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+export interface JobListFilter {
+  status?: readonly JobRecord['status'][];
+  name?: string;
+  limit?: number;
 }
 
 /** Storage for job records. Implement this for a durable queue. */
@@ -27,13 +36,17 @@ export interface JobBackend {
   /** Records a failure: reschedules at `retryAt`, or marks failed when null. */
   fail(id: string, error: string, retryAt: number | null): Promise<void>;
   get(id: string): Promise<JobRecord | undefined>;
+  /** Newest first (jobs dashboard, ROADMAP-2 goal 171). */
+  list?(filter?: JobListFilter): Promise<JobRecord[]>;
+  /** Moves a dead-lettered job back to pending with a fresh attempt budget; false if it is not failed. */
+  retry?(id: string, now: number): Promise<boolean>;
 }
 
 export function memoryJobBackend(): JobBackend & { readonly jobs: Map<string, JobRecord> } {
   const jobs = new Map<string, JobRecord>();
   return {
     jobs,
-    async push(job) { jobs.set(job.id, { ...job }); },
+    async push(job) { jobs.set(job.id, { ...job, createdAt: job.createdAt ?? job.runAt, updatedAt: job.updatedAt ?? job.runAt }); },
     async claimDue(now, limit) {
       const due = [...jobs.values()].filter((j) => j.status === 'pending' && j.runAt <= now).sort((a, b) => a.runAt - b.runAt).slice(0, limit);
       for (const j of due) { j.status = 'running'; j.attempts += 1; }
@@ -53,6 +66,19 @@ export function memoryJobBackend(): JobBackend & { readonly jobs: Map<string, Jo
     async get(id) {
       const j = jobs.get(id);
       return j ? { ...j } : undefined;
+    },
+    async list(filter = {}) {
+      return [...jobs.values()]
+        .filter((j) => (!filter.status || filter.status.includes(j.status)) && (!filter.name || j.name === filter.name))
+        .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+        .slice(0, filter.limit ?? 100)
+        .map((j) => ({ ...j }));
+    },
+    async retry(id, now) {
+      const j = jobs.get(id);
+      if (!j || j.status !== 'failed') return false;
+      Object.assign(j, { status: 'pending', attempts: 0, runAt: now, updatedAt: now });
+      return true;
     },
   };
 }
@@ -132,7 +158,7 @@ export function createQueue(options: QueueOptions = {}) {
           const id = randomUUID();
           await backend.push({
             id, name, payload, attempts: 0, maxAttempts: Math.max(1, policy.attempts ?? 5),
-            runAt: now() + (opts.delayMs ?? 0), status: 'pending',
+            runAt: now() + (opts.delayMs ?? 0), status: 'pending', createdAt: now(), updatedAt: now(),
           });
           return id;
         },
@@ -143,6 +169,20 @@ export function createQueue(options: QueueOptions = {}) {
       // Never run two ticks at once on the same queue.
       ticking ??= tick().finally(() => { ticking = null; });
       return ticking;
+    },
+    /** Lists jobs, newest first (needs a backend with `list`). */
+    async list(filter?: JobListFilter): Promise<JobRecord[]> {
+      if (!backend.list) throw new Error('this job backend cannot list jobs');
+      return backend.list(filter);
+    },
+    /** Retries a dead-lettered job now; false when it is not in the failed state. */
+    async retry(id: string): Promise<boolean> {
+      if (!backend.retry) throw new Error('this job backend cannot retry jobs');
+      return backend.retry(id, now());
+    },
+    /** Registered job names. */
+    names(): string[] {
+      return [...handlers.keys()];
     },
     /** Runs ticks until no job is due at the current time. */
     async drain(): Promise<void> {

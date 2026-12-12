@@ -30,6 +30,7 @@
     "@vitest/coverage-v8": "^4.1.11",
     "ajv": "8.20.0",
     "ajv-formats": "2.1.1",
+    "axe-core": "4.11.0",
     "esbuild": "^0.25.12",
     "eslint": "^9.18.0",
     "globals": "^17.12.0",

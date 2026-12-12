@@ -2,6 +2,9 @@ import { HttpError } from '@pledgestack/kit';
 import { csrfToken, products, requireContext } from '../../lib/app';
 import { permissions } from '../../lib/permissions';
 
+// Server-rendered: forms and links work without client JS.
+export const hydration = 'none';
+
 export default async function ProductPage({ params }: { params: { slug: string } }) {
   const ctx = await requireContext();
   permissions.assert(ctx.user, 'catalog.read');

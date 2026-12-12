@@ -49,6 +49,9 @@ importers:
       ajv-formats:
         specifier: 2.1.1
         version: 2.1.1(ajv@8.20.0)
+      axe-core:
+        specifier: 4.11.0
+        version: 4.11.0
       esbuild:
         specifier: '>=0.25.0'
         version: 0.28.1
@@ -502,6 +505,9 @@ importers:
 
   packages/kit:
     dependencies:
+      pledgestack-api:
+        specifier: workspace:*
+        version: link:../api
       pledgestack-auth:
         specifier: workspace:*
         version: link:../auth
@@ -1871,6 +1877,10 @@ packages:
     hasBin: true
     peerDependencies:
       postcss: '>=8.5.23 <9'
+
+  axe-core@4.11.0:
+    resolution: {integrity: sha512-ilYanEU8vxxBexpJd8cWM4ElSQq4QctCLKih0TSfjIfCQTeyH/6zVrmIJfLPrKTKJRbiG+cfnZbQIjAlJmF1jQ==}
+    engines: {node: '>=4'}
 
   balanced-match@1.0.2:
     resolution: {integrity: sha512-3oSeUO0TMV67hN1AmbXsK4yaqU7tjiHlbxRDZOpH0KW9+CeX4bRAaX0Anxt0tx2MrpRpWwQaPwIlISEJhYU5Pw==}
@@ -4108,6 +4118,8 @@ snapshots:
       picocolors: 1.1.1
       postcss: 8.5.28
       postcss-value-parser: 4.2.0
+
+  axe-core@4.11.0: {}
 
   balanced-match@1.0.2: {}
 

@@ -31,6 +31,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <a href="/">Shop</a>
             <a href="/cart">Cart</a>
             <a href="/admin/products">Admin</a>
+            <a href="/admin/orders">Orders</a>
           </div>
         </nav>
         {children}
