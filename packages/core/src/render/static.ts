@@ -1,3 +1,4 @@
+import { relative } from 'node:path';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import type { PledgeConfig, ResolvedRoute, Viewport } from 'pledgestack-shared';
@@ -20,6 +21,34 @@ export interface SSGContext {
  * `<head>` metadata, `#__pledge_root__`, the pledge manifest, and the client
  * hydration script — so exported pages can hydrate on the client.
  */
+/**
+ * The error a page that throws while prerendering fails the build with: the
+ * URL, the page file relative to the project, the original message, and the
+ * first stack frame inside the app when there is one.
+ */
+export function prerenderError(route: ResolvedRoute, pathname: string, rootDir: string | undefined, err: unknown): Error {
+  const file = (rootDir && relative(rootDir, route.filePath).split('\\').join('/')) || route.filePath;
+  const message = err instanceof Error ? err.message : String(err);
+  const frame = err instanceof Error ? firstAppFrame(err.stack, rootDir) : undefined;
+  return new Error(
+    `Prerendering "${pathname}" failed in ${file}: ${message}` + (frame ? `\n    at ${frame}` : ''),
+    { cause: err },
+  );
+}
+
+/** The first stack frame outside node_modules and node internals. */
+function firstAppFrame(stack: string | undefined, rootDir: string | undefined): string | undefined {
+  for (const line of (stack ?? '').split('\n').slice(1)) {
+    const frame = line.trim().replace(/^at\s+/, '');
+    if (!frame || frame.includes('node_modules') || frame.includes('node:')) continue;
+    if (!rootDir) return frame.split('\\').join('/');
+    // Stack frames name files as paths or as file:// URLs.
+    const root = rootDir.split('\\').join('/');
+    return frame.split('\\').join('/').replace(/file:\/\/\/?/g, '').split(root.replace(/^\//, '')).join('.').split(root).join('.');
+  }
+  return undefined;
+}
+
 export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, string>> {
   const output = new Map<string, string>();
   const router = createRouter(ctx.routes, ctx.config);
@@ -39,6 +68,19 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
     const rendered = renderToString(createElement(() => element));
     const doc = splitDocumentMarkup(rendered);
     return { content: doc ? doc.body : rendered, headExtra: doc?.head ?? '' };
+  };
+
+  /**
+   * Renders one page, naming the page and its file when it throws: a bare
+   * "Cannot read properties of undefined" says nothing about which of the
+   * app's pages failed the build.
+   */
+  const prerender = (route: ResolvedRoute, mod: PageModule, params: Record<string, string>, pathname: string) => {
+    try {
+      return renderRoute(mod, params, pathname);
+    } catch (err) {
+      throw prerenderError(route, pathname, ctx.config.rootDir, err);
+    }
   };
 
   for (const route of ctx.routes) {
@@ -67,14 +109,14 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
       }
       for (const params of paramsList) {
         const path = route.pattern.replace(/:(\w+)/g, (_, name) => params[name] ?? '');
-        const { content, headExtra } = renderRoute(mod, params, path);
+        const { content, headExtra } = prerender(route, mod, params, path);
         const metadata = await resolvePageMetadata(mod, params);
         const viewport = await resolvePageViewport(mod);
         output.set(path, wrapStaticHtml(content, route, metadata, viewport, headExtra));
       }
     } else {
       // Static route
-      const { content, headExtra } = renderRoute(mod, {}, route.pattern);
+      const { content, headExtra } = prerender(route, mod, {}, route.pattern);
       const metadata = await resolvePageMetadata(mod, {});
       const viewport = await resolvePageViewport(mod);
       output.set(route.pattern, wrapStaticHtml(content, route, metadata, viewport, headExtra));

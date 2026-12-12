@@ -41,6 +41,32 @@ describe('generateStaticPages', () => {
     expect(out.size).toBe(0);
   });
 
+  it('a page that throws fails the build naming its URL and file', async () => {
+    // Regression: the build stopped with only "Cannot read properties of
+    // undefined (reading 'map')", without saying which page threw.
+    const boom = route('/boom', { filePath: '/proj/app/boom/page.tsx' });
+    const modules = new Map<string, PageModule>([
+      [
+        boom.filePath,
+        {
+          default: () => {
+            const data: { items?: string[] } = {};
+            return data.items!.map((i) => i).join('');
+          },
+        } as unknown as PageModule,
+      ],
+    ]);
+
+    const err = await generateStaticPages({
+      config: { rootDir: '/proj' } as PledgeConfig,
+      routes: [boom],
+      modules,
+    }).catch((e: unknown) => e as Error);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toMatch(/^Prerendering "\/boom" failed in app\/boom\/page\.tsx: Cannot read properties of undefined \(reading 'map'\)/);
+    expect((err.cause as Error).message).toContain("reading 'map'");
+  });
+
   it('prerenders dynamic routes via generateStaticParams with { params } props', async () => {
     const dynamic = route('/blog/:slug', { filePath: '/app/blog/[slug]/page.tsx' });
     const modules = new Map<string, PageModule>([
