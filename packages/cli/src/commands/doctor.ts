@@ -56,6 +56,10 @@ export async function doctorCommand(config: PledgeConfig, opts?: { production?: 
   // pledgepack version, shared rate-limit store.
   checkVisionPosture(config, diagnostics, { production: opts?.production });
 
+  // ROADMAP-2 goal 144: CSP / Trusted Types violations seen by the built-in
+  // report endpoint.
+  await checkCspReports(config, diagnostics);
+
   // Production-specific checks
   if (opts?.production) {
     checkNoDebugEnv(config, diagnostics);
@@ -559,4 +563,23 @@ function bold(s: string): string {
 }
 function dim(s: string): string {
   return `\x1b[2m${s}\x1b[0m`;
+}
+
+/** Summarizes `<outDir>/csp-reports.json` (written by the `/__pledge__/csp-report` endpoint). */
+export async function checkCspReports(config: PledgeConfig, diags: Diagnostic[]): Promise<void> {
+  const { cspReportFile, readCspReportSummary, formatCspReportSummary } = await import('pledgestack-server');
+  const summary = readCspReportSummary(cspReportFile(config.rootDir, config.outDir));
+  if (!summary || summary.total === 0) {
+    diags.push({ level: 'ok', category: 'CSP reports', message: 'No CSP or Trusted Types violations reported' });
+    return;
+  }
+  const enforced = summary.groups.filter((g) => g.disposition === 'enforce').reduce((n, g) => n + g.count, 0);
+  diags.push({
+    level: enforced > 0 ? 'warning' : 'info',
+    category: 'CSP reports',
+    message: `${summary.total} violation report(s) in ${summary.groups.length} group(s)${summary.dropped ? `, ${summary.dropped} not grouped` : ''}`,
+  });
+  for (const line of formatCspReportSummary(summary)) {
+    diags.push({ level: 'info', category: 'CSP reports', message: line });
+  }
 }

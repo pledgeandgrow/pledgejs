@@ -76,6 +76,21 @@ export interface PledgeConfig {
   session?: PledgeSessionConfig;
   /** Security headers configuration — when true, auto-applies default security headers to all responses (default: true) */
   securityHeaders?: boolean;
+  /**
+   * ROADMAP-2 goal 145: cross-origin isolation headers. Defaults: COOP
+   * `same-origin-allow-popups` (OAuth popups keep working), CORP
+   * `same-origin`, the restrictive `Permissions-Policy`, and no COEP —
+   * except under `security: 'strict'`, which sends COEP `credentialless`
+   * (cross-origin subresources load without cookies; cross-origin iframes
+   * must opt in, so it is off by default). Each header can be overridden
+   * or turned off (`false`) here — the documented opt-out.
+   */
+  isolationHeaders?: {
+    coop?: 'same-origin' | 'same-origin-allow-popups' | 'unsafe-none' | false;
+    corp?: 'same-origin' | 'same-site' | 'cross-origin' | false;
+    coep?: 'credentialless' | 'require-corp' | false;
+    permissionsPolicy?: string | false;
+  };
   /** CSRF protection — when true, enforces same-origin checks on state-changing requests (default: true). Decoupled from securityHeaders. */
   csrf?: boolean;
   /** Partial Prerendering — prerender static shell at build time, stream dynamic holes at request time (default: false) */

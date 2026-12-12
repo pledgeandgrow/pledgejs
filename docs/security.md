@@ -21,6 +21,8 @@ The following are **on by default** for every app — no config required:
 | Dotfile/`..` static-serving block; `/.well-known/` stays public | `packages/server/src/node.ts` | always |
 | BREACH mitigation: responses setting cookies skip compression | `compression` config docs | always |
 | `redirect()` open-redirect allowlist | `allowedRedirects` config | relative/same-origin only |
+| Isolation headers: COOP `same-origin-allow-popups`, CORP `same-origin`, restrictive `Permissions-Policy`; COEP `credentialless` under `security: 'strict'` | `isolationDefaults` in `security-headers.ts` (`isolation-headers.test.ts`) | **opt-out per header**: `isolationHeaders: { coop, corp, coep, permissionsPolicy }`, each a value or `false`. COEP is off in `standard` because it breaks third-party iframes (payment widgets) that do not send CORP/COEP. |
+| CSP / Trusted Types violation reports at `/__pledge__/csp-report` (rate-limited, query strings stripped, grouped) | `csp-reports.ts`; summary in `<outDir>/csp-reports.json`, shown by `pledge doctor` | always |
 
 ## 2. `security: 'strict'` profile
 

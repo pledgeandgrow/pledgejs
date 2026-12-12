@@ -32,6 +32,7 @@ export * from './og-image';
 export * from './rate-limiter';
 export * from './rate-limit-store';
 export * from './security-headers';
+export * from './csp-reports';
 export * from './cors';
 export * from './virtual-modules';
 export * from './trusted-proxy';

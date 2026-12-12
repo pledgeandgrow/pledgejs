@@ -21,6 +21,7 @@ import { ACTION_ENDPOINT, FORM_ACTION_FIELD, FORM_REDIRECT_FIELD, FORM_CSRF_FIEL
 import { PluginRunner } from 'pledgestack-shared';
 import { tryServeSeoRoute } from './seo-routes';
 import { tryServeOgImage } from './og-image';
+import { CspReportCollector, cspReportFile, parseCspReports } from './csp-reports';
 import { generateETag, isETagMatch } from './etag';
 import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize, validateCsrfToken } from 'pledgestack-auth';
 import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setPledgeAssetManifest, requestInput, ipForLog } from 'pledgestack-shared';
@@ -388,6 +389,8 @@ export function createRequestHandler(options: RequestHandlerOptions) {
   }
 
   let localCtx: HandlerContext | null = null;
+  // ROADMAP-2 goal 144: violation reports, created on the first report.
+  let cspReports: CspReportCollector | null = null;
   // Promise singleton to prevent concurrent double-initialization: two
   // simultaneous first-requests both seeing localCtx === null would each run
   // the full init (scanning app dir, loading all modules), doing duplicate
@@ -711,12 +714,13 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         const rawReport = typeof req.body === 'string'
           ? req.body
           : Buffer.isBuffer(req.body) ? req.body.toString('utf-8') : '';
-        try {
-          const report = JSON.parse(rawReport || '{}') as Record<string, unknown>;
-          const violation = (report['csp-report'] ?? report) as Record<string, unknown>;
-          console.warn('[pledgestack/csp-report]', JSON.stringify(violation).slice(0, 2000));
-        } catch {
-          // Malformed report — discard.
+        // ROADMAP-2 goal 144: normalized (no query strings), aggregated and
+        // summarized for `pledge doctor`. Malformed reports are discarded.
+        const violations = parseCspReports(rawReport.slice(0, 64 * 1024));
+        if (violations.length) {
+          cspReports ??= new CspReportCollector({ file: cspReportFile(config.rootDir, config.outDir) });
+          cspReports.record(violations);
+          for (const v of violations) console.warn('[pledgestack/csp-report]', JSON.stringify(v));
         }
         return { status: 204, headers: {}, body: null };
       }

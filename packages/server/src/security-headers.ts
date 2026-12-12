@@ -53,6 +53,25 @@ export const DEFAULT_SECURITY_HEADERS: Record<string, string> = {
 };
 
 /**
+ * ROADMAP-2 goal 145: the default headers with `config.isolationHeaders`
+ * applied — COOP, CORP, Permissions-Policy, and COEP (`credentialless` under
+ * `security: 'strict'`, otherwise only when configured). `false` drops a header.
+ */
+export function isolationDefaults(config: Pick<PledgeConfig, 'isolationHeaders' | 'security'>): Record<string, string> {
+  const out: Record<string, string> = { ...DEFAULT_SECURITY_HEADERS };
+  const iso = config.isolationHeaders ?? {};
+  const set = (name: string, v: string | false | undefined) => {
+    if (v === false) delete out[name];
+    else if (v !== undefined) out[name] = v;
+  };
+  set('Cross-Origin-Opener-Policy', iso.coop);
+  set('Cross-Origin-Resource-Policy', iso.corp);
+  set('Permissions-Policy', iso.permissionsPolicy);
+  set('Cross-Origin-Embedder-Policy', iso.coep ?? (config.security === 'strict' ? 'credentialless' : undefined));
+  return out;
+}
+
+/**
  * ROADMAP goal 57: response headers that fingerprint the server, framework
  * or runtime version. Removed from every response — including when the
  * default security headers are switched off — so nothing advertises which
@@ -193,8 +212,9 @@ export function applySecurityHeaders(
     return Object.keys(result).some((k) => k.toLowerCase() === lower);
   };
 
-  // Apply default security headers (don't override existing ones)
-  for (const [key, value] of Object.entries(DEFAULT_SECURITY_HEADERS)) {
+  // Apply default security headers (don't override existing ones), with the
+  // isolation headers adjusted by config.isolationHeaders (goal 145).
+  for (const [key, value] of Object.entries(isolationDefaults(config))) {
     if (!has(key)) {
       result[key] = value;
     }
