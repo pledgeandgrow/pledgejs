@@ -20,6 +20,7 @@ import { join, resolve, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { prepareDevFixture, runDevChecks } from './dev-e2e-checks.mjs';
+import { normalizeForParity, parityDiff } from './html-parity.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
@@ -275,6 +276,14 @@ async function main() {
       { env: { NODE_ENV: 'production' } },
     );
     const homeHtml = await start.res.text();
+    // ROADMAP-2 goal 116: keep the start HTML of each page to diff against dev.
+    const PARITY_PATHS = ['/', '/features', '/blog'];
+    const startPages = {};
+    for (const p of PARITY_PATHS) {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
+      const r = await fetch(`http://127.0.0.1:${START_PORT}${p}`).catch(() => null);
+      startPages[p] = r?.ok ? await r.text() : null;
+    }
     // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
     const health = await fetch(`http://127.0.0.1:${START_PORT}/api/health`).catch(() => null);
     // CONTRACT-V3 (pledgepack >= 0.6.0): the page loads its own entries from
@@ -336,6 +345,23 @@ async function main() {
     try {
       assertContains(devHtml, 'Build faster with PledgeStack', 'GET / (dev)');
       console.log('  ✓ GET / → 200 HTML (dev server)');
+      // Dev/prod parity (goal 116), before the dev checks edit the fixture.
+      const parityProblems = [];
+      for (const p of PARITY_PATHS) {
+        // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
+        const r = await fetch(`http://127.0.0.1:${DEV_PORT}${p}`).catch(() => null);
+        const devPage = r?.ok ? await r.text() : null;
+        if (devPage === null || startPages[p] === null) {
+          parityProblems.push(`${p}: dev ${r?.status ?? 'no response'}, start ${startPages[p] === null ? 'failed' : 'ok'}`);
+          continue;
+        }
+        // The dev fixture (prepared before dev starts) adds its Counter to the home page; nothing else differs.
+        const devComparable = browserChecks ? devPage.replace(/<button id="pledge-e2e-counter"[^>]*>[\s\S]*?<\/button>/, '') : devPage;
+        const d = parityDiff(normalizeForParity(devComparable), normalizeForParity(startPages[p]));
+        if (d) parityProblems.push(`${p} differs at ${d.at}:\n      dev:   …${d.dev}…\n      start: …${d.start}…`);
+      }
+      if (parityProblems.length) throw new Error(`dev and start render different HTML (goal 116):\n    ${parityProblems.join('\n    ')}`);
+      console.log(`  ✓ dev and start render the same HTML for ${PARITY_PATHS.join(', ')} (scripts, styles, nonces aside)`);
       if (browserChecks) devResults = await runDevChecks(appDir, `http://127.0.0.1:${DEV_PORT}`);
       else console.log('  ⚠ dev browser checks skipped (PLEDGE_E2E_NO_BROWSER=1)');
     } finally {

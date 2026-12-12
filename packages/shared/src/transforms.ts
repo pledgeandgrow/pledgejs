@@ -262,7 +262,7 @@ export function devImportMapScript(versions?: {
   react?: string;
   reactDom?: string;
   reactRefresh?: string;
-}, devTools?: DevToolsTags): string {
+}, devTools?: DevToolsTags, pledgeDeps?: readonly string[]): string {
   const react = versions?.react ? `react@${versions.react}` : 'react';
   const reactDom = versions?.reactDom ? `react-dom@${versions.reactDom}` : 'react-dom';
   // With pledgepack's dev tooling, React's development builds: Fast Refresh
@@ -282,8 +282,30 @@ export function devImportMapScript(versions?: {
       ...(devTools?.fastRefresh
         ? { 'react-refresh/runtime': `https://esm.sh/${versions?.reactRefresh ? `react-refresh@${versions.reactRefresh}` : 'react-refresh'}/runtime${dev}` }
         : {}),
-    },
+    } as Record<string, string>,
   };
+  // pledgepack >= handoff 5 pre-bundles React's CommonJS packages into
+  // `node_modules/.pledge-deps/` and rewrites its modules to import them
+  // there (CONTRACT-NOTES "§8 handoff binary 5"). Every module must then
+  // share that one React: map the bare specifiers to the same files, and
+  // load what is not pre-bundled (react-dom) from esm.sh with React
+  // external, so it resolves `react` through this map too.
+  if (pledgeDeps?.includes('react.js')) {
+    const DEPS = '/node_modules/.pledge-deps/';
+    const PREBUNDLED: Record<string, string> = {
+      'react.js': 'react',
+      'react_jsx-runtime.js': 'react/jsx-runtime',
+      'react_jsx-dev-runtime.js': 'react/jsx-dev-runtime',
+      'react-refresh_runtime.js': 'react-refresh/runtime',
+    };
+    for (const [file, spec] of Object.entries(PREBUNDLED)) {
+      if (pledgeDeps.includes(file)) map.imports[spec] = DEPS + file;
+    }
+    const ext = dev ? '?dev&external=react' : '?external=react';
+    map.imports['react-dom'] = `https://esm.sh/${reactDom}${ext}`;
+    map.imports['react-dom/client'] = `https://esm.sh/${reactDom}/client${ext}`;
+    map.imports['react-server-dom-webpack/client'] = 'https://esm.sh/react-server-dom-webpack/client?external=react,react-dom';
+  }
   // Bundled deps (react-refresh, config defaults) evaluate `process.env` /
   // `process.cwd()` at module top level — shim the pieces the browser lacks
   // before any module in the graph executes.

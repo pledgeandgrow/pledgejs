@@ -111,4 +111,17 @@ describe('devImportMapScript', () => {
     expect(noRefresh).not.toContain('react-refresh');
     expect(noRefresh).toContain('/__pledge_hmr_client.js');
   });
+
+  it('shares pledgepack\'s pre-bundled React (handoff 5 .pledge-deps) with react-dom', () => {
+    const tag = devImportMapScript({ react: '19.3.0', reactDom: '19.3.0' }, { fastRefresh: true }, ['react.js', 'react_jsx-dev-runtime.js', 'react-refresh_runtime.js', 'pledgestack_client.js']);
+    const map = JSON.parse(/<script type="importmap">(.*?)<\/script>/.exec(tag)![1]) as { imports: Record<string, string> };
+    expect(map.imports.react).toBe('/node_modules/.pledge-deps/react.js');
+    expect(map.imports['react/jsx-dev-runtime']).toBe('/node_modules/.pledge-deps/react_jsx-dev-runtime.js');
+    expect(map.imports['react-refresh/runtime']).toBe('/node_modules/.pledge-deps/react-refresh_runtime.js');
+    // Not pre-bundled: stays on esm.sh, with React resolved through this map.
+    expect(map.imports['react/jsx-runtime']).toBe('https://esm.sh/react@19.3.0/jsx-runtime?dev');
+    expect(map.imports['react-dom/client']).toBe('https://esm.sh/react-dom@19.3.0/client?dev&external=react');
+    // Without .pledge-deps nothing changes.
+    expect(devImportMapScript({ react: '19.3.0' }, { fastRefresh: true }, [])).toContain('"react":"https://esm.sh/react@19.3.0?dev"');
+  });
 });

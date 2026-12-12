@@ -554,11 +554,17 @@ function installedPkgVersion(rootDir: string, pkg: string): string | undefined {
  * `react-dom/client`, …) and the generated router/client scripts.
  */
 export function buildDevImportMap(config: PledgeConfig, devTools?: { fastRefresh: boolean }): string {
+  let pledgeDeps: string[] = [];
+  try {
+    pledgeDeps = readdirSync(join(config.rootDir, 'node_modules', '.pledge-deps'));
+  } catch {
+    /* pledgepack before handoff 5, or nothing pre-bundled yet */
+  }
   return devImportMapScript({
     react: installedPkgVersion(config.rootDir, 'react'),
     reactDom: installedPkgVersion(config.rootDir, 'react-dom'),
     reactRefresh: installedPkgVersion(config.rootDir, 'react-refresh'),
-  }, devTools);
+  }, devTools, pledgeDeps);
 }
 
 /** SHA-384 SRI hash. Uses WebCrypto so it works in Node and edge runtimes. */
