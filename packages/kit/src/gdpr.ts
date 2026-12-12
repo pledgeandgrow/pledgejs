@@ -23,6 +23,7 @@ import { sql } from 'pledgestack-shared';
 import { Money } from './money';
 import type { Database } from './db';
 import type { AnySchema } from './schema';
+import { decryptField, type FieldKeyring } from './field-encryption';
 
 /** Mirrors pledgestack-privacy's `UserDataRecord`. */
 export interface OwnedDataRecord {
@@ -56,6 +57,8 @@ export interface SchemaDataCollectorOptions {
    * and throw at construction.
    */
   mode?: 'delete' | 'anonymize';
+  /** Keys for `.encrypted()` fields, so the export carries plaintext for the data subject (goal 150). */
+  keyring?: FieldKeyring;
 }
 
 /** JSON-safe export value: Money as `{ amount, currency }`, dates as ISO strings. */
@@ -79,6 +82,8 @@ export function schemaDataCollector(db: Database, schema: AnySchema, options: Sc
   const table = sql.identifier(schema.name);
   const ownerCol = sql.identifier(owner);
   const pk = schema.primaryKey;
+  const encrypted = schema.encryptedFields;
+  if (encrypted.length && !options.keyring) throw new Error(`${schema.name}: encrypted fields need { keyring } to export`);
 
   return {
     name: options.name ?? schema.name,
@@ -87,13 +92,15 @@ export function schemaDataCollector(db: Database, schema: AnySchema, options: Sc
     async export(userId) {
       const rows = await db.query(sql`SELECT * FROM ${table} WHERE ${ownerCol} = ${userId}`);
       const now = Date.now();
-      return rows.map((row, i) => {
-        const typed = schema.fromRow(row) as Record<string, unknown>;
+      return Promise.all(rows.map(async (row, i) => {
+        const plain = { ...row };
+        for (const k of encrypted) if (typeof plain[k] === 'string') plain[k] = await decryptField(options.keyring!, schema.name, k, plain[k] as string);
+        const typed = schema.fromRow(plain) as Record<string, unknown>;
         const data: Record<string, unknown> = {};
         for (const k of schema.fieldNames as string[]) if (typed[k] !== undefined) data[k] = exportValue(typed[k]);
         if (!ownerIsField) data[owner] = row[owner];
         return { source: options.name ?? schema.name, id: String(pk ? row[pk] : i), data, collectedAt: now };
-      });
+      }));
     },
     async delete(userId) {
       if (mode === 'anonymize') {

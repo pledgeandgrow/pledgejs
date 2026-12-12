@@ -31,6 +31,8 @@ export interface FieldConfig {
   optional: boolean;
   generated: boolean;
   pii: boolean;
+  /** Encrypted at rest by the repository (goal 150); implies `pii`. */
+  encrypted?: boolean;
   label?: string;
   defaultValue?: unknown;
   min?: number;
@@ -69,6 +71,19 @@ export class Field<T, O extends boolean = false, G extends boolean = false> {
   /** Marks personal data: redacted in audit diffs and logs. */
   pii(): Field<T, O, G> {
     return new Field(this.with({ pii: true }));
+  }
+
+  /**
+   * ROADMAP-2 goal 150: encrypted at rest (AES-256-GCM, key id stored with
+   * the value) by `createRepository(db, schema, { keyring })`. Implies
+   * `.pii()`. Text kinds only; encrypted columns cannot be filtered,
+   * searched or sorted on.
+   */
+  encrypted(): Field<T, O, G> {
+    if (!['string', 'text', 'email', 'url'].includes(this.config.kind)) {
+      throw new Error(`.encrypted() is for text fields, not ${this.config.kind}`);
+    }
+    return new Field(this.with({ pii: true, encrypted: true }));
   }
 
   label(label: string): Field<T, O, G> {
@@ -287,6 +302,11 @@ export class Schema<F extends Fields = Fields> {
   /** Names of fields marked `.pii()`. */
   get piiFields(): string[] {
     return this.fieldNames.filter((k) => this.fields[k].config.pii);
+  }
+
+  /** Names of fields marked `.encrypted()`. */
+  get encryptedFields(): string[] {
+    return this.fieldNames.filter((k) => this.fields[k].config.encrypted === true);
   }
 
   /** Name of the generated primary-key field, if any. */

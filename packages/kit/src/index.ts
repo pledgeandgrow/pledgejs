@@ -53,13 +53,19 @@ export {
 } from './db';
 export { runMigrations, loadMigrations, migrationChecksum, MIGRATIONS_TABLE, type Migration, type MigrationResult } from './migrations';
 export {
-  tenantScope, GLOBAL_SCOPE, isTenantScope, createRepository, TenantScopeError, MAX_PAGE_SIZE,
+  tenantScope, GLOBAL_SCOPE, isTenantScope, createRepository, TenantScopeError, MAX_PAGE_SIZE, type RepositoryOptions,
   type TenantScope, type GlobalScope, type Scope, type Repository, type ListOptions,
 } from './tenancy';
 export {
   tableParams, toCsv, csvResponse, loadTable, formatCell, MAX_EXPORT_ROWS,
   type TableParams, type TableState, type TableColumn,
 } from './data-table';
+export {
+  encryptField, decryptField, isEncryptedValue, fieldKeyId, staticFieldKeyring, kmsFieldKeyring, memoryWrappedKeyStore,
+  FieldDecryptionError, FIELD_CIPHER_PREFIX,
+  type FieldKeyring, type KmsClient, type WrappedKeyStore,
+} from './field-encryption';
+export { awsKms, gcpKms, azureKeyVault, type AwsKmsLike, type AwsCommandCtor, type GcpKmsLike, type AzureCryptoLike } from './kms';
 export { createQueryClient, hashKey, type QueryClient, type QueryKey, type QueryOptions } from './query-cache';
 export {
   schemaDataCollector,

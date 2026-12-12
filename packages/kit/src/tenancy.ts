@@ -13,6 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import { fromPlaceholders, type Database, type SqlQuery } from './db';
 import { quoteIdent, type AnySchema, type InferInput, type InferRow } from './schema';
+import { decryptField, encryptField, type FieldKeyring } from './field-encryption';
 
 const TENANT_BRAND: unique symbol = Symbol('pledge.tenantScope');
 const GLOBAL_BRAND: unique symbol = Symbol('pledge.globalScope');
@@ -86,7 +87,35 @@ class Builder {
   }
 }
 
-export function createRepository<S extends AnySchema>(db: Database, schema: S): Repository<S> {
+export interface RepositoryOptions {
+  /** Keys for `.encrypted()` fields (goal 150). Required when the schema has any. */
+  keyring?: FieldKeyring;
+}
+
+export function createRepository<S extends AnySchema>(db: Database, schema: S, options: RepositoryOptions = {}): Repository<S> {
+  const encrypted = new Set<string>(schema.encryptedFields);
+  if (encrypted.size && !options.keyring) {
+    throw new Error(`${schema.name} has encrypted fields (${[...encrypted].join(', ')}): pass createRepository(db, schema, { keyring })`);
+  }
+  const encryptRow = async (row: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    if (!encrypted.size) return row;
+    const out = { ...row };
+    for (const k of encrypted) {
+      if (typeof out[k] === 'string') out[k] = await encryptField(options.keyring!, schema.name, k, out[k] as string);
+    }
+    return out;
+  };
+  const decryptRow = async (row: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    if (!encrypted.size) return row;
+    const out = { ...row };
+    for (const k of encrypted) {
+      if (typeof out[k] === 'string') out[k] = await decryptField(options.keyring!, schema.name, k, out[k] as string);
+    }
+    return out;
+  };
+  const refuseEncrypted = (what: string, keys: Iterable<string>) => {
+    for (const k of keys) if (encrypted.has(k)) throw new Error(`${schema.name}.${k} is encrypted: it cannot be used to ${what}`);
+  };
   const table = quoteIdent(schema.name);
   const tenantCol = schema.options.tenantColumn ? quoteIdent(schema.options.tenantColumn) : null;
   const pk = schema.primaryKey;
@@ -109,7 +138,7 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S): 
     return pk;
   };
   const where = (clauses: string[]) => (clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '');
-  const fromDb = (row: Record<string, unknown>) => schema.fromRow(row) as InferRow<S>;
+  const fromDb = async (row: Record<string, unknown>) => schema.fromRow(await decryptRow(row)) as InferRow<S>;
   const columnList = [...fields].map(quoteIdent).join(', ');
 
   const repo: Repository<S> = {
@@ -117,6 +146,9 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S): 
     async list(scope, opts = {}) {
       const b = new Builder();
       const clauses = scopeClause(scope, b);
+      refuseEncrypted('filter', Object.keys(opts.filters ?? {}));
+      if (opts.q) refuseEncrypted('search', opts.searchFields ?? []);
+      if (opts.sort) refuseEncrypted('sort', [opts.sort]);
       const dbFilters = schema.toRow(opts.filters ?? {}, db.dialect);
       for (const [k, v] of Object.entries(dbFilters)) {
         if (!fields.has(k) || v === undefined) continue;
@@ -141,21 +173,22 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S): 
       const limit = b.add(pageSize);
       const offset = b.add((page - 1) * pageSize);
       const rows = await db.query<Record<string, unknown>>(b.q(`SELECT ${columnList} FROM ${table}${where(clauses)}${order} LIMIT ${limit} OFFSET ${offset}`));
-      return { rows: rows.map(fromDb), total: Number(n), page, pageSize };
+      return { rows: await Promise.all(rows.map(fromDb)), total: Number(n), page, pageSize };
     },
     async get(scope, id) {
       const b = new Builder();
       const clauses = scopeClause(scope, b);
       clauses.push(`${quoteIdent(requirePk())} = ${b.add(id)}`);
       const rows = await db.query<Record<string, unknown>>(b.q(`SELECT ${columnList} FROM ${table}${where(clauses)}`));
-      return rows[0] ? fromDb(rows[0]) : null;
+      return rows[0] ? await fromDb(rows[0]) : null;
     },
     async create(scope, input) {
       const parsed = schema.parse(input);
       if (!parsed.ok) throw new Error(`invalid ${schema.name}: ${JSON.stringify(parsed.errors)}`);
       const value: Record<string, unknown> = { ...(parsed.value as Record<string, unknown>) };
       if (pk) value[pk] = randomUUID();
-      const row = schema.toRow(value, db.dialect);
+      const plainRow = schema.toRow(value, db.dialect);
+      const row = await encryptRow(plainRow);
       const b = new Builder();
       const cols: string[] = [];
       const phs: string[] = [];
@@ -169,12 +202,12 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S): 
         phs.push(b.add(v));
       }
       await db.execute(b.q(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${phs.join(', ')})`));
-      return fromDb(row);
+      return schema.fromRow(plainRow) as InferRow<S>;
     },
     async update(scope, id, patch) {
       const parsed = schema.parse(patch, { partial: true });
       if (!parsed.ok) throw new Error(`invalid ${schema.name}: ${JSON.stringify(parsed.errors)}`);
-      const row = schema.toRow(parsed.value as Record<string, unknown>, db.dialect);
+      const row = await encryptRow(schema.toRow(parsed.value as Record<string, unknown>, db.dialect));
       const b = new Builder();
       const sets = Object.entries(row).filter(([k]) => k !== pk).map(([k, v]) => `${quoteIdent(k)} = ${b.add(v)}`);
       const clauses = scopeClause(scope, b);
