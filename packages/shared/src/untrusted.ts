@@ -130,6 +130,22 @@ export interface RequestInput {
   readonly body: Untrusted<unknown>;
 }
 
+/** The raw, unvalidated fields of `PledgeRequest` (deprecated there). */
+export type RawRequestInputName = 'params' | 'query' | 'headers' | 'cookies' | 'body';
+
+/**
+ * A request whose inputs can only be read through `validate()` (ROADMAP-2
+ * goal 139): the raw `params`, `query`, `headers`, `cookies` and `body`
+ * fields are absent from the type, and `input` holds them as `Untrusted`.
+ * Annotate a handler's request with it (`(req: UntrustedRequest) => …`);
+ * `defineApiRoute(handler, { validate })` hands its handler one. The
+ * `pledge/no-unvalidated-input` lint rule reports the same reads in
+ * handlers typed with the looser `PledgeRequest`.
+ */
+export type UntrustedRequest = Omit<PledgeRequest, RawRequestInputName | 'input'> & {
+  readonly input: RequestInput;
+};
+
 /**
  * Builds the `Untrusted` view of a request. Getters read the request at
  * access time, so params filled in after routing are seen.

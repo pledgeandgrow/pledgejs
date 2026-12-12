@@ -1,6 +1,7 @@
 import type { Rule } from 'eslint';
 import type { FunctionDeclaration, ArrowFunctionExpression, VariableDeclarator } from 'estree';
 import { findUnjustifiedEscapeHatches } from './escape-hatches';
+import { noUnvalidatedInput } from './unvalidated-input';
 
 /** Filename of the linted file — `context.filename` (ESLint 9) with a fallback for older cores. Path separators are normalized so rules work on Windows. */
 function filenameOf(context: Rule.RuleContext): string {
@@ -356,6 +357,7 @@ const plugin = {
     'no-unsafe-fetch': noUnsafeFetch,
     'no-secrets-in-client': noSecretsInClient,
     'require-safety-comment': requireSafetyComment,
+    'no-unvalidated-input': noUnvalidatedInput,
   },
 } as const;
 

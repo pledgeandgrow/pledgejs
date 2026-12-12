@@ -49,7 +49,7 @@ export {
   sql, unsafeSql, isSqlQuery, assertSqlQuery, type SqlQuery, type SqlDialect, type CompiledSql,
   safePath, trySafePath, unsafePath, PathEscapeError, type SafePath,
   untrusted, validate, safeValidate, unsafeUnwrap, isUntrusted, requestInput, InputValidationError,
-  type Untrusted, type RequestInput, type InputSchema, type ValidationOutcome,
+  type Untrusted, type RequestInput, type UntrustedRequest, type InputSchema, type ValidationOutcome,
 } from 'pledgestack-shared';
 export * from './os-sandbox';
 export * from './route-assets';

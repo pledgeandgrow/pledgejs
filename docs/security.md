@@ -266,6 +266,17 @@ or a predicate). The raw `req.params`/`req.query`/`req.cookies` fields and
 the `params()`/`searchParams()`/`cookies()` helpers still return plain
 values for compatibility; they will be deprecated once apps have migrated.
 
+To make the compiler enforce it, type the handler's request as
+`UntrustedRequest` (from `pledgestack/server`): its raw `params`, `query`,
+`headers`, `cookies` and `body` fields do not exist, so the only way to
+the values is `validate(schema, req.input.x)`. `defineApiRoute(handler,
+{ validate })` hands its handler an `UntrustedRequest`. The ESLint rule
+`pledge/no-unvalidated-input` reports the same reads (plus
+`req.url.searchParams`) in handlers typed with the looser `PledgeRequest`;
+`typetests/untrusted-request.typetest.ts` and
+`packages/eslint-plugin-pledge/src/untrusted-input-lint.test.ts` keep the
+types and the rule in agreement.
+
 ### Escape hatches
 
 `unsafeHtml`, `unsafeSql`, `unsafeUrl`, `unsafePath` and `unsafeUnwrap`

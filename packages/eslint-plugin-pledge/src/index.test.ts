@@ -59,6 +59,7 @@ describe('eslint-plugin-pledge', () => {
       'no-new-func',
       'no-secrets-in-client',
       'no-unsafe-fetch',
+      'no-unvalidated-input',
       'no-use-client-in-server',
       'require-safety-comment',
     ]);
