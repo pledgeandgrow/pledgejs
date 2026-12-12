@@ -5,6 +5,7 @@ export * from './pledge';
 export * from './plugin-runner';
 export * from './bundler';
 export * from './transforms';
+export * from './mdx';
 export * from './renderer';
 export * from './render-security';
 export * from './asset-manifest';

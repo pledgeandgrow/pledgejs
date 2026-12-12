@@ -35,7 +35,7 @@ const SINK_ALLOWLIST: readonly Allowed[] = [
     reason: 'DehydrateState: body is scriptSafeStringLiteral(JSON) — `<` escaped, cannot close the script tag',
   },
   {
-    file: 'packages/server/src/transform.ts',
+    file: 'packages/shared/src/mdx.ts',
     line: /dangerouslySetInnerHTML: \{ __html: \$\{JSON\.stringify\(jsxContent\)\} \}/,
     reason: 'build-time MDX compile output from the app author\'s own .mdx files (trusted by construction)',
   },

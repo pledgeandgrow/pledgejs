@@ -2,11 +2,10 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
-import { join, extname, relative } from 'node:path';
+import { dirname, join, extname, relative } from 'node:path';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import { FILE_CONVENTIONS } from 'pledgestack-shared';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { FILE_CONVENTIONS, compileMDX } from 'pledgestack-shared';
 import type {
   BundlerAdapter,
   BuildResult,
@@ -459,10 +458,10 @@ const SERVER_ENTRY_EXTS = new Set([
  * Recursively collects server build entries under the app directory — route
  * convention files ONLY, a real entry graph. Non-convention files
  * (co-located components, utils, `*.test.*`, `*.d.ts`) are deliberately not
- * entries: esbuild pulls them into each entry's bundle through the import
+ * entries: pledgepack pulls them into each entry's bundle through the import
  * graph, and the module loader never resolves a helper file to a standalone
  * output. Previously every source file under app/ was compiled as its own
- * entry — a wasted esbuild pass per helper that also emitted orphaned
+ * entry — a wasted bundling pass per helper that also emitted orphaned
  * `server/*.js` artifacts nothing routes to. (`page.d.ts` → base `page.d`,
  * `error.test.ts` → `error.test`, so declarations and tests are excluded
  * for free by the convention check.)
@@ -492,73 +491,6 @@ export async function collectServerEntryFiles(dir: string): Promise<string[]> {
   return files;
 }
 
-/**
- * Bundles each app route module into `.pledge/server/<rel>.js` (ESM) so
- * `resolveProductionPath` can find production modules for SSG and the Node
- * production server. PledgePack's own build output is client-only — this
- * mirrors the server build every other adapter does on top of its client
- * bundle.
- */
-async function buildServerModules(config: PledgeConfig, only?: (file: string) => boolean): Promise<void> {
-  const appDir = join(config.rootDir, config.appDir);
-  const routeFiles = (await collectServerEntryFiles(appDir)).filter((f) => !only || only(f));
-  if (routeFiles.length === 0) return;
-
-  const serverOutDir = join(config.rootDir, config.outDir, 'server');
-  await mkdir(serverOutDir, { recursive: true });
-
-  const { build: esbuild } = await import('esbuild');
-  const external = [
-    'react',
-    'react-dom',
-    'react/jsx-runtime',
-    'react-dom/server',
-    'pledgestack-core',
-    'pledgestack-shared',
-    'pledgestack-server',
-  ];
-
-  for (const routeFile of routeFiles) {
-    const ext = extname(routeFile);
-    const relPath = relative(appDir, routeFile);
-    const outName = relPath.slice(0, -ext.length) + '.js';
-
-    let input = routeFile;
-    // esbuild can't parse .mdx — run it through the
-    // shared transform pipeline first and bundle the transformed JS instead.
-    if (TRANSFORM_FIRST_EXTS.has(ext)) {
-      const { fileUrl } = await pledgepackAdapter.transformFile(routeFile, {
-        isDev: false,
-        rootDir: config.rootDir,
-      });
-      input = fileURLToPath(fileUrl);
-    }
-
-    await esbuild({
-      entryPoints: [input],
-      bundle: true,
-      format: 'esm',
-      platform: 'node',
-      jsx: 'automatic',
-      target: 'es2022',
-      external,
-      alias: buildPledgepackAliasMap(config),
-      // Server modules render markup, not styles — stub stylesheet imports so
-      // esbuild never parses them (a `@import "tailwindcss"` would otherwise
-      // fail to resolve: the package's `.` export only maps under the `style`
-      // condition, and PledgePack already expands it for the client bundle).
-      loader: {
-        '.css': 'empty',
-        '.scss': 'empty',
-        '.sass': 'empty',
-        '.less': 'empty',
-      },
-      outfile: join(serverOutDir, outName),
-      logLevel: 'warning',
-    });
-  }
-}
-
 /** Conventions whose default export hydrates client-side (route handlers,
  * middleware, head, and image generators are server-only — bundling them
  * would drag node builtins into the browser bundle). */
@@ -572,9 +504,26 @@ const CLIENT_ROUTE_CONVENTIONS = new Set([
   'not-found',
 ]);
 
-/** Extensions the local transform pipeline can compile to plain JS/JSX for
- * esbuild (everything else esbuild loads directly). */
+/** Extensions pledgejs compiles itself before bundling (MDX → plain JS). */
 const TRANSFORM_FIRST_EXTS = new Set(['.mdx']);
+
+/** Where generated server entries live (CONTRACT-V3 §2 allows generated `server.entries` files). */
+export const GEN_SERVER_DIR = '.pledge/gen/server';
+
+/**
+ * Compiles an `.mdx` route module (project-relative path) to plain JS under
+ * `.pledge/gen/server/` and returns the generated file's project-relative
+ * path — the `server.entries` file pledgepack builds (goal 109).
+ */
+export async function writeGeneratedServerModule(rootDir: string, projectRelFile: string): Promise<string> {
+  const source = await readFile(join(rootDir, projectRelFile), 'utf-8');
+  const name = projectRelFile.split('/').pop()!.replace(/\.mdx$/, '');
+  const rel = `${GEN_SERVER_DIR}/${projectRelFile}.js`;
+  const abs = join(rootDir, rel);
+  await mkdir(dirname(abs), { recursive: true });
+  await writeFile(abs, compileMDX(source, name));
+  return rel;
+}
 
 /**
  * Server entry id for a project-relative module (CONTRACT-V3 §2 `server`).
@@ -619,14 +568,19 @@ export async function buildContractV3(config: PledgeConfig, start = Date.now()):
   writeClientEntries(root, plan);
   const appAbs = join(root, config.appDir);
   const serverFiles = (await collectServerEntryFiles(appAbs)).map((f) => relative(root, f).split(/[\\/]/).join('/'));
-  // .mdx goes through pledgejs's transform first, then esbuild (below).
-  const pledgepackServer = serverFiles.filter((f) => !TRANSFORM_FIRST_EXTS.has(extname(f)));
+  // Goal 109: every server module goes through pledgepack. An `.mdx` route
+  // is compiled to plain JS by pledgejs's MDX compiler first (pledgepack does
+  // not parse MDX) and that generated module is the entry; its id stays the
+  // `.mdx` file's, so the server resolves it like any other route module.
+  const serverEntries = await Promise.all(
+    serverFiles.map(async (f) => ({ id: serverEntryId(f), file: TRANSFORM_FIRST_EXTS.has(extname(f)) ? await writeGeneratedServerModule(root, f) : f })),
+  );
   const policy = createBuildPolicyV2(config, {
     entries: plan.entries,
-    ...(pledgepackServer.length
+    ...(serverEntries.length
       ? {
           server: {
-            entries: pledgepackServer.map((f) => ({ id: serverEntryId(f), file: f })),
+            entries: serverEntries,
             target: 'node20',
             externals: { auto: true, always: serverExternals(root) },
           },
@@ -646,9 +600,6 @@ export async function buildContractV3(config: PledgeConfig, start = Date.now()):
     throw new Error(`pledgepack wrote manifest v${String(checked.manifest.schema_version)}; CONTRACT-V3 requires v3 (pledgepack >= 0.6.0)`);
   }
   writeRouteAssets(outAbs, routeAssetsFromManifest(checked.manifest as unknown as ManifestV3, plan));
-  // Goal 109: pledgepack built the server modules; esbuild only handles the
-  // files that need pledgejs's own transform first.
-  await buildServerModules(config, (file) => TRANSFORM_FIRST_EXTS.has(extname(file)));
   // A stale esbuild bundle from an earlier v2 build must not be served.
   await rm(join(outAbs, '__pledge__', 'client.js'), { force: true });
   return {

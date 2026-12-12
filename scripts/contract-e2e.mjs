@@ -540,6 +540,41 @@ if (!speaksV3) {
       }
     }
   }
+
+  // PJ-109: an .mdx route is a pledgepack server entry too — pledgejs compiles
+  // it to plain JS under .pledge/gen/server/ and pledgepack bundles that (no esbuild).
+  {
+    const expected = JSON.parse(readFileSync(join(v3Root, 'server', 'expected.json'), 'utf-8'));
+    const mdxEntry = { id: 'server:route:app/docs/page.mdx', file: '.pledge/gen/server/app/docs/page.mdx.js' };
+    const { dir, policyPath } = prepareV3('server', { ...expected, server: [...expected.server, mdxEntry] });
+    cleanup.push(dir);
+    mkdirSync(join(dir, 'app', 'docs'), { recursive: true });
+    writeFileSync(join(dir, 'app', 'docs', 'page.mdx'), '---\ntitle: Docs\n---\n# Hello MDX\n\nSome **bold** text.\n');
+    const generated = await bp.writeGeneratedServerModule(dir, 'app/docs/page.mdx');
+    // The fixture has no node_modules: give the generated module a React stub.
+    writeFileSync(join(dir, 'lib', 'react-stub.ts'), 'export function createElement(type: string, props: { dangerouslySetInnerHTML?: { __html: string } }): string {\n  return `<${type}>${props.dangerouslySetInnerHTML?.__html ?? \'\'}</${type}>`;\n}\n');
+    const pj = JSON.parse(readFileSync(join(dir, 'pledge.json'), 'utf-8'));
+    pj.resolve.alias.react = join(dir, 'lib', 'react-stub.ts');
+    writeFileSync(join(dir, 'pledge.json'), JSON.stringify(pj, null, 2));
+    const out = build(dir, policyPath);
+    if (generated !== mdxEntry.file) fail(`generated MDX module at ${generated}, expected ${mdxEntry.file}`);
+    else if (out.status !== 0) fail(`mdx server build failed:\n${(out.stdout + out.stderr).slice(-1500)}`);
+    else {
+      const se = readManifest(dir).server?.entries ?? {};
+      const built = se[mdxEntry.id]?.file;
+      if (!built) fail(`manifest server.entries has no ${mdxEntry.id}: ${JSON.stringify(Object.keys(se))}`);
+      else {
+        try {
+          const mod = await import(pathToFileURL(join(dir, 'dist', built)).href);
+          const html = String(mod.default({}));
+          if (!html.includes('<h1>Hello MDX</h1>') || mod.frontmatter?.title !== 'Docs') fail(`mdx server module rendered ${html}`);
+          else pass(`server bundles: .mdx route built by pledgepack from the generated module (${built}) and renders in Node`);
+        } catch (err) {
+          fail(`mdx server bundle import failed: ${err.message}`);
+        }
+      }
+    }
+  }
 }
 
 // PJ-146 ↔ PP-167: pledgepack names the hosts a route reaches; `pledge start`

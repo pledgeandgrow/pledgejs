@@ -69,6 +69,27 @@ describe('buildContractV3', () => {
     expect(existsSync(join(root, '.pledge', '__pledge__', 'client.js'))).toBe(false);
   });
 
+  // ROADMAP-2 goal 109: .mdx routes are pledgepack server entries too — no esbuild pass.
+  it('hands .mdx routes to pledgepack as generated server entries (no esbuild)', async () => {
+    const root = app();
+    state.root = root;
+    mkdirSync(join(root, 'app', 'docs'), { recursive: true });
+    writeFileSync(join(root, 'app', 'docs', 'page.mdx'), '---\ntitle: Docs\n---\n# Hello MDX\n\nSome **bold** text.\n');
+    const res = await pledgepackAdapter.build({ rootDir: root, appDir: 'app', outDir: '.pledge', security: 'strict' } as Parameters<typeof pledgepackAdapter.build>[0]);
+    expect(res.error).toBeUndefined();
+    const args = vi.mocked(runPledgepack).mock.calls.at(-1)![0] as string[];
+    const policy = JSON.parse(readFileSync(args[args.indexOf('--policy') + 1], 'utf-8'));
+    const entries = policy.server.entries as Array<{ id: string; file: string }>;
+    expect(entries).toContainEqual({ id: 'server:route:app/docs/page.mdx', file: '.pledge/gen/server/app/docs/page.mdx.js' });
+    expect(entries).toContainEqual({ id: 'server:route:app/orders/page.tsx', file: 'app/orders/page.tsx' });
+    const generated = readFileSync(join(root, '.pledge/gen/server/app/docs/page.mdx.js'), 'utf-8');
+    expect(generated).toContain('<h1>Hello MDX</h1>');
+    expect(generated).toContain('export const frontmatter = {"title":"Docs"}');
+    // Plain JS importing only react: nothing for esbuild to do, and esbuild did not write a server bundle.
+    expect([...generated.matchAll(/from '([^']+)'/g)].map((m) => m[1])).toEqual(['react']);
+    expect(existsSync(join(root, '.pledge', 'server', 'docs', 'page.js'))).toBe(false);
+  });
+
   it('fails the build when pledgepack writes a v2 manifest', async () => {
     const root = app();
     state.root = root;
