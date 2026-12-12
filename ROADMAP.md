@@ -3,6 +3,7 @@
 > Created 2026-12-11. Replaces `docs/roadmap.md`, `docs/roadmap-issues.md` and
 > `docs/seo-geo-roadmap.md`. Direction: [VISION.md](VISION.md). Security goal
 > register (goal IDs cited in code): [docs/SECURITY-100.md](docs/SECURITY-100.md).
+> Next goals (101–200): [ROADMAP-2.md](ROADMAP-2.md).
 >
 > Rule: a goal is `[x]` only when it is verified by a command or a named test
 > that runs in CI. Legend: `[ ]` open · `[~]` partial · `[x]` done.
