@@ -33,6 +33,9 @@ const { values, positionals } = parseArgs({
     sandbox: { type: 'boolean' },
     verify: { type: 'boolean' },
     fix: { type: 'boolean' },
+    diff: { type: 'string' },
+    https: { type: 'boolean' },
+    markdown: { type: 'boolean' },
   },
 });
 
@@ -56,7 +59,7 @@ async function main() {
   switch (command) {
     case 'dev': {
       const { devCommand } = await import('./commands/dev');
-      await devCommand(opts);
+      await devCommand({ ...opts, https: values.https as boolean | undefined });
       break;
     }
     case 'build': {
@@ -205,7 +208,13 @@ async function main() {
         break;
       }
       const { auditCommand } = await import('./commands/audit');
-      await auditCommand({ json: values.json as boolean | undefined });
+      await auditCommand({
+        dir: positionals[1],
+        json: values.json as boolean | undefined,
+        diff: values.diff as string | undefined,
+        markdown: values.markdown as boolean | undefined,
+        output: values.output as string | undefined,
+      });
       break;
     }
     case 'qualify': {

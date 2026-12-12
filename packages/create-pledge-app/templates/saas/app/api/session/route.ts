@@ -7,16 +7,10 @@ import { createSessionManager } from 'pledgestack/auth';
 // supplies the signing key.
 const sessions = await createSessionManager(config.session ?? {});
 
-const COOKIE_NAME = '__pledge_session';
-
+// The cookie is `__Host-pledge_session` (Secure, Path=/, no Domain) — the
+// manager reads it under the name it issues.
 function sessionToken(req: Request): string | null {
-  for (const part of (req.headers.get('cookie') ?? '').split(';')) {
-    const eq = part.indexOf('=');
-    if (eq > 0 && part.slice(0, eq).trim() === COOKIE_NAME) {
-      return part.slice(eq + 1).trim();
-    }
-  }
-  return null;
+  return sessions.sessionToken(req.headers.get('cookie'));
 }
 
 /** GET /api/session — current session (honors server-side revocation). */

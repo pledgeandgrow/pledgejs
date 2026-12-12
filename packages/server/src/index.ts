@@ -4,6 +4,7 @@ export * from './handler';
 export * from './og-response';
 export * from './module-loader';
 export * from './hmr';
+export { loadOrCreateDevCertificate, createSelfSignedCertificate, devCertHosts, type DevCertificate } from './dev-cert';
 export * from './server-utils';
 export * from './thenable';
 export * from './fetch-cache';

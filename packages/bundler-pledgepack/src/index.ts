@@ -805,9 +805,10 @@ export function waitForServer(
       });
       req.on('error', (err: NodeJS.ErrnoException) => {
         lastErrorCode = err.code;
-        setTimeout(attempt, 200);
+        // Short interval: this wait is on the `pledge dev` startup path (goal 117).
+        setTimeout(attempt, 25);
       });
-      req.on('timeout', () => { req.destroy(); setTimeout(attempt, 200); });
+      req.on('timeout', () => { req.destroy(); setTimeout(attempt, 25); });
       req.end();
     }
     attempt();

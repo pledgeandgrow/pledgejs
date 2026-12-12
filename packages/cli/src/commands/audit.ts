@@ -16,8 +16,9 @@
  * copy (audit.test.ts asserts they match).
  */
 
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { readFileSync, readdirSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { dirname, join, relative, sep } from 'node:path';
 import type { AuditChainResult, PledgeConfig } from 'pledgestack-shared';
 
 export type EscapeHatchKind =
@@ -228,11 +229,16 @@ const CONFIG_FILES = ['pledgestack.config.ts', 'pledgestack.config.js', 'pledge.
 export interface AuditCommandOptions {
   dir?: string;
   json?: boolean;
+  /** `--diff <git-ref>`: report only what changed against that ref (ROADMAP-2 goal 151). */
+  diff?: string;
+  /** `--markdown`: the diff as a pull-request comment. */
+  markdown?: boolean;
+  /** `--output <file>`: also write the report (markdown or JSON) to a file. */
+  output?: string;
 }
 
-/** `pledge audit [--json]` — exit code 1 when any finding is unjustified. */
-export async function auditCommand(opts: AuditCommandOptions = {}): Promise<AuditReport> {
-  const rootDir = opts.dir ?? process.cwd();
+/** Runs the audit of `rootDir`, config opt-outs included. */
+async function auditDir(rootDir: string): Promise<AuditReport> {
   const configFile = CONFIG_FILES.find((f) => existsSync(join(rootDir, f))) ?? null;
   let optOuts: string[] = [];
   if (configFile) {
@@ -241,11 +247,158 @@ export async function auditCommand(opts: AuditCommandOptions = {}): Promise<Audi
     const config: PledgeConfig = await loadConfig(rootDir);
     optOuts = listSecurityOptOuts(config);
   }
-  const report = runAudit(rootDir, { optOuts, configFile });
+  return runAudit(rootDir, { optOuts, configFile });
+}
+
+/** `pledge audit [dir] [--json] [--diff <ref> [--markdown] [--output <file>]]`. */
+export async function auditCommand(opts: AuditCommandOptions = {}): Promise<AuditReport | AuditDiff> {
+  const rootDir = opts.dir ?? process.cwd();
+  if (opts.diff) return auditDiffCommand(rootDir, opts.diff, opts);
+  const report = await auditDir(rootDir);
   if (opts.json) console.log(JSON.stringify(report, null, 2));
   else console.log(formatAudit(report));
+  if (opts.output) writeFileSync(opts.output, JSON.stringify(report, null, 2) + '\n');
   if (report.unjustified > 0) process.exitCode = 1;
   return report;
+}
+
+// ── `pledge audit --diff <ref>` (ROADMAP-2 goal 151) ─────────────────────
+
+export interface AuditDiff {
+  base: string;
+  /** Findings in the working tree that the base ref does not have. */
+  added: AuditFinding[];
+  /** Findings the base ref had that are gone. */
+  removed: AuditFinding[];
+  /** Added findings without a `// SAFETY:` justification. */
+  unjustifiedAdded: number;
+}
+
+/**
+ * Identity of a finding across two trees: its file, kind and what it says —
+ * not its line, so moving code is not a change, while a capability list
+ * that grows (its description lists the capabilities) is.
+ */
+function findingKey(f: AuditFinding): string {
+  return `${f.file}\u0000${f.kind}\u0000${f.description}\u0000${f.snippet}`;
+}
+
+/** Pure diff of two audit reports (multiset by `findingKey`). */
+export function diffAudits(base: AuditReport, head: AuditReport, baseRef = 'base'): AuditDiff {
+  const count = (list: AuditFinding[]) => {
+    const m = new Map<string, number>();
+    for (const f of list) m.set(findingKey(f), (m.get(findingKey(f)) ?? 0) + 1);
+    return m;
+  };
+  const extra = (from: AuditFinding[], other: Map<string, number>) => {
+    const seen = new Map<string, number>();
+    return from.filter((f) => {
+      const k = findingKey(f);
+      const n = (seen.get(k) ?? 0) + 1;
+      seen.set(k, n);
+      return n > (other.get(k) ?? 0);
+    });
+  };
+  const added = extra(head.findings, count(base.findings));
+  const removed = extra(base.findings, count(head.findings));
+  return { base: baseRef, added, removed, unjustifiedAdded: added.filter((f) => !f.justified).length };
+}
+
+const KIND_TITLE: Record<EscapeHatchKind, string> = {
+  'dangerously-set-inner-html': 'Unsafe sink',
+  'unsafe-html': 'Unsafe sink',
+  'unsafe-sql': 'Unsafe sink',
+  'raw-sql': 'Unsafe sink',
+  'unsafe-typed-value': 'Unsafe sink',
+  'dom-html-sink': 'Unsafe sink',
+  'relaxed-csp': 'Relaxed CSP',
+  capabilities: 'Capability',
+  'config-opt-out': 'Security opt-out',
+};
+
+const mdCell = (s: string) => s.replace(/\|/g, '\\|').replace(/`/g, "'").replace(/\r?\n/g, ' ');
+
+/** The diff as a pull-request comment (markdown). Empty diff: a one-line all-clear. */
+export function formatAuditDiffMarkdown(diff: AuditDiff, title = 'pledge audit --diff'): string {
+  const out = [`<!-- pledge-audit-diff -->`, `### ${title} (against \`${diff.base}\`)`, ''];
+  if (diff.added.length === 0 && diff.removed.length === 0) {
+    out.push('No new unsafe sinks, capabilities, relaxed CSP or security opt-outs.', '');
+    return out.join('\n');
+  }
+  if (diff.added.length) {
+    out.push(`**${diff.added.length} new** (${diff.unjustifiedAdded} without a \`// SAFETY:\` reason):`, '', '| | Kind | Where | What | Justification |', '|---|---|---|---|---|');
+    for (const f of diff.added) {
+      const where = f.line > 0 ? `${f.file}:${f.line}` : f.file;
+      out.push(`| ${f.justified ? '✓' : '✗'} | ${KIND_TITLE[f.kind]} | \`${mdCell(where)}\` | ${mdCell(f.description)} | ${f.justified ? mdCell(f.justification ?? '') : '**missing**'} |`);
+    }
+    out.push('');
+  }
+  if (diff.removed.length) {
+    out.push(`${diff.removed.length} removed: ${diff.removed.map((f) => `${KIND_TITLE[f.kind]} in \`${mdCell(f.file)}\``).join(', ')}.`, '');
+  }
+  return out.join('\n');
+}
+
+/** Human-readable diff for the terminal. */
+export function formatAuditDiff(diff: AuditDiff): string {
+  const out = ['', `  \x1b[1mpledge audit --diff ${diff.base}\x1b[0m`, ''];
+  if (!diff.added.length && !diff.removed.length) {
+    out.push('  \x1b[32m✓\x1b[0m No new escape hatches.', '');
+    return out.join('\n');
+  }
+  for (const f of diff.added) {
+    const where = f.line > 0 ? `${f.file}:${f.line}` : f.file;
+    out.push(`  + ${f.justified ? '\x1b[32m✓\x1b[0m' : '\x1b[31m✗\x1b[0m'} ${where}  ${f.description}`);
+  }
+  for (const f of diff.removed) out.push(`  - ${f.file}  ${f.description}`);
+  out.push('', `  ${diff.added.length} added (${diff.unjustifiedAdded} unjustified), ${diff.removed.length} removed.`, '');
+  return out.join('\n');
+}
+
+function git(cwd: string, args: string[]): { ok: boolean; out: string; err: string } {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  return { ok: r.status === 0, out: r.stdout ?? '', err: (r.stderr ?? '') + (r.error ? String(r.error) : '') };
+}
+
+/**
+ * Writes the files `runAudit` reads (app/, lib/, src/, components/ and the
+ * config) as they are at `ref` into `dest`. Paths are relative to `rootDir`,
+ * which may be a subdirectory of the repository.
+ */
+export function snapshotRef(rootDir: string, ref: string, dest: string): void {
+  if (!/^[\w./@^~{}-]+$/.test(ref) || ref.startsWith('-')) throw new Error(`audit --diff: not a git ref: ${ref}`);
+  const verify = git(rootDir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+  if (!verify.ok) throw new Error(`audit --diff: unknown git ref "${ref}" (fetch it first, e.g. git fetch origin ${ref})`);
+  const list = git(rootDir, ['ls-tree', '-r', '--name-only', ref, '--', ...SCAN_DIRS, ...CONFIG_FILES]);
+  if (!list.ok) throw new Error(`audit --diff: git ls-tree failed: ${list.err.trim()}`);
+  for (const rel of list.out.split('\n').map((l) => l.trim()).filter(Boolean)) {
+    if (rel.startsWith('..') || rel.includes('\\')) continue;
+    const show = spawnSync('git', ['show', `${ref}:./${rel}`], { cwd: rootDir, maxBuffer: 64 * 1024 * 1024 });
+    if (show.status !== 0) continue;
+    const target = join(dest, rel);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, show.stdout);
+  }
+}
+
+async function auditDiffCommand(rootDir: string, ref: string, opts: AuditCommandOptions): Promise<AuditDiff> {
+  // Inside the app, so the base config resolves the app's node_modules; a
+  // fresh name each run, so a cached config module is never reused.
+  const snapshot = join(rootDir, '.pledge', `audit-base-${process.pid}-${Date.now().toString(36)}`);
+  rmSync(snapshot, { recursive: true, force: true });
+  mkdirSync(snapshot, { recursive: true });
+  try {
+    snapshotRef(rootDir, ref, snapshot);
+    const [base, head] = [await auditDir(snapshot), await auditDir(rootDir)];
+    const diff = diffAudits(base, head, ref);
+    const text = opts.markdown ? formatAuditDiffMarkdown(diff) : opts.json ? JSON.stringify(diff, null, 2) : formatAuditDiff(diff);
+    console.log(text);
+    if (opts.output) writeFileSync(opts.output, opts.markdown ? text + '\n' : JSON.stringify(diff, null, 2) + '\n');
+    if (diff.unjustifiedAdded > 0) process.exitCode = 1;
+    return diff;
+  } finally {
+    rmSync(snapshot, { recursive: true, force: true });
+  }
 }
 
 /**
