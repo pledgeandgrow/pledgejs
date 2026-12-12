@@ -33,6 +33,10 @@
       "types": "./dist/react.d.ts",
       "import": "./dist/react.js"
     },
+    "./chart": {
+      "types": "./dist/chart.d.ts",
+      "import": "./dist/chart.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -49,6 +53,7 @@
     "prepublishOnly": "pnpm run build"
   },
   "dependencies": {
+    "pledgestack-api": "workspace:*",
     "pledgestack-auth": "workspace:*",
     "pledgestack-shared": "workspace:*"
   },

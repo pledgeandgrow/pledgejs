@@ -502,6 +502,9 @@ importers:
 
   packages/kit:
     dependencies:
+      pledgestack-api:
+        specifier: workspace:*
+        version: link:../api
       pledgestack-auth:
         specifier: workspace:*
         version: link:../auth

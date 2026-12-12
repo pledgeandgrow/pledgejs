@@ -5,4 +5,6 @@ packages/create-pledge-app/templates/** text=auto eol=lf
 *.ico binary
 *.jpg binary
 *.woff2 binary
+# Golden PDFs are compared byte for byte (ROADMAP-2 goal 177).
+*.pdf binary
 *.sh text eol=lf

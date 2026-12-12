@@ -32,6 +32,8 @@ export default defineConfig({
       'pledgestack-client': resolve(__dirname, 'packages/client/src/index.ts'),
       'pledgestack-auth': resolve(__dirname, 'packages/auth/src/index.ts'),
       'pledgestack-state': resolve(__dirname, 'packages/state/src/index.ts'),
+      // Before 'pledgestack-api': kit schedules import the cron subpath (goal 170).
+      'pledgestack-api/cron': resolve(__dirname, 'packages/api/src/cron.ts'),
       'pledgestack-api': resolve(__dirname, 'packages/api/src/index.ts'),
       'pledgestack-a11y': resolve(__dirname, 'packages/a11y/src/index.ts'),
       'pledgestack-overlay': resolve(__dirname, 'packages/overlay/src/index.ts'),
@@ -51,6 +53,7 @@ export default defineConfig({
       'pledgestack-eslint-plugin': resolve(__dirname, 'packages/eslint-plugin-pledge/src/index.ts'),
       '@pledgestack/secret': resolve(__dirname, 'packages/secret/src/index.ts'),
       '@pledgestack/kit/react': resolve(__dirname, 'packages/kit/src/react.tsx'),
+      '@pledgestack/kit/chart': resolve(__dirname, 'packages/kit/src/chart.tsx'),
       '@pledgestack/kit': resolve(__dirname, 'packages/kit/src/index.ts'),
     },
   },
