@@ -298,6 +298,26 @@ export function generateRouteTypes(
   lines.push('}');
 
   lines.push('');
+  lines.push('// ─── Typed links (ROADMAP-2 goal 125) ───────────────────────────────');
+  lines.push('');
+  lines.push('/** Registers the routes with <Link href>, redirect() and route() from pledgestack. */');
+  lines.push('declare global {');
+  lines.push('  interface PledgeStackRoutes {');
+  const registered = new Set<string>();
+  for (const route of pageRoutes) {
+    if (route.mode === 'api') continue;
+    const key = route.pattern
+      .split('/')
+      .filter((seg) => seg && !ROUTE_GROUP_PATTERN.test(seg))
+      .join('/');
+    const pattern = '/' + key;
+    if (registered.has(pattern)) continue;
+    registered.add(pattern);
+    lines.push(`    ${JSON.stringify(pattern)}: ${generateParamsType(route.pattern)};`);
+  }
+  lines.push('  }');
+  lines.push('}');
+  lines.push('');
   return lines.join('\n');
 }
 

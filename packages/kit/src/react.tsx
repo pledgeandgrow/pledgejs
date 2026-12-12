@@ -20,6 +20,7 @@ import { formatCell, type TableColumn, type TableParams, type TableState } from 
 import { Money } from './money';
 import { createCan } from './permissions';
 import { createQueryClient, hashKey, type QueryClient, type QueryKey, type QueryOptions } from './query-cache';
+import type { InferSearchParams, SearchParam, SearchParamsDef } from './search-params';
 import type { AnySchema, FormFieldDescriptor, ValidationErrors } from './schema';
 
 // ── Permissions (UI hiding only; the server enforces) ──────────────────────
@@ -74,6 +75,49 @@ export function useQuery<T>(key: QueryKey, fn: () => Promise<T>, opts?: QueryOpt
     // Refetch on key change or invalidation.
   }, [client, h, version]);
   return { data, error, isLoading: data === undefined && error === undefined };
+}
+
+// ── Typed search params (ROADMAP-2 goal 126) ───────────────────────────────
+
+const SEARCH_EVENT = 'pledge:search-params';
+
+function subscribeSearch(cb: () => void): () => void {
+  window.addEventListener('popstate', cb);
+  window.addEventListener(SEARCH_EVENT, cb);
+  return () => {
+    window.removeEventListener('popstate', cb);
+    window.removeEventListener(SEARCH_EVENT, cb);
+  };
+}
+
+/**
+ * The page's search params, parsed with the same definition the server
+ * loader uses (`defineSearchParams`). Invalid values read as their default.
+ * The setter merges a patch, writes a canonical URL (defaults omitted) with
+ * `history.pushState` (or `replace`), and re-renders every user of the hook.
+ * On the server, pass `initial` (the loader's parsed values).
+ */
+export function useSearchParams<S extends Record<string, SearchParam<unknown>>>(
+  def: SearchParamsDef<S>,
+  initial?: InferSearchParams<S>,
+): [InferSearchParams<S>, (patch: Partial<InferSearchParams<S>>, opts?: { replace?: boolean }) => void] {
+  const search = useSyncExternalStore(
+    subscribeSearch,
+    () => window.location.search,
+    () => (initial ? `?${def.serialize(initial)}` : ''),
+  );
+  const values = def.parse(search);
+  const set = useCallback(
+    (patch: Partial<InferSearchParams<S>>, opts?: { replace?: boolean }) => {
+      const next = def.merge(def.parse(window.location.search), patch);
+      const href = def.href(window.location.pathname, next) + window.location.hash;
+      if (opts?.replace) window.history.replaceState(window.history.state, '', href);
+      else window.history.pushState(window.history.state, '', href);
+      window.dispatchEvent(new Event(SEARCH_EVENT));
+    },
+    [def],
+  );
+  return [values, set];
 }
 
 // ── Form ───────────────────────────────────────────────────────────────────

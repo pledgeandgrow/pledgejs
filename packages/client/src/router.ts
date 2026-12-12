@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode, type ComponentType } from 'react';
 import { createElement, isValidElement, Children, Fragment, Suspense, Component } from 'react';
 import { routeMapKey } from './route-chain';
+import type { ValidHref } from 'pledgestack-shared';
 import {
   classifyNavigation,
   fetchPage,
@@ -417,7 +418,13 @@ export function RouterProvider({ children }: { children: ReactNode }) {
   return createElement(RouterContext.Provider, { value }, children);
 }
 
-export function Link({
+/**
+ * Client-side navigation link. With the app's generated route types in the
+ * program (`.pledge/__pledge_route_types.d.ts`), `href` must match a real
+ * route with every param present (ROADMAP-2 goal 125); build dynamic hrefs
+ * with `route('/blog/:slug', { slug })`.
+ */
+export function Link<const H extends string>({
   href,
   children,
   prefetch = 'intent',
@@ -426,7 +433,7 @@ export function Link({
   priority = 'auto',
   ...props
 }: {
-  href: string;
+  href: H & ValidHref<H>;
   children: ReactNode;
   prefetch?: boolean | 'intent' | 'render' | 'none' | 'visible';
   scroll?: boolean;

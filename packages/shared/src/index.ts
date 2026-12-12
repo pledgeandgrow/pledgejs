@@ -13,6 +13,7 @@ export * from './crypto';
 export * from './audit-chain';
 export * from './safe-html';
 export * from './safe-url';
+export * from './route-href';
 export * from './sql';
 export * from './untrusted';
 export * from './safe-path';

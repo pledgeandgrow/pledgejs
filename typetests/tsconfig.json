@@ -11,13 +11,15 @@
     "sourceMap": false,
     "types": ["node"]
   },
-  "include": ["./**/*.ts"],
+  "include": ["./**/*.ts", "./**/*.tsx"],
   // References redirect the path-aliased imports to each package's built
   // dist/*.d.ts (like packages/cli), so this needs `pnpm build:packages`.
   "references": [
     { "path": "../packages/shared" },
     { "path": "../packages/core" },
     { "path": "../packages/server" },
-    { "path": "../packages/api" }
+    { "path": "../packages/client" },
+    { "path": "../packages/api" },
+    { "path": "../packages/kit" }
   ]
 }

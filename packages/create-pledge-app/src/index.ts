@@ -443,7 +443,8 @@ export function generateTsConfig() {
       isolatedModules: true,
       jsx: 'react-jsx',
     },
-    include: ['app', 'pledge.config.ts'],
+    // The generated route registry makes <Link href> / redirect() typed (goal 125).
+    include: ['app', 'pledge.config.ts', '.pledge/__pledge_route_types.d.ts'],
   };
 }
 

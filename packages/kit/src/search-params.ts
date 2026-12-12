@@ -130,6 +130,41 @@ export interface SearchParamsDef<S extends Spec> {
   href(pathname: string, values: Partial<InferSearchParams<S>>): string;
   /** Applies a patch to the current values (e.g. a sort click). */
   merge(current: InferSearchParams<S>, patch: Partial<InferSearchParams<S>>): InferSearchParams<S>;
+  /**
+   * Strict parse for API routes (ROADMAP-2 goal 126): a value that is present
+   * but invalid is an issue instead of a silent default. Never throws.
+   */
+  validate(input: SearchInput): SearchParamsResult<InferSearchParams<S>>;
+  /**
+   * `validate()`, throwing a `SearchParamsError` (status 400, `toResponse()`
+   * gives a JSON 400) when any present value is invalid.
+   */
+  parseOrThrow(input: SearchInput): InferSearchParams<S>;
+}
+
+export interface SearchParamIssue {
+  key: string;
+  /** The raw value(s) that did not decode (truncated to 100 characters each). */
+  received: string[];
+  expected: SearchParam<unknown>['kind'];
+}
+
+export type SearchParamsResult<T> = { ok: true; value: T } | { ok: false; issues: SearchParamIssue[] };
+
+/** A request whose search params do not match the route's definition. */
+export class SearchParamsError extends Error {
+  readonly status = 400;
+  constructor(readonly issues: SearchParamIssue[]) {
+    super(`Invalid search params: ${issues.map((i) => i.key).join(', ')}`);
+    this.name = 'SearchParamsError';
+  }
+  /** A JSON 400 naming the bad keys and the expected kinds (raw values are not echoed). */
+  toResponse(): Response {
+    return new Response(JSON.stringify({ error: 'invalid_search_params', issues: this.issues.map(({ key, expected }) => ({ key, expected })) }), {
+      status: 400,
+      headers: { 'content-type': 'application/json; charset=utf-8' },
+    });
+  }
 }
 
 export function defineSearchParams<S extends Spec>(spec: S): SearchParamsDef<S> {
@@ -164,6 +199,29 @@ export function defineSearchParams<S extends Spec>(spec: S): SearchParamsDef<S> 
     },
     merge(current, patch) {
       return { ...current, ...patch };
+    },
+    validate(input) {
+      let params: URLSearchParams;
+      try {
+        params = toSearchParams(input);
+      } catch {
+        return { ok: false, issues: [{ key: '', received: [], expected: 'string' }] };
+      }
+      const issues: SearchParamIssue[] = [];
+      for (const key of keys) {
+        const p = spec[key];
+        const raw = params.getAll(key);
+        if (!raw.length) continue;
+        const decoded = p.decode(raw);
+        const dropped = p.kind === 'array' && Array.isArray(decoded) && decoded.length < Math.min(raw.length, MAX_ARRAY_ITEMS);
+        if (decoded === undefined || dropped) issues.push({ key, received: raw.slice(0, 5).map((r) => r.slice(0, 100)), expected: p.kind });
+      }
+      return issues.length ? { ok: false, issues } : { ok: true, value: def.parse(params) };
+    },
+    parseOrThrow(input) {
+      const r = def.validate(input);
+      if (!r.ok) throw new SearchParamsError(r.issues);
+      return r.value;
     },
   };
   return def;

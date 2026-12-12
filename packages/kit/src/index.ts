@@ -10,8 +10,9 @@ export {
   type ParseResult, type FormFieldDescriptor, type SqlDialect, type SchemaOptions, type AnySchema,
 } from './schema';
 export {
-  defineSearchParams, sp,
+  defineSearchParams, sp, SearchParamsError,
   type SearchParam, type SearchParamsDef, type InferSearchParams, type SearchInput, type NumberParamOpts,
+  type SearchParamIssue, type SearchParamsResult,
 } from './search-params';
 export {
   definePermissions, createCan, permissionMatches, httpErrorResponse,

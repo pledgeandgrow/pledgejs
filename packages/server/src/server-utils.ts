@@ -1,8 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { PledgeRequest, RedirectTarget, RequestInput } from 'pledgestack-shared';
+import type { PledgeRequest, RedirectTarget, RequestInput, SafeUrl, ValidHref } from 'pledgestack-shared';
 import { hmacSha256Hex, timingSafeEqualStr, toLocation, requestInput } from 'pledgestack-shared';
 import { createSafeFetch, type SsrfCheckOptions } from 'pledgestack-auth';
 import { makeThenable, type Thenable } from './thenable';
+
+/** A `SafeUrl`, or a path that matches a registered route (ROADMAP-2 goal 125). */
+type ValidRedirect<T> = T extends SafeUrl ? T : ValidHref<T>;
 
 /**
  * Request-scoped storage using AsyncLocalStorage.
@@ -462,7 +465,7 @@ export class RedirectError extends Error {
  * is a type error. The request handler additionally re-validates the
  * destination against `allowedRedirects`.
  */
-export function redirect(target: RedirectTarget, status: number = 307): never {
+export function redirect<const T extends RedirectTarget>(target: T & ValidRedirect<T>, status: number = 307): never {
   const destination = toLocation(target);
   const ctx = getRequest();
   ctx._redirectDestination = destination;

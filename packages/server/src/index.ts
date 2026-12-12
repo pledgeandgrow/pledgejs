@@ -45,6 +45,7 @@ export {
   html, unsafeHtml, isSafeHtml, assertSafeHtml, escapeToSafeHtml, type SafeHtml, type HtmlInterpolation,
   safeUrl, trySafeUrl, unsafeUrl, isSafeUrlValue, toLocation, UnsafeUrlError,
   type SafeUrl, type SafeUrlOptions, type SameOriginPath, type RedirectTarget,
+  route, type RouteHref, type RouteParams, type ValidHref,
   sql, unsafeSql, isSqlQuery, assertSqlQuery, type SqlQuery, type SqlDialect, type CompiledSql,
   safePath, trySafePath, unsafePath, PathEscapeError, type SafePath,
   untrusted, validate, safeValidate, unsafeUnwrap, isUntrusted, requestInput, InputValidationError,

@@ -1,5 +1,7 @@
 export * from './hydrate';
 export * from './router';
+// Typed links (ROADMAP-2 goal 125): build hrefs for <Link> from route patterns.
+export { route, type RouteHref, type RouteParams, type ValidHref } from 'pledgestack-shared';
 export * from './route-chain';
 export * from './navigation';
 // router.ts re-exports navigation's classifyNavigation — the duplicate star
