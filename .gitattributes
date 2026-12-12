@@ -8,3 +8,6 @@ packages/create-pledge-app/templates/** text=auto eol=lf
 # Golden PDFs are compared byte for byte (ROADMAP-2 goal 177).
 *.pdf binary
 *.sh text eol=lf
+# Scripts with a shebang are imported by tests; Vitest fails to parse a
+# CRLF shebang line, so keep them LF on a Windows checkout too.
+scripts/*.mjs text eol=lf
