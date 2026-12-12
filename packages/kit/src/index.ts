@@ -53,7 +53,10 @@ export {
   postgresAdapter, sqliteAdapter, openPostgres, openSqlite, toSqlitePlaceholders, SqlQueryError,
   type SqlQuery, type Database, type PgQueryable, type PgPoolLike, type SqliteLike, type SqliteStatementLike,
 } from './db';
-export { runMigrations, loadMigrations, migrationChecksum, MIGRATIONS_TABLE, type Migration, type MigrationResult } from './migrations';
+export {
+  runMigrations, loadMigrations, migrationChecksum, MIGRATIONS_TABLE, checkMigrationSafety, destructiveStatements, UnsafeMigrationError,
+  type Migration, type MigrationResult, type MigrationFinding, type MigrationFindingKind, type RunMigrationsOptions,
+} from './migrations';
 export {
   tenantScope, GLOBAL_SCOPE, isTenantScope, createRepository, TenantScopeError, MAX_PAGE_SIZE, type RepositoryOptions,
   type TenantScope, type GlobalScope, type Scope, type Repository, type ListOptions,
