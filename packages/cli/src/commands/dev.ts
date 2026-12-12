@@ -120,6 +120,14 @@ export async function devCommand(options: { port?: number; hostname?: string } =
   // source maps), for the overlay's code frame (ROADMAP-2 goal 118).
   process.setSourceMapsEnabled?.(true);
 
+  // Typed routes stay current as pages are added or renamed (ROADMAP-2 goal 120).
+  try {
+    const { watchRouteTypes } = await import('pledgestack-core');
+    watchRouteTypes(config, { onError: (err) => console.warn(`  ⚠ Route types not updated: ${(err as Error).message ?? err}`) });
+  } catch {
+    /* an older pledgestack-core without the watcher */
+  }
+
   const adapter = await resolveBundlerAdapter(bundlerName);
   const devServer = await adapter.startDevServer(config, {
     port,

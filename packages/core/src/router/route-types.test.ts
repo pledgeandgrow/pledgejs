@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { PledgeConfig } from 'pledgestack-shared';
+import ts from 'typescript';
 import { writeRouteTypes } from './route-types';
 
 // ROADMAP-2 goal 125: the generated declaration fills the PledgeStackRoutes
@@ -49,5 +50,13 @@ describe('writeRouteTypes registry', () => {
     expect(registry).toContain('"/pricing": Record<string, never>;');
     expect(registry).not.toContain('/api/items');
     expect(registry).not.toContain('(marketing)');
+  });
+
+  it('is a valid declaration file (RouteMap keys used to be template literals, a syntax error)', async () => {
+    const config = app(['page.tsx', 'blog/[slug]/page.tsx', 'docs/[...path]/page.tsx']);
+    const file = await writeRouteTypes(config);
+    const program = ts.createProgram([file], { noResolve: true, noLib: true, types: [] });
+    expect(program.getSyntacticDiagnostics().map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n'))).toEqual([]);
+    expect(readFileSync(file, 'utf-8')).toContain('"/blog/:slug": RouteMeta & {');
   });
 });

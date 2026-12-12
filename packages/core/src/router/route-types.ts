@@ -6,7 +6,8 @@
  * Goal #224: Type-safe navigation with compile-time route param validation.
  */
 
-import { writeFile, mkdir } from 'node:fs/promises';
+import { writeFile, mkdir, readFile } from 'node:fs/promises';
+import { watch, type FSWatcher } from 'node:fs';
 import { join } from 'node:path';
 import { scanAppDir } from '../fs/scanner';
 import { resolveRoutes } from '../fs/resolver';
@@ -163,11 +164,12 @@ export function generateRouteTypes(
   lines.push('}');
 
   lines.push('');
-  lines.push('/** Map of route pattern → route metadata */');
+  lines.push('/** Map of route pattern (as written, e.g. "/blog/:slug") → route metadata */');
   lines.push('export interface RouteMap {');
   for (const route of pageRoutes) {
-    const literal = patternToTypeLiteral(route.pattern);
-    lines.push(`  ${literal}: RouteMeta & { params: ${generateParamsType(route.pattern)} };`);
+    // Keys are plain string literals: a template literal type is not a valid
+    // property name, and used to make the whole generated file a syntax error.
+    lines.push(`  ${JSON.stringify(route.pattern)}: RouteMeta & { params: ${generateParamsType(route.pattern)} };`);
   }
   lines.push('}');
 
@@ -342,4 +344,68 @@ export async function writeRouteTypes(
   await writeFile(outPath, content, 'utf-8');
 
   return outPath;
+}
+
+/**
+ * Keeps the route types current while `pledge dev` runs (ROADMAP-2 goal
+ * 120): adding, renaming or removing a page or route under `app/`
+ * regenerates `__pledge_route_types.d.ts`, so the editor sees new routes
+ * in typed `<Link>`s without a restart. Writes only when the content
+ * changes (no needless editor/tsserver churn). Returns `close()`.
+ */
+export function watchRouteTypes(
+  config: PledgeConfig,
+  options: { debounceMs?: number; outputPath?: string; onWrite?: (path: string) => void; onError?: (err: unknown) => void } = {},
+): { close(): void; ready: Promise<void> } {
+  const appDir = join(config.rootDir, config.appDir);
+  const outPath = options.outputPath ?? join(config.rootDir, config.outDir, '__pledge_route_types.d.ts');
+  const debounceMs = options.debounceMs ?? 100;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let running: Promise<void> = Promise.resolve();
+  let closed = false;
+
+  const regenerate = async () => {
+    try {
+      const files = await scanAppDir(appDir);
+      const content = generateRouteTypes(resolveRoutes(files, config), config);
+      const current = await readFile(outPath, 'utf-8').catch(() => null);
+      if (current === content || closed) return;
+      await mkdir(join(outPath, '..'), { recursive: true });
+      await writeFile(outPath, content, 'utf-8');
+      options.onWrite?.(outPath);
+    } catch (err) {
+      options.onError?.(err);
+    }
+  };
+  const schedule = () => {
+    if (closed) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      running = running.then(regenerate);
+    }, debounceMs);
+  };
+
+  let watcher: FSWatcher | null = null;
+  try {
+    watcher = watch(appDir, { recursive: true }, (_event, filename) => {
+      // Any file or directory change under app/ can add, move or remove a
+      // route segment; scanning is cheap and the write is skipped when equal.
+      if (filename && /(^|[\\/])(node_modules|\.git)([\\/]|$)/.test(String(filename))) return;
+      schedule();
+    });
+    watcher.on('error', (err) => options.onError?.(err));
+  } catch (err) {
+    options.onError?.(err);
+  }
+  const ready = regenerate();
+  running = ready;
+  return {
+    ready,
+    close() {
+      closed = true;
+      if (timer) clearTimeout(timer);
+      watcher?.close();
+    },
+  };
 }
