@@ -1,0 +1,5 @@
+{
+  "description": "SECURITY-100 #16: a client island imports a module marked `import 'pledgestack/server-only'`; the build is refused",
+  "exitCode": 3,
+  "codes": ["PP-BND-001"]
+}

@@ -132,16 +132,19 @@ in bootstrap scripts, metrics/Prometheus escaping, JSON-LD escaping.
     "not-found vs threw" distinguishability entirely — an unknown id can
     never reach dispatch.
     Test: `server/src/action-security.test.ts`.
-16. [~] **`server-only` enforcement e2e.** The marker was previously an
+16. [x] **`server-only` enforcement e2e.** The marker was previously an
     orphan — unreachable via any package export. Wired `./server-only` into
     both `pledgestack-server` and `pledgestack` (new `cli/src/server-only.ts`
     entry) export maps, so `import 'pledgestack/server-only'` resolves.
-    E2e proof: a vite *client* bundle whose page imports the marker emits a
-    chunk that throws `Client Component module` on eval — the boundary
-    survives bundling (`bundler-vite/src/adapter.test.ts`,
-    `server/src/action-security.test.ts`). Partial: build-time *failure*
-    (PledgePack boundary detection replacing the module with a stub) is the
-    sibling repo's contract — eval-time enforcement is what's provable here.
+    Eval-time proof: a vite *client* bundle whose page imports the marker
+    emits a chunk that throws `Client Component module` on eval
+    (`bundler-vite/src/adapter.test.ts`, `server/src/action-security.test.ts`).
+    Build-time proof (2026-12-12, pledgepack 0.6.0): a client island importing
+    a module marked `import 'pledgestack/server-only'` is refused with
+    PP-BND-001 (policy `server_only.markers`, `bundler-pledgepack/src/contract.test.ts`
+    "lists the contract secret and server-only markers"; real binary:
+    `scripts/contract-e2e.mjs` "v3 server-only-marker: exit 3, PP-BND-001",
+    fixture `fixtures/contract-app/v3/server-only-marker`).
 17. [x] **Action result serialization.** Both dispatch paths now return
     `JSON.stringify({ result: deepSanitize(result) })` — own-property
     `__proto__`/`constructor`/`prototype` keys in return values are stripped
@@ -181,15 +184,21 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
 22. [ ] **Dedicated XML-DSig library for SAML.** The exclusive-C14N subset is
     documented fail-closed — swap to a maintained dsig lib for
     highest-assurance SSO (documented open item in AUDIT-STATUS).
-23. [~] **`__Host-` cookie prefix.** `__pledge_session` auto-adopts
+    2026-12-12: `createXmlCryptoVerifier()` delegates to
+    `@node-saml/xml-crypto` when installed (`auth/src/saml-delegation.test.ts`);
+    making it the default needs the package in the lockfile (not there; no
+    download in this pass) and a dependency review (ROADMAP goal 54).
+23. [x] **`__Host-` cookie prefix.** `__pledge_session` auto-adopts
     `__Host-pledge_session` whenever `Secure` + `Path=/` + no `Domain`
     (`SessionManager#sessionCookie`, tests in `session.test.ts`);
-    `secure: false` or a `Domain` config keeps the plain name. Deliberately
-    not applied to `pledge_at`: `__Host-` requires `Secure`, and the action
-    token must still be issued on plain-HTTP deployments — it carries no
-    ambient authority beyond CSRF binding anyway (token is session/principal-
-    bound + time-windowed since B-11/12), and it is now included in the
-    token's binding digest.
+    `secure: false` or a `Domain` config keeps the plain name. Since
+    2026-12-12 the action token follows: `__Host-pledge_at` (Secure, Path=/,
+    no Domain) on every https request and under `NODE_ENV=production`
+    (TLS-terminating proxy), and only that name is accepted there; plain-HTTP
+    dev keeps `pledge_at`. Tests: `server/src/action-security.test.ts`
+    ("uses __Host-pledge_at …" ×2), browser `e2e/security/security.spec.ts`
+    "Cookie flags". (The CSRF double-submit cookie `__pledge_csrf` is
+    tracked under ROADMAP goal 53.)
 24. [x] **`requireEmailVerified` default-on.** OAuth login now requires a
     verified `email_verified` claim by default; opt-out via provider
     `emailVerified: 'optional'` (or `OAuthConfig.requireEmailVerified: false`)

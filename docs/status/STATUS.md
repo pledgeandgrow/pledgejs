@@ -9,7 +9,7 @@
 
 Generated from commit `working tree` on 2026-12-12.
 
-**Goals:** 89 done · 11 partial · 0 open (of 100). SECURITY-100: 95 done · 3 partial · 2 open.
+**Goals:** 90 done · 10 partial · 0 open (of 100). SECURITY-100: 97 done · 1 partial · 2 open.
 
 | Command | Exit | Result |
 |---|---|---|
@@ -27,7 +27,7 @@ Generated from commit `working tree` on 2026-12-12.
 **Tests:** 2090 passed · 0 failed · 5 skipped in 276 files.
 **Coverage (all packages):** lines 64.05% · branches 59.19% · statements 62.6% · functions 62.68%. Per package: [docs/status/STATUS.md](#coverage-by-package).
 
-**Partial:** 19, 48, 53, 54, 77, 86, 87, 90, 95, 97, 100. **Open:** none.
+**Partial:** 19, 48, 53, 54, 77, 87, 90, 95, 97, 100. **Open:** none.
 
 ## Packages
 
@@ -39,13 +39,13 @@ Generated from commit `working tree` on 2026-12-12.
 | `pledgestack-auth` | 0.2.0 | yes | 33 | 28 | 65.71 | 58.66 |
 | `pledgestack-bundler-pledgepack` | 0.2.0 | yes | 10 | 13 | 86.42 | 77.04 |
 | `pledgestack-bundler-vite` | 0.2.0 | yes | 1 | 1 | 93.98 | 76.47 |
-| `pledgestack` | 0.2.0 | yes | 43 | 28 | 53.76 | 51.75 |
+| `pledgestack` | 0.2.0 | yes | 44 | 29 | 53.76 | 51.75 |
 | `pledgestack-client` | 0.2.0 | yes | 28 | 16 | 28.88 | 30.23 |
 | `pledgestack-content` | 0.2.0 | yes | 1 | 1 | 97.47 | 87.1 |
 | `pledgestack-core` | 0.2.0 | yes | 47 | 22 | 37.94 | 28.27 |
 | `create-pledge-app` | 0.1.8 | yes | 1 | 5 | 73.51 | 72.22 |
 | `pledgestack-deploy` | 0.2.0 | yes | 1 | 3 | 82.73 | 54.9 |
-| `pledgestack-eslint-plugin` | 0.2.0 | yes | 2 | 2 | 96.43 | 83.19 |
+| `pledgestack-eslint-plugin` | 0.2.0 | yes | 3 | 3 | 96.43 | 83.19 |
 | `pledgestack-font` | 0.2.0 | yes | 1 | 2 | 69.09 | 70.45 |
 | `pledgestack-image` | 0.2.0 | yes | 3 | 1 | 100 | 97.78 |
 | `@pledgestack/kit` | 0.2.0 | yes | 42 | 44 | 91.81 | 81.09 |
@@ -57,13 +57,13 @@ Generated from commit `working tree` on 2026-12-12.
 | `pledgestack-rss` | 0.2.0 | yes | 1 | 2 | 70.59 | 59.72 |
 | `@pledgestack/secret` | 0.2.0 | yes | 1 | 1 | 88.16 | 71.88 |
 | `pledgestack-seo` | 0.2.0 | yes | 4 | 1 | 25 | 20 |
-| `pledgestack-server` | 0.2.0 | yes | 54 | 69 | 71.3 | 64.41 |
+| `pledgestack-server` | 0.2.0 | yes | 56 | 71 | 71.3 | 64.41 |
 | `pledgestack-shared` | 0.2.0 | yes | 23 | 20 | 86.58 | 77.01 |
 | `pledgestack-sitemap` | 0.2.0 | yes | 1 | 1 | 68.52 | 79.25 |
 | `pledgestack-state` | 0.2.0 | yes | 10 | 2 | 42.46 | 39.31 |
 | `pledgestack-ws` | 0.2.0 | yes | 2 | 1 | 45 | 36.49 |
 
-29 packages, 366 source files, 297 test files under packages/*/src.
+29 packages, 370 source files, 301 test files under packages/*/src.
 
 ## Coverage by package
 
@@ -118,12 +118,11 @@ Every limitation is a ROADMAP goal that is not `[x]`; partial goals state what r
 
 - 19. [~] **Pin the pledgepack version deliberately.** Bump to the release that fixes pledgepack's HTML-injection bug; record the minimum in `binary-resolver.ts`. *Verified:* `MIN_PLEDGEPACK_VERSION = 0.5.0` in `bundler-pledgepack/src/binary-resolver.ts` (`binary-resolver.test.ts`). *Remaining:* pledgepack 0.5.0 is not on npm yet, so the package.json ranges stay `^0.4.2` (CONTRACT-NOTES 2026-12-11); bump them when it is published.
 - 48. [~] **Linux sandbox profile.** Optional Landlock/seccomp profile for `pledge start` (Fid's `os_sandbox` model). *Verified:* `server/src/os-sandbox.test.ts`, `cli/src/commands/start-sandbox.test.ts` (profile, landrun/bwrap commands, refusal off Linux). *Remaining:* a Linux CI run under landrun/bwrap; the seccomp syscall list is recorded but not compiled or enforced.
-- 53. [~] **`__Host-` cookie prefix everywhere (SECURITY-100 #23).** *Verified:* `__Host-pledge_session` whenever Secure + `Path=/` + no Domain (`auth/src/session.test.ts`). *Remaining:* `pledge_at` deliberately keeps a plain name so plain-HTTP deployments work (SECURITY-100 #23).
-- 54. [~] **SAML XML-DSig library (SECURITY-100 #22).** Replace the C14N subset with a maintained implementation, or drop SAML until it is done. *Verified:* `createXmlCryptoVerifier()` delegates to `@node-saml/xml-crypto`, fail-closed (`auth/src/saml-delegation.test.ts`). *Remaining:* make the maintained verifier the default and drop the built-in C14N subset; needs a dependency review of xml-crypto (SECURITY-100 #22).
-- 77. [~] **Rate limiting with a shared store.** Redis-backed by default in production; the per-process fallback is dev-only. *Verified:* `server/src/rate-limit-store.test.ts` (Redis store, Lua script). *Remaining:* the per-process store is refused in production only under `security: 'strict'`; under the standard profile `pledge start` warns.
-- 86. [~] **Devtools security panel.** Per route: capabilities, permissions, validated inputs, shipped JS. *Verified:* `bundler-pledgepack/src/security-panel.test.ts` (per-route capabilities, permissions, inputs, JS). *Remaining:* the devtools UI that renders it.
+- 53. [~] **`__Host-` cookie prefix everywhere (SECURITY-100 #23).** *Verified:* `__Host-pledge_session` whenever Secure + `Path=/` + no Domain (`auth/src/session.test.ts`); since 2026-12-12 the action token is `__Host-pledge_at` on every Secure request (https, or `NODE_ENV=production` behind a TLS-terminating proxy), and only that name is accepted there (`server/src/action-security.test.ts` "uses __Host-pledge_at (Secure, Path=/, no Domain) on https and accepts only that name there", "… under NODE_ENV=production even behind a TLS-terminating proxy"; browser: `e2e/security/security.spec.ts` "Cookie flags"); plain-HTTP dev keeps `pledge_at`. *Remaining:* the double-submit CSRF cookie `__pledge_csrf` keeps its plain name: it is set and read by kit, auth `csrf.ts`, shared `FORM_CSRF_COOKIE`, the server handler, `pledge add` templates and the starters, so renaming it is a cross-package change with its own migration.
+- 54. [~] **SAML XML-DSig library (SECURITY-100 #22).** Replace the C14N subset with a maintained implementation, or drop SAML until it is done. *Verified:* `createXmlCryptoVerifier()` delegates to `@node-saml/xml-crypto`, fail-closed (`auth/src/saml-delegation.test.ts`). *Remaining:* make the maintained verifier the default and drop the built-in C14N subset. Blocked here (2026-12-12): `@node-saml/xml-crypto` is not in `pnpm-lock.yaml` nor in the local pnpm store, and adding it means a registry download plus its dependency review (xml-crypto, @xmldom/xmldom, xpath), which this pass may not do.
+- 77. [~] **Rate limiting with a shared store.** Redis-backed by default in production; the per-process fallback is dev-only. *Verified:* `server/src/rate-limit-store.test.ts` (Redis store, Lua script). *Remaining:* the per-process store is refused in production only under `security: 'strict'`; under the standard profile `pledge start` warns. Re-checked 2026-12-12: refusing it by default would stop `pledge start` for the default template and every starter (none configures Redis; `scripts/e2e-smoke.mjs` and `scripts/starters-build.mjs` start or build them as shipped), so the default stays until the starters ship a shared store or an explicit single-instance opt-in.
 - 87. [~] **Release channels.** `canary` weekly, `stable` monthly, `lts` for sensitive-data users; documented support windows. *Verified:* policy and support windows in `docs/releasing.md`; provenance env in `release.yml`. *Remaining:* needs published releases: dist-tags `canary`/`lts`, the weekly canary workflow, channel selection in `pledge upgrade`.
 - 90. [~] **Docs site rewrite.** Guides for dashboards, portals and shops; no blog tutorials. *Verified:* guides for dashboards, portals and shops in `docs/guides/`, links checked by `repo-invariants.test.ts`. *Remaining:* building and deploying the docs site.
-- 95. [~] **Raise coverage floors.** From the measured baseline (goal 3) towards 70% lines on `server`, `auth`, `client`. *Verified:* floors ratcheted to the measured baseline in `vitest.config.ts` (`scripts/check-coverage-floors.mjs`). *Remaining:* reach 70% lines on server, auth and client (current figures in STATUS.md).
+- 95. [~] **Raise coverage floors.** From the measured baseline (goal 3) towards 70% lines on `server`, `auth`, `client`. *Verified:* floors ratcheted to the measured baseline in `vitest.config.ts` (`scripts/check-coverage-floors.mjs`). *Remaining:* reach 70% lines on server, auth and client (current figures in STATUS.md). 2026-12-12: new server/auth tests (dev startup, dev certificate, security panel endpoint, `__Host-pledge_at`, `sessionToken`) moved the numbers a little; client is near 24% lines and needs a jsdom test pass over its hydration/router modules that did not fit this pass. Floors unchanged (never lowered).
 - 97. [~] **Publish provenance.** npm `--provenance` for every package. *Verified:* `NPM_CONFIG_PROVENANCE: "true"` in `release.yml` (asserted in `repo-invariants.test.ts`). *Remaining:* an actual publish run; nothing is published from a development checkout.
 - 100. [~] **External security review (SECURITY-100 #100).** Independent review of `auth`, `server` and the secure core, with findings published. *Verified:* review scope in `docs/security-review-scope.md`. *Remaining:* commissioning an independent reviewer and publishing the findings (people, not code).

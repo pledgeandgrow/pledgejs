@@ -55,8 +55,8 @@
       "name": "pledgestack",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 43,
-      "testFiles": 28
+      "sourceFiles": 44,
+      "testFiles": 29
     },
     {
       "dir": "client",
@@ -103,8 +103,8 @@
       "name": "pledgestack-eslint-plugin",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 2,
-      "testFiles": 2
+      "sourceFiles": 3,
+      "testFiles": 3
     },
     {
       "dir": "font",
@@ -199,8 +199,8 @@
       "name": "pledgestack-server",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 54,
-      "testFiles": 69
+      "sourceFiles": 56,
+      "testFiles": 71
     },
     {
       "dir": "shared",
@@ -236,8 +236,8 @@
     }
   ],
   "roadmap": {
-    "done": 89,
-    "partial": 11,
+    "done": 90,
+    "partial": 10,
     "open": 0,
     "total": 100,
     "partialIds": [
@@ -246,7 +246,6 @@
       53,
       54,
       77,
-      86,
       87,
       90,
       95,
@@ -256,13 +255,11 @@
     "openIds": []
   },
   "security100": {
-    "done": 95,
-    "partial": 3,
+    "done": 97,
+    "partial": 1,
     "open": 2,
     "total": 100,
     "partialIds": [
-      16,
-      23,
       100
     ],
     "openIds": [
