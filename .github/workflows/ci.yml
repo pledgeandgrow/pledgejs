@@ -115,6 +115,140 @@ jobs:
         run: npx vitest run --testTimeout=600000 fuzz.test
         timeout-minutes: 20
 
+  # ROADMAP-2 goal 117: `pledge dev` answers its first page within 1.5 s
+  # (median of 3 cold starts of the default starter; fails above the budget).
+  dev-startup:
+    name: Dev startup budget
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: pledgestack
+
+      - name: Checkout pledgepack (sibling repo)
+        uses: actions/checkout@v5
+        with:
+          repository: pledgeandgrow/pledgepack
+          path: pledgepack
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          package_json_file: pledgestack/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: pledgestack/pnpm-lock.yaml
+
+      - name: Build pledgepack release binary
+        working-directory: pledgepack
+        run: cargo build --release --bin pledge
+
+      - name: Install dependencies
+        working-directory: pledgestack
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        working-directory: pledgestack
+        run: pnpm build:packages
+
+      - name: Dev startup (budget 1500 ms)
+        working-directory: pledgestack
+        env:
+          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
+          DEV_STARTUP_BUDGET_MS: "1500"
+        run: node scripts/dev-startup.mjs
+        timeout-minutes: 10
+
+  # ROADMAP-2 goal 124: the fast test loop (`pnpm test`, slow files listed in
+  # test/slow-tests.json run separately) stays under 60 s, and no unlisted
+  # file takes more than 5 s.
+  test-duration:
+    name: Test loop budget
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Fast test loop (budget 60 s)
+        run: node scripts/test-loop.mjs --budget 60000
+
+      - name: Slow tests
+        run: node scripts/test-loop.mjs --slow
+
+  # ROADMAP-2 goal 151: `pledge audit --diff` on every pull request. The
+  # fixture proves the command (a PR adding an unsafe sink, a capability, a
+  # relaxed CSP and an opt-out is flagged); then each starter is diffed
+  # against the PR's base and the result is posted as a PR comment. An
+  # unjustified addition fails the job.
+  audit-diff:
+    name: Security audit diff
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build:packages
+
+      - name: audit --diff on the fixture PR
+        run: node scripts/audit-diff-fixture.mjs
+
+      - name: pledge audit --diff against the base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "$BASE_REF"
+          : > audit-diff.md
+          status=0
+          for t in packages/create-pledge-app/templates/*/; do
+            mkdir -p "$t/node_modules"
+            ln -sfn "$PWD/packages/cli" "$t/node_modules/pledgestack"
+            echo "#### ${t%/}" >> audit-diff.md
+            node packages/cli/dist/bin.js audit "$t" --diff "origin/$BASE_REF" --markdown >> audit-diff.md || status=1
+          done
+          cat audit-diff.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+      - name: Comment the audit diff on the pull request
+        if: always() && hashFiles('audit-diff.md') != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR" --body-file audit-diff.md --edit-last || gh pr comment "$PR" --body-file audit-diff.md
+
   # ROADMAP goal 93: browser e2e security suite — CSP, Trusted Types, CSRF
   # and cookie flags proven in a real Chromium against the framework's Node
   # server (fixture: e2e/security/fixture-server.mjs).

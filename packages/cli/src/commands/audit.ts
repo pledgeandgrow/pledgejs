@@ -18,7 +18,7 @@
 
 import { readFileSync, readdirSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { AuditChainResult, PledgeConfig } from 'pledgestack-shared';
 
 export type EscapeHatchKind =
@@ -252,7 +252,7 @@ async function auditDir(rootDir: string): Promise<AuditReport> {
 
 /** `pledge audit [dir] [--json] [--diff <ref> [--markdown] [--output <file>]]`. */
 export async function auditCommand(opts: AuditCommandOptions = {}): Promise<AuditReport | AuditDiff> {
-  const rootDir = opts.dir ?? process.cwd();
+  const rootDir = resolve(opts.dir ?? process.cwd());
   if (opts.diff) return auditDiffCommand(rootDir, opts.diff, opts);
   const report = await auditDir(rootDir);
   if (opts.json) console.log(JSON.stringify(report, null, 2));
