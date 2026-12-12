@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-11",
-  "commit": "5d3a271",
+  "generatedAt": "2026-12-12",
+  "commit": null,
   "packages": [
     {
       "dir": "a11y",
@@ -31,16 +31,16 @@
       "name": "pledgestack-auth",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 31,
-      "testFiles": 25
+      "sourceFiles": 32,
+      "testFiles": 27
     },
     {
       "dir": "bundler-pledgepack",
       "name": "pledgestack-bundler-pledgepack",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 8,
-      "testFiles": 11
+      "sourceFiles": 10,
+      "testFiles": 12
     },
     {
       "dir": "bundler-vite",
@@ -56,15 +56,15 @@
       "version": "0.2.0",
       "private": false,
       "sourceFiles": 41,
-      "testFiles": 20
+      "testFiles": 23
     },
     {
       "dir": "client",
       "name": "pledgestack-client",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 26,
-      "testFiles": 12
+      "sourceFiles": 27,
+      "testFiles": 13
     },
     {
       "dir": "content",
@@ -127,8 +127,8 @@
       "name": "@pledgestack/kit",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 20,
-      "testFiles": 17
+      "sourceFiles": 22,
+      "testFiles": 21
     },
     {
       "dir": "mdx",
@@ -199,15 +199,15 @@
       "name": "pledgestack-server",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 45,
-      "testFiles": 57
+      "sourceFiles": 51,
+      "testFiles": 63
     },
     {
       "dir": "shared",
       "name": "pledgestack-shared",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 20,
+      "sourceFiles": 21,
       "testFiles": 16
     },
     {
@@ -665,11 +665,11 @@
     "measuredAt": "3b6afe5"
   },
   "tests": {
-    "files": 230,
-    "passed": 1849,
+    "files": 247,
+    "passed": 1955,
     "failed": 0,
     "skipped": 5,
-    "total": 1854,
+    "total": 1960,
     "success": true
   },
   "coverage": {
@@ -686,22 +686,22 @@
       "functions": 49.3
     },
     "api": {
-      "lines": 77.21,
-      "branches": 68.11,
-      "statements": 75.26,
+      "lines": 77.08,
+      "branches": 67.68,
+      "statements": 75.14,
       "functions": 67.39
     },
     "auth": {
-      "lines": 62.64,
-      "branches": 55.23,
-      "statements": 59.74,
-      "functions": 51.28
+      "lines": 63.77,
+      "branches": 56.82,
+      "statements": 61.17,
+      "functions": 52.83
     },
     "bundler-pledgepack": {
-      "lines": 85.13,
-      "branches": 75.03,
-      "statements": 81.13,
-      "functions": 80.58
+      "lines": 86.09,
+      "branches": 76.73,
+      "statements": 81.61,
+      "functions": 84.66
     },
     "bundler-vite": {
       "lines": 93.98,
@@ -710,16 +710,16 @@
       "functions": 100
     },
     "cli": {
-      "lines": 45.52,
-      "branches": 45.63,
-      "statements": 47.83,
-      "functions": 68.04
+      "lines": 45.77,
+      "branches": 45.74,
+      "statements": 47.98,
+      "functions": 68.12
     },
     "client": {
-      "lines": 24.8,
-      "branches": 25.47,
-      "statements": 24.19,
-      "functions": 20.75
+      "lines": 25.39,
+      "branches": 25.83,
+      "statements": 24.79,
+      "functions": 21.16
     },
     "content": {
       "lines": 97.47,
@@ -764,10 +764,10 @@
       "functions": 100
     },
     "kit": {
-      "lines": 90.73,
-      "branches": 80.66,
-      "statements": 85.47,
-      "functions": 86.54
+      "lines": 91.71,
+      "branches": 80.54,
+      "statements": 86.01,
+      "functions": 87.8
     },
     "mdx": {
       "lines": 68.97,
@@ -806,10 +806,10 @@
       "functions": 100
     },
     "secret": {
-      "lines": 92.31,
-      "branches": 77.27,
-      "statements": 91.84,
-      "functions": 87.5
+      "lines": 88.16,
+      "branches": 71.88,
+      "statements": 85.26,
+      "functions": 82.86
     },
     "seo": {
       "lines": 25,
@@ -818,16 +818,16 @@
       "functions": 76.92
     },
     "server": {
-      "lines": 67.78,
-      "branches": 61.66,
-      "statements": 65.74,
-      "functions": 67.76
+      "lines": 70.03,
+      "branches": 63.46,
+      "statements": 67.93,
+      "functions": 70.15
     },
     "shared": {
-      "lines": 85.55,
-      "branches": 75.32,
-      "statements": 83.65,
-      "functions": 87.64
+      "lines": 86.06,
+      "branches": 75.88,
+      "statements": 84.03,
+      "functions": 88.04
     },
     "sitemap": {
       "lines": 68.52,
@@ -848,10 +848,10 @@
       "functions": 32.14
     },
     "total": {
-      "lines": 58.46,
-      "branches": 54.75,
-      "statements": 57.19,
-      "functions": 57.25
+      "lines": 60.07,
+      "branches": 56.26,
+      "statements": 58.75,
+      "functions": 59.15
     }
   },
   "commands": [
