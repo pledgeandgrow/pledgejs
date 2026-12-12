@@ -666,10 +666,10 @@
   },
   "tests": {
     "files": 276,
-    "passed": 2089,
+    "passed": 2090,
     "failed": 0,
     "skipped": 5,
-    "total": 2094,
+    "total": 2095,
     "success": true
   },
   "coverage": {
@@ -686,9 +686,9 @@
       "functions": 49.3
     },
     "api": {
-      "lines": 77.21,
-      "branches": 68.11,
-      "statements": 75.26,
+      "lines": 77.08,
+      "branches": 67.68,
+      "statements": 75.14,
       "functions": 67.39
     },
     "auth": {
@@ -698,9 +698,9 @@
       "functions": 55.04
     },
     "bundler-pledgepack": {
-      "lines": 86.33,
-      "branches": 76.94,
-      "statements": 81.93,
+      "lines": 86.42,
+      "branches": 77.04,
+      "statements": 82.01,
       "functions": 85.13
     },
     "bundler-vite": {
@@ -818,10 +818,10 @@
       "functions": 76.92
     },
     "server": {
-      "lines": 71.17,
-      "branches": 64.27,
-      "statements": 68.99,
-      "functions": 71.37
+      "lines": 71.3,
+      "branches": 64.41,
+      "statements": 69.12,
+      "functions": 71.55
     },
     "shared": {
       "lines": 86.58,
@@ -848,10 +848,10 @@
       "functions": 32.14
     },
     "total": {
-      "lines": 64.02,
-      "branches": 59.18,
-      "statements": 62.56,
-      "functions": 62.63
+      "lines": 64.05,
+      "branches": 59.19,
+      "statements": 62.6,
+      "functions": 62.68
     }
   },
   "commands": [
