@@ -28,8 +28,8 @@ Generated from commit `working tree` on 2026-12-12.
 | `node scripts/e2e-smoke.mjs` | 0 | ✓ E2E smoke passed — scaffold → install → build → start → dev all serve real responses |
 | `node scripts/contract-e2e.mjs` | 0 | ✓ contract e2e passed |
 
-**Tests:** 2090 passed · 0 failed · 5 skipped in 276 files.
-**Coverage (all packages):** lines 64.05% · branches 59.19% · statements 62.6% · functions 62.68%. Per package: [docs/status/STATUS.md](docs/status/STATUS.md).
+**Tests:** 2268 passed · 0 failed · 5 skipped in 301 files.
+**Coverage (all packages):** lines 67.13% · branches 62.16% · statements 65.8% · functions 66.8%. Per package: [docs/status/STATUS.md](docs/status/STATUS.md).
 
 **Partial:** 19, 48, 53, 54, 77, 87, 90, 95, 97, 100. **Open:** none.
 <!-- status:end -->
@@ -194,7 +194,7 @@ Recorded per VISION.md while carrying out the "decide" goals:
 92. [x] **Tests for `vscode-extension`** or remove it. *Verified:* removed (untested); `repo-invariants.test.ts`.
 93. [x] **Browser e2e security suite.** Playwright tests proving CSP, Trusted Types, CSRF and cookie flags in a real browser. *Verified:* `e2e/security/security.spec.ts` (9 tests, passed locally on Chromium); CI job `e2e-security`.
 94. [x] **Fuzz the parsers.** Router, cookie, multipart, header and manifest parsers fuzzed in CI. *Verified:* `test/fuzz.ts` harness + router, cookie/header, multipart and manifest fuzz suites; CI job `fuzz` with `FUZZ_RUNS=20000`.
-95. [~] **Raise coverage floors.** From the measured baseline (goal 3) towards 70% lines on `server`, `auth`, `client`. *Verified:* floors ratcheted to the measured baseline in `vitest.config.ts` (`scripts/check-coverage-floors.mjs`). *Remaining:* reach 70% lines on server, auth and client (current figures in STATUS.md). 2026-12-12: new server/auth tests (dev startup, dev certificate, security panel endpoint, `__Host-pledge_at`, `sessionToken`) moved the numbers a little; client is near 24% lines and needs a jsdom test pass over its hydration/router modules that did not fit this pass. Floors unchanged (never lowered).
+95. [~] **Raise coverage floors.** From the measured baseline (goal 3) towards 70% lines on `server`, `auth`, `client`. *Verified:* floors ratcheted to the measured baseline in `vitest.config.ts` (`scripts/check-coverage-floors.mjs`). *Remaining:* reach 70% lines on server, auth and client (current figures in STATUS.md). 2026-12-12: measured lines server 73.05%, auth 65.81%, client 28.88% (full suite, Windows); server is past 70% lines. Floors raised to two points below the measured figures (server 68/63/70/71, auth 61/56/53/63, client 26/28/21/26 statements/branches/functions/lines; `scripts/check-coverage-floors.mjs`). Left: auth (~66%) and client (~29%) to 70% lines; client needs a jsdom test pass over its hydration and router modules.
 96. [x] **`pledge verify`.** Checks a deployed bundle matches a reproducible build from source. *Verified:* `cli/src/commands/verify.test.ts`; `verify-dist --against` exercised by `scripts/contract-e2e.mjs`. Real apps are byte-reproducible since the 2026-12-12 pledgepack fixes: on the scaffolded default template, `pledge verify` passes after a cold and a warm build (CONTRACT-NOTES 2026-12-12).
 97. [~] **Publish provenance.** npm `--provenance` for every package. *Verified:* `NPM_CONFIG_PROVENANCE: "true"` in `release.yml` (asserted in `repo-invariants.test.ts`). *Remaining:* an actual publish run; nothing is published from a development checkout.
 98. [x] **Security docs sync (SECURITY-100 #99).** `SECURITY.md`, `docs/security.md` and the exploit-class table agree, checked in CI. *Verified:* `scripts/check-exploit-table.mjs` keeps SECURITY.md and the exploit table in sync, in CI (`shared/src/exploit-table.test.ts`).

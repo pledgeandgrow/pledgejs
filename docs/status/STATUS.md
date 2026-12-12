@@ -24,8 +24,8 @@ Generated from commit `working tree` on 2026-12-12.
 | `node scripts/e2e-smoke.mjs` | 0 | ✓ E2E smoke passed — scaffold → install → build → start → dev all serve real responses |
 | `node scripts/contract-e2e.mjs` | 0 | ✓ contract e2e passed |
 
-**Tests:** 2090 passed · 0 failed · 5 skipped in 276 files.
-**Coverage (all packages):** lines 64.05% · branches 59.19% · statements 62.6% · functions 62.68%. Per package: [docs/status/STATUS.md](#coverage-by-package).
+**Tests:** 2268 passed · 0 failed · 5 skipped in 301 files.
+**Coverage (all packages):** lines 67.13% · branches 62.16% · statements 65.8% · functions 66.8%. Per package: [docs/status/STATUS.md](#coverage-by-package).
 
 **Partial:** 19, 48, 53, 54, 77, 87, 90, 95, 97, 100. **Open:** none.
 
@@ -35,30 +35,30 @@ Generated from commit `working tree` on 2026-12-12.
 |---|---|---|---|---|---|---|
 | `pledgestack-a11y` | 0.2.0 | yes | 6 | 2 | 86.71 | 76.43 |
 | `pledgestack-adapters` | 0.2.0 | yes | 7 | 6 | 55.95 | 39.53 |
-| `pledgestack-api` | 0.2.0 | yes | 15 | 13 | 77.08 | 67.68 |
-| `pledgestack-auth` | 0.2.0 | yes | 33 | 28 | 65.71 | 58.66 |
-| `pledgestack-bundler-pledgepack` | 0.2.0 | yes | 10 | 13 | 86.42 | 77.04 |
+| `pledgestack-api` | 0.2.0 | yes | 15 | 13 | 77.37 | 68.35 |
+| `pledgestack-auth` | 0.2.0 | yes | 33 | 28 | 65.81 | 58.83 |
+| `pledgestack-bundler-pledgepack` | 0.2.0 | yes | 10 | 13 | 87.08 | 77.53 |
 | `pledgestack-bundler-vite` | 0.2.0 | yes | 1 | 1 | 93.98 | 76.47 |
-| `pledgestack` | 0.2.0 | yes | 44 | 29 | 53.76 | 51.75 |
+| `pledgestack` | 0.2.0 | yes | 44 | 29 | 57.85 | 55.93 |
 | `pledgestack-client` | 0.2.0 | yes | 28 | 16 | 28.88 | 30.23 |
 | `pledgestack-content` | 0.2.0 | yes | 1 | 1 | 97.47 | 87.1 |
-| `pledgestack-core` | 0.2.0 | yes | 47 | 22 | 37.94 | 28.27 |
+| `pledgestack-core` | 0.2.0 | yes | 47 | 22 | 38.31 | 28.86 |
 | `create-pledge-app` | 0.1.8 | yes | 1 | 5 | 73.51 | 72.22 |
 | `pledgestack-deploy` | 0.2.0 | yes | 1 | 3 | 82.73 | 54.9 |
-| `pledgestack-eslint-plugin` | 0.2.0 | yes | 3 | 3 | 96.43 | 83.19 |
+| `pledgestack-eslint-plugin` | 0.2.0 | yes | 3 | 3 | 94.71 | 79.53 |
 | `pledgestack-font` | 0.2.0 | yes | 1 | 2 | 69.09 | 70.45 |
 | `pledgestack-image` | 0.2.0 | yes | 3 | 1 | 100 | 97.78 |
-| `@pledgestack/kit` | 0.2.0 | yes | 42 | 44 | 91.81 | 81.09 |
+| `@pledgestack/kit` | 0.2.0 | yes | 42 | 44 | 94.08 | 83.49 |
 | `pledgestack-mdx` | 0.2.0 | yes | 1 | 1 | 68.97 | 46.67 |
 | `pledgestack-og` | 0.2.0 | yes | 1 | 1 | 98.08 | 92.31 |
 | `pledgestack-overlay` | 0.2.0 | yes | 7 | 1 | 46.78 | 49.55 |
-| `pledgestack-privacy` | 0.2.0 | yes | 16 | 8 | 42.29 | 29.39 |
+| `pledgestack-privacy` | 0.2.0 | yes | 16 | 8 | 69.57 | 62.19 |
 | `pledgestack-renderer-react` | 0.2.0 | yes | 4 | 2 | 50.86 | 40.21 |
 | `pledgestack-rss` | 0.2.0 | yes | 1 | 2 | 70.59 | 59.72 |
 | `@pledgestack/secret` | 0.2.0 | yes | 1 | 1 | 88.16 | 71.88 |
 | `pledgestack-seo` | 0.2.0 | yes | 4 | 1 | 25 | 20 |
-| `pledgestack-server` | 0.2.0 | yes | 56 | 71 | 71.3 | 64.41 |
-| `pledgestack-shared` | 0.2.0 | yes | 23 | 20 | 86.58 | 77.01 |
+| `pledgestack-server` | 0.2.0 | yes | 56 | 71 | 73.05 | 65.23 |
+| `pledgestack-shared` | 0.2.0 | yes | 23 | 20 | 85.54 | 76.04 |
 | `pledgestack-sitemap` | 0.2.0 | yes | 1 | 1 | 68.52 | 79.25 |
 | `pledgestack-state` | 0.2.0 | yes | 10 | 2 | 42.46 | 39.31 |
 | `pledgestack-ws` | 0.2.0 | yes | 2 | 1 | 45 | 36.49 |
@@ -71,34 +71,34 @@ Generated from commit `working tree` on 2026-12-12.
 |---|---|---|---|---|
 | a11y | 86.71 | 76.43 | 84.83 | 91.18 |
 | adapters | 55.95 | 39.53 | 54.5 | 49.3 |
-| api | 77.08 | 67.68 | 75.14 | 67.39 |
-| auth | 65.71 | 58.66 | 63.15 | 55.04 |
-| bundler-pledgepack | 86.42 | 77.04 | 82.01 | 85.13 |
+| api | 77.37 | 68.35 | 75.32 | 67.39 |
+| auth | 65.81 | 58.83 | 63.25 | 55.24 |
+| bundler-pledgepack | 87.08 | 77.53 | 82.6 | 84.85 |
 | bundler-vite | 93.98 | 76.47 | 93.26 | 100 |
-| cli | 53.76 | 51.75 | 55.61 | 77.46 |
+| cli | 57.85 | 55.93 | 59.64 | 79.78 |
 | client | 28.88 | 30.23 | 28.45 | 23.37 |
 | content | 97.47 | 87.1 | 95.03 | 97.87 |
-| core | 37.94 | 28.27 | 36.92 | 33.47 |
+| core | 38.31 | 28.86 | 37.25 | 34.03 |
 | create-pledge-app | 73.51 | 72.22 | 72.84 | 76 |
 | deploy | 82.73 | 54.9 | 82.2 | 100 |
-| eslint-plugin-pledge | 96.43 | 83.19 | 96 | 100 |
+| eslint-plugin-pledge | 94.71 | 79.53 | 90.87 | 97.92 |
 | font | 69.09 | 70.45 | 69.49 | 55.56 |
 | image | 100 | 97.78 | 100 | 100 |
-| kit | 91.81 | 81.09 | 87.36 | 89.03 |
+| kit | 94.08 | 83.49 | 90.54 | 92.28 |
 | mdx | 68.97 | 46.67 | 60.53 | 28.57 |
 | og | 98.08 | 92.31 | 98.15 | 100 |
 | overlay | 46.78 | 49.55 | 44.57 | 41.58 |
-| privacy | 42.29 | 29.39 | 40.53 | 30.93 |
+| privacy | 69.57 | 62.19 | 68.14 | 64.97 |
 | renderer-react | 50.86 | 40.21 | 45.81 | 52.46 |
 | rss | 70.59 | 59.72 | 60.71 | 100 |
 | secret | 88.16 | 71.88 | 85.26 | 82.86 |
 | seo | 25 | 20 | 16.9 | 76.92 |
-| server | 71.3 | 64.41 | 69.12 | 71.55 |
-| shared | 86.58 | 77.01 | 84.65 | 88.72 |
+| server | 73.05 | 65.23 | 70.77 | 72.75 |
+| shared | 85.54 | 76.04 | 83.45 | 88.89 |
 | sitemap | 68.52 | 79.25 | 70.97 | 57.14 |
 | state | 42.46 | 39.31 | 40.71 | 29.33 |
 | ws | 45 | 36.49 | 43.65 | 32.14 |
-| total | 64.05 | 59.19 | 62.6 | 62.68 |
+| total | 67.13 | 62.16 | 65.8 | 66.8 |
 
 Floors are enforced in `vitest.config.ts` (`scripts/check-coverage-floors.mjs`).
 
@@ -123,6 +123,6 @@ Every limitation is a ROADMAP goal that is not `[x]`; partial goals state what r
 - 77. [~] **Rate limiting with a shared store.** Redis-backed by default in production; the per-process fallback is dev-only. *Verified:* `server/src/rate-limit-store.test.ts` (Redis store, Lua script). *Remaining:* the per-process store is refused in production only under `security: 'strict'`; under the standard profile `pledge start` warns. Re-checked 2026-12-12: refusing it by default would stop `pledge start` for the default template and every starter (none configures Redis; `scripts/e2e-smoke.mjs` and `scripts/starters-build.mjs` start or build them as shipped), so the default stays until the starters ship a shared store or an explicit single-instance opt-in.
 - 87. [~] **Release channels.** `canary` weekly, `stable` monthly, `lts` for sensitive-data users; documented support windows. *Verified:* policy and support windows in `docs/releasing.md`; provenance env in `release.yml`. *Remaining:* needs published releases: dist-tags `canary`/`lts`, the weekly canary workflow, channel selection in `pledge upgrade`.
 - 90. [~] **Docs site rewrite.** Guides for dashboards, portals and shops; no blog tutorials. *Verified:* guides for dashboards, portals and shops in `docs/guides/`, links checked by `repo-invariants.test.ts`. *Remaining:* building and deploying the docs site.
-- 95. [~] **Raise coverage floors.** From the measured baseline (goal 3) towards 70% lines on `server`, `auth`, `client`. *Verified:* floors ratcheted to the measured baseline in `vitest.config.ts` (`scripts/check-coverage-floors.mjs`). *Remaining:* reach 70% lines on server, auth and client (current figures in STATUS.md). 2026-12-12: new server/auth tests (dev startup, dev certificate, security panel endpoint, `__Host-pledge_at`, `sessionToken`) moved the numbers a little; client is near 24% lines and needs a jsdom test pass over its hydration/router modules that did not fit this pass. Floors unchanged (never lowered).
+- 95. [~] **Raise coverage floors.** From the measured baseline (goal 3) towards 70% lines on `server`, `auth`, `client`. *Verified:* floors ratcheted to the measured baseline in `vitest.config.ts` (`scripts/check-coverage-floors.mjs`). *Remaining:* reach 70% lines on server, auth and client (current figures in STATUS.md). 2026-12-12: measured lines server 73.05%, auth 65.81%, client 28.88% (full suite, Windows); server is past 70% lines. Floors raised to two points below the measured figures (server 68/63/70/71, auth 61/56/53/63, client 26/28/21/26 statements/branches/functions/lines; `scripts/check-coverage-floors.mjs`). Left: auth (~66%) and client (~29%) to 70% lines; client needs a jsdom test pass over its hydration and router modules.
 - 97. [~] **Publish provenance.** npm `--provenance` for every package. *Verified:* `NPM_CONFIG_PROVENANCE: "true"` in `release.yml` (asserted in `repo-invariants.test.ts`). *Remaining:* an actual publish run; nothing is published from a development checkout.
 - 100. [~] **External security review (SECURITY-100 #100).** Independent review of `auth`, `server` and the secure core, with findings published. *Verified:* review scope in `docs/security-review-scope.md`. *Remaining:* commissioning an independent reviewer and publishing the findings (people, not code).

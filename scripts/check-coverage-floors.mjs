@@ -11,7 +11,10 @@
  * `npx vitest run --coverage` (statements/branches/functions/lines) on
  * 2026-12-11 (ROADMAP goal 95): server 63.66/59.42/66.07/65.89,
  * auth 56.49/51.02/47.94/59.26, api 73.99/66.27/65.19/76.02,
- * client 22.97/23.35/19.39/23.57. Raise them as coverage improves (target:
+ * client 22.97/23.35/19.39/23.57. Re-measured 2026-12-12 (Windows, full
+ * suite): server 70.77/65.23/72.75/73.05, auth 63.25/58.83/55.24/65.81,
+ * client 28.45/30.23/23.37/28.88; server/auth/client floors raised to two
+ * points below (cross-OS margin). Raise them as coverage improves (target:
  * 70% lines on server, auth, client); never lower them to make a change pass.
  */
 import { readFileSync, existsSync } from 'node:fs';
@@ -27,10 +30,10 @@ if (!existsSync(summaryPath)) {
 }
 
 const FLOORS = {
-  'packages/server/src/': { statements: 62, branches: 58, functions: 65, lines: 64 },
-  'packages/auth/src/': { statements: 55, branches: 50, functions: 46, lines: 58 },
+  'packages/server/src/': { statements: 68, branches: 63, functions: 70, lines: 71 },
+  'packages/auth/src/': { statements: 61, branches: 56, functions: 53, lines: 63 },
   'packages/api/src/': { statements: 72, branches: 65, functions: 64, lines: 75 },
-  'packages/client/src/': { statements: 21, branches: 22, functions: 18, lines: 22 },
+  'packages/client/src/': { statements: 26, branches: 28, functions: 21, lines: 26 },
 };
 
 const summary = JSON.parse(readFileSync(summaryPath, 'utf-8'));
