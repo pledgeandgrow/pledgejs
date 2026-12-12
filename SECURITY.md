@@ -63,6 +63,44 @@ disagree.
 - `brute-force` — brute force
 - `tenant-leak` — tenant data leak
 
+## Security regression corpus
+
+Every fixed security bug gets a named regression test, listed here as
+`SR-NNN`, its exploit class, what was wrong, and the test (file and test
+name) that fails if it comes back. `node scripts/check-security-tests.mjs`
+checks that every listed file exists and contains the named test, that ids
+are unique and in order, and that every `*-fix(es)` / `*-hardening` security
+test file is listed at least once. Add an entry with the fix.
+
+- **SR-001** `tenant-leak` — Text fields containing NUL were silently truncated by SQLite, so a stored value differed from the validated one (found by the tenancy property test). Test: `packages/kit/src/schema.test.ts` › "text fields refuse NUL instead of storing a truncated value"
+- **SR-002** `tenant-leak` — A tenant id supplied in form input could override the session's tenant on insert. Test: `packages/kit/src/tenancy.test.ts` › "the tenant id cannot be smuggled in through input"
+- **SR-003** `unvalidated-input` — NoSQL operator injection: `{ $ne: null }` in a login body matched any user. Test: `packages/api/src/nosql-injection-fix.test.ts` › "strips $ne (the classic auth-bypass) by default"
+- **SR-004** `unvalidated-input` — Prototype pollution through `__proto__`/`constructor` keys in query objects. Test: `packages/api/src/rc-hardening.test.ts` › "strips __proto__/constructor/prototype and does not alter the result prototype"
+- **SR-005** `brute-force` — Rate-limit buckets grew without bound under a distinct-key flood (memory DoS). Test: `packages/api/src/rc-hardening.test.ts` › "evicts old keys instead of growing without limit under a distinct-key flood"
+- **SR-006** `brute-force` — API rate limits keyed on the spoofable X-Forwarded-For header. Test: `packages/api/src/tier3-fixes.test.ts` › "keys rate limits on req.ip, not spoofable X-Forwarded-For"
+- **SR-007** `open-redirect` — Backslash and control-character redirect targets that browsers treat as protocol-relative were allowed. Test: `packages/auth/src/robustness-fixes.test.ts` › "rejects backslash / control-char redirects that browsers treat as protocol-relative"
+- **SR-008** `xss` — The HTML sanitizer could be bypassed by nesting a dangerous token inside itself. Test: `packages/auth/src/robustness-fixes.test.ts` › "cannot be bypassed by nesting a dangerous token inside itself"
+- **SR-009** `unvalidated-input` — A `/api/*` permission pattern also matched sibling paths sharing the prefix (`/api-admin`). Test: `packages/auth/src/robustness-fixes.test.ts` › "does not let "/api/*" match sibling paths sharing the prefix"
+- **SR-010** `ssrf` — The unspecified address 0.0.0.0 (which routes to localhost on Linux) passed the SSRF check. Test: `packages/auth/src/ssrf-fixes.test.ts` › "blocks the unspecified address (routes to localhost on Linux)"
+- **SR-011** `ssrf` — IPv4-mapped IPv6 literals (`::ffff:127.0.0.1`) bypassed the private-range check. Test: `packages/auth/src/ssrf-fixes.test.ts` › "blocks IPv4-mapped IPv6 loopback/private literals"
+- **SR-012** `secret-leak` — The Authorization header was forwarded to another origin on redirect. Test: `packages/auth/src/ssrf-fixes.test.ts` › "does not forward Authorization across origins on redirect"
+- **SR-013** `ssrf` — An allowlisted internal host could redirect the server to a cloud metadata address. Test: `packages/server/src/ssrf-guard.test.ts` › "an allowed internal host is reachable, but its redirect to a metadata address is refused"
+- **SR-014** `csrf` — A forged cross-origin request without Sec-Fetch-Site passed when allowedOrigins was configured. Test: `packages/auth/src/csrf.test.ts` › "rejects a forged cross-origin request that omits Sec-Fetch-Site, when allowedOrigins is configured"
+- **SR-015** `csrf` — A disallowed-origin CORS preflight was answered with a 204 success. Test: `packages/server/src/security-fixes.test.ts` › "rejects a disallowed-origin preflight (not a 204 success)"
+- **SR-016** `secret-leak` — CORS reflected `*` together with credentials. Test: `packages/server/src/security-fixes.test.ts` › "reflects the origin (not *) when credentials + wildcard are combined"
+- **SR-017** `unvalidated-input` — SAML: an assertion issued for another service provider was accepted (cross-SP replay). Test: `packages/auth/src/saml-fixes.test.ts` › "rejects an assertion issued for a different audience (cross-SP replay)"
+- **SR-018** `unvalidated-input` — SAML: RSA-SHA1 / SHA-1 digests were accepted by default. Test: `packages/auth/src/saml-fixes.test.ts` › "rejects RSA-SHA1 / SHA-1 digests by default"
+- **SR-019** `unvalidated-input` — SAML signature wrapping: a forged sibling assertion could grant an identity. Test: `packages/auth/src/saml.test.ts` › "resists signature wrapping — a forged sibling assertion does not grant identity"
+- **SR-020** `secret-leak` — Password hashes used a fixed salt (equal passwords gave equal hashes). Test: `packages/auth/src/crypto-fixes.test.ts` › "uses a random salt (two hashes of the same password differ)"
+- **SR-021** `unvalidated-input` — Consent cookies were not signed, so a forged cookie was trusted. Test: `packages/privacy/src/privacy-fixes.test.ts` › "rejects a forged cookie (no valid signature)"
+- **SR-022** `path-traversal` — A JWT `kid` containing `../` could resolve a key file outside the key directory. Test: `packages/auth/src/jwt.test.ts` › "kid path-traversal values never resolve a key"
+- **SR-023** `xss` — Cookie `Path` values could inject extra cookie attributes. Test: `packages/server/src/server-utils.test.ts` › "rejects a Path that would inject cookie attributes"
+- **SR-024** `unvalidated-input` — Internal `x-pledge-*` / `x-middleware-*` request headers could be spoofed by clients in mixed casing. Test: `packages/server/src/parsers.fuzz.test.ts` › "stripInternalRequestHeaders leaves no spoofable x-pledge-*/x-middleware-* header in any casing"
+- **SR-025** `unvalidated-input` — A forged X-Forwarded-For from an untrusted peer changed the client identity. Test: `packages/server/src/security-e2e.test.ts` › "untrusted peer: forged x-forwarded-for does not reassign identity"
+- **SR-026** `path-traversal` — CDN purge built API paths from unchecked zone/service ids (path injection). Test: `packages/server/src/cdn-purge.test.ts` › "rejects path-injecting zoneId/serviceId values"
+- **SR-027** `xss` — Spreadsheet formula injection in CSV exports. Test: `packages/kit/src/data-table.test.tsx` › "exports CSV with formula-injection protection and safe headers"
+- **SR-028** `unvalidated-input` — Email header injection through CR/LF in addresses or subjects. Test: `packages/kit/src/email.test.ts` › "refuses header injection and bad addresses"
+
 ## Threat model and cryptographic policy
 
 See [`docs/security.md`](docs/security.md) for the framework threat model,

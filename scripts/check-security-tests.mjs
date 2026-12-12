@@ -11,7 +11,7 @@
  * Run: node scripts/check-security-tests.mjs
  */
 import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -30,6 +30,8 @@ while ((m = goalRe.exec(doc)) !== null) {
 
 // Index every test file once.
 const testFiles = new Set();
+const allTestPaths = [];
+let corpusCount = 0;
 function walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, entry.name);
@@ -37,6 +39,7 @@ function walk(dir) {
       if (entry.name !== 'node_modules' && !entry.name.startsWith('.')) walk(p);
     } else if (/\.test\.tsx?$/.test(entry.name)) {
       testFiles.add(entry.name);
+      allTestPaths.push(relative(root, p).replace(/\\/g, '/'));
     }
   }
 }
@@ -67,8 +70,61 @@ for (const g of entries) {
   }
 }
 
-if (failures > 0) {
-  console.error(`\n${failures} implemented goal(s) lack a named, existing regression test`);
+// ── ROADMAP-2 goal 158: the security regression corpus in SECURITY.md ──
+// Each `SR-NNN` entry names a test file and a test title; the file must
+// exist and contain that test. Every security fix test file must be listed.
+const corpusProblems = checkCorpus();
+for (const p of corpusProblems) console.error(`  x ${p}`);
+
+if (failures > 0 || corpusProblems.length > 0) {
+  if (failures > 0) console.error(`\n${failures} implemented goal(s) lack a named, existing regression test`);
+  if (corpusProblems.length > 0) console.error(`\n${corpusProblems.length} problem(s) in the SECURITY.md regression corpus`);
   process.exit(1);
 }
 console.log(`✓ ${checked} implemented goals name an existing regression test; ${exempt} audit/doc goals carry the exemption marker`);
+console.log(`✓ regression corpus: ${corpusCount} SECURITY.md entries, each names an existing test`);
+
+function checkCorpus() {
+  const problems = [];
+  // PLEDGE_SECURITY_MD points at another copy (the checker's own test mutates one).
+  const md = readFileSync(process.env.PLEDGE_SECURITY_MD || join(root, 'SECURITY.md'), 'utf-8').replace(/\r\n/g, '\n');
+  const start = md.indexOf('## Security regression corpus');
+  if (start === -1) return ['SECURITY.md: "## Security regression corpus" section not found'];
+  const rest = md.slice(start + 3);
+  const end = rest.search(/\n## /);
+  const section = end === -1 ? rest : rest.slice(0, end);
+  const entryRe = /^- \*\*SR-(\d{3})\*\* `([a-z0-9-]+)` — (.+?) Test: `([^`]+)` › "(.+)"$/;
+  const lines = section.split('\n').filter((l) => l.startsWith('- '));
+  const listedFiles = new Set();
+  let expected = 1;
+  let n = 0;
+  for (const line of lines) {
+    const e = entryRe.exec(line);
+    if (!e) {
+      problems.push(`SECURITY.md corpus: malformed entry: ${line.slice(0, 80)}`);
+      continue;
+    }
+    n++;
+    const [, id, , , file, title] = e;
+    if (Number(id) !== expected) problems.push(`SECURITY.md corpus: SR-${id} out of order (expected SR-${String(expected).padStart(3, '0')})`);
+    expected = Number(id) + 1;
+    let src;
+    try {
+      src = readFileSync(join(root, file), 'utf-8');
+    } catch {
+      problems.push(`SR-${id}: ${file} does not exist`);
+      continue;
+    }
+    listedFiles.add(file);
+    const quoted = [`'${title}'`, `"${title}"`, `\`${title}\``, `'${title.replace(/'/g, "\\'")}'`];
+    if (!quoted.some((q) => src.includes(q))) problems.push(`SR-${id}: ${file} has no test named "${title}"`);
+  }
+  if (n === 0) problems.push('SECURITY.md corpus has no entries');
+  corpusCount = n;
+  // Every security-fix test file is part of the corpus.
+  const fixFile = /(?:security|ssrf|saml|crypto|privacy|robustness|injection)-fix(?:es)?\.test\.tsx?$|hardening\.test\.tsx?$/;
+  for (const f of allTestPaths) {
+    if (fixFile.test(f) && !listedFiles.has(f)) problems.push(`${f} holds security fix tests but no SECURITY.md corpus entry names it`);
+  }
+  return problems;
+}
