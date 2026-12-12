@@ -16,7 +16,7 @@ import {
   type ReactNode,
 } from 'react';
 import { CONFIRM_FIELD, CSRF_FIELD, FORM_FETCH_HEADER, SUBMISSION_FIELD } from './constants';
-import { formatCell, type TableColumn, type TableParams, type TableState } from './data-table';
+import { formatCell, visibleColumns, type TableColumn, type TableParams, type TableState } from './data-table';
 import { Money } from './money';
 import { createCan } from './permissions';
 import { createQueryClient, hashKey, type OptimisticUpdate, type QueryClient, type QueryKey, type QueryOptions } from './query-cache';
@@ -492,6 +492,8 @@ export interface DataTableProps<R extends Record<string, unknown>> {
   exportPath?: string;
   /** Show the search box (default true). */
   searchable?: boolean;
+  /** Let users pick visible columns (kept in the URL as `cols`, goal 131; default true). */
+  columnPicker?: boolean;
 }
 
 /**
@@ -503,8 +505,25 @@ export function DataTable<R extends Record<string, unknown>>(p: DataTableProps<R
   const { state, params, basePath } = p;
   const pages = Math.max(1, Math.ceil(p.total / state.pageSize));
   const href = (patch: Partial<TableState>) => params.href(basePath, { ...state, ...patch });
+  const columns = visibleColumns(p.columns, state);
+  const keep = (omit: string[]) =>
+    [...new URLSearchParams(params.serialize({ ...state, page: 1 }))].filter(([k]) => !omit.includes(k));
   return (
     <div data-pledge-datatable="">
+      {p.columnPicker !== false && (
+        <details>
+          <summary>Columns</summary>
+          <form method="get" action={basePath}>
+            {keep(['cols']).map(([k, v], i) => <input key={`${k}${i}`} type="hidden" name={k} value={v} />)}
+            {p.columns.map((c) => (
+              <label key={c.key}>
+                <input type="checkbox" name="cols" value={c.key} defaultChecked={columns.includes(c)} /> {c.label}
+              </label>
+            ))}
+            <button type="submit">Apply</button>
+          </form>
+        </details>
+      )}
       {p.searchable !== false && (
         <form method="get" action={basePath} role="search">
           <input type="search" name="q" defaultValue={state.q} aria-label="Search" />
@@ -517,7 +536,7 @@ export function DataTable<R extends Record<string, unknown>>(p: DataTableProps<R
         {p.caption && <caption>{p.caption}</caption>}
         <thead>
           <tr>
-            {p.columns.map((c) => {
+            {columns.map((c) => {
               const active = state.sort === c.key;
               return (
                 <th key={c.key} scope="col" aria-sort={active ? (state.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
@@ -533,11 +552,11 @@ export function DataTable<R extends Record<string, unknown>>(p: DataTableProps<R
         </thead>
         <tbody>
           {p.rows.length === 0 ? (
-            <tr><td colSpan={p.columns.length}>No results</td></tr>
+            <tr><td colSpan={columns.length}>No results</td></tr>
           ) : (
             p.rows.map((row, i) => (
               <tr key={p.rowKey ? String(row[p.rowKey]) : i}>
-                {p.columns.map((c) => (
+                {columns.map((c) => (
                   <td key={c.key}>{c.render ? c.render(row) : row[c.key] instanceof Money ? (row[c.key] as Money).format() : formatCell(row[c.key])}</td>
                 ))}
               </tr>
@@ -551,6 +570,7 @@ export function DataTable<R extends Record<string, unknown>>(p: DataTableProps<R
         {state.page < pages ? <a rel="next" href={href({ page: state.page + 1 })}>Next</a> : <span aria-disabled="true">Next</span>}
       </nav>
       {p.exportable !== false && <a href={params.href(p.exportPath ?? basePath, { ...state, format: 'csv', page: 1 })} download>Export CSV</a>}
+      {p.exportable !== false && <a href={params.href(p.exportPath ?? basePath, { ...state, format: 'xlsx', page: 1 })} download>Export XLSX</a>}
     </div>
   );
 }

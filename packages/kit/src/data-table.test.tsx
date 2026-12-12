@@ -34,7 +34,7 @@ async function seeded() {
 
 describe('DataTable (ROADMAP goal 68)', () => {
   it('keeps table state in validated URL params', () => {
-    expect(params.parse('page=2&sort=total&dir=desc&q=ad')).toEqual({ page: 2, pageSize: 2, sort: 'total', dir: 'desc', q: 'ad', format: 'html' });
+    expect(params.parse('page=2&sort=total&dir=desc&q=ad')).toEqual({ page: 2, pageSize: 2, sort: 'total', dir: 'desc', q: 'ad', format: 'html', cols: [] });
     expect(params.parse('sort=password&dir=sideways&pageSize=99999')).toMatchObject({ sort: 'customer', dir: 'asc', pageSize: 2 });
   });
 

@@ -19,7 +19,9 @@ export function tableParams<const C extends readonly [string, ...string[]]>(
     sort: sp.enum(sortable).default(opts.defaultSort ?? sortable[0]),
     dir: sp.enum(['asc', 'desc'] as const).default(opts.defaultDir ?? 'asc'),
     q: sp.string({ max: 200 }).default(''),
-    format: sp.enum(['html', 'csv'] as const).default('html'),
+    format: sp.enum(['html', 'csv', 'xlsx'] as const).default('html'),
+    /** Visible column keys (ROADMAP-2 goal 131); empty = all. */
+    cols: sp.array(sp.string({ max: 64 })),
   });
 }
 
@@ -30,6 +32,13 @@ export interface TableColumn {
   key: string;
   label: string;
   sortable?: boolean;
+}
+
+/** Visible columns: `cols` from the URL (known keys only, in table order), or all (goal 131). */
+export function visibleColumns<C extends TableColumn>(columns: readonly C[], state: { cols?: readonly string[] }): C[] {
+  const want = new Set(state.cols ?? []);
+  const shown = columns.filter((c) => want.has(c.key));
+  return shown.length ? shown : [...columns];
 }
 
 /** Plain-text rendering used by CSV and the default table cell. */
@@ -80,7 +89,7 @@ export async function loadTable<S extends AnySchema>(
   opts: { searchFields?: string[]; filters?: Record<string, unknown> } = {},
 ): Promise<{ rows: Record<string, unknown>[]; total: number }> {
   const base = { sort: state.sort, dir: state.dir, q: state.q || undefined, searchFields: opts.searchFields, filters: opts.filters };
-  if (state.format !== 'csv') {
+  if (state.format === 'html') {
     const r = await repo.list(scope, { ...base, page: state.page, pageSize: state.pageSize });
     return { rows: r.rows as Record<string, unknown>[], total: r.total };
   }

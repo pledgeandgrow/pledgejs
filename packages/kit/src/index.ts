@@ -58,9 +58,10 @@ export {
   type TenantScope, type GlobalScope, type Scope, type Repository, type ListOptions,
 } from './tenancy';
 export {
-  tableParams, toCsv, csvResponse, loadTable, formatCell, MAX_EXPORT_ROWS,
+  tableParams, toCsv, csvResponse, loadTable, formatCell, visibleColumns, MAX_EXPORT_ROWS,
   type TableParams, type TableState, type TableColumn,
 } from './data-table';
+export { exportRows, csvStream, xlsxStream, exportResponse, MAX_STREAM_EXPORT_ROWS } from './table-export';
 export {
   encryptField, decryptField, isEncryptedValue, fieldKeyId, staticFieldKeyring, kmsFieldKeyring, memoryWrappedKeyStore,
   FieldDecryptionError, FIELD_CIPHER_PREFIX,
