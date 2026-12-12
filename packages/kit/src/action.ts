@@ -23,7 +23,7 @@ import type { TenantScope } from './tenancy';
 
 import { CONFIRM_FIELD, CSRF_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, SUBMISSION_FIELD } from './constants';
 
-export { CSRF_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, SUBMISSION_FIELD };
+export { CONFIRM_FIELD, CSRF_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, SUBMISSION_FIELD };
 
 export interface ActionContext {
   user?: (Actor & { id?: string }) | null;
