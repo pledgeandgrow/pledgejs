@@ -55,8 +55,8 @@
       "name": "pledgestack",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 42,
-      "testFiles": 27
+      "sourceFiles": 43,
+      "testFiles": 28
     },
     {
       "dir": "client",
@@ -159,8 +159,8 @@
       "name": "pledgestack-privacy",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 11,
-      "testFiles": 3
+      "sourceFiles": 16,
+      "testFiles": 8
     },
     {
       "dir": "renderer-react",
@@ -200,14 +200,14 @@
       "version": "0.2.0",
       "private": false,
       "sourceFiles": 54,
-      "testFiles": 66
+      "testFiles": 68
     },
     {
       "dir": "shared",
       "name": "pledgestack-shared",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 22,
+      "sourceFiles": 23,
       "testFiles": 20
     },
     {

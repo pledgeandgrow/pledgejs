@@ -39,7 +39,7 @@ Generated from commit `working tree` on 2026-12-12.
 | `pledgestack-auth` | 0.2.0 | yes | 33 | 28 | 65.71 | 58.66 |
 | `pledgestack-bundler-pledgepack` | 0.2.0 | yes | 10 | 13 | 86.42 | 77.04 |
 | `pledgestack-bundler-vite` | 0.2.0 | yes | 1 | 1 | 93.98 | 76.47 |
-| `pledgestack` | 0.2.0 | yes | 42 | 27 | 53.76 | 51.75 |
+| `pledgestack` | 0.2.0 | yes | 43 | 28 | 53.76 | 51.75 |
 | `pledgestack-client` | 0.2.0 | yes | 28 | 16 | 28.88 | 30.23 |
 | `pledgestack-content` | 0.2.0 | yes | 1 | 1 | 97.47 | 87.1 |
 | `pledgestack-core` | 0.2.0 | yes | 47 | 22 | 37.94 | 28.27 |
@@ -52,18 +52,18 @@ Generated from commit `working tree` on 2026-12-12.
 | `pledgestack-mdx` | 0.2.0 | yes | 1 | 1 | 68.97 | 46.67 |
 | `pledgestack-og` | 0.2.0 | yes | 1 | 1 | 98.08 | 92.31 |
 | `pledgestack-overlay` | 0.2.0 | yes | 7 | 1 | 46.78 | 49.55 |
-| `pledgestack-privacy` | 0.2.0 | yes | 11 | 3 | 42.29 | 29.39 |
+| `pledgestack-privacy` | 0.2.0 | yes | 16 | 8 | 42.29 | 29.39 |
 | `pledgestack-renderer-react` | 0.2.0 | yes | 4 | 2 | 50.86 | 40.21 |
 | `pledgestack-rss` | 0.2.0 | yes | 1 | 2 | 70.59 | 59.72 |
 | `@pledgestack/secret` | 0.2.0 | yes | 1 | 1 | 88.16 | 71.88 |
 | `pledgestack-seo` | 0.2.0 | yes | 4 | 1 | 25 | 20 |
-| `pledgestack-server` | 0.2.0 | yes | 54 | 66 | 71.3 | 64.41 |
-| `pledgestack-shared` | 0.2.0 | yes | 22 | 20 | 86.58 | 77.01 |
+| `pledgestack-server` | 0.2.0 | yes | 54 | 68 | 71.3 | 64.41 |
+| `pledgestack-shared` | 0.2.0 | yes | 23 | 20 | 86.58 | 77.01 |
 | `pledgestack-sitemap` | 0.2.0 | yes | 1 | 1 | 68.52 | 79.25 |
 | `pledgestack-state` | 0.2.0 | yes | 10 | 2 | 42.46 | 39.31 |
 | `pledgestack-ws` | 0.2.0 | yes | 2 | 1 | 45 | 36.49 |
 
-29 packages, 345 source files, 276 test files under packages/*/src.
+29 packages, 352 source files, 284 test files under packages/*/src.
 
 ## Coverage by package
 
