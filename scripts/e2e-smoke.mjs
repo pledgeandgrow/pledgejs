@@ -23,6 +23,61 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
 const keep = process.argv.includes('--keep');
 const APP_NAME = 'smoke-app';
+/**
+ * Load each page in headless Chromium and return every page error, console
+ * error and failed request. Set PLEDGE_E2E_NO_BROWSER=1 to skip (it says so).
+ */
+async function checkPagesInBrowser(origin, paths) {
+  if (process.env.PLEDGE_E2E_NO_BROWSER === '1') {
+    console.log('  ⚠ browser check skipped (PLEDGE_E2E_NO_BROWSER=1)');
+    return [];
+  }
+  const { chromium } = await import('@playwright/test');
+  // Playwright's own Chromium if installed, else an installed Chrome or Edge.
+  let browser;
+  const launchErrors = [];
+  for (const opts of [{}, { channel: 'chrome' }, { channel: 'msedge' }]) {
+    try {
+      browser = await chromium.launch(opts);
+      break;
+    } catch (err) {
+      launchErrors.push(String(err.message).split('\n')[0]);
+    }
+  }
+  if (!browser) {
+    throw new Error(`no browser to run the page check (run \`npx playwright install chromium\`, or set PLEDGE_E2E_NO_BROWSER=1):\n  ${launchErrors.join('\n  ')}`);
+  }
+  const problems = [];
+  try {
+    for (const path of paths) {
+      const page = await browser.newPage();
+      page.on('pageerror', (err) => problems.push(`${path}: ${err.message}`));
+      page.on('console', (msg) => {
+        // HTTP errors are reported with their URL by the response handler.
+        if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource')) {
+          problems.push(`${path}: console error: ${msg.text()}`);
+        }
+      });
+      page.on('requestfailed', (req) => problems.push(`${path}: request failed: ${req.url()}`));
+      page.on('response', (res) => {
+        // The browser asks for /favicon.ico on its own; the template has none.
+        if (res.status() >= 400 && new URL(res.url()).pathname !== '/favicon.ico') {
+          problems.push(`${path}: HTTP ${res.status()} for ${res.url()}`);
+        }
+      });
+      const res = await page.goto(origin + path, { waitUntil: 'networkidle' });
+      if (!res?.ok()) problems.push(`${path}: HTTP ${res?.status() ?? 'no response'}`);
+      // Hydration runs after load; give deferred islands a moment.
+      await page.waitForTimeout(500);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+  if (!problems.length) console.log(`  ✓ ${paths.length} page(s) load in Chromium with no page or console errors`);
+  return problems;
+}
+
 const START_PORT = 4130;
 const DEV_PORT = 4131;
 
@@ -242,7 +297,18 @@ async function main() {
       }
       if (!v3Problems.length) console.log(`  ✓ GET / loads ${tags.length} pledgepack chunk(s) with SRI, all served (CONTRACT-V3)`);
     }
+    // Serving the chunks is not running them: load the pages in a real
+    // browser. A missing module (react/jsx-runtime) or a Node global used at
+    // load time (process) only fails there, after the HTML looked fine.
+    let browserProblems = [];
+    try {
+      browserProblems = await checkPagesInBrowser(`http://127.0.0.1:${START_PORT}`, ['/', '/features', '/blog']);
+    } catch (err) {
+      await killTree(start.child);
+      throw err;
+    }
     await killTree(start.child);
+    if (browserProblems.length) throw new Error(`Browser errors on the built app:\n  ${browserProblems.join('\n  ')}`);
     if (v3Problems.length) throw new Error(`CONTRACT-V3 page assets:\n  ${v3Problems.join('\n  ')}`);
     assertContains(homeHtml, 'Build faster with PledgeStack', 'GET / (start)');
     console.log('  ✓ GET / → 200 HTML');

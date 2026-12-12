@@ -579,7 +579,12 @@ export function validateOnionLocation(value: string): string {
 }
 
 export const DEFAULT_CONFIG: PledgeConfig = {
-  rootDir: process.cwd(),
+  // A getter, not `process.cwd()`: the client bundle imports this module
+  // through the shared barrel, and a call at load time throws
+  // "process is not defined" in the browser. Read when the config resolves.
+  get rootDir() {
+    return process.cwd();
+  },
   appDir: 'app',
   publicDir: 'public',
   outDir: '.pledge',

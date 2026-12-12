@@ -261,6 +261,12 @@ describe('ROADMAP goal 18: e2e smoke runs on Linux and Windows for every PR', ()
     expect(job).toMatch(/PLEDGEPACK_BINARY:.*pledgepack\/target\/release\/pledge/);
   });
 
+  it('installs Chromium so e2e-smoke can load the built pages in a browser', () => {
+    expect(job).toMatch(/run:\s*npx playwright install --with-deps chromium\s*$/m);
+    const smoke = read('scripts', 'e2e-smoke.mjs');
+    expect(smoke).toContain('checkPagesInBrowser(');
+  });
+
   it('e2e-smoke.mjs passes the environment (and PLEDGEPACK_BINARY) through to the CLI it spawns', () => {
     const smoke = read('scripts', 'e2e-smoke.mjs');
     expect(smoke).toMatch(/env:\s*\{\s*\.\.\.process\.env/);

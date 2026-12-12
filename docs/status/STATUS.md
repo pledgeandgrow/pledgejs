@@ -40,7 +40,7 @@ Generated from commit `working tree` on 2026-12-12.
 | `pledgestack-bundler-pledgepack` | 0.2.0 | yes | 10 | 12 | 86.09 | 76.73 |
 | `pledgestack-bundler-vite` | 0.2.0 | yes | 1 | 1 | 93.98 | 76.47 |
 | `pledgestack` | 0.2.0 | yes | 41 | 23 | 45.77 | 45.74 |
-| `pledgestack-client` | 0.2.0 | yes | 27 | 13 | 25.39 | 25.83 |
+| `pledgestack-client` | 0.2.0 | yes | 27 | 14 | 25.39 | 25.83 |
 | `pledgestack-content` | 0.2.0 | yes | 1 | 1 | 97.47 | 87.1 |
 | `pledgestack-core` | 0.2.0 | yes | 47 | 21 | 29.91 | 24.18 |
 | `create-pledge-app` | 0.1.8 | yes | 1 | 4 | 73.51 | 72.22 |
@@ -63,7 +63,7 @@ Generated from commit `working tree` on 2026-12-12.
 | `pledgestack-state` | 0.2.0 | yes | 10 | 2 | 42.46 | 39.31 |
 | `pledgestack-ws` | 0.2.0 | yes | 2 | 1 | 45 | 36.49 |
 
-29 packages, 333 source files, 250 test files under packages/*/src.
+29 packages, 333 source files, 251 test files under packages/*/src.
 
 ## Coverage by package
 

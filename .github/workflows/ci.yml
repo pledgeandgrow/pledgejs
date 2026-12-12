@@ -205,6 +205,10 @@ jobs:
         working-directory: pledgestack
         run: pnpm --filter create-pledge-app run build
 
+      - name: Install Chromium (e2e-smoke loads the built pages)
+        working-directory: pledgestack
+        run: npx playwright install --with-deps chromium
+
       - name: E2E smoke test
         working-directory: pledgestack
         env:
