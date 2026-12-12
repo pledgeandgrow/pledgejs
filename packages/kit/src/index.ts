@@ -26,7 +26,7 @@ export {
 export {
   action, formResponse, issueCsrfToken, verifyCsrf, parseCookies,
   issueActionToken, verifyActionToken, memoryReplayStore, type ReplayProtection, type ReplayStore,
-  CSRF_COOKIE, CSRF_FIELD, CSRF_HEADER, SUBMISSION_FIELD, FORM_FETCH_HEADER,
+  CSRF_COOKIE, CSRF_FIELD, CSRF_HEADER, SUBMISSION_FIELD, CONFIRM_FIELD, FORM_FETCH_HEADER,
   type Action, type ActionContext, type ActionDefinition, type ActionResult,
 } from './action';
 export {

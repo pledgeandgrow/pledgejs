@@ -3,5 +3,7 @@ export const CSRF_COOKIE = '__pledge_csrf';
 export const CSRF_FIELD = '_csrf';
 export const CSRF_HEADER = 'x-pledge-csrf';
 export const SUBMISSION_FIELD = '_submission';
+/** Typed confirmation phrase for destructive actions (`action({ confirm })`, `<ConfirmAction>`). */
+export const CONFIRM_FIELD = '_confirm';
 /** Header `<Form>` sets on enhanced (fetch) submissions to get JSON back. */
 export const FORM_FETCH_HEADER = 'x-pledge-form';

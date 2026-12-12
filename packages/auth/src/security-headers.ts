@@ -97,8 +97,9 @@ export function generateSecurityHeaders(options: SecurityHeadersOptions = {}): R
 }
 
 /**
- * Clickjacking protection — combines X-Frame-Options and CSP frame-ancestors.
- * Returns headers that prevent the page from being embedded in an iframe.
+ * Clickjacking protection: the legacy X-Frame-Options header. Modern
+ * browsers follow CSP `frame-ancestors`, which `DEFAULT_CSP` sets to
+ * `'none'`; this header is for browsers without it.
  */
 export function clickjackingHeaders(mode: 'deny' | 'sameorigin' = 'deny'): Record<string, string> {
   if (mode === 'sameorigin') {

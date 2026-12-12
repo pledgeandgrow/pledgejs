@@ -15,7 +15,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import { CSRF_FIELD, FORM_FETCH_HEADER, SUBMISSION_FIELD } from './constants';
+import { CONFIRM_FIELD, CSRF_FIELD, FORM_FETCH_HEADER, SUBMISSION_FIELD } from './constants';
 import { formatCell, type TableColumn, type TableParams, type TableState } from './data-table';
 import { Money } from './money';
 import { createCan } from './permissions';
@@ -229,6 +229,83 @@ export function Form(props: FormProps) {
       {props.children}
       <button type="submit" disabled={pending} aria-disabled={pending || undefined}>
         {pending ? 'Saving…' : props.submitLabel ?? 'Save'}
+      </button>
+    </form>
+  );
+}
+
+// ── ConfirmAction (ROADMAP-2 goal 157) ─────────────────────────────────────
+
+/** How long the confirm button stays inert after it becomes enabled (defeats double-click hijacking). */
+export const CONFIRM_ARM_DELAY_MS = 500;
+
+export interface ConfirmActionProps {
+  /** POST target of an `action({ confirm })`. */
+  action: string;
+  csrfToken: string;
+  submissionToken?: string;
+  /** The phrase the user must type; must equal the action's `confirm`. */
+  phrase: string;
+  /** Button label, e.g. "Delete workspace". */
+  label: string;
+  /** What will happen, shown above the field. */
+  children?: ReactNode;
+  /** Server error from a previous (no-JS) post. */
+  error?: string;
+  className?: string;
+}
+
+/**
+ * A destructive-action confirmation that resists UI redress:
+ * - the user types `phrase` (the server checks it too, so a no-JS or forged
+ *   post cannot skip it);
+ * - when the page is framed the button stays disabled and says why (the
+ *   server also refuses framed submissions, and `frame-ancestors 'none'`
+ *   keeps other sites from framing the page at all);
+ * - the button arms only `CONFIRM_ARM_DELAY_MS` after the phrase matches, so
+ *   a click aimed at something that was under the pointer before cannot
+ *   land on it.
+ */
+export function ConfirmAction(props: ConfirmActionProps) {
+  const id = useId();
+  const [typed, setTyped] = useState('');
+  const [framed, setFramed] = useState(false);
+  const [armed, setArmed] = useState(false);
+  // Without JS the button works and the server checks the phrase and the frame.
+  const [hydrated, setHydrated] = useState(false);
+  const matches = typed.trim() === props.phrase;
+
+  useEffect(() => {
+    setHydrated(true);
+    try {
+      setFramed(window.top !== window.self);
+    } catch {
+      // Cross-origin parent: reading window.top throws, which means framed.
+      setFramed(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    setArmed(false);
+    if (!matches) return;
+    const t = setTimeout(() => setArmed(true), CONFIRM_ARM_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [matches]);
+
+  const disabled = hydrated && (framed || !matches || !armed);
+  return (
+    <form method="post" action={props.action} className={props.className} data-confirm-action="">
+      <input type="hidden" name={CSRF_FIELD} value={props.csrfToken} />
+      <input type="hidden" name={SUBMISSION_FIELD} value={props.submissionToken ?? nonce()} suppressHydrationWarning readOnly />
+      {props.children}
+      {framed && <p role="alert">This action is disabled because the page is shown inside another page.</p>}
+      {props.error && <p role="alert">{props.error}</p>}
+      <label htmlFor={id}>
+        Type <strong>{props.phrase}</strong> to confirm
+      </label>
+      <input id={id} name={CONFIRM_FIELD} autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} required />
+      <button type="submit" disabled={disabled} aria-disabled={disabled || undefined}>
+        {props.label}
       </button>
     </form>
   );

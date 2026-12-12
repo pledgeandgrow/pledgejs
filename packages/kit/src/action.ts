@@ -21,7 +21,7 @@ import { HttpError, type Actor, type Permissions } from './permissions';
 import type { AnySchema, InferInput, ValidationErrors } from './schema';
 import type { TenantScope } from './tenancy';
 
-import { CSRF_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, SUBMISSION_FIELD } from './constants';
+import { CONFIRM_FIELD, CSRF_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, SUBMISSION_FIELD } from './constants';
 
 export { CSRF_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, SUBMISSION_FIELD };
 
@@ -55,6 +55,13 @@ export interface ActionDefinition<S extends AnySchema | undefined, R, P extends 
    * / `amr`). A stale session gets 401 with `stepUp: true`.
    */
   stepUp?: StepUpPolicy | true;
+  /**
+   * ROADMAP-2 goal 157: a destructive action. Every HTTP submission must
+   * carry `_confirm` equal to this phrase (rendered by `<ConfirmAction>`),
+   * and a submission from a framed page (`Sec-Fetch-Dest: iframe|frame|
+   * embed|object`) is refused, so a clickjacked click cannot confirm it.
+   */
+  confirm?: string;
   /** Audit options; `false` disables (not recommended). */
   audit?:
     | false
@@ -205,6 +212,9 @@ function formValues(data: FormData): Record<string, string> {
   return out;
 }
 
+/** `Sec-Fetch-Dest` values of requests made from a framed document (Fetch Metadata). */
+const FRAMED_DEST = new Set(['iframe', 'frame', 'embed', 'object']);
+
 export function action<S extends AnySchema | undefined, R, P extends string = string>(
   def: ActionDefinition<S, R, P>,
   handler: (input: ActionInput<S>, ctx: ActionContext) => Promise<R> | R,
@@ -307,6 +317,7 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
       const type = request.headers.get('content-type') ?? '';
       let body: unknown;
       let submitted: string | undefined;
+      let confirmed: string | undefined;
       let csrf: string | undefined = request.headers.get(CSRF_HEADER) ?? undefined;
       let values: Record<string, string> | undefined;
       try {
@@ -316,6 +327,7 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
             const b = body as Record<string, unknown>;
             if (typeof b[CSRF_FIELD] === 'string') csrf ??= b[CSRF_FIELD] as string;
             if (typeof b[SUBMISSION_FIELD] === 'string') submitted = b[SUBMISSION_FIELD] as string;
+            if (typeof b[CONFIRM_FIELD] === 'string') confirmed = b[CONFIRM_FIELD] as string;
           }
         } else {
           const data = await request.formData();
@@ -323,6 +335,8 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
           if (typeof c === 'string') csrf ??= c;
           const s = data.get(SUBMISSION_FIELD);
           if (typeof s === 'string') submitted = s;
+          const cf = data.get(CONFIRM_FIELD);
+          if (typeof cf === 'string') confirmed = cf;
           values = formValues(data);
           // Never echo PII back into a re-rendered form's markup by default.
           for (const k of pii) delete values[k];
@@ -335,6 +349,15 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
       if (!validateCsrfToken(cookies[CSRF_COOKIE], csrf)) {
         await audit('denied', ctx, undefined, undefined);
         return { ok: false, status: 403, error: 'Invalid CSRF token' };
+      }
+      if (def.confirm !== undefined) {
+        if (FRAMED_DEST.has((request.headers.get('sec-fetch-dest') ?? '').toLowerCase())) {
+          await audit('denied', ctx, undefined, undefined);
+          return { ok: false, status: 403, error: 'This action cannot be confirmed from inside a frame.' };
+        }
+        if (confirmed?.trim() !== def.confirm) {
+          return { ok: false, status: 428, error: `Type "${def.confirm}" to confirm.`, errors: { [CONFIRM_FIELD]: `Type "${def.confirm}" to confirm.` } };
+        }
       }
       if (replay) {
         const tok = verifyActionToken(def.name, submitted, replay);
