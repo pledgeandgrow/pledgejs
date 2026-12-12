@@ -125,3 +125,113 @@ export function redactSecrets(value: unknown, seen = new WeakSet<object>()): unk
   for (const [k, v] of Object.entries(value)) out[k] = redactSecrets(v, seen);
   return out;
 }
+
+// ── Rotation without restart (ROADMAP-2 goal 148) ─────────────────────────
+
+/** Where a rotating secret is read from on every reload. */
+export type SecretSource = () => string | Promise<string>;
+
+/** Reads `name` from the environment on each reload. */
+export function envSecretSource(name: string, env: Record<string, string | undefined> = process.env): SecretSource {
+  return () => {
+    const v = env[name];
+    if (!v) throw new Error(`Missing required secret environment variable ${name}`);
+    return v;
+  };
+}
+
+/**
+ * Reads a file on each reload (Kubernetes/Docker mounted secrets, a KMS
+ * agent's output file). Trailing newlines are trimmed.
+ */
+export function fileSecretSource(path: string): SecretSource {
+  return async () => {
+    const { readFile } = await import('node:fs/promises');
+    const v = (await readFile(path, 'utf-8')).replace(/[\r\n]+$/, '');
+    if (!v) throw new Error(`Secret file ${path} is empty`);
+    return v;
+  };
+}
+
+export interface RotatingSecretOptions {
+  label?: string;
+  /** Re-read the source this often (ms). 0 = only on `reload()`. Default 60 s. */
+  refreshMs?: number;
+  /** How long a replaced value keeps verifying (ms). Default 24 h — set it to at least the session TTL. */
+  overlapMs?: number;
+  now?: () => number;
+  /** Called after the value changed. */
+  onRotate?: (info: { label: string; previous: number }) => void;
+}
+
+/**
+ * A secret whose value can change while the process runs. `current()` signs
+ * new data; `accepted()` (current + values replaced less than `overlapMs`
+ * ago) verifies old data, so sessions signed before a rotation keep working
+ * through the overlap and stop afterwards.
+ */
+export class RotatingSecret {
+  private cur!: Secret<string>;
+  private prev: Array<{ value: Secret<string>; until: number }> = [];
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly label: string;
+  private readonly now: () => number;
+
+  private constructor(private readonly source: SecretSource, private readonly opts: RotatingSecretOptions) {
+    this.label = opts.label ?? '<rotating>';
+    this.now = opts.now ?? Date.now;
+  }
+
+  /** Loads the first value (throws when the source is unavailable — fail at boot). */
+  static async create(source: SecretSource, opts: RotatingSecretOptions = {}): Promise<RotatingSecret> {
+    const r = new RotatingSecret(source, opts);
+    r.cur = new Secret(await source(), r.label);
+    const every = opts.refreshMs ?? 60_000;
+    if (every > 0) {
+      r.timer = setInterval(() => void r.reload().catch(() => { /* keep the last good value */ }), every);
+      r.timer.unref?.();
+    }
+    return r;
+  }
+
+  current(): Secret<string> {
+    return this.cur;
+  }
+
+  /** Current value first, then still-overlapping previous values. */
+  accepted(): Secret<string>[] {
+    const t = this.now();
+    this.prev = this.prev.filter((p) => p.until > t);
+    return [this.cur, ...this.prev.map((p) => p.value)];
+  }
+
+  /** Re-reads the source; returns true when the value changed. A failing source keeps the old value. */
+  async reload(): Promise<boolean> {
+    const next = await this.source();
+    if (this.cur.equals(next)) return false;
+    this.prev.unshift({ value: this.cur, until: this.now() + (this.opts.overlapMs ?? 24 * 60 * 60_000) });
+    this.cur = new Secret(next, this.label);
+    this.opts.onRotate?.({ label: this.label, previous: this.accepted().length - 1 });
+    return true;
+  }
+
+  /**
+   * Adapter for consumers that take a key ring (pledgestack-auth
+   * `SessionManager({ keyring })`). The reveal happens here, once per use.
+   */
+  keyring(): { current(): string; previous(): string[] } {
+    return {
+      current: () => this.cur.reveal(),
+      previous: () => this.accepted().slice(1).map((s) => s.reveal()),
+    };
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+}
+
+export function rotatingSecret(source: SecretSource, opts?: RotatingSecretOptions): Promise<RotatingSecret> {
+  return RotatingSecret.create(source, opts);
+}

@@ -33,9 +33,16 @@ export interface AuthConfig {
    * Secret key for signing session tokens. When `previousSecrets` is set this
    * is the only key used to mint new tokens — the previous ones are accepted
    * for verification only, which is how you rotate the signing key without
-   * logging every user out.
+   * logging every user out. Optional only when `keyring` is set.
    */
-  secret: string;
+  secret?: string;
+  /**
+   * ROADMAP-2 goal 148: a live key ring (e.g. `RotatingSecret#keyring()`
+   * from `@pledgestack/secret`). When set it overrides `secret` and
+   * `previousSecrets` on every sign/verify, so a rotated key takes effect
+   * without a restart while old sessions verify through the overlap.
+   */
+  keyring?: { current(): string; previous(): readonly string[] };
   /**
    * Retired signing secrets still accepted for verification. Order doesn't
    * matter; drop an entry once every token signed with it has expired
@@ -95,8 +102,10 @@ const USER_SESSIONS_PREFIX = 'pledge:user-sessions:';
 const USER_EPOCH_PREFIX = 'pledge:user-epoch:';
 
 export class SessionManager {
-  private secret: string;
-  private previousSecrets: string[];
+  private staticSecret: string;
+  private staticPrevious: string[];
+  private keyring: AuthConfig['keyring'] | null;
+  private encKeysFor = '';
   private encrypt: boolean;
   private store: SecurityKeyValueStore | null;
   private cookieName: string;
@@ -105,8 +114,10 @@ export class SessionManager {
   private encKeys: Buffer[] | null = null;
 
   constructor(config: AuthConfig) {
-    this.secret = config.secret;
-    this.previousSecrets = config.previousSecrets ?? [];
+    if (!config.secret && !config.keyring) throw new Error('SessionManager: a secret or a keyring is required');
+    this.staticSecret = config.secret ?? '';
+    this.staticPrevious = config.previousSecrets ?? [];
+    this.keyring = config.keyring ?? null;
     this.encrypt = config.encrypt ?? false;
     this.store = config.store ?? null;
     this.cookieName = config.cookieName ?? DEFAULT_COOKIE_NAME;
@@ -138,6 +149,14 @@ export class SessionManager {
           '(the AES-256-GCM key is derived from it by scrypt — a short secret makes ciphertext brute-forceable).',
       );
     }
+  }
+
+  private get secret(): string {
+    return this.keyring ? this.keyring.current() : this.staticSecret;
+  }
+
+  private get previousSecrets(): readonly string[] {
+    return this.keyring ? this.keyring.previous() : this.staticPrevious;
   }
 
   /**
@@ -373,8 +392,15 @@ export class SessionManager {
   // AES-256-GCM keys derived from each accepted secret. Derived lazily so
   // non-encrypting deployments never pay the scrypt cost.
   private encryptionKeys(): Buffer[] {
+    const ring = [this.secret, ...this.previousSecrets];
+    const id = createHmac('sha256', 'pledge-keyring-id').update(ring.join('\u0000')).digest('hex');
+    if (this.encKeys && this.encKeysFor !== id) {
+      for (const k of this.encKeys) k.fill(0);
+      this.encKeys = null;
+    }
     if (!this.encKeys) {
-      this.encKeys = [this.secret, ...this.previousSecrets].map((s) =>
+      this.encKeysFor = id;
+      this.encKeys = ring.map((s) =>
         scryptSync(s, ENC_KEY_SALT, 32, SCRYPT_PARAMS),
       );
     }
