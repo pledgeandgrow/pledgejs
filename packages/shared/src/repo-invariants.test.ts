@@ -126,6 +126,8 @@ describe('SECURITY-100 #95: per-package coverage floors', () => {
       'C:\\repo\\packages\\auth\\src\\b.ts': file(80),
       '/repo/packages/api/src/c.ts': file(80),
       '/repo/packages/client/src/d.ts': file(80),
+      '/repo/packages/kit/src/e.ts': file(100),
+      '/repo/packages/secret/src/f.ts': file(100),
     });
     expect(r.out).toContain('all per-package coverage floors met');
     expect(r.status).toBe(0);

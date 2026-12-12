@@ -129,6 +129,10 @@ primitives. The rules:
 
 ## 5. Sessions: stateless vs. revocable
 
+<!-- docs-example: compile-only — needs a Redis server -->
+<!-- docs-example-setup
+declare const config: { session: Parameters<typeof createSessionManager>[0] };
+-->
 ```ts
 // pledge.config.ts — config-driven sessions. createSessionManager resolves
 // the store ('memory' | 'redis' | {url} | SecurityKeyValueStore) and falls
@@ -148,10 +152,17 @@ export const sessions = await createSessionManager(config.session);
 
 Or construct `SessionManager` directly:
 
+<!-- docs-example: compile-only — needs a Redis server -->
+<!-- docs-example-setup
+declare const redis: { get(k: string): Promise<string | null>; set(k: string, v: string, mode: 'PX', ttl: number): Promise<unknown>; del(k: string): Promise<unknown> };
+declare const req: import('pledgestack-shared').PledgeRequest;
+declare const secret: string, oldSecret: string, userId: string, oldToken: string, token: string;
+declare const d: import('pledgestack-auth').SessionData;
+-->
 ```ts
 // Stateless (default) — HMAC cookie, no server record. Cannot be revoked
 // early; expiry + key rotation are the only invalidation.
-const sessions = new SessionManager({ secret });
+const stateless = new SessionManager({ secret });
 
 // Revocable — jti recorded in a store; logout/compromise actually works.
 const sessions = new SessionManager({
@@ -160,8 +171,8 @@ const sessions = new SessionManager({
   encrypt: true,                       // AES-256-GCM payload
   store: createSecurityStore({
     get: (k) => redis.get(k),
-    set: (k, v, ttl) => redis.set(k, v, 'PX', ttl ?? 0),
-    delete: (k) => redis.del(k),
+    set: async (k, v, ttl) => { await redis.set(k, v, 'PX', ttl ?? 0); },
+    delete: async (k) => { await redis.del(k); },
   }),
 });
 

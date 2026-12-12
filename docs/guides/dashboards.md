@@ -45,6 +45,11 @@ check is what protects the data.
 
 ## 3. Actions: CSRF, validation, permission and audit in one definition
 
+<!-- docs-example-setup
+const permissions = definePermissions({ permissions: ['orders.refund'], roles: { admin: ['*'] } });
+const RefundInput = defineSchema('refunds', { id: f.string(), reason: f.string() });
+const auditLog = createAuditLog({ sinks: [] });
+-->
 ```ts
 export const refundOrder = action(
   { name: 'orders.refund', input: RefundInput, permission: 'orders.refund', permissions,

@@ -13,6 +13,9 @@
  * auth 56.49/51.02/47.94/59.26, api 73.99/66.27/65.19/76.02,
  * client 22.97/23.35/19.39/23.57. Raise them as coverage improves (target:
  * 70% lines on server, auth, client); never lower them to make a change pass.
+ *
+ * ROADMAP-2 goal 191 (80% lines): kit and secret measured 2026-12-12 at
+ * 91.81/84.15/93.49/95.54 and 100/90.62/100/100 (.ts files, as above).
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -31,6 +34,8 @@ const FLOORS = {
   'packages/auth/src/': { statements: 55, branches: 50, functions: 46, lines: 58 },
   'packages/api/src/': { statements: 72, branches: 65, functions: 64, lines: 75 },
   'packages/client/src/': { statements: 21, branches: 22, functions: 18, lines: 22 },
+  'packages/kit/src/': { statements: 90, branches: 83, functions: 92, lines: 94 },
+  'packages/secret/src/': { statements: 99, branches: 89, functions: 99, lines: 99 },
 };
 
 const summary = JSON.parse(readFileSync(summaryPath, 'utf-8'));

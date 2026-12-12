@@ -164,8 +164,8 @@ export default defineConfig({
   // `paths` is required: without it the purge step is skipped with a warning.
   cdn: {
     provider: 'cloudflare',
-    zoneId: process.env.CDN_ZONE_ID,
-    token: process.env.CDN_API_TOKEN,
+    zoneId: process.env.CDN_ZONE_ID!,
+    token: process.env.CDN_API_TOKEN!,
     paths: ['/', '/blog'],
   },
   // Geo-restriction at the edge (Cloudflare/Vercel/Deno adapters, optional)
