@@ -23,6 +23,7 @@ import { existsSync, readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { piiFlowReport, piiFlowTargets, type PiiFlowReport } from './pii-flow';
 
 export type Coverage = 'covered' | 'partial' | 'open';
 export type RuleStatus = 'pass' | 'fail' | 'missing';
@@ -51,6 +52,12 @@ export interface QualifyEvidence {
   generatedAt: string;
   mode: 'run' | 'existence';
   rules: QualifyRule[];
+  /**
+   * ROADMAP-2 goal 164: where each `.pii()` field can flow (logs, analytics,
+   * exports, audit, email, network), per app — the project's `app/`, or in
+   * the framework repo every starter that declares PII (the kit fixtures).
+   */
+  piiFlows: PiiFlowReport[];
 }
 
 const COVERAGE = new Set<Coverage>(['covered', 'partial', 'open']);
@@ -193,6 +200,9 @@ export function qualify(opts: QualifyOptions = {}): QualifyEvidence {
     generatedAt: new Date().toISOString(),
     mode,
     rules: evaluateRules(rows, { results, exists }),
+    piiFlows: piiFlowTargets(rootDir, isFrameworkRepo(rootDir))
+      .map((t) => piiFlowReport(t.dir, t.label))
+      .filter((r) => r.fields.length > 0),
   };
 }
 

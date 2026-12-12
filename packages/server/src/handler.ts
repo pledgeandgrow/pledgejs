@@ -27,7 +27,7 @@ import { tryServeOgImage } from './og-image';
 import { CspReportCollector, cspReportFile, parseCspReports } from './csp-reports';
 import { generateETag, isETagMatch } from './etag';
 import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize, validateCsrfToken } from 'pledgestack-auth';
-import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setPledgeAssetManifest, requestInput, ipForLog } from 'pledgestack-shared';
+import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText } from 'pledgestack-shared';
 import { corsMiddleware, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
 import { setBruteForceStore } from './safety-net';
 
@@ -45,6 +45,20 @@ import { setBruteForceStore } from './safety-net';
  * rejected (fail-closed) — previously a simply-omitted `Origin` header skipped
  * the check entirely.
  */
+/**
+ * ROADMAP-2 goals 163/166: a request's server error is logged with emails,
+ * tokens and IP addresses scrubbed, and reported to the configured error
+ * tracker (if any) without request bodies, cookies or credentials.
+ */
+function logRequestError(label: string, err: unknown, req: { method: string; url: URL; headers: Record<string, string>; body?: unknown }, config: PledgeConfig): void {
+  const ip = config.unsafe?.fullIpLogging === true ? 'full' : config.logging?.ip === 'omit' ? 'omit' : 'truncate';
+  const shown = err instanceof Error ? scrubError(err, { ip }) : typeof err === 'string' ? scrubSensitiveText(err, { ip }) : err;
+  console.error(`[pledgestack] ${label}:`, shown);
+  void import('./observability')
+    .then((o) => o.reportRequestError(err, { method: req.method, url: req.url, headers: req.headers, body: req.body ?? undefined }))
+    .catch(() => undefined);
+}
+
 function passesCsrf(headers: Record<string, string>, siteOrigin: string): boolean {
   const hasCookies = !!(headers['cookie'] ?? headers['Cookie']);
   if (!hasCookies) return true;
@@ -961,7 +975,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
               body: JSON.stringify({ result: deepSanitize(result) }),
             };
           } catch (err) {
-            console.error('[pledgestack] Server function error:', err);
+            logRequestError('Server function error', err, req, config);
             const isProd = process.env.NODE_ENV === 'production';
             emitActionAudit(config, {
               actionId, kind: 'server-fn', clientIdentifier: clientId,
@@ -991,7 +1005,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
             body: JSON.stringify({ result: deepSanitize(result) }),
           };
         } catch (err) {
-          console.error('[pledgestack] Server action error:', err);
+          logRequestError('Server action error', err, req, config);
           // In production, don't leak internal error details to the client.
           const isProd = process.env.NODE_ENV === 'production';
           emitActionAudit(config, {
@@ -1515,7 +1529,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         if (pending._notFoundCalled) {
           return await renderNotFoundResponse(context, req.url.pathname, security, cspNonce);
         }
-        console.error('[pledgestack] Render error:', err);
+        logRequestError('Render error', err, req, config);
         return {
           status: 500,
           headers: { 'Content-Type': 'text/html; charset=utf-8' },
@@ -1651,7 +1665,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           body: renderErrorPage(504, 'Gateway Timeout', 'The request took too long to process.'),
         };
       }
-      console.error('[pledgestack] Unhandled request error:', err);
+      logRequestError('Unhandled request error', err, req, config);
       // ROADMAP-2 goal 118: in dev the page carries the error (message,
       // file:line:column, code frame) for the overlay. Never in production.
       const devError = isDev ? devErrorScriptTag(devErrorPayload(err, config.rootDir)) : '';

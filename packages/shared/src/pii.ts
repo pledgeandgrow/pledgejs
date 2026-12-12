@@ -153,3 +153,77 @@ export function ipForLog(
   if (config.logging?.ip === 'omit') return undefined;
   return truncateIp(ip);
 }
+
+// ── ROADMAP-2 goal 163: scrub free text in logs, error reports and traces ───
+
+const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+const JWT_RE = /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
+const BEARER_RE = /\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
+/** Well-known secret formats: Stripe, GitHub, Slack, AWS access keys, PledgeStack API keys, private keys. */
+const KEY_RE = /\b(?:(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|psk_[A-Za-z0-9_-]{16,})\b/g;
+const PRIVATE_KEY_RE = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
+/** `token=…`, `password: …`, `"apiKey":"…"` and friends — the value is replaced, the name kept. */
+const SECRET_PARAM_RE = /((?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|api[_-]?key|apikey|secret|client[_-]?secret|password|passwd|pwd|session(?:[_-]?id)?|signature)["']?\s*[:=]\s*["']?)(?!\[)([^\s"'&;,)}\]]{4,})/gi;
+const IPV4_RE = /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])/g;
+/** IPv6 candidates: hex groups and colons, validated by `isIpv6` before rewriting. */
+const IPV6_RE = /(?<![0-9A-Za-z:.])(?=[0-9A-Fa-f:]*:[0-9A-Fa-f]*:)[0-9A-Fa-f:]{2,39}(?![0-9A-Za-z:.])/g;
+const MAPPED_V4_RE = /::ffff:((?:\d{1,3}\.){3}\d{1,3})/gi;
+const URL_EMAIL_RE = /[A-Za-z0-9._+-]+%40[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/gi;
+
+function isIpv6(s: string): boolean {
+  if (!/[0-9A-Fa-f]/.test(s)) return false;
+  const compressed = s.split('::');
+  if (compressed.length > 2) return false;
+  const groups = s.split(':').filter((g) => g !== '');
+  if (groups.some((g) => g.length > 4)) return false;
+  return compressed.length === 2 ? groups.length <= 7 : groups.length === 8;
+}
+
+export interface ScrubOptions {
+  /** IP addresses: truncated (default), removed, or kept (`unsafe.fullIpLogging`). */
+  ip?: IpLogMode;
+}
+
+/**
+ * Scrubs personal data and secrets out of free text — log messages, error
+ * messages and stacks, span attributes: email addresses become `[email]`,
+ * tokens, keys, passwords and JWTs become `[token]`, and IP addresses are
+ * truncated (IPv4 /24, IPv6 /48) unless `ip: 'full'`.
+ */
+export function scrubSensitiveText(text: string, options: ScrubOptions = {}): string {
+  if (typeof text !== 'string' || text.length === 0) return text;
+  let out = text
+    .replace(PRIVATE_KEY_RE, '[token]')
+    .replace(JWT_RE, '[token]')
+    .replace(BEARER_RE, (_m, scheme: string) => `${scheme} [token]`)
+    .replace(KEY_RE, '[token]')
+    .replace(SECRET_PARAM_RE, (_m, name: string) => `${name}[token]`)
+    .replace(EMAIL_RE, '[email]')
+    .replace(URL_EMAIL_RE, '[email]');
+  const mode = options.ip ?? 'truncate';
+  if (mode !== 'full') {
+    const v4 = (ip: string) => (mode === 'omit' ? '[ip]' : truncateIp(ip));
+    out = out.replace(MAPPED_V4_RE, (_m, ip: string) => (mode === 'omit' ? '[ip]' : `::ffff:${truncateIp(ip)}`));
+    out = out.replace(IPV4_RE, v4);
+    out = out.replace(IPV6_RE, (ip) => {
+      // Only rewrite real IPv6 addresses (not `12:30:45` clock times).
+      if (!isIpv6(ip)) return ip;
+      return mode === 'omit' ? '[ip]' : truncateIp(ip);
+    });
+  }
+  return out;
+}
+
+/** A copy of `error` whose message, stack and cause chain are scrubbed (for logs and error reports). */
+export function scrubError<E extends Error>(error: E, options: ScrubOptions = {}, depth = 0): Error {
+  const out = new Error(scrubSensitiveText(String(error.message ?? ''), options));
+  out.name = error.name;
+  out.stack = error.stack ? scrubSensitiveText(error.stack, options) : out.stack;
+  const cause = (error as { cause?: unknown }).cause;
+  if (cause !== undefined && depth < 5) {
+    (out as { cause?: unknown }).cause = cause instanceof Error ? scrubError(cause, options, depth + 1) : typeof cause === 'string' ? scrubSensitiveText(cause, options) : '[cause]';
+  }
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === 'string' || typeof code === 'number') (out as { code?: unknown }).code = code;
+  return out;
+}

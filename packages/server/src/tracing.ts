@@ -8,7 +8,17 @@
  *   tracing: { enabled: true, serviceName: 'my-app', exporter: 'otlp' }
  */
 
+import { scrubSensitiveText, truncateIp, type IpLogMode } from 'pledgestack-shared';
+
 export interface TracingConfig {
+  /**
+   * ROADMAP-2 goal 163: span names and string attributes are scrubbed
+   * (emails, tokens, keys), client addresses truncated and URL query values
+   * filtered. `scrub: false` turns this off.
+   */
+  scrub?: boolean;
+  /** Client addresses in spans: truncated (default), omitted, or kept (`unsafe.fullIpLogging`). */
+  ip?: IpLogMode;
   /** Enable tracing (default: false) */
   enabled?: boolean;
   /** Service name for traces (default: 'pledgestack-app') */
@@ -114,6 +124,8 @@ export function initTracing(config: TracingConfig): void {
     endpoint: config.endpoint,
     sampleRate: config.sampleRate ?? 1.0,
     attributes: config.attributes,
+    scrub: config.scrub ?? true,
+    ip: config.ip ?? 'truncate',
   };
   spans = [];
 }
@@ -130,6 +142,43 @@ export function isTracingEnabled(): boolean {
  */
 function generateId(length = 16): string {
   return Array.from({ length }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+}
+
+/** Span attribute keys that carry a client address (compared lowercased). */
+const SPAN_IP_KEYS = new Set(['http.client_ip', 'client.address', 'net.peer.ip', 'net.sock.peer.addr', 'source.address', 'x-forwarded-for', 'ip', 'client_ip']);
+/** Span attribute keys holding a full URL; their query values are filtered. */
+const SPAN_URL_KEYS = new Set(['http.url', 'url.full', 'http.target', 'url.query']);
+
+function filterQueryValues(url: string): string {
+  const q = url.indexOf('?');
+  if (q === -1) return url;
+  const hash = url.indexOf('#', q);
+  const query = url.slice(q + 1, hash === -1 ? undefined : hash);
+  const filtered = query.split('&').map((pair) => {
+    const eq = pair.indexOf('=');
+    return eq === -1 ? pair : `${pair.slice(0, eq)}=[filtered]`;
+  }).join('&');
+  return `${url.slice(0, q)}?${filtered}`;
+}
+
+/** The value a span may carry for `key` (goal 163). */
+export function spanAttributeValue(key: string, value: string | number | boolean): string | number | boolean | undefined {
+  if (typeof value !== 'string' || currentConfig.scrub === false) return value;
+  const ip = currentConfig.ip ?? 'truncate';
+  const lower = key.toLowerCase();
+  if (SPAN_IP_KEYS.has(lower)) {
+    if (ip === 'full') return value;
+    if (ip === 'omit') return undefined;
+    return value.split(',').map((part) => truncateIp(part)).join(', ');
+  }
+  const v = SPAN_URL_KEYS.has(lower) ? filterQueryValues(value) : value;
+  return scrubSensitiveText(v, { ip });
+}
+
+function setAttr(span: Span, key: string, value: string | number | boolean): void {
+  const v = spanAttributeValue(key, value);
+  if (v === undefined) delete span.attributes[key];
+  else span.attributes[key] = v;
 }
 
 /**
@@ -161,18 +210,18 @@ export function startSpan(
   const spanId = generateId(16);
 
   const span: Span = {
-    name,
+    name: currentConfig.scrub === false ? name : scrubSensitiveText(name, { ip: currentConfig.ip ?? 'truncate' }),
     startTime: Date.now(),
     endTime: 0,
     attributes: {
       'service.name': currentConfig.serviceName ?? 'pledgestack-app',
-      ...attributes,
     },
     status: 'unset',
     spanId,
     traceId,
     parentSpanId: parentSpan?.spanId,
   };
+  for (const [k, v] of Object.entries(attributes ?? {})) setAttr(span, k, v);
 
   const previousSpan = activeSpan();
   spanStore.enterWith(span);
@@ -183,10 +232,10 @@ export function startSpan(
       span.endTime = Date.now();
       if (error) {
         span.status = 'error';
-        span.errorMessage = error.message;
-        span.attributes['error'] = true;
-        span.attributes['error.message'] = error.message;
-        span.attributes['error.stack'] = error.stack ?? '';
+        setAttr(span, 'error', true);
+        setAttr(span, 'error.message', error.message);
+        setAttr(span, 'error.stack', error.stack ?? '');
+        span.errorMessage = String(span.attributes['error.message']);
       } else {
         span.status = 'ok';
       }
@@ -210,7 +259,7 @@ export function getCurrentSpan(): Span | null {
 export function setSpanAttribute(key: string, value: string | number | boolean): void {
   const currentSpan = activeSpan();
   if (currentSpan) {
-    currentSpan.attributes[key] = value;
+    setAttr(currentSpan, key, value);
   }
 }
 
@@ -221,10 +270,10 @@ export function recordError(error: Error): void {
   const currentSpan = activeSpan();
   if (currentSpan) {
     currentSpan.status = 'error';
-    currentSpan.errorMessage = error.message;
-    currentSpan.attributes['error'] = true;
-    currentSpan.attributes['error.message'] = error.message;
-    currentSpan.attributes['error.stack'] = error.stack ?? '';
+    setAttr(currentSpan, 'error', true);
+    setAttr(currentSpan, 'error.message', error.message);
+    setAttr(currentSpan, 'error.stack', error.stack ?? '');
+    currentSpan.errorMessage = String(currentSpan.attributes['error.message']);
   }
 }
 
