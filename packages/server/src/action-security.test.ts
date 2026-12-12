@@ -182,6 +182,47 @@ describe('B-11/12: session-bound, timestamped action token', () => {
     expect((await post(forgeToken({ mac: '0'.repeat(64) }))).status).toBe(403);
   });
 
+  it('uses __Host-pledge_at (Secure, Path=/, no Domain) on https and accepts only that name there', async () => {
+    const { config } = makeApp();
+    let ran = 0;
+    const act = serverAction(async () => { ran++; return 'ok'; }, { id: 'sec-b#hostprefix' });
+    const { handler } = createRequestHandler({ config, isDev: false });
+    const https = <T extends { url: URL }>(r: T): T => ({ ...r, url: new URL(r.url.pathname, 'https://localhost:3000') });
+
+    const page = await handler(https(req('/hello')));
+    const cookie = (page.cookies ?? []).find((c) => c.startsWith('__Host-pledge_at='));
+    expect(cookie).toMatch(/^__Host-pledge_at=v2\.\d+\.[0-9a-f]{64}/);
+    expect(cookie).toContain('; Secure');
+    expect(cookie).toContain('Path=/');
+    expect(cookie).not.toMatch(/domain=/i);
+    expect((page.cookies ?? []).some((c) => c.startsWith('pledge_at='))).toBe(false);
+
+    const id = actionIdOf(act);
+    const token = forgeToken();
+    // The plain name is not accepted on a Secure request: a sibling subdomain
+    // could plant it, while __Host- cookies can only come from this origin.
+    const plain = await handler(https(actionReq(id, { headers: { cookie: `pledge_at=${token}` } })));
+    expect(plain.status).toBe(403);
+    const host = await handler(https(actionReq(id, { headers: { cookie: `__Host-pledge_at=${token}` } })));
+    expect(host.status).toBe(200);
+    expect(ran).toBe(1);
+  });
+
+  it('uses __Host-pledge_at under NODE_ENV=production even behind a TLS-terminating proxy', async () => {
+    const prev = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const { config } = makeApp();
+      const { handler } = createRequestHandler({ config, isDev: false });
+      const page = await handler(req('/hello'));
+      const names = (page.cookies ?? []).map((c) => c.split('=')[0]);
+      expect(names).toContain('__Host-pledge_at');
+      expect(names).not.toContain('pledge_at');
+    } finally {
+      process.env.NODE_ENV = prev;
+    }
+  });
+
   it('skips token enforcement entirely when no secret is configured', async () => {
     delete process.env.PLEDGE_SECRET;
     const { config } = makeApp();

@@ -135,6 +135,25 @@ function rateLimitHeaders(maxTokens: number, result: { remaining?: number; retry
  * the session binding optional and defeat the upgrade.
  */
 const ACTION_TOKEN_COOKIE = 'pledge_at';
+/**
+ * SECURITY-100 C-23 / ROADMAP goal 53: whenever the token cookie is issued
+ * with `Secure` (https requests, or any request under NODE_ENV=production)
+ * it carries the `__Host-` prefix — Secure, `Path=/`, no `Domain` — so a
+ * sibling subdomain cannot plant or shadow it. Plain-HTTP (non-production)
+ * deployments keep the plain `pledge_at` name, since browsers refuse
+ * `__Host-` cookies without Secure.
+ */
+const ACTION_TOKEN_HOST_COOKIE = '__Host-pledge_at';
+
+/** Whether this request's action-token cookie is (or must be) `Secure`. */
+function actionTokenSecure(url: URL): boolean {
+  return url.protocol === 'https:' || process.env.NODE_ENV === 'production';
+}
+
+/** The action-token cookie name for a request: `__Host-pledge_at` when Secure. */
+function actionTokenCookieName(url: URL): string {
+  return actionTokenSecure(url) ? ACTION_TOKEN_HOST_COOKIE : ACTION_TOKEN_COOKIE;
+}
 const ACTION_TOKEN_VERSION = 'v2';
 const ACTION_TOKEN_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 // Both session-cookie spellings: `__Host-pledge_session` (Secure default,
@@ -837,7 +856,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         // gets 403, and a token exfiltrated from one session cannot be
         // replayed under a different session jar. Deliberately skipped when
         // no secret exists so dev workflows are unaffected.
-        if (hasConfiguredSecret() && !verifyActionToken(pledgeReq.cookies[ACTION_TOKEN_COOKIE], pledgeReq.cookies)) {
+        if (hasConfiguredSecret() && !verifyActionToken(pledgeReq.cookies[actionTokenCookieName(req.url)], pledgeReq.cookies)) {
           return {
             status: 403,
             headers: { 'Content-Type': 'application/json' },
@@ -1826,15 +1845,16 @@ function finalizeResponse(resp: PledgeResponse, req: TransportRequest, config: P
   if (hasConfiguredSecret()) {
     const contentType = out.headers['Content-Type'] ?? out.headers['content-type'] ?? '';
     if (contentType.includes('text/html')) {
-      const secure = req.url.protocol === 'https:' || process.env.NODE_ENV === 'production';
+      const secure = actionTokenSecure(req.url);
+      const tokenName = actionTokenCookieName(req.url);
       // Bind to the principal cookies the browser will hold after THIS
       // response: a page that sets the session/CSRF cookie for the first
       // time (e.g. a no-JS form page, ROADMAP goal 63) must issue a token
       // that verifies on the next request.
       const bindCookies = withResponseCookies(req._pledgeReq?.cookies ?? {}, out.cookies ?? [], out.headers);
-      const tokenCookie = `${ACTION_TOKEN_COOKIE}=${issueActionToken(bindCookies)}; HttpOnly; SameSite=Lax; Path=/${secure ? '; Secure' : ''}`;
+      const tokenCookie = `${tokenName}=${issueActionToken(bindCookies)}; HttpOnly; SameSite=Lax; Path=/${secure ? '; Secure' : ''}`;
       const existing = out.cookies ?? [];
-      if (!existing.some((c) => c.startsWith(`${ACTION_TOKEN_COOKIE}=`))) {
+      if (!existing.some((c) => c.startsWith(`${tokenName}=`))) {
         out = { ...out, cookies: [...existing, tokenCookie] };
         // D-38: a Set-Cookie response that an operator has made explicitly
         // cacheable must Vary on Cookie — otherwise a shared cache may serve

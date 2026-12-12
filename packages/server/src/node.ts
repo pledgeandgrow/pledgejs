@@ -287,12 +287,12 @@ export function startNodeServer(options: NodeServerOptions) {
           // side-channel. Responses that mutate credentials (Set-Cookie) are
           // the riskiest class — they're the moments apps also render
           // token-bearing HTML — so they skip compression entirely. The
-          // framework's own `pledge_at` action-token cookie is exempt: it is
+          // framework's own `pledge_at` / `__Host-pledge_at` action-token cookie is exempt: it is
           // a constant anti-CSRF marker, not a user credential. Steady pages
           // without credential Set-Cookie still compress.
           // config.compression === false is the global opt-out.
           const credentialMutation = (response.cookies ?? []).some(
-            (c) => !c.startsWith('pledge_at='),
+            (c) => !c.startsWith('pledge_at=') && !c.startsWith('__Host-pledge_at='),
           );
           const compressionEnabled = config.compression !== false && !credentialMutation;
           if (acceptEncoding && compressionEnabled) {
