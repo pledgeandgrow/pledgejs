@@ -101,6 +101,20 @@ function writeError(
   res.end(body);
 }
 
+const gracefulShutdowns = new WeakMap<Server, (signal: string) => Promise<void>>();
+
+/**
+ * Starts the same graceful shutdown a SIGTERM would, for one server only
+ * (ROADMAP-2 goals 182, 186): readiness 503, drain delay, listener closed,
+ * in-flight requests finished, `onShutdown` hooks, then the exit hook.
+ * For embedding and for running several servers in one process.
+ */
+export function shutdownNodeServer(server: Server, reason = 'shutdownNodeServer'): Promise<void> {
+  const fn = gracefulShutdowns.get(server);
+  if (!fn) throw new Error('shutdownNodeServer: not a server started by startNodeServer');
+  return fn(reason);
+}
+
 export function startNodeServer(options: NodeServerOptions) {
   const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, adapter, wsRoutes = {}, wsAuthenticate, wsLoader, runtimeCsp = {}, onShutdown = [] } = options;
   // Dev adds pledgepack's HMR policy (CONTRACT §6).
@@ -469,6 +483,7 @@ export function startNodeServer(options: NodeServerOptions) {
   shutdownServers.push(server);
   // A closed server no longer needs its signal handlers (tests, embedding).
   server.on('close', () => shutdown.dispose());
+  gracefulShutdowns.set(server, shutdown.shutdown);
 
   if (devWatcher) {
     const w = devWatcher;

@@ -158,6 +158,18 @@ async function main() {
       break;
     }
     case 'deploy': {
+      if (positionals[1] === 'init') {
+        // ROADMAP-2 goal 188: self-hosting templates (node, docker, procfile, render, fly, helm).
+        const { writeDeployTarget, DEPLOY_TARGETS } = await import('./commands/deploy-targets');
+        const { readFileSync, existsSync } = await import('node:fs');
+        const target = (values.target as string | undefined) ?? positionals[2];
+        if (!target) throw new Error(`pledge deploy init --target <${DEPLOY_TARGETS.join('|')}>`);
+        const pkgPath = join(process.cwd(), 'package.json');
+        const name = existsSync(pkgPath) ? (JSON.parse(readFileSync(pkgPath, 'utf8')) as { name?: string }).name : undefined;
+        const written = writeDeployTarget(process.cwd(), target, { name, port: opts.port, force: values.force as boolean | undefined });
+        for (const f of written) console.log(`  ✓ ${f}`);
+        break;
+      }
       console.log(deployOptionalNotice());
       const { deploy } = await import('pledgestack-deploy');
       const { loadConfig } = await import('./config-loader');

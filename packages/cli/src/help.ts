@@ -15,7 +15,7 @@ export const COMMANDS: ReadonlyArray<readonly [string, string]> = [
   ['verify', 'Rebuild into a sibling dir and compare byte for byte with the build output'],
   ['doctor', 'Diagnose common issues (--production for prod checks, --fix to apply safe fixes)'],
   ['upgrade', 'Check for a newer version, update package.json and install'],
-  ['deploy', 'Deploy to an optional managed platform (cloudflare, vercel, netlify)'],
+  ['deploy', 'Deploy to an optional managed platform (cloudflare, vercel, netlify); deploy init --target node|docker|procfile|render|fly|helm writes self-hosting templates'],
   ['docker', 'Generate Dockerfile, .dockerignore, docker-compose.yml (first-class self-hosting)'],
   ['auth', 'Auth/session maintenance (pledge auth rotate-secret [--revoke-all])'],
   ['sessions', 'Incident: revoke sessions in the shared store (pledge sessions revoke --all | --user <id>)'],

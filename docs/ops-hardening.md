@@ -71,6 +71,24 @@ before you put an app that has a login on the internet.
       `pledge upgrade` with its codemods.
 - [ ] Subscribe to security advisories ([SECURITY.md](../SECURITY.md)).
 
+## 7. Deploy and operate (ROADMAP-2 goals 181–190)
+
+- [ ] Deploy from a template: `pledge deploy init --target node|docker|procfile|render|fly|helm`
+      ([deploy/targets.md](deploy/targets.md)). `pledge docker` images are
+      distroless and non-root; run them read-only (`pledge docker check`).
+- [ ] Point liveness at `/health` and readiness at `/ready`; give SIGTERM
+      30 s (in-flight requests and jobs finish, `PLEDGE_SHUTDOWN_DRAIN_MS`).
+- [ ] More than one instance? Set `instances` (or `PLEDGE_INSTANCES`) and
+      run `pledge doctor`: it fails when sessions, rate limits, caches or jobs
+      live in process memory.
+- [ ] Release with expand/contract migrations
+      ([deploy/zero-downtime.md](deploy/zero-downtime.md)).
+- [ ] Back up and run the restore drill ([deploy/backups.md](deploy/backups.md)).
+- [ ] Turn on tracing (`initTracing` with an OTLP endpoint): requests,
+      actions, DB queries and jobs share one trace; values are scrubbed.
+- [ ] Know the incident commands: `pledge sessions revoke --all`,
+      `pledge auth rotate-secret --revoke-all`, `pledge maintenance on`.
+
 ## Verify the deployed build at startup (`pledge start --verify`)
 
 `pledge build` ends by writing `<outDir>/__pledge__/build-integrity.json`: the
