@@ -24,8 +24,8 @@ Generated from commit `working tree` on 2026-12-12.
 | `node scripts/e2e-smoke.mjs` | 0 | ✓ E2E smoke passed — scaffold → install → build → start → dev all serve real responses |
 | `node scripts/contract-e2e.mjs` | 0 | ✓ contract e2e passed |
 
-**Tests:** 1955 passed · 0 failed · 5 skipped in 247 files.
-**Coverage (all packages):** lines 60.07% · branches 56.26% · statements 58.75% · functions 59.15%. Per package: [docs/status/STATUS.md](#coverage-by-package).
+**Tests:** 1969 passed · 0 failed · 5 skipped in 250 files.
+**Coverage (all packages):** lines 60.35% · branches 56.54% · statements 59.03% · functions 59.44%. Per package: [docs/status/STATUS.md](#coverage-by-package).
 
 **Partial:** 19, 48, 53, 54, 77, 86, 87, 90, 95, 97, 100. **Open:** none.
 
@@ -36,7 +36,7 @@ Generated from commit `working tree` on 2026-12-12.
 | `pledgestack-a11y` | 0.2.0 | yes | 6 | 2 | 86.71 | 76.43 |
 | `pledgestack-adapters` | 0.2.0 | yes | 7 | 6 | 55.95 | 39.53 |
 | `pledgestack-api` | 0.2.0 | yes | 15 | 13 | 77.08 | 67.68 |
-| `pledgestack-auth` | 0.2.0 | yes | 32 | 27 | 63.77 | 56.82 |
+| `pledgestack-auth` | 0.2.0 | yes | 33 | 28 | 65.69 | 58.66 |
 | `pledgestack-bundler-pledgepack` | 0.2.0 | yes | 10 | 12 | 86.09 | 76.73 |
 | `pledgestack-bundler-vite` | 0.2.0 | yes | 1 | 1 | 93.98 | 76.47 |
 | `pledgestack` | 0.2.0 | yes | 41 | 23 | 45.77 | 45.74 |
@@ -48,7 +48,7 @@ Generated from commit `working tree` on 2026-12-12.
 | `pledgestack-eslint-plugin` | 0.2.0 | yes | 2 | 2 | 96.43 | 83.19 |
 | `pledgestack-font` | 0.2.0 | yes | 1 | 2 | 69.09 | 70.45 |
 | `pledgestack-image` | 0.2.0 | yes | 3 | 1 | 100 | 97.78 |
-| `@pledgestack/kit` | 0.2.0 | yes | 22 | 21 | 91.71 | 80.54 |
+| `@pledgestack/kit` | 0.2.0 | yes | 22 | 23 | 91.75 | 80.68 |
 | `pledgestack-mdx` | 0.2.0 | yes | 1 | 1 | 68.97 | 46.67 |
 | `pledgestack-og` | 0.2.0 | yes | 1 | 1 | 98.08 | 92.31 |
 | `pledgestack-overlay` | 0.2.0 | yes | 7 | 1 | 46.78 | 49.55 |
@@ -63,7 +63,7 @@ Generated from commit `working tree` on 2026-12-12.
 | `pledgestack-state` | 0.2.0 | yes | 10 | 2 | 42.46 | 39.31 |
 | `pledgestack-ws` | 0.2.0 | yes | 2 | 1 | 45 | 36.49 |
 
-29 packages, 332 source files, 247 test files under packages/*/src.
+29 packages, 333 source files, 250 test files under packages/*/src.
 
 ## Coverage by package
 
@@ -72,7 +72,7 @@ Generated from commit `working tree` on 2026-12-12.
 | a11y | 86.71 | 76.43 | 84.83 | 91.18 |
 | adapters | 55.95 | 39.53 | 54.5 | 49.3 |
 | api | 77.08 | 67.68 | 75.14 | 67.39 |
-| auth | 63.77 | 56.82 | 61.17 | 52.83 |
+| auth | 65.69 | 58.66 | 63.14 | 55.04 |
 | bundler-pledgepack | 86.09 | 76.73 | 81.61 | 84.66 |
 | bundler-vite | 93.98 | 76.47 | 93.26 | 100 |
 | cli | 45.77 | 45.74 | 47.98 | 68.12 |
@@ -84,7 +84,7 @@ Generated from commit `working tree` on 2026-12-12.
 | eslint-plugin-pledge | 96.43 | 83.19 | 96 | 100 |
 | font | 69.09 | 70.45 | 69.49 | 55.56 |
 | image | 100 | 97.78 | 100 | 100 |
-| kit | 91.71 | 80.54 | 86.01 | 87.8 |
+| kit | 91.75 | 80.68 | 86.13 | 87.98 |
 | mdx | 68.97 | 46.67 | 60.53 | 28.57 |
 | og | 98.08 | 92.31 | 98.15 | 100 |
 | overlay | 46.78 | 49.55 | 44.57 | 41.58 |
@@ -98,7 +98,7 @@ Generated from commit `working tree` on 2026-12-12.
 | sitemap | 68.52 | 79.25 | 70.97 | 57.14 |
 | state | 42.46 | 39.31 | 40.71 | 29.33 |
 | ws | 45 | 36.49 | 43.65 | 32.14 |
-| total | 60.07 | 56.26 | 58.75 | 59.15 |
+| total | 60.35 | 56.54 | 59.03 | 59.44 |
 
 Floors are enforced in `vitest.config.ts` (`scripts/check-coverage-floors.mjs`).
 

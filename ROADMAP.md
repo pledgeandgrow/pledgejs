@@ -28,8 +28,8 @@ Generated from commit `working tree` on 2026-12-12.
 | `node scripts/e2e-smoke.mjs` | 0 | ✓ E2E smoke passed — scaffold → install → build → start → dev all serve real responses |
 | `node scripts/contract-e2e.mjs` | 0 | ✓ contract e2e passed |
 
-**Tests:** 1955 passed · 0 failed · 5 skipped in 247 files.
-**Coverage (all packages):** lines 60.07% · branches 56.26% · statements 58.75% · functions 59.15%. Per package: [docs/status/STATUS.md](docs/status/STATUS.md).
+**Tests:** 1969 passed · 0 failed · 5 skipped in 250 files.
+**Coverage (all packages):** lines 60.35% · branches 56.54% · statements 59.03% · functions 59.44%. Per package: [docs/status/STATUS.md](docs/status/STATUS.md).
 
 **Partial:** 19, 48, 53, 54, 77, 86, 87, 90, 95, 97, 100. **Open:** none.
 <!-- status:end -->

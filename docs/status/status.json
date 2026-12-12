@@ -31,8 +31,8 @@
       "name": "pledgestack-auth",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 32,
-      "testFiles": 27
+      "sourceFiles": 33,
+      "testFiles": 28
     },
     {
       "dir": "bundler-pledgepack",
@@ -128,7 +128,7 @@
       "version": "0.2.0",
       "private": false,
       "sourceFiles": 22,
-      "testFiles": 21
+      "testFiles": 23
     },
     {
       "dir": "mdx",
@@ -665,11 +665,11 @@
     "measuredAt": "3b6afe5"
   },
   "tests": {
-    "files": 247,
-    "passed": 1955,
+    "files": 250,
+    "passed": 1969,
     "failed": 0,
     "skipped": 5,
-    "total": 1960,
+    "total": 1974,
     "success": true
   },
   "coverage": {
@@ -692,10 +692,10 @@
       "functions": 67.39
     },
     "auth": {
-      "lines": 63.77,
-      "branches": 56.82,
-      "statements": 61.17,
-      "functions": 52.83
+      "lines": 65.69,
+      "branches": 58.66,
+      "statements": 63.14,
+      "functions": 55.04
     },
     "bundler-pledgepack": {
       "lines": 86.09,
@@ -764,10 +764,10 @@
       "functions": 100
     },
     "kit": {
-      "lines": 91.71,
-      "branches": 80.54,
-      "statements": 86.01,
-      "functions": 87.8
+      "lines": 91.75,
+      "branches": 80.68,
+      "statements": 86.13,
+      "functions": 87.98
     },
     "mdx": {
       "lines": 68.97,
@@ -848,10 +848,10 @@
       "functions": 32.14
     },
     "total": {
-      "lines": 60.07,
-      "branches": 56.26,
-      "statements": 58.75,
-      "functions": 59.15
+      "lines": 60.35,
+      "branches": 56.54,
+      "statements": 59.03,
+      "functions": 59.44
     }
   },
   "commands": [
