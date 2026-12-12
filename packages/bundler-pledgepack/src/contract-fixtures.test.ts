@@ -22,9 +22,11 @@ describe('CONTRACT §9: contract-app fixtures', () => {
       ...variants.flatMap((v) => JSON.parse(readFileSync(join(root, 'variants', v, 'expected.json'), 'utf-8')).codes as string[]),
       ...v3.flatMap((v) => JSON.parse(readFileSync(join(root, 'v3', v, 'expected.json'), 'utf-8')).codes as string[]),
     ];
-    // PP-BUD-001 has a v1 (raw) and a v3 (brotli) variant. PP-INT-001 is
-    // defined by CONTRACT-V3 but not produced yet (CONTRACT-NOTES handoff 1).
-    const want = [...Object.keys(DIAGNOSTIC_CODES).filter((c) => c !== 'PP-INT-001'), 'PP-BUD-001'];
+    // PP-BUD-001 has a v1 (raw) and a v3 (brotli) variant; PP-BND-001 has a
+    // v1 (`*.server.ts`) and a v3 (`import 'pledgestack/server-only'` marker,
+    // SECURITY-100 #16) variant. PP-INT-001 is defined by CONTRACT-V3 but not
+    // produced yet (CONTRACT-NOTES handoff 1).
+    const want = [...Object.keys(DIAGNOSTIC_CODES).filter((c) => c !== 'PP-INT-001'), 'PP-BUD-001', 'PP-BND-001'];
     expect(codes.sort()).toEqual(want.sort());
     expect(variants).toContain('ok');
   });
