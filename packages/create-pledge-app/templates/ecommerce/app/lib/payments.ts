@@ -1,4 +1,5 @@
 import { stripeSignatureHeader, type Money } from '@pledgestack/kit';
+import { secretFromEnv } from '@pledgestack/secret';
 
 /** Provider-agnostic: implement with your PSP's SDK (Stripe, Adyen, Mollie…). */
 export interface PaymentProvider {
@@ -61,8 +62,12 @@ export async function completeTestCheckout(id: string, outcome: 'paid' | 'expire
 
 /** Signs an event like the provider does and hands it to the app's webhook route. */
 async function deliverTestWebhook(type: string, s: TestSession): Promise<void> {
-  const secret = process.env.PAYMENTS_WEBHOOK_SECRET;
-  if (!secret) throw new Error('set PAYMENTS_WEBHOOK_SECRET (any random string in test mode)');
+  let secret: string;
+  try {
+    secret = secretFromEnv('PAYMENTS_WEBHOOK_SECRET').reveal();
+  } catch {
+    throw new Error('set PAYMENTS_WEBHOOK_SECRET (any random string in test mode)');
+  }
   const body = JSON.stringify({ id: `evt_test_${crypto.randomUUID().replace(/-/g, '')}`, type, data: { object: { id: s.id, client_reference_id: s.reference } } });
   const { POST } = await import('../api/webhooks/payments/route');
   const res = await POST(new Request('http://localhost/api/webhooks/payments', {
