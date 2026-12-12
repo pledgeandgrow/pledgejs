@@ -98,3 +98,11 @@ describe('defineSchema (ROADMAP goal 64): one schema → row, input, validation,
     expect(() => defineSchema('orders', { 'a"b': f.string() })).toThrow(/identifier/);
   });
 });
+
+describe('NUL characters (found by the goal 140 property test)', () => {
+  it('text fields refuse NUL instead of storing a truncated value', () => {
+    const S = defineSchema('nul_check', { title: f.string(), body: f.text() });
+    expect(S.parse({ title: 'a\0b', body: 'ok' })).toMatchObject({ ok: false, errors: { title: 'Must not contain NUL characters' } });
+    expect(S.parse({ title: 'ok', body: 'x\0' }).ok).toBe(false);
+  });
+});

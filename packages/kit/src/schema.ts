@@ -176,6 +176,9 @@ function checkValue(c: FieldConfig, raw: unknown): FieldResult<unknown> {
     case 'url': {
       if (typeof raw !== 'string') return { ok: false, error: 'Expected text' };
       const v = c.kind === 'text' ? raw : raw.trim();
+      // NUL is truncated by SQLite drivers and rejected by Postgres: refuse it
+      // here instead of storing something other than what was validated.
+      if (v.includes('\0')) return { ok: false, error: 'Must not contain NUL characters' };
       if (c.min !== undefined && v.length < c.min) return { ok: false, error: `Must be at least ${c.min} characters` };
       if (c.max !== undefined && v.length > c.max) return { ok: false, error: `Must be at most ${c.max} characters` };
       if (c.pattern && !c.pattern.test(v)) return { ok: false, error: 'Invalid format' };
