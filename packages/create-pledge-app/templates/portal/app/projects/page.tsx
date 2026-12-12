@@ -1,6 +1,10 @@
 import { repos, requireContext } from '../lib/app';
 import { permissions } from '../lib/permissions';
 
+// Server-rendered with no client JS: the page reads the database and
+// secrets through ../lib/app (server-only). Interactive parts go in islands.
+export const hydration = 'none';
+
 export default async function ProjectsPage() {
   const ctx = await requireContext();
   permissions.assert(ctx.user, 'projects.read');

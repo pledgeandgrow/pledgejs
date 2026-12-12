@@ -4,7 +4,7 @@ import { getDb, orders, requireContext } from '../../lib/app';
 import { permissions } from '../../lib/permissions';
 import { columns, ordersTable } from '../../orders/table';
 
-/** JSON page of orders, or the CSV export (?format=csv) — tenant-scoped and permission-checked. */
+/** JSON page of orders, or a CSV download with ?format=csv — tenant-scoped and permission-checked. */
 export async function GET(request: Request) {
   try {
     const ctx = await requireContext();

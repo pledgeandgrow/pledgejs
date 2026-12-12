@@ -2,6 +2,10 @@ import { HttpError, signDownloadUrl } from '@pledgestack/kit';
 import { csrfToken, downloadSecret, repos, requireContext } from '../../lib/app';
 import { permissions } from '../../lib/permissions';
 
+// Server-rendered with no client JS: the page reads the database and
+// secrets through ../lib/app (server-only). Interactive parts go in islands.
+export const hydration = 'none';
+
 export default async function ProjectPage({ params }: { params: { id: string } }) {
   const ctx = await requireContext();
   permissions.assert(ctx.user, 'projects.read');

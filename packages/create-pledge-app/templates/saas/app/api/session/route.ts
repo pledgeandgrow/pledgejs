@@ -4,19 +4,21 @@ import { createSessionManager } from 'pledgestack/auth';
 // Session manager built from the `session` block in pledge.config.ts —
 // AES-256-GCM encrypted payload + server-side revocation ('memory' store;
 // swap for 'redis' in multi-instance deployments). PLEDGE_SESSION_SECRET
-// supplies the signing key.
-const sessions = await createSessionManager(config.session ?? {});
+// supplies the signing key. Created on the first request, not at import:
+// `pledge build` loads this module, and must not connect to the store.
+let manager: ReturnType<typeof createSessionManager> | undefined;
+const getSessions = () => (manager ??= createSessionManager(config.session ?? {}));
 
 // The cookie is `__Host-pledge_session` (Secure, Path=/, no Domain) — the
 // manager reads it under the name it issues.
-function sessionToken(req: Request): string | null {
-  return sessions.sessionToken(req.headers.get('cookie'));
+async function sessionToken(req: Request): Promise<string | null> {
+  return (await getSessions()).sessionToken(req.headers.get('cookie'));
 }
 
 /** GET /api/session — current session (honors server-side revocation). */
 export async function GET(request: Request) {
-  const token = sessionToken(request);
-  const session = token ? await sessions.verifySessionAsync(token) : null;
+  const token = await sessionToken(request);
+  const session = token ? await (await getSessions()).verifySessionAsync(token) : null;
   return Response.json({ session });
 }
 
@@ -38,7 +40,7 @@ export async function POST(request: Request) {
   }
   return Response.json(
     { ok: true },
-    { headers: { 'Set-Cookie': await sessions.issueSessionCookie({ userId: body.userId }) } },
+    { headers: { 'Set-Cookie': await (await getSessions()).issueSessionCookie({ userId: body.userId }) } },
   );
 }
 
@@ -46,6 +48,6 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   return Response.json(
     { ok: true },
-    { headers: { 'Set-Cookie': await sessions.destroySession(sessionToken(request)) } },
+    { headers: { 'Set-Cookie': await (await getSessions()).destroySession(await sessionToken(request)) } },
   );
 }
