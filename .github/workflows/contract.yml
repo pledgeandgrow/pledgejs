@@ -73,8 +73,12 @@ jobs:
             packages/server/src/dev-proxy.test.ts \
             packages/server/src/hmr.test.ts
 
-      - name: Build pledgepack release binary (Zig + cargo)
-        uses: ./pledgestack/.github/actions/build-pledgepack
+      - name: Install Zig and build the native library (pinned by pledgepack)
+        uses: ./pledgestack/.github/actions/setup-pledgepack-zig
+
+      - name: Build pledgepack release binary
+        working-directory: pledgepack
+        run: cargo build --release --bin pledge
 
       - name: Build pledgejs packages
         working-directory: pledgestack

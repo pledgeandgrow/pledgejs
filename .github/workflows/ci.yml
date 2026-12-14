@@ -151,8 +151,12 @@ jobs:
           cache: pnpm
           cache-dependency-path: pledgestack/pnpm-lock.yaml
 
-      - name: Build pledgepack release binary (Zig + cargo)
-        uses: ./pledgestack/.github/actions/build-pledgepack
+      - name: Install Zig and build the native library (pinned by pledgepack)
+        uses: ./pledgestack/.github/actions/setup-pledgepack-zig
+
+      - name: Build pledgepack release binary
+        working-directory: pledgepack
+        run: cargo build --release --bin pledge
 
       - name: Install dependencies
         working-directory: pledgestack
@@ -336,8 +340,12 @@ jobs:
           cache: pnpm
           cache-dependency-path: pledgestack/pnpm-lock.yaml
 
-      - name: Build pledgepack release binary (Zig + cargo)
-        uses: ./pledgestack/.github/actions/build-pledgepack
+      - name: Install Zig and build the native library (pinned by pledgepack)
+        uses: ./pledgestack/.github/actions/setup-pledgepack-zig
+
+      - name: Build pledgepack release binary
+        working-directory: pledgepack
+        run: cargo build --release --bin pledge
 
       - name: Install dependencies
         working-directory: pledgestack
