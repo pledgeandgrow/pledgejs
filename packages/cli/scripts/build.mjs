@@ -65,6 +65,10 @@ const commonOptions = {
     // Optional remote cache backends (dynamically imported)
     'redis',
     '@aws-sdk/client-s3',
+    // macOS-only native optional dependency of the inlined Vite/Rollup
+    // watcher (loaded with a guarded import); esbuild cannot bundle its
+    // .node binary, and installs on other platforms do not have it.
+    'fsevents',
   ],
   alias: {
     'pledgestack-shared': join(__dirname, '..', '..', 'shared', 'src', 'index.ts'),
