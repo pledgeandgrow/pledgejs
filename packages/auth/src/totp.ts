@@ -186,7 +186,18 @@ export class TotpReplayGuard {
     const step = config?.step ?? DEFAULT_STEP;
     if (!verifyTOTP(secret, token, time, window, config)) return false;
 
-    const counter = Math.floor(time / 1000 / step);
+    // The time step the code belongs to (not the current one): codes must
+    // move forward. RFC 6238 §5.2 — once a code is accepted, it and every
+    // code from an earlier step are refused, so a code observed before a
+    // newer one was used cannot be replayed inside the window.
+    const now = Math.floor(time / 1000 / step);
+    let counter = now;
+    for (let i = -window; i <= window; i++) {
+      if (generateTOTPCode(secret, time + i * step * 1000, config) === token) {
+        counter = now + i;
+        break;
+      }
+    }
     const storeKey = this.key(secret);
     const raw = await this.store.get(storeKey);
     let lastUsed: { counter: number; code: string } | null = null;
@@ -197,12 +208,7 @@ export class TotpReplayGuard {
         lastUsed = null;
       }
     }
-    // Reject if the same code was already used in the same or adjacent counter window.
-    if (
-      lastUsed &&
-      Math.abs(lastUsed.counter - counter) <= window &&
-      lastUsed.code === token
-    ) {
+    if (lastUsed && (counter <= lastUsed.counter || lastUsed.code === token)) {
       return false;
     }
 
