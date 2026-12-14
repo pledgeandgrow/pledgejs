@@ -21,7 +21,8 @@
     "test:coverage": "vitest run --coverage --maxWorkers=4 --reporter=default --reporter=json --outputFile.json=coverage/vitest-results.json",
     "test:e2e": "playwright test",
     "site:build": "pnpm --filter pledgestack-docs-site run build",
-    "site:preview": "pnpm --filter pledgestack-docs-site run preview"
+    "site:preview": "pnpm --filter pledgestack-docs-site run preview",
+    "test:ops-console": "node scripts/ops-console-e2e.mjs"
   },
   "devDependencies": {
     "@changesets/cli": "^2.27.0",

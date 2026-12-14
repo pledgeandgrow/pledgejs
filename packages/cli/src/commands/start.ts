@@ -9,6 +9,7 @@ import {
   verifyBuildIntegrity,
   BUILD_INTEGRITY_FILE,
   nodePermissionArgs,
+  dependencyReadPaths,
   underNodePermission,
   rateLimitStorePolicy,
   osSandboxProfile,
@@ -49,7 +50,8 @@ function relaunchUnderPermission(config: PledgeConfig, capabilities: string[]): 
   const args = nodePermissionArgs({
     rootDir: config.rootDir,
     capabilities,
-    extraRead: frameworkDir ? [frameworkDir] : [],
+    // Monorepo/pnpm installs keep dependencies outside the app directory.
+    extraRead: [...(frameworkDir ? [frameworkDir] : []), ...dependencyReadPaths(config.rootDir)],
   });
   if (!args) return false;
   console.log(`  → Sandbox: Node permission model (${args.filter((a) => a.startsWith('--allow-fs-write')).length} writable path(s))\n`);

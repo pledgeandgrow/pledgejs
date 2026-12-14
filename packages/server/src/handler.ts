@@ -1556,17 +1556,18 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         }
         // A page that refuses the request with an HTTP error (`@pledgestack/kit`'s
         // `permissions.assert()` → ForbiddenError, `requireContext()` →
-        // UnauthorizedError, `new HttpError(404, …)`) answers with that 4xx,
-        // not a 500. Only these error names count: an unrelated error that
-        // happens to carry a `status` (an upstream fetch) stays a 500.
-        const httpStatus = clientErrorStatus(err);
+        // UnauthorizedError, `new HttpError(404, …)`, or anything with the
+        // HttpError shape) answers with that 4xx, not a 500. An unrelated error
+        // that merely carries a `status` (an upstream fetch) stays a 500. The
+        // message is shown, escaped, in dev only (renderErrorPage hides it in
+        // production: messages may carry internal detail).
+        const httpStatus = clientErrorStatus(err) ?? httpErrorStatus(err);
         if (httpStatus === 404) return await renderNotFoundResponse(context, req.url.pathname, security, cspNonce);
-        if (httpStatus) {
-          const title = httpStatus === 401 ? 'Unauthorized' : httpStatus === 403 ? 'Forbidden' : 'Request refused';
+        if (httpStatus !== null) {
           return {
             status: httpStatus,
             headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
-            body: renderErrorPage(httpStatus, title, escapeHtml((err as Error).message)),
+            body: renderErrorPage(httpStatus, CLIENT_ERROR_TITLES[httpStatus] ?? 'Request Error', escapeHtml((err as Error).message)),
           };
         }
         logRequestError('Render error', err, req, config);
@@ -2038,6 +2039,16 @@ function clientErrorStatus(err: unknown): number | null {
  * If a global-error.tsx module is available, it would be rendered here —
  * for now we use a built-in fallback that matches PledgeStack's styling.
  */
+const CLIENT_ERROR_TITLES: Record<number, string> = { 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 409: 'Conflict', 410: 'Gone', 422: 'Unprocessable Content', 429: 'Too Many Requests' };
+
+/** The 4xx status of an HttpError-shaped error (`status` + `toResponse()`), else null. */
+export function httpErrorStatus(err: unknown): number | null {
+  if (!(err instanceof Error)) return null;
+  const e = err as Error & { status?: unknown; toResponse?: unknown };
+  if (typeof e.toResponse !== 'function' || typeof e.status !== 'number') return null;
+  return Number.isInteger(e.status) && e.status >= 400 && e.status <= 499 ? e.status : null;
+}
+
 function renderErrorPage(status: number, title: string, message: string, devExtra = ''): string {
   const isDev = process.env.NODE_ENV !== 'production';
   const devDetails = isDev ? `\n    <p class="detail">${message}</p>` : '';

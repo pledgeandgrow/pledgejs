@@ -2,6 +2,7 @@ packages:
   - "packages/*"
   - "apps/*"
   - "site"
+  - "examples/*"
 allowBuilds:
   argon2: true
   esbuild: true

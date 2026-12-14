@@ -82,6 +82,9 @@ export default tseslint.config(
       // Admin starter (ROADMAP-2 goal 168): its root layout loads the notification bell too.
       'packages/create-pledge-app/templates/admin/app/**/page.tsx',
       'packages/create-pledge-app/templates/admin/app/layout.tsx',
+      // The case-study app (rsc: true; its layout reads the session).
+      'examples/ops-console/app/**/page.tsx',
+      'examples/ops-console/app/layout.tsx',
     ],
     rules: { 'pledge/no-async-in-client-component': 'off' },
   },
@@ -89,7 +92,7 @@ export default tseslint.config(
     // ROADMAP-2 goal 139: app code (starters, fixtures) reads request inputs
     // only through validate() — the same reads UntrustedRequest makes type
     // errors. Framework internals (middleware helpers) are out of scope.
-    files: ['packages/create-pledge-app/templates/*/app/**/*.{ts,tsx}', 'fixtures/**/app/**/*.{ts,tsx}'],
+    files: ['packages/create-pledge-app/templates/*/app/**/*.{ts,tsx}', 'fixtures/**/app/**/*.{ts,tsx}', 'examples/*/app/**/*.{ts,tsx}'],
     rules: { 'pledge/no-unvalidated-input': 'error' },
   },
   {

@@ -57,6 +57,9 @@ const PROJECTS = [
   // The docs site (site/): its pages render site/lib/generated/content.ts,
   // written below from the Markdown before the check.
   'site/tsconfig.json',
+  // The case-study app, typechecked the way an app outside the monorepo
+  // would be: through its node_modules and the packages' built types.
+  'examples/ops-console/tsconfig.json',
 ];
 
 let failed = false;
