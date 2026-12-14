@@ -1551,6 +1551,18 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         if (pending._notFoundCalled) {
           return await renderNotFoundResponse(context, req.url.pathname, security, cspNonce);
         }
+        // A 4xx HttpError (kit's HttpError/ForbiddenError/UnauthorizedError,
+        // or anything with the same shape) thrown by a page is a client
+        // error, not a crash: answer with its status. Its message is not put
+        // in the page (error messages may carry internal detail).
+        const clientStatus = httpErrorStatus(err);
+        if (clientStatus !== null) {
+          return {
+            status: clientStatus,
+            headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+            body: renderErrorPage(clientStatus, CLIENT_ERROR_TITLES[clientStatus] ?? 'Request Error', 'The request could not be completed.'),
+          };
+        }
         logRequestError('Render error', err, req, config);
         return {
           status: 500,
@@ -2009,6 +2021,16 @@ export function parseCookies(headers: Record<string, string>): Record<string, st
  * If a global-error.tsx module is available, it would be rendered here —
  * for now we use a built-in fallback that matches PledgeStack's styling.
  */
+const CLIENT_ERROR_TITLES: Record<number, string> = { 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 409: 'Conflict', 410: 'Gone', 422: 'Unprocessable Content', 429: 'Too Many Requests' };
+
+/** The 4xx status of an HttpError-shaped error (`status` + `toResponse()`), else null. */
+export function httpErrorStatus(err: unknown): number | null {
+  if (!(err instanceof Error)) return null;
+  const e = err as Error & { status?: unknown; toResponse?: unknown };
+  if (typeof e.toResponse !== 'function' || typeof e.status !== 'number') return null;
+  return Number.isInteger(e.status) && e.status >= 400 && e.status <= 499 ? e.status : null;
+}
+
 function renderErrorPage(status: number, title: string, message: string, devExtra = ''): string {
   const isDev = process.env.NODE_ENV !== 'production';
   const devDetails = isDev ? `\n    <p class="detail">${message}</p>` : '';
