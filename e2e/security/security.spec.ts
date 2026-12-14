@@ -10,7 +10,8 @@
 import { test, expect } from '@playwright/test';
 
 const PORT = Number(process.env.E2E_PORT ?? 4173);
-const APP = `http://localhost:${PORT}`;
+// Served over TLS like production (see fixture-server.mjs).
+const APP = `https://localhost:${PORT}`;
 const ATTACKER = `http://127.0.0.1:${PORT + 1}`;
 
 test.describe('CSP', () => {

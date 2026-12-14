@@ -4,8 +4,14 @@
 // `pnpm build:packages` first) on a temp app with two routes, plus a
 // separate "attacker" origin that posts a cross-site form to it.
 //
-//   APP:      http://localhost:<E2E_PORT>       (default 4173)
+//   APP:      https://localhost:<E2E_PORT>      (default 4173)
 //   ATTACKER: http://127.0.0.1:<E2E_PORT + 1>   (a different site)
+//
+// The app is served over TLS (a throwaway self-signed certificate; the
+// browsers run with ignoreHTTPSErrors) as in production: NODE_ENV=production
+// makes the action-token cookie `Secure` with the `__Host-` prefix, and WebKit
+// does not store Secure cookies from plain-http localhost the way Chromium and
+// Firefox do (ROADMAP-2 goal 193).
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -72,13 +78,25 @@ export async function GET() {
 const serverRequire = createRequire(new URL('../../packages/cli/dist/server.js', import.meta.url));
 globalThis.__e2e.React = (await import(pathToFileURL(serverRequire.resolve('react')).href)).default;
 globalThis.__e2e.slowData = () => new Promise((r) => setTimeout(() => r('slow widget: 42 orders'), 1500));
+// The shell carries a realistic header and intro: WebKit's network layer holds
+// back the first 512 bytes of a response (content sniffing) before the parser
+// sees any of it, so a shell smaller than that is never observable early in
+// WebKit, whatever the server flushes. Real pages' shells (head tags,
+// navigation) are well past it; keep the fixture's first flush over 1 KiB.
 const SLOW_PAGE = `
 const { createElement: h, Suspense, use } = globalThis.__e2e.React;
 function Slow({ data }) {
   return h('p', { id: 'slow' }, use(data));
 }
+const NAV = ['Overview', 'Orders', 'Customers', 'Products', 'Invoices', 'Shipping', 'Returns', 'Reports', 'Settings'];
 export default function SlowPage() {
   return h('main', null,
+    h('header', null,
+      h('nav', { 'aria-label': 'Dashboard sections' },
+        h('ul', null, NAV.map((n) => h('li', { key: n }, h('a', { href: '/' + n.toLowerCase() }, n))))),
+      h('p', null, 'Every figure below is computed on the server from the orders placed in the last thirty days. ' +
+        'The summary renders first; the slow widget streams in when its query completes, without blocking the page ' +
+        'and without any inline script outside the per-request nonce.')),
     h('h1', { id: 'shell' }, 'Orders dashboard'),
     h(Suspense, { fallback: h('p', { id: 'pending' }, 'Loading slow widget…') }, h(Slow, { data: globalThis.__e2e.slowData() })),
   );
@@ -166,13 +184,14 @@ const config = {
   securityHeaders: true,
   rateLimit: false,
 };
-server.startNodeServer({ config, port: PORT, hostname: 'localhost' });
+const tls = server.createSelfSignedCertificate(['localhost', '127.0.0.1'], { days: 1 });
+server.startNodeServer({ config, port: PORT, hostname: 'localhost', https: { key: tls.key, cert: tls.cert } });
 
 // Attacker origin: a page on another site with a form aimed at the app.
 createServer((_req, res) => {
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   res.end(`<!doctype html><html><body>
-<form id="evil" method="post" action="http://localhost:${PORT}/__pledge__/action">
+<form id="evil" method="post" action="https://localhost:${PORT}/__pledge__/action">
   <input type="hidden" name="$pledge_action" value="${ACTION_ID}">
   <input type="hidden" name="_csrf" value="guessed-token">
   <input name="title" value="csrf attack">
@@ -180,4 +199,4 @@ createServer((_req, res) => {
 </form></body></html>`);
 }).listen(ATTACKER_PORT, '127.0.0.1');
 
-console.log(`[e2e] app http://localhost:${PORT}  attacker http://127.0.0.1:${ATTACKER_PORT}`);
+console.log(`[e2e] app https://localhost:${PORT}  attacker http://127.0.0.1:${ATTACKER_PORT}`);

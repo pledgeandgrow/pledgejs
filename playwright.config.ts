@@ -38,11 +38,15 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
   use: {
     trace: 'retain-on-failure',
+    // The security fixture serves the app over TLS with a throwaway
+    // self-signed certificate (e2e/security/fixture-server.mjs).
+    ignoreHTTPSErrors: true,
   },
   projects: browsers.map((name) => ({ name, use: BROWSER_PROJECTS[name as keyof typeof BROWSER_PROJECTS] })),
   webServer: {
     command: 'node e2e/security/fixture-server.mjs',
-    url: `http://localhost:${PORT}/health`,
+    url: `https://localhost:${PORT}/health`,
+    ignoreHTTPSErrors: true,
     env: { E2E_PORT: String(PORT) },
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
