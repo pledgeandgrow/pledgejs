@@ -100,7 +100,9 @@ export const RETENTION = defineRetention([
 ]);
 
 export async function applyRetention(db: Database, now = Date.now()): Promise<RetentionRunResult[]> {
-  const results = await runRetention(db, RETENTION, { now });
+  // The privacy bundle declares its own copy of the SqlQuery type, so kit's
+  // Database does not type-check against it (FRICTION.md): same runtime shape.
+  const results = await runRetention(db as unknown as Parameters<typeof runRetention>[0], RETENTION, { now });
   // Anonymised by retention counts as erased for the UI and for later runs.
   await db.execute(sql`UPDATE customers SET erased_at = ${new Date(now).toISOString()} WHERE erased_at IS NULL AND name IS NULL AND email IS NULL`);
   await db.execute(sql`INSERT INTO retention_runs (ran_at, results) VALUES (${new Date(now).toISOString()}, ${JSON.stringify(results)})`);

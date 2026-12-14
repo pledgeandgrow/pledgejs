@@ -54,6 +54,9 @@ const PROJECTS = [
   // Compile-fail tests for the typed sinks (ROADMAP goals 34-37, 40): every
   // `@ts-expect-error` there must still be an error (TS2578 otherwise).
   'typetests/tsconfig.json',
+  // The case-study app, typechecked the way an app outside the monorepo
+  // would be: through its node_modules and the packages' built types.
+  'examples/ops-console/tsconfig.json',
 ];
 
 let failed = false;

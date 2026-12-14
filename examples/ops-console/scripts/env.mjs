@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 
 export const APP_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
+/** @param {string} text @returns {Record<string, string>} */
 export function parseEnv(text) {
+  /** @type {Record<string, string>} */
   const out = {};
   for (const line of text.split(/\r?\n/)) {
     const m = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line.trim());

@@ -5,7 +5,13 @@ import { isFlagName, TENANT } from './flags';
 import { getOps } from './ops';
 import { permissions } from './permissions';
 import { decideRefund, getRefund, requestRefund } from './refunds';
-import { CustomerRef, FlagInput, RefundDecisionInput, RefundRequestInput, StepUpInput } from './schema';
+import { CustomerRef, FlagInput, RefundDecisionInput, RefundRequestInput, StepUpInput, type RefundRow } from './schema';
+
+// kit's action() cannot infer the result type for audit callbacks that are
+// written before the handler (FRICTION.md): name it explicitly.
+type ExportResult = Awaited<ReturnType<ReturnType<typeof gdprFor>['exportData']>>;
+type EraseResult = Awaited<ReturnType<typeof eraseCustomer>>;
+type DecideResult = Awaited<ReturnType<typeof decideRefund>>;
 import type { RequestContext } from './session';
 
 /**
@@ -66,7 +72,7 @@ export const revealCustomer = action(
 export const exportCustomer = action(
   {
     name: 'customers.export', input: CustomerRef, permission: 'customers.export', permissions, stepUp: true,
-    audit: { ...audit, target: (i) => `customers/${i.id}`, after: (r) => ({ records: r.records.length }) },
+    audit: { ...audit, target: (i) => `customers/${i.id}`, after: (r: ExportResult) => ({ records: r.records.length }) },
   },
   async (input, ctx) => {
     const c = ops(ctx);
@@ -80,7 +86,7 @@ export const ERASE_PHRASE = 'erase customer';
 export const eraseCustomerAction = action(
   {
     name: 'customers.erase', input: CustomerRef, permission: 'customers.erase', permissions, stepUp: true, confirm: ERASE_PHRASE,
-    audit: { ...audit, target: (i) => `customers/${i.id}`, after: (r) => ({ purged: r.purgedSources.join(','), retained: r.retainedSources.join(',') }) },
+    audit: { ...audit, target: (i) => `customers/${i.id}`, after: (r: EraseResult) => ({ purged: r.purgedSources.join(','), retained: r.retainedSources.join(',') }) },
   },
   async (input, ctx) => {
     const c = ops(ctx);
@@ -92,7 +98,7 @@ export const eraseCustomerAction = action(
 export const requestRefundAction = action(
   {
     name: 'refunds.request', input: RefundRequestInput, permission: 'refunds.request', permissions,
-    audit: { ...audit, target: (_i, r) => (r ? `refunds/${r.id}` : undefined), after: (r) => ({ order_id: r.order_id, amount: r.amount.toDecimal(), status: r.status }) },
+    audit: { ...audit, target: (_i, r?: RefundRow) => (r ? `refunds/${r.id}` : undefined), after: (r: RefundRow) => ({ order_id: r.order_id, amount: r.amount.toDecimal(), status: r.status }) },
   },
   async (input, ctx) => {
     const c = ops(ctx);
@@ -113,7 +119,7 @@ export const decideRefundAction = action(
         const r = await getRefund(ops(ctx).ops.db, i.id);
         return r ? { status: r.status } : null;
       },
-      after: (r) => ({ status: r.refund.status, order_status: r.order.status }),
+      after: (r: DecideResult) => ({ status: r.refund.status, order_status: r.order.status }),
     },
   },
   async (input, ctx) => decideRefund(ops(ctx).ops.db, ops(ctx).user, input),

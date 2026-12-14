@@ -349,3 +349,50 @@ jobs:
           PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge${{ runner.os == 'Windows' && '.exe' || '' }}
         run: node scripts/e2e-smoke.mjs
         timeout-minutes: 20
+  ops-console:
+    # Case study (examples/ops-console): strict pledgepack build within the JS
+    # budget, unit tests, backup/restore drill and the Playwright suite in the
+    # runner's preinstalled Google Chrome (channel: 'chrome' — no download).
+    name: Ops console case study
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: pledgestack
+
+      - name: Checkout pledgepack (sibling repo)
+        uses: actions/checkout@v5
+        with:
+          repository: pledgeandgrow/pledgepack
+          path: pledgepack
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          package_json_file: pledgestack/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: pledgestack/pnpm-lock.yaml
+
+      - name: Build pledgepack release binary
+        working-directory: pledgepack
+        run: cargo build --release --bin pledge
+
+      - name: Install dependencies
+        working-directory: pledgestack
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        working-directory: pledgestack
+        run: pnpm build:packages
+
+      - name: Ops console build, unit tests, restore drill and e2e
+        working-directory: pledgestack
+        env:
+          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
+        run: node scripts/ops-console-e2e.mjs
+        timeout-minutes: 20

@@ -38,6 +38,11 @@ function step(name, ok, detail = '') {
   if (!ok) throw new Error(`restore drill failed at: ${name}`);
 }
 
+/** Requests to the server this script spawned (loopback, fixed port). */
+function local(path, init) {
+  return fetch(new URL(path, BASE), init);
+}
+
 let server = null;
 async function start() {
   server = spawn(process.execPath, [join(APP_ROOT, 'scripts/serve.mjs'), '--port', String(PORT), '--db', relative(APP_ROOT, dbPath)], {
@@ -50,7 +55,7 @@ async function start() {
   server.stderr.on('data', (d) => (log += d));
   for (let i = 0; i < 150; i++) {
     try {
-      if ((await fetch(`${BASE}/api/readyz`)).ok) return;
+      if ((await local(`/api/readyz`)).ok) return;
     } catch {
       /* not up yet */
     }
@@ -70,10 +75,10 @@ async function stop() {
 
 /** Signs in through the real form (CSRF cookie + field). Returns the cookie header. */
 async function signIn(email) {
-  const page = await fetch(`${BASE}/login`);
+  const page = await local(`/login`);
   const csrf = /name="_csrf" value="([^"]+)"/.exec(await page.text())[1];
   const jar = page.headers.getSetCookie().map((c) => c.split(';')[0]);
-  const res = await fetch(`${BASE}/api/auth/login`, {
+  const res = await local(`/api/auth/login`, {
     method: 'POST',
     redirect: 'manual',
     headers: { 'content-type': 'application/x-www-form-urlencoded', origin: BASE, cookie: jar.join('; ') },
@@ -101,7 +106,7 @@ try {
   console.log('\n  Ops console restore drill\n');
   await start();
   const cookie = await signIn('ada@ops.example');
-  const me = await fetch(`${BASE}/`, { headers: { cookie } });
+  const me = await local(`/`, { headers: { cookie } });
   step('app serves a seeded database and a staff member signs in', me.ok && (await me.text()).includes('Ada Admin'));
 
   const backup = createBackup(dbPath, join(work, 'backups'), key);
@@ -143,10 +148,10 @@ try {
   step('restore: audit hash chain verifies and ends where the backup did', restored.chain.ok && restored.lastHash === atBackup.lastHash, `${restored.chain.count} events`);
 
   await start();
-  step('restored app is ready', (await fetch(`${BASE}/api/readyz`)).ok);
-  const again = await fetch(`${BASE}/`, { headers: { cookie }, redirect: 'manual' });
+  step('restored app is ready', (await local(`/api/readyz`)).ok);
+  const again = await local(`/`, { headers: { cookie }, redirect: 'manual' });
   step('a session issued before the backup is still valid (sessions live in the database)', again.status === 200);
-  const status = await (await fetch(`${BASE}/api/status`, { headers: { cookie } })).json();
+  const status = await (await local(`/api/status`, { headers: { cookie } })).json();
   const chainCheck = status.checks.find((c) => c.name === 'audit chain');
   step('health page: audit chain verified over HTTP', chainCheck?.ok === true, chainCheck?.detail);
   console.log('\n  Restore drill passed.\n');
