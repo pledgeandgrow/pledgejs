@@ -24,7 +24,8 @@ import { pathToFileURL } from 'node:url';
  * builds. Plain JavaScript; `initialize` receives `{ root, esbuildUrl }`.
  */
 export const DEV_SSR_HOOKS_SOURCE = String.raw`
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 let roots = [];
 let esbuild = null;
@@ -32,13 +33,18 @@ let esbuildUrl = '';
 export async function initialize(data) {
   roots = [data.root];
   // Node resolves file: URLs to their real path, so a project under a
-  // symlinked directory (macOS /var -> /private/var) is imported from the
-  // real location: accept both spellings of the root.
-  try {
-    let real = pathToFileURL(await realpath(fileURLToPath(data.root))).href;
-    if (!real.endsWith('/')) real += '/';
-    if (real !== data.root) roots.push(real);
-  } catch {}
+  // symlinked directory (macOS /var -> /private/var, a Windows junction) is
+  // imported from the real location: accept every spelling of the root.
+  // The ESM resolver uses the JavaScript realpath, which keeps Windows 8.3
+  // short names (RUNNER~1); the native one expands them.
+  const dir = fileURLToPath(data.root);
+  for (const resolveReal of [realpathSync, realpathSync.native]) {
+    try {
+      let real = pathToFileURL(resolveReal(dir)).href;
+      if (!real.endsWith('/')) real += '/';
+      if (!roots.includes(real)) roots.push(real);
+    } catch {}
+  }
   esbuildUrl = data.esbuildUrl;
 }
 const EXTS = ['.tsx', '.ts', '.jsx', '.mts', '.js', '.mjs'];
