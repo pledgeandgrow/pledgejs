@@ -15,16 +15,16 @@
  */
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { traceSpan } from 'pledgestack-shared';
+import { traceSpan, readCsrfCookie, csrfCookieSecure } from 'pledgestack-shared';
 import { generateCsrfToken, csrfCookie, validateCsrfToken, checkStepUp, type StepUpPolicy, type StepUpSession } from 'pledgestack-auth';
 import { auditDiff, getDefaultAuditLog, type AuditLog } from './audit';
 import { HttpError, type Actor, type Permissions } from './permissions';
 import type { AnySchema, InferInput, ValidationErrors } from './schema';
 import type { TenantScope } from './tenancy';
 
-import { CONFIRM_FIELD, CSRF_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, SUBMISSION_FIELD } from './constants';
+import { CONFIRM_FIELD, CSRF_COOKIE, CSRF_HOST_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, SUBMISSION_FIELD } from './constants';
 
-export { CONFIRM_FIELD, CSRF_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, SUBMISSION_FIELD };
+export { CONFIRM_FIELD, CSRF_COOKIE, CSRF_HOST_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, SUBMISSION_FIELD };
 
 export interface ActionContext {
   user?: (Actor & { id?: string }) | null;
@@ -177,12 +177,15 @@ export function parseCookies(header: string | null | undefined): Record<string, 
  */
 export function verifyCsrf(request: Request, submitted: unknown): boolean {
   if (typeof submitted !== 'string') return false;
-  return validateCsrfToken(parseCookies(request.headers.get('cookie'))[CSRF_COOKIE], submitted);
+  return validateCsrfToken(readCsrfCookie(parseCookies(request.headers.get('cookie')), new URL(request.url)), submitted);
 }
 
-export function issueCsrfToken(): { token: string; setCookie: string } {
+export function issueCsrfToken(request?: Request): { token: string; setCookie: string } {
   const token = generateCsrfToken();
-  return { token, setCookie: csrfCookie(token) };
+  // `__Host-pledge_csrf` whenever the cookie is Secure (goal 53). Without the
+  // request, Secure (and the prefix) follow NODE_ENV=production.
+  const secure = request ? csrfCookieSecure(new URL(request.url)) : undefined;
+  return { token, setCookie: csrfCookie(token, { secure }) };
 }
 
 /** Bounded memory of recent submission nonces → their results. */
@@ -360,7 +363,7 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
         return { ok: false, status: 400, error: 'Malformed body' };
       }
       const cookies = parseCookies(request.headers.get('cookie'));
-      if (!validateCsrfToken(cookies[CSRF_COOKIE], csrf)) {
+      if (!validateCsrfToken(readCsrfCookie(cookies, new URL(request.url)), csrf)) {
         await audit('denied', ctx, undefined, undefined);
         return { ok: false, status: 403, error: 'Invalid CSRF token' };
       }

@@ -210,6 +210,9 @@ const CSRF_FIELD = "_csrf";
 // CSRF_HEADER
 const CSRF_HEADER = "x-pledge-csrf";
 
+// CSRF_HOST_COOKIE
+const CSRF_HOST_COOKIE = "__Host-pledge_csrf";
+
 // ChunkStore
 interface ChunkStore {
     create(session: UploadSession): Promise<void>;
@@ -2091,7 +2094,7 @@ function isValidStorageKey(key: unknown): key is string;
 function issueActionToken(actionName: string, opts?: ReplayProtection): string;
 
 // issueCsrfToken
-function issueCsrfToken(): {
+function issueCsrfToken(request?: Request): {
     token: string;
     setCookie: string;
 };

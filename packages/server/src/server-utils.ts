@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomBytes } from 'node:crypto';
 import type { PledgeRequest, RedirectTarget, RequestInput, SafeUrl, ValidHref } from 'pledgestack-shared';
-import { hmacSha256Hex, timingSafeEqualStr, toLocation, requestInput, installRequestScope } from 'pledgestack-shared';
+import { hmacSha256Hex, timingSafeEqualStr, toLocation, requestInput, installRequestScope, csrfCookieName, csrfCookieSecure } from 'pledgestack-shared';
 import { createSafeFetch, type SsrfCheckOptions } from 'pledgestack-auth';
 import { makeThenable, type Thenable } from './thenable';
 
@@ -132,6 +133,30 @@ export function cookies(setter?: (jar: CookieJar) => void): Thenable<Record<stri
     return makeThenable(ctx._responseCookies);
   }
   return makeThenable({ ...ctx.cookies });
+}
+
+/**
+ * The double-submit CSRF token for forms rendered by this request: the
+ * request's CSRF cookie when it holds a valid token, else a new random one
+ * set as that cookie. The cookie is `__Host-pledge_csrf` (Secure, `Path=/`,
+ * no `Domain`) on https and in production, `__pledge_csrf` on plain-HTTP
+ * development servers (ROADMAP goal 53). Put the token in the form's `_csrf`
+ * field (or the `x-pledge-csrf` header).
+ */
+export function csrfToken(): string {
+  const ctx = getRequest();
+  ctx._usedRequestData = true;
+  const name = csrfCookieName(ctx.url);
+  // A token set earlier in this response wins (the jar keeps the whole
+  // Set-Cookie line); otherwise the one the browser sent.
+  const pending = ctx._responseCookies?.[name];
+  const existing = pending !== undefined
+    ? decodeURIComponent(pending.split(';')[0].slice(name.length + 1))
+    : ctx.cookies[name];
+  if (typeof existing === 'string' && /^[a-f0-9]{64}$/.test(existing)) return existing;
+  const token = randomBytes(32).toString('hex');
+  cookies((c) => c.set(name, token, { path: '/', sameSite: 'lax', httpOnly: true, secure: csrfCookieSecure(ctx.url) }));
+  return token;
 }
 
 /**

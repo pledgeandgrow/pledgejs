@@ -204,6 +204,9 @@ const FORM_CSRF_COOKIE = "__pledge_csrf";
 // FORM_CSRF_FIELD
 const FORM_CSRF_FIELD = "_csrf";
 
+// FORM_CSRF_HOST_COOKIE
+const FORM_CSRF_HOST_COOKIE = "__Host-pledge_csrf";
+
 // FORM_REDIRECT_FIELD
 const FORM_REDIRECT_FIELD = "$pledge_redirect";
 
@@ -1150,6 +1153,12 @@ function containsPii(value: unknown, seen?: Set<object>): boolean;
 // createBundlerAdapter
 function createBundlerAdapter(adapter: BundlerAdapter): BundlerAdapter;
 
+// csrfCookieName
+function csrfCookieName(url: URL): string;
+
+// csrfCookieSecure
+function csrfCookieSecure(url: URL): boolean;
+
 // currentTraceparent
 function currentTraceparent(): string | null;
 
@@ -1298,6 +1307,9 @@ function progressiveDocument(envelope: {
     before: (extraHead: string) => string;
     after: string;
 }): ProgressiveDocument;
+
+// readCsrfCookie
+function readCsrfCookie(cookies: Record<string, string | undefined>, url: URL): string | undefined;
 
 // redactPii
 function redactPii<T>(value: T, replacement?: unknown, seen?: Set<object>): T;

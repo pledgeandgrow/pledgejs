@@ -10,4 +10,9 @@ export default defineConfig({
   // grant hosts, e.g. defaultApp: ['db', 'env', 'net:api.example.com'] —
   // the egress allowlist then refuses every other host.
   capabilities: { defaultApp: ['db', 'env'] },
+  // Rate limits live in this process's memory, which is right for one
+  // instance. With several instances or workers, use a shared store instead:
+  // rateLimit: { store: redisRateLimitStore({ client }) }. `pledge start`
+  // refuses the per-process store in production unless allowed here.
+  rateLimit: { maxTokens: 60, refillRate: 5, methods: ['POST', 'PUT', 'PATCH', 'DELETE'], allowPerProcessStore: true },
 });

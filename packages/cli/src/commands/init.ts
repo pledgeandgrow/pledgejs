@@ -321,6 +321,9 @@ export default defineConfig({
   defaultRuntime: 'node',
   rsc: true,
   tailwind: true,
+  // One instance: rate limits in process memory. Several instances: set
+  // rateLimit.store to a shared store (redisRateLimitStore) instead.
+  rateLimit: { maxTokens: 60, refillRate: 5, methods: ['POST', 'PUT', 'PATCH', 'DELETE'], allowPerProcessStore: true },
 });
 `;
 

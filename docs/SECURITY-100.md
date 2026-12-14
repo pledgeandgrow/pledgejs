@@ -103,7 +103,7 @@ in bootstrap scripts, metrics/Prometheus escaping, JSON-LD escaping.
 
 11. [x] **Per-session action token.** `pledge_at` is now `v2.<iat>.<hmac>`
     where the MAC covers `iat` + a SHA-256 binding digest of the request's
-    principal cookies (`__pledge_session`, `__pledge_csrf`). A token
+    principal cookies (session and CSRF cookies, either spelling). A token
     exfiltrated from one session jar fails verification under another.
     Anonymous requests get the anonymous binding; v1 static tokens are
     rejected outright. Still stateless/ISR-safe — the cookie is re-issued
@@ -197,8 +197,11 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     (TLS-terminating proxy), and only that name is accepted there; plain-HTTP
     dev keeps `pledge_at`. Tests: `server/src/action-security.test.ts`
     ("uses __Host-pledge_at …" ×2), browser `e2e/security/security.spec.ts`
-    "Cookie flags". (The CSRF double-submit cookie `__pledge_csrf` is
-    tracked under ROADMAP goal 53.)
+    "Cookie flags". The CSRF double-submit cookie follows the same rule since
+    2026-12-14: `__Host-pledge_csrf` when Secure, `__pledge_csrf` on plain
+    HTTP, and on a Secure request only the `__Host-` name is read
+    (`auth/src/csrf.test.ts` "on https reads only __Host-pledge_csrf …",
+    ROADMAP goal 53).
 24. [x] **`requireEmailVerified` default-on.** OAuth login now requires a
     verified `email_verified` claim by default; opt-out via provider
     `emailVerified: 'optional'` (or `OAuthConfig.requireEmailVerified: false`)

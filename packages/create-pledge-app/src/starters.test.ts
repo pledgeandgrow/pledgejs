@@ -32,7 +32,7 @@ async function typecheck(template: string): Promise<string[]> {
   const stubDir = mkdtempSync(join(tmpdir(), 'pledge-starter-'));
   dirs.push(stubDir);
   const stub = join(stubDir, 'pledgestack-server.d.ts');
-  writeFileSync(stub, `export declare function cookies(setter?: (jar: { set(name: string, value: string, o?: Record<string, unknown>): void }) => void): Promise<Record<string, string>> & Record<string, string>;\n`);
+  writeFileSync(stub, `export declare function cookies(setter?: (jar: { set(name: string, value: string, o?: Record<string, unknown>): void }) => void): Promise<Record<string, string>> & Record<string, string>;\nexport declare function csrfToken(): string;\n`);
   const client = join(stubDir, 'pledgestack-client.d.ts');
   const src = (p: string) => JSON.stringify(join(REPO, p).replace(/\\/g, '/'));
   writeFileSync(client, [

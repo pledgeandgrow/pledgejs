@@ -1483,6 +1483,9 @@ function createServerFn(options?: {
 // cspReportFile
 function cspReportFile(rootDir: string, outDir: string): string;
 
+// csrfToken
+function csrfToken(): string;
+
 // dependencyReadPaths
 function dependencyReadPaths(rootDir: string): string[];
 

@@ -77,10 +77,10 @@ describe('shared rate-limit store (ROADMAP goal 77)', () => {
     expect((await plugin.routeMatch?.(ctx))?.response?.status).toBe(429);
   });
 
-  it('production startup refuses the per-process store under strict unless explicitly allowed', () => {
+  it('production startup refuses the per-process store unless explicitly allowed (goal 77)', () => {
     const strict = resolveConfig({ security: 'strict' });
     expect(rateLimitStorePolicy(strict, {})).toMatchObject({ level: 'error' });
-    expect(rateLimitStorePolicy(resolveConfig({}), {})).toMatchObject({ level: 'warn' });
+    expect(rateLimitStorePolicy(resolveConfig({}), {})).toMatchObject({ level: 'error' });
     expect(rateLimitStorePolicy(strict, { PLEDGE_ALLOW_PROCESS_RATE_LIMIT: '1' })).toMatchObject({ level: 'warn' });
     const allowed = resolveConfig({ security: 'strict', rateLimit: { allowPerProcessStore: true } });
     expect(rateLimitStorePolicy(allowed, {}).level).toBe('warn');

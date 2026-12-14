@@ -317,6 +317,7 @@ interface CspDirectives {
 // CsrfOptions
 interface CsrfOptions {
     cookieName?: string;
+    secure?: boolean;
     headerName?: string;
     tokenLength?: number;
     checkOrigin?: boolean;

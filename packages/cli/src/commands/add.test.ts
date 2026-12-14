@@ -26,7 +26,7 @@ function tempProject(): string {
 function typecheck(root: string, files: string[]): string[] {
   const stub = join(root, '.stubs', 'pledgestack-server.d.ts');
   mkdirSync(join(root, '.stubs'), { recursive: true });
-  writeFileSync(stub, `export declare function cookies(setter?: (jar: { set(name: string, value: string, o?: Record<string, unknown>): void }) => void): Promise<Record<string, string>> & Record<string, string>;\n`);
+  writeFileSync(stub, `export declare function cookies(setter?: (jar: { set(name: string, value: string, o?: Record<string, unknown>): void }) => void): Promise<Record<string, string>> & Record<string, string>;\nexport declare function csrfToken(): string;\n`);
   const types = join(REPO, 'packages/kit/node_modules/@types');
   const program = ts.createProgram(files.map((f) => join(root, f)), {
     strict: true,
@@ -141,7 +141,7 @@ describe('pledge add auth / payments (ROADMAP goal 82)', () => {
     const files = generateAuth({ existing: ['migrations/0001_create_orders.sql'] });
     const byPath = Object.fromEntries(files.map((f) => [f.path, f.contents]));
     expect(byPath['app/lib/auth.ts']).toMatch(/defineAuth\(\{[\s\S]*mfa: true,[\s\S]*passkeys: true,[\s\S]*passwordReset/);
-    expect(byPath['app/api/auth/login/route.ts']).toContain('validateCsrfToken');
+    expect(byPath['app/api/auth/login/route.ts']).toContain('verifyCsrf(request');
     expect(byPath['app/api/auth/login/route.ts']).toContain('lockout?.recordFailure');
     expect(byPath['app/api/auth/login/route.ts']).toContain('DUMMY_HASH');
     expect(byPath['migrations/0002_create_users.sql']).toContain('"email" TEXT NOT NULL UNIQUE');

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CSP, generateCspHeader, generateSecurityHeaders } from 'pledgestack-auth';
 import { action } from './action';
-import { CONFIRM_FIELD, CSRF_COOKIE, CSRF_FIELD } from './constants';
+import { CONFIRM_FIELD, CSRF_HOST_COOKIE, CSRF_FIELD } from './constants';
 
 /** ROADMAP-2 goal 157 — clickjacking / UI-redress tests for destructive confirmations. */
 const CSRF = 'a'.repeat(43);
@@ -10,7 +10,7 @@ const deleteWorkspace = action({ name: 'workspace.delete', confirm: 'delete acme
 function post(fields: Record<string, string>, headers: Record<string, string> = {}): Request {
   const body = new FormData();
   for (const [k, v] of Object.entries(fields)) body.set(k, v);
-  return new Request('https://app.test/actions/delete', { method: 'POST', body, headers: { cookie: `${CSRF_COOKIE}=${CSRF}`, ...headers } });
+  return new Request('https://app.test/actions/delete', { method: 'POST', body, headers: { cookie: `${CSRF_HOST_COOKIE}=${CSRF}`, ...headers } });
 }
 
 describe('action({ confirm }) on the server', () => {

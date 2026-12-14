@@ -1,5 +1,8 @@
 /** Form/action wire constants shared by the server (`action()`) and `<Form>`. */
+/** CSRF cookie on plain-HTTP development servers. */
 export const CSRF_COOKIE = '__pledge_csrf';
+/** CSRF cookie whenever it is Secure (https, or production): see `csrfCookieName` in pledgestack-shared. */
+export const CSRF_HOST_COOKIE = '__Host-pledge_csrf';
 export const CSRF_FIELD = '_csrf';
 export const CSRF_HEADER = 'x-pledge-csrf';
 export const SUBMISSION_FIELD = '_submission';

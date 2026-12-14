@@ -7,11 +7,17 @@
  */
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import type { PledgeRequest } from 'pledgestack-shared';
+import { FORM_CSRF_COOKIE, FORM_CSRF_HOST_COOKIE, readCsrfCookie, type PledgeRequest } from 'pledgestack-shared';
 
 export interface CsrfOptions {
-  /** Cookie name for CSRF token (default: '__pledge_csrf') */
+  /**
+   * Cookie name for the CSRF token. Default: `__Host-pledge_csrf` when the
+   * cookie is Secure (https, or NODE_ENV=production), `__pledge_csrf` on
+   * plain-HTTP development servers (ROADMAP goal 53).
+   */
   cookieName?: string;
+  /** Mark the cookie `Secure` (default: NODE_ENV === 'production'). */
+  secure?: boolean;
   /** Header name to read CSRF token from (default: 'x-pledge-csrf') */
   headerName?: string;
   /** Token length in bytes (default: 32) */
@@ -22,7 +28,6 @@ export interface CsrfOptions {
   allowedOrigins?: string[];
 }
 
-const DEFAULT_COOKIE_NAME = '__pledge_csrf';
 const DEFAULT_HEADER_NAME = 'x-pledge-csrf';
 
 /**
@@ -36,13 +41,14 @@ export function generateCsrfToken(length = 32): string {
  * Build the Set-Cookie header for the CSRF token.
  */
 export function csrfCookie(token: string, options?: CsrfOptions): string {
-  const name = options?.cookieName ?? DEFAULT_COOKIE_NAME;
+  const secure = options?.secure ?? process.env.NODE_ENV === 'production';
+  const name = options?.cookieName ?? (secure ? FORM_CSRF_HOST_COOKIE : FORM_CSRF_COOKIE);
   const parts = [
     `${name}=${token}`,
     'Path=/',
     'SameSite=Lax',
   ];
-  if (process.env.NODE_ENV === 'production') {
+  if (secure) {
     parts.push('Secure');
   }
   return parts.join('; ');
@@ -112,11 +118,12 @@ export function csrfProtection(req: PledgeRequest, options?: CsrfOptions): boole
     return true;
   }
 
-  const cookieName = options?.cookieName ?? DEFAULT_COOKIE_NAME;
   const headerName = options?.headerName ?? DEFAULT_HEADER_NAME;
   const checkOrigin = options?.checkOrigin ?? true;
 
-  const cookieToken = req.cookies[cookieName];
+  const cookieToken = options?.cookieName !== undefined
+    ? req.cookies[options.cookieName]
+    : readCsrfCookie(req.cookies, req.url);
   const headerToken = req.headers[headerName];
 
   if (!validateCsrfToken(cookieToken, headerToken)) {

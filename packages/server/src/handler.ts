@@ -20,7 +20,7 @@ import { setRequestContext, clearRequestContext, getSigningSecret, hasConfigured
 import { createMatcher } from './middleware-matcher';
 import { getServerAction } from './actions';
 import { dispatchServerFn, hasServerFn } from './server-fn';
-import { ACTION_ENDPOINT, FORM_ACTION_FIELD, FORM_REDIRECT_FIELD, FORM_CSRF_FIELD, FORM_CSRF_COOKIE } from 'pledgestack-shared';
+import { ACTION_ENDPOINT, FORM_ACTION_FIELD, FORM_REDIRECT_FIELD, FORM_CSRF_FIELD, readCsrfCookie } from 'pledgestack-shared';
 import { PluginRunner, PLEDGE_API_ROUTE } from 'pledgestack-shared';
 import type { WsRouteHandler } from './ws-upgrade';
 import { tryServeSeoRoute } from './seo-routes';
@@ -138,7 +138,7 @@ function rateLimitHeaders(maxTokens: number, result: { remaining?: number; retry
  *
  * Token format (v2): `v2.<issuedMs>.<hmac>` where the HMAC covers
  * `pledge-action-endpoint|v2|<iat>|<binding>` and `binding` is a SHA-256 of
- * the request's principal cookies (`__pledge_session`, `__pledge_csrf`).
+ * the request's principal cookies (session and CSRF, either spelling).
  * A leaked token therefore can't be replayed from a different principal's
  * jar, and it self-expires after ACTION_TOKEN_MAX_AGE_MS — while staying
  * fully stateless and safe to issue on shared/ISR-cached HTML (the cookie
@@ -171,7 +171,7 @@ const ACTION_TOKEN_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 // Both session-cookie spellings: `__Host-pledge_session` (Secure default,
 // SECURITY-100 C-23) and the legacy `__pledge_session` (plain-HTTP / Domain
 // opt-outs). Including both keeps the binding stable across the rename.
-const ACTION_TOKEN_BIND_COOKIES = ['__Host-pledge_session', '__pledge_session', '__pledge_csrf'] as const;
+const ACTION_TOKEN_BIND_COOKIES = ['__Host-pledge_session', '__pledge_session', '__Host-pledge_csrf', '__pledge_csrf'] as const;
 
 /**
  * Binding digest for the request's principal cookies. Requests without any
@@ -941,7 +941,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         // required even without cookies — a plain cross-site form must never
         // trigger an action.
         if (isFormPost && config.csrf !== false
-          && !validateCsrfToken(pledgeReq.cookies[FORM_CSRF_COOKIE], formField(FORM_CSRF_FIELD))) {
+          && !validateCsrfToken(readCsrfCookie(pledgeReq.cookies, pledgeReq.url), formField(FORM_CSRF_FIELD))) {
           return formErrorResponse(403, 'Invalid or missing CSRF token. Reload the page and submit the form again.');
         }
 

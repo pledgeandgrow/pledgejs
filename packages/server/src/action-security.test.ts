@@ -88,8 +88,8 @@ function actionReq(
 function forgeToken(opts: { iat?: number; session?: string; csrf?: string; mac?: string } = {}): string {
   const iat = opts.iat ?? Date.now();
   // Binding parts mirror ACTION_TOKEN_BIND_COOKIES order:
-  // [__Host-pledge_session, __pledge_session, __pledge_csrf].
-  const parts = ['', opts.session ?? '', opts.csrf ?? ''];
+  // [__Host-pledge_session, __pledge_session, __Host-pledge_csrf, __pledge_csrf].
+  const parts = ['', opts.session ?? '', '', opts.csrf ?? ''];
   const binding = parts.every((p) => p === '') ? '' : sha256Hex(parts.join('|'));
   const mac = opts.mac ?? hmacSha256Hex(SECRET, `pledge-action-endpoint|v2|${iat}|${binding}`);
   return `v2.${iat}.${mac}`;

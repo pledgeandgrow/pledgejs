@@ -5,9 +5,8 @@
  * bucket in this process's memory: with N workers or N instances the real
  * limit is N× the configured one. Production deployments should pass a
  * shared store as `rateLimit.store`; `rateLimitStorePolicy` (checked by
- * `pledge start`) refuses the per-process fallback under
- * `security: 'strict'` and warns otherwise, unless
- * `rateLimit.allowPerProcessStore: true` says it is deliberate.
+ * `pledge start`) refuses the per-process fallback in production unless
+ * `rateLimit.allowPerProcessStore: true` says the app runs as one instance.
  */
 
 import { checkRateLimit } from 'pledgestack-core';
@@ -129,9 +128,10 @@ export interface RateLimitStorePolicy {
 
 /**
  * Startup check for `pledge start`: is production rate limiting backed by a
- * shared store? `error` under `security: 'strict'`, `warn` otherwise;
+ * shared store? `error` by default (ROADMAP goal 77);
  * `rateLimit.allowPerProcessStore: true` (or `PLEDGE_ALLOW_PROCESS_RATE_LIMIT=1`)
- * accepts the per-process store deliberately and downgrades to a warning.
+ * accepts the per-process store deliberately for a single instance and
+ * downgrades to a warning. The starters and `pledge init` set it.
  */
 export function rateLimitStorePolicy(
   config: Pick<PledgeConfig, 'rateLimit' | 'security'>,
@@ -146,5 +146,5 @@ export function rateLimitStorePolicy(
   if (rl.allowPerProcessStore === true || env.PLEDGE_ALLOW_PROCESS_RATE_LIMIT === '1') {
     return { level: 'warn', message: 'rate limiting uses the per-process memory store (allowed explicitly; single instance only)' };
   }
-  return { level: config.security === 'strict' ? 'error' : 'warn', message };
+  return { level: 'error', message };
 }

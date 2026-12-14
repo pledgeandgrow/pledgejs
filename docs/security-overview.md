@@ -77,15 +77,13 @@ What is not done yet, without softening:
   the [tutorial](tutorial/admin-dashboard.md) we saw, on Node 24.10, a
   SQLite database file written without a write grant. This was a manual
   check; no test covers it yet.
-- **The CSRF cookie has no `__Host-` prefix.** Session and action-token
-  cookies do over HTTPS; `__pledge_csrf` keeps its plain name because
-  renaming it touches every package that reads it (ROADMAP goal 53).
 - **SAML** still verifies with a built-in subset of exclusive C14N by
   default. A verifier that delegates to `@node-saml/xml-crypto` exists and
   is fail-closed, but is not the default yet (ROADMAP goal 54).
-- **Rate limits in production** may still use the per-process store under
-  the standard profile (`pledge start` warns); only `security: 'strict'`
-  refuses it (ROADMAP goal 77).
+- **Rate limits** use the per-process store in the starters, which opt in
+  with `rateLimit.allowPerProcessStore: true` for a single instance. An app
+  without a shared store or that opt-in does not start in production
+  (ROADMAP goal 77).
 - **Release signing and npm provenance** are configured but have only run
   in rehearsal; nothing has been published from them yet (ROADMAP goal 97).
 

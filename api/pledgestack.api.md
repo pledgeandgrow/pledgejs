@@ -299,6 +299,9 @@ const FORM_CSRF_COOKIE = "__pledge_csrf";
 // FORM_CSRF_FIELD
 const FORM_CSRF_FIELD = "_csrf";
 
+// FORM_CSRF_HOST_COOKIE
+const FORM_CSRF_HOST_COOKIE = "__Host-pledge_csrf";
+
 // FORM_REDIRECT_FIELD
 const FORM_REDIRECT_FIELD = "$pledge_redirect";
 
@@ -1908,6 +1911,12 @@ function createTranslator(messages: Record<string, string>): (key: string, param
 // createWatcherPattern
 function createWatcherPattern(): string;
 
+// csrfCookieName
+function csrfCookieName(url: URL): string;
+
+// csrfCookieSecure
+function csrfCookieSecure(url: URL): boolean;
+
 // currentTraceparent
 function currentTraceparent(): string | null;
 
@@ -2284,6 +2293,9 @@ function rateLimitGuard(options: {
     max: number;
     keyFn?: (req: PledgeRequest) => string;
 }): RouteGuard;
+
+// readCsrfCookie
+function readCsrfCookie(cookies: Record<string, string | undefined>, url: URL): string | undefined;
 
 // readPageInfo
 function readPageInfo(routes: ResolvedRoute[], outPath: string): Promise<RouteTypesPageInfo & {
@@ -4082,6 +4094,9 @@ function createServerFn(options?: {
 
 // cspReportFile
 function cspReportFile(rootDir: string, outDir: string): string;
+
+// csrfToken
+function csrfToken(): string;
 
 // dependencyReadPaths
 function dependencyReadPaths(rootDir: string): string[];
@@ -6288,6 +6303,7 @@ interface CspDirectives {
 // CsrfOptions
 interface CsrfOptions {
     cookieName?: string;
+    secure?: boolean;
     headerName?: string;
     tokenLength?: number;
     checkOrigin?: boolean;

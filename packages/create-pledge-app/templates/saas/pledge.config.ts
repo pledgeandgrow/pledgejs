@@ -24,4 +24,9 @@ export default defineConfig({
   // High-security deployments: hard-fails on disabled protections and
   // forces supplyChain: 'strict'. See docs/security.md.
   // security: 'strict',
+  // Rate limits live in this process's memory, which is right for one
+  // instance. With several instances or workers, use a shared store instead:
+  // rateLimit: { store: redisRateLimitStore({ client }) }. `pledge start`
+  // refuses the per-process store in production unless allowed here.
+  rateLimit: { maxTokens: 60, refillRate: 5, methods: ['POST', 'PUT', 'PATCH', 'DELETE'], allowPerProcessStore: true },
 });

@@ -132,9 +132,10 @@ describe('goal 89: pledgepack version vs MIN_PLEDGEPACK_VERSION', () => {
 });
 
 describe('goal 89: shared rate-limit store in production', () => {
-  it('per-process store: info in dev, warning in production, error under strict', () => {
+  it('per-process store: info in dev, error in production (goal 77), warning when allowed for one instance', () => {
     expect(run((x) => checkRateLimitStore({}, x, { env: {} }))[0].level).toBe('info');
-    expect(run((x) => checkRateLimitStore({}, x, { production: true, env: {} }))[0].level).toBe('warning');
+    expect(run((x) => checkRateLimitStore({}, x, { production: true, env: {} }))[0].level).toBe('error');
+    expect(run((x) => checkRateLimitStore({ rateLimit: { allowPerProcessStore: true } } as never, x, { production: true, env: {} }))[0].level).toBe('warning');
     expect(run((x) => checkRateLimitStore({ security: 'strict' }, x, { env: { NODE_ENV: 'production' } }))[0].level).toBe('error');
   });
 

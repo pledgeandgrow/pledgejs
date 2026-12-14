@@ -76,7 +76,9 @@ try {
   const configPath = join(dir, 'pledge.config.ts');
   const config = readFileSync(configPath, 'utf8');
   if (!config.includes('rsc: true,')) fail('unexpected starter config');
-  writeFileSync(configPath, config.replace('rsc: true,', "rsc: true,\n  security: 'strict',\n  // One local instance: the per-process rate-limit store is enough.\n  rateLimit: { allowPerProcessStore: true },"));
+  // The starter already opts into the per-process rate-limit store (one instance).
+  if (!config.includes('allowPerProcessStore: true')) fail('starter config lacks the rate-limit opt-in');
+  writeFileSync(configPath, config.replace('rsc: true,', "rsc: true,\n  security: 'strict',"));
 
   // 3. Build with pledgepack.
   console.log('\nresource-e2e: pledge build (security: strict)');

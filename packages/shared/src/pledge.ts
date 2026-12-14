@@ -76,5 +76,35 @@ export const FORM_ACTION_FIELD = '$pledge_action';
 export const FORM_REDIRECT_FIELD = '$pledge_redirect';
 /** Double-submit CSRF token field for no-JS form posts (same name as the kit's `<Form>`). */
 export const FORM_CSRF_FIELD = '_csrf';
-/** Cookie holding the double-submit CSRF token (pledgestack-auth `csrfCookie`). */
+/**
+ * Cookie holding the double-submit CSRF token on plain-HTTP development
+ * servers. Browsers refuse `__Host-` cookies without `Secure`, so this is the
+ * only name that works there. See {@link csrfCookieName}.
+ */
 export const FORM_CSRF_COOKIE = '__pledge_csrf';
+/**
+ * The CSRF cookie whenever it is `Secure` (https, or any request under
+ * NODE_ENV=production behind a TLS-terminating proxy). The `__Host-` prefix
+ * (Secure, `Path=/`, no `Domain`) stops a sibling subdomain from planting or
+ * shadowing it (SECURITY-100 #23, ROADMAP goal 53).
+ */
+export const FORM_CSRF_HOST_COOKIE = '__Host-pledge_csrf';
+
+/** Whether the CSRF cookie for a request to `url` is (or must be) `Secure`. */
+export function csrfCookieSecure(url: URL): boolean {
+  return url.protocol === 'https:' || (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production');
+}
+
+/** The CSRF cookie name for a request to `url`: `__Host-pledge_csrf` when Secure. */
+export function csrfCookieName(url: URL): string {
+  return csrfCookieSecure(url) ? FORM_CSRF_HOST_COOKIE : FORM_CSRF_COOKIE;
+}
+
+/**
+ * The request's CSRF cookie. Only the name {@link csrfCookieName} gives is
+ * read: on a Secure request a plain `__pledge_csrf` (which a sibling
+ * subdomain could have set) is ignored.
+ */
+export function readCsrfCookie(cookies: Record<string, string | undefined>, url: URL): string | undefined {
+  return cookies[csrfCookieName(url)];
+}

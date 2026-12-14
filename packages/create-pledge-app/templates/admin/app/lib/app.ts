@@ -1,6 +1,6 @@
-import { cookies } from 'pledgestack/server';
+import { cookies, csrfToken as issueFormCsrfToken } from 'pledgestack/server';
 import {
-  createAuditLog, createNotifications, createQueue, createRepository, defineFlags, issueCsrfToken, MemoryAuditSink,
+  createAuditLog, createNotifications, createQueue, createRepository, defineFlags, MemoryAuditSink,
   memoryJobBackend, memoryNotificationStore, openSqlite, runMigrations, sql, tenantScope, UnauthorizedError,
   type Database, type TenantScope,
 } from '@pledgestack/kit';
@@ -132,11 +132,7 @@ export async function requireContext(): Promise<{ user: CurrentUser; tenant: Ten
 
 /** CSRF token for forms (double-submit cookie). */
 export async function csrfToken(): Promise<string> {
-  const jar = await cookies();
-  if (typeof jar.__pledge_csrf === 'string' && /^[a-f0-9]{64}$/.test(jar.__pledge_csrf)) return jar.__pledge_csrf;
-  const { token } = issueCsrfToken();
-  cookies((c) => c.set('__pledge_csrf', token, { path: '/', sameSite: 'lax', httpOnly: true }));
-  return token;
+  return issueFormCsrfToken();
 }
 
 /** Redirect after a no-JS form post. */

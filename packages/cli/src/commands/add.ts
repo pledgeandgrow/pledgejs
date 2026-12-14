@@ -146,8 +146,8 @@ function appContextFiles(appDir: string): GeneratedFile[] {
   return [
     {
       path: `${appDir}/lib/app-context.ts`,
-      contents: `import { cookies } from 'pledgestack/server';
-import { issueCsrfToken, openSqlite, tenantScope, UnauthorizedError, type Database, type TenantScope } from '@pledgestack/kit';
+      contents: `import { csrfToken as issueFormCsrfToken } from 'pledgestack/server';
+import { openSqlite, tenantScope, UnauthorizedError, type Database, type TenantScope } from '@pledgestack/kit';
 import { getSessionUser, type SessionUser } from './session';
 
 let db: Promise<Database> | undefined;
@@ -172,12 +172,8 @@ export async function requireContext(): Promise<AppContext> {
 
 /** CSRF token for <Form>: reuses the request's cookie or issues a new one. */
 export async function csrfToken(): Promise<string> {
-  const jar = await cookies();
-  const existing = jar.__pledge_csrf;
-  if (typeof existing === 'string' && /^[a-f0-9]{64}$/.test(existing)) return existing;
-  const { token } = issueCsrfToken();
-  cookies((c) => c.set('__pledge_csrf', token, { path: '/', sameSite: 'lax', httpOnly: true }));
-  return token;
+  // __Host-pledge_csrf on https and in production, __pledge_csrf on plain-HTTP dev.
+  return issueFormCsrfToken();
 }
 `,
     },
@@ -648,8 +644,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     },
     {
       path: `${appDir}/api/auth/login/route.ts`,
-      contents: `import { CSRF_COOKIE, defineSchema, f, GLOBAL_SCOPE, createRepository, parseCookies } from '@pledgestack/kit';
-import { validateCsrfToken } from 'pledgestack/auth';
+      contents: `import { defineSchema, f, GLOBAL_SCOPE, createRepository, verifyCsrf } from '@pledgestack/kit';
 import { getDb } from '../../../lib/app-context';
 import { getAuth } from '../../../lib/auth';
 import { User } from '../../../lib/users';
@@ -662,8 +657,7 @@ export async function POST(request: Request) {
   const auth = await getAuth();
   DUMMY_HASH ??= auth.password!.hash('pledge-timing-equalizer');
   const form = await request.formData();
-  const cookies = parseCookies(request.headers.get('cookie'));
-  if (!validateCsrfToken(cookies[CSRF_COOKIE], String(form.get('_csrf') ?? ''))) return new Response('Forbidden', { status: 403 });
+  if (!verifyCsrf(request, form.get('_csrf'))) return new Response('Forbidden', { status: 403 });
   const parsed = Login.parseForm(form);
   if (!parsed.ok) return Response.redirect(new URL('/login?error=1', request.url), 303);
   const { email, password } = parsed.value;
