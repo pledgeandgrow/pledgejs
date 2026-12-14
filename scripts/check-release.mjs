@@ -23,6 +23,7 @@
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import ts from 'typescript';
 
 const ROOT = process.cwd();
 const checkDist = process.argv.includes('--dist');
@@ -168,13 +169,13 @@ for (const { dir, path, json, isPublic } of packages) {
           if (e.isDirectory()) walk(p);
           else if (e.name.endsWith('.js')) {
             const text = readFileSync(p, 'utf8');
-            // Static import/export statements at the start of a line only — relative
-            // specifiers inside generated-code strings are not module imports.
-            const bad = /^\s*(?:import|export)\s[^;'"]*?from\s*['"](\.{1,2}\/[^'"]*?)['"]/gm;
-            let m;
-            while ((m = bad.exec(text)) !== null) {
-              if (!/\.(js|mjs|cjs|json|node)$/.test(m[1])) {
-                fail(label, `${p.slice(path.length + 1)} has an extensionless relative import "${m[1]}" (not loadable in Node ESM)`);
+            // TypeScript's scanner finds the real import/export/import() specifiers
+            // and skips string and template-literal contents, so code that the CLI
+            // generates for an app (`import { x } from './session'` inside a
+            // template) is not mistaken for a module import of the bundle.
+            for (const { fileName } of ts.preProcessFile(text, true, true).importedFiles) {
+              if (/^\.{1,2}\//.test(fileName) && !/\.(js|mjs|cjs|json|node)$/.test(fileName)) {
+                fail(label, `${p.slice(path.length + 1)} has an extensionless relative import "${fileName}" (not loadable in Node ESM)`);
                 break;
               }
             }
