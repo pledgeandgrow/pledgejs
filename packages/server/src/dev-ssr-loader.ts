@@ -24,20 +24,28 @@ import { pathToFileURL } from 'node:url';
  * builds. Plain JavaScript; `initialize` receives `{ root, esbuildUrl }`.
  */
 export const DEV_SSR_HOOKS_SOURCE = String.raw`
-import { readFile, stat } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-let root = '';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+let roots = [];
 let esbuild = null;
 let esbuildUrl = '';
 export async function initialize(data) {
-  root = data.root;
+  roots = [data.root];
+  // Node resolves file: URLs to their real path, so a project under a
+  // symlinked directory (macOS /var -> /private/var) is imported from the
+  // real location: accept both spellings of the root.
+  try {
+    let real = pathToFileURL(await realpath(fileURLToPath(data.root))).href;
+    if (!real.endsWith('/')) real += '/';
+    if (real !== data.root) roots.push(real);
+  } catch {}
   esbuildUrl = data.esbuildUrl;
 }
 const EXTS = ['.tsx', '.ts', '.jsx', '.mts', '.js', '.mjs'];
 const TRANSFORM = /\.(tsx|ts|jsx|mts)$/;
 const ASSET = /\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp4|webm|mp3|wav)$/;
 const strip = (u) => u.split('?')[0].split('#')[0];
-const isLocal = (u) => u.startsWith(root) && !u.includes('/node_modules/');
+const isLocal = (u) => roots.some((r) => u.startsWith(r)) && !u.includes('/node_modules/');
 async function isFile(u) {
   try { return (await stat(fileURLToPath(u))).isFile(); } catch { return false; }
 }

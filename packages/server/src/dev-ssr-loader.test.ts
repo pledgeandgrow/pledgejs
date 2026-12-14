@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -57,6 +57,28 @@ describe('dev SSR module hooks', () => {
     expect(first).toBe('v1|btn|hero||1');
     expect(same).toBe(true);
     expect(second).toBe('v2|btn|hero||2');
+  });
+
+  // macOS: tmpdir() is /var/…, a symlink to /private/var/…, and Node imports
+  // a file: URL from its real path. A project reached through a symlink (a
+  // junction on Windows) must still count as local.
+  it('treats a project reached through a symlinked directory as local', () => {
+    const esbuildUrl = pathToFileURL(createRequire(import.meta.url).resolve('esbuild')).href;
+    const link = `${root}-link`;
+    symlinkSync(root, link, process.platform === 'win32' ? 'junction' : 'dir');
+    try {
+      const page = join(link, 'app', 'page.tsx');
+      const script = `
+        import { register } from 'node:module';
+        register(${JSON.stringify(pathToFileURL(join(link, 'hooks.mjs')).href)}, { data: { root: ${JSON.stringify(pathToFileURL(link + '/').href)}, esbuildUrl: ${JSON.stringify(esbuildUrl)} } });
+        const a = await import(${JSON.stringify(pathToFileURL(page).href)} + '?v=0');
+        console.log(JSON.stringify(a.render({ n: 3 })));
+      `;
+      const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], { cwd: link, encoding: 'utf8' });
+      expect(JSON.parse(out.trim().split('\n').pop()!)).toMatch(/^v\d\|btn\|hero\|\|3$/);
+    } finally {
+      if (process.platform === 'win32') rmdirSync(link); else unlinkSync(link);
+    }
   });
 
   it('versions module URLs by generation', () => {
