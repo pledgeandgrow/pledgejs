@@ -819,6 +819,18 @@ importers:
         specifier: ^5.7.0
         version: 5.9.3
 
+  site:
+    dependencies:
+      pledgestack:
+        specifier: workspace:*
+        version: link:../packages/cli
+      react:
+        specifier: ^19.0.0
+        version: 19.2.8
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.2.8(react@19.2.8)
+
 packages:
 
   '@acemir/cssom@0.9.31':

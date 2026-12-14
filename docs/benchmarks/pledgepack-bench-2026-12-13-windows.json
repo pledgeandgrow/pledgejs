@@ -1,0 +1,242 @@
+{
+  "meta": {
+    "date": "2026-12-13T22:26:08.773Z",
+    "node": "v24.10.0",
+    "os": "Windows_NT 10.0.26300 x64",
+    "cpu": "AMD Ryzen 7 250 w/ Radeon 780M Graphics        ",
+    "cores": 16,
+    "runs": 5,
+    "sizes": [
+      300,
+      2000
+    ]
+  },
+  "sizes": {
+    "300": {
+      "pledgepack": {
+        "version": "0.6.0 (release)",
+        "cold": [
+          947.1704999999984,
+          1094.3258999999998,
+          1348.8714999999993,
+          1291.4399000000012,
+          1042.4962000000014
+        ],
+        "warm": [
+          882.0505000000012,
+          721.4760000000024,
+          735.8330999999998,
+          677.243400000003,
+          696.8261999999995
+        ],
+        "output": {
+          "files": 7,
+          "jsFiles": 4,
+          "jsBytes": 162058,
+          "gzip": 11317,
+          "brotli": 7686,
+          "sourcemaps": true,
+          "deadBarrelSurvivors": 0,
+          "deadLibSurvivors": 0,
+          "neverImportedPresent": false,
+          "devOnlyPresent": false,
+          "lazySplit": true,
+          "run": {
+            "ok": true
+          }
+        },
+        "coldMedian": 1094.3258999999998,
+        "coldMin": 947.1704999999984,
+        "warmMedian": 721.4760000000024,
+        "warmMin": 677.243400000003
+      },
+      "esbuild": {
+        "version": "0.28.1",
+        "cold": [
+          155.41110000000117,
+          132.78479999999763,
+          105.51750000000175,
+          111.0769999999975,
+          118.91059999999925
+        ],
+        "warm": [
+          137.18119999999908,
+          146.41760000000068,
+          138.2373000000007,
+          124.25879999999961,
+          106.81369999999879
+        ],
+        "output": {
+          "files": 3,
+          "jsFiles": 3,
+          "jsBytes": 17848,
+          "gzip": 3510,
+          "brotli": 2650,
+          "sourcemaps": true,
+          "deadBarrelSurvivors": 0,
+          "deadLibSurvivors": 0,
+          "neverImportedPresent": false,
+          "devOnlyPresent": false,
+          "lazySplit": true,
+          "run": {
+            "ok": true
+          }
+        },
+        "coldMedian": 118.91059999999925,
+        "coldMin": 105.51750000000175,
+        "warmMedian": 137.18119999999908,
+        "warmMin": 106.81369999999879
+      },
+      "vite": {
+        "version": "7.3.6",
+        "cold": [
+          1645.2586999999985,
+          1543.4182999999975,
+          1646.966599999996,
+          2924.1554000000033,
+          1622.8828999999969
+        ],
+        "warm": [
+          3031.716099999998,
+          2120.767,
+          1693.9897000000055,
+          5014.7702999999965,
+          1750.5669999999955
+        ],
+        "output": {
+          "files": 3,
+          "jsFiles": 3,
+          "jsBytes": 19741,
+          "gzip": 4172,
+          "brotli": 3242,
+          "sourcemaps": true,
+          "deadBarrelSurvivors": 0,
+          "deadLibSurvivors": 0,
+          "neverImportedPresent": false,
+          "devOnlyPresent": false,
+          "lazySplit": true,
+          "run": {
+            "ok": true
+          }
+        },
+        "coldMedian": 1645.2586999999985,
+        "coldMin": 1543.4182999999975,
+        "warmMedian": 2120.767,
+        "warmMin": 1693.9897000000055
+      }
+    },
+    "2000": {
+      "pledgepack": {
+        "version": "0.6.0 (release)",
+        "cold": [
+          5472.105299999996,
+          4997.363999999987,
+          5489.2408,
+          6256.2497,
+          5954.801000000007
+        ],
+        "warm": [
+          3353.1147000000055,
+          7581.841400000005,
+          2648.9800000000105,
+          2555.2288000000117,
+          2656.5970999999845
+        ],
+        "output": {
+          "files": 7,
+          "jsFiles": 4,
+          "jsBytes": 999016,
+          "gzip": 52865,
+          "brotli": 31323,
+          "sourcemaps": true,
+          "deadBarrelSurvivors": 0,
+          "deadLibSurvivors": 0,
+          "neverImportedPresent": false,
+          "devOnlyPresent": false,
+          "lazySplit": true,
+          "run": {
+            "ok": true
+          }
+        },
+        "coldMedian": 5489.2408,
+        "coldMin": 4997.363999999987,
+        "warmMedian": 2656.5970999999845,
+        "warmMin": 2555.2288000000117
+      },
+      "esbuild": {
+        "version": "0.28.1",
+        "cold": [
+          535.729800000001,
+          412.2644999999902,
+          360.49050000001444,
+          389.18209999997634,
+          349.61679999998887
+        ],
+        "warm": [
+          362.7573000000266,
+          334.6357999999891,
+          311.4982000000018,
+          350.0590000000084,
+          326.0838999999978
+        ],
+        "output": {
+          "files": 3,
+          "jsFiles": 3,
+          "jsBytes": 116108,
+          "gzip": 19118,
+          "brotli": 14031,
+          "sourcemaps": true,
+          "deadBarrelSurvivors": 0,
+          "deadLibSurvivors": 0,
+          "neverImportedPresent": false,
+          "devOnlyPresent": false,
+          "lazySplit": true,
+          "run": {
+            "ok": true
+          }
+        },
+        "coldMedian": 389.18209999997634,
+        "coldMin": 349.61679999998887,
+        "warmMedian": 334.6357999999891,
+        "warmMin": 311.4982000000018
+      },
+      "vite": {
+        "version": "7.3.6",
+        "cold": [
+          4197.484899999981,
+          4243.248200000002,
+          4340.299100000004,
+          4182.159100000019,
+          4200.069199999998
+        ],
+        "warm": [
+          4177.9009999999835,
+          4568.11930000002,
+          4809.409699999989,
+          4155.282199999987,
+          4048.2902000000176
+        ],
+        "output": {
+          "files": 3,
+          "jsFiles": 3,
+          "jsBytes": 121399,
+          "gzip": 19929,
+          "brotli": 14812,
+          "sourcemaps": true,
+          "deadBarrelSurvivors": 0,
+          "deadLibSurvivors": 0,
+          "neverImportedPresent": false,
+          "devOnlyPresent": false,
+          "lazySplit": true,
+          "run": {
+            "ok": true
+          }
+        },
+        "coldMedian": 4200.069199999998,
+        "coldMin": 4182.159100000019,
+        "warmMedian": 4177.9009999999835,
+        "warmMin": 4048.2902000000176
+      }
+    }
+  }
+}

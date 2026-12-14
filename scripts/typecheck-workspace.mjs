@@ -54,6 +54,9 @@ const PROJECTS = [
   // Compile-fail tests for the typed sinks (ROADMAP goals 34-37, 40): every
   // `@ts-expect-error` there must still be an error (TS2578 otherwise).
   'typetests/tsconfig.json',
+  // The docs site (site/): its pages render site/lib/generated/content.ts,
+  // written below from the Markdown before the check.
+  'site/tsconfig.json',
 ];
 
 let failed = false;
@@ -71,6 +74,8 @@ function run(label, command, args) {
     console.error(`\x1b[31m✗ ${label} failed\x1b[0m`);
   }
 }
+
+run('site content (gen-content.mjs)', 'node', ['site/scripts/gen-content.mjs']);
 
 for (const tsconfig of PROJECTS) {
   run(tsconfig, 'npx', ['tsc', '--noEmit', '-p', tsconfig]);
