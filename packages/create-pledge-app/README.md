@@ -1,66 +1,94 @@
 # create-pledge-app
 
-Scaffolds a new PledgeStack React application from a starter template.
-
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs).
-
-## Install
-
-No install needed. Run it through your package manager:
-
-```bash
-npm create pledge-app@latest my-app
-# or
-pnpm create pledge-app my-app
-```
-
-Requires Node.js >= 20.
+The fastest way to start a [PledgeStack](https://github.com/pledgeandgrow/pledgejs)
+app. Pick a starter, and you get a working React app with file-based routing,
+server rendering and API routes, ready for `dev`.
 
 ## Usage
 
 ```bash
-npm create pledge-app@latest my-app -- --template blog --no-install
+npm create pledge-app@latest
+# or
+pnpm create pledge-app
+yarn create pledge-app
+bun create pledge-app
 ```
 
-The CLI asks for anything you leave out: the project name, the template and whether to install dependencies.
+Answer the prompts (project name, template, install now?), or pass everything
+on the command line:
 
-| Flag | Description |
-| --- | --- |
-| `--template <name>`, `-t` | Starter template (see below). |
-| `--framework <name>`, `-f` | Accepted for compatibility. Only `react` is valid. |
-| `--install`, `--no-install` | Install dependencies, or skip the prompt and do not install. |
+```bash
+npm create pledge-app@latest my-shop -- --template ecommerce --yes
+npx create-pledge-app . --template api      # into the current, empty directory
+```
 
-## API
+(`pledge create` was removed from the main CLI in 0.3; use this package.)
 
-Templates:
+### Options
 
-| Template | Contents |
-| --- | --- |
-| `default` | Starter app with a single page. |
-| `blog` | Blog with static generation and dynamic routes. |
-| `api` | REST API with CRUD routes. |
-| `saas` | Marketing page with pricing, features and testimonials. |
-| `portfolio` | Personal portfolio with a projects showcase and contact page. |
-| `dashboard` | Admin app: tenant-scoped orders table, validated forms, role-gated refunds, audit log. |
-| `ecommerce` | Store: server-priced cart, checkout with a pluggable payment provider, signed payment webhook, staff inventory table. |
-| `portal` | Client portal: per-client tenancy, invites, upload checks, signed expiring downloads. |
+| Option | Description |
+|---|---|
+| `-t, --template <name>` | Starter to use (see below) |
+| `--use-pnpm` / `--use-npm` / `--use-yarn` / `--use-bun` | Package manager for the install and the printed commands. Default: the one that ran `create`, else pnpm when it is installed, else npm |
+| `--install` / `--no-install` | Install dependencies without asking, or skip it |
+| `--no-git` | Don't initialise a git repository (default: `git init` plus a first commit, skipped inside an existing repository) |
+| `-y, --yes` | Use the defaults for everything not given. Also the behaviour without an interactive terminal (CI) |
+| `-f, --framework react` | Accepted for compatibility; React is the only framework |
+| `-v, --version` / `-h, --help` | Print the version / the help |
 
-`dashboard`, `ecommerce` and `portal` also depend on `@pledgestack/kit` and `@pledgestack/secret`.
+Unknown options and template names are refused with the list of valid ones,
+so a typo can't silently become the project name.
 
-Each scaffold writes:
+## Templates
 
-- `app/`: the template's file-based routes.
-- `pledge.config.ts`: the framework config.
-- `package.json`: `pledgestack` and `pledgepack` versions resolved from the npm registry at scaffold time. The dist-tag follows the scaffolder's own release channel (an `rc` build asks for `rc` and falls back to `latest`). Offline, it uses `latest`.
-- `tsconfig.json`: React JSX settings.
-- `.gitignore` and `pnpm-workspace.yaml`. The workspace file approves the `pledgepack` and `esbuild` build scripts (`allowBuilds` for pnpm 11, `onlyBuiltDependencies` for pnpm 10), so the native binary installs without a manual `approve-builds` step.
+- **default**: starter app with pages, a blog, an API route and a dark theme
+- **blog**: blog with static generation and dynamic routes, rendered as plain HTML (`render: 'html'`) with one sprout for the share button
+- **api**: REST API with CRUD routes
+- **saas**: marketing page with pricing, features, testimonials and sessions
+- **portfolio**: personal portfolio with projects showcase and contact
+- **dashboard**: admin app with an orders table, forms, roles, refunds and an audit log
+- **ecommerce**: catalog, cart, checkout, payment webhooks and admin
+- **portal**: client portal with per-client projects, invites, uploads and signed downloads
+- **admin**: users, roles, tenants, audit log, settings, jobs and notifications
 
-## Notes
+`dashboard`, `ecommerce`, `portal` and `admin` are built on `@pledgestack/kit`
+and store data with `node:sqlite`, so they need Node 22.13 or newer.
 
-PledgeStack is React only. The Vue, Solid and Svelte starters and the `pledge` template (React with a Rust backend through `.psx` files) were removed in 0.3. `--framework vue|solid|svelte` and `--template pledge` exit with a migration message. Apps on those stacks can stay on `create-pledge-app` 0.1 and `pledgestack` 0.2.x.
+## What gets generated
 
-`pledge create` was removed from the main CLI. Use `npm create pledge-app@latest`.
+- `app/`, `public/`, `pledge.config.ts`: the chosen template
+- `package.json`: `pledgestack` resolved from the npm registry, with the
+  `pledgepack` range that `pledgestack` release declares, so both use the same
+  bundler binary. The dist-tag follows the scaffolder's own release channel
+  (an rc build resolves `rc`, falling back to `latest`); offline, both fall
+  back to `latest`. The registry is the one your package manager is configured
+  for (`npm_config_registry`), with an 8 s timeout.
+- `tsconfig.json`, `.gitignore`, `README.md`
+- `.env.example`: every environment variable the template reads, documented
+  (templates that read none get no file)
+- `.env.development.local`: random development secrets for the starters that
+  need one to run (`saas`, `ecommerce`, `portal`). Only `pledge dev` loads
+  this file, and it is git-ignored, so the values never reach production.
+- `pnpm-workspace.yaml`: pre-approves the `pledgepack`/`esbuild` build scripts
+  (`allowBuilds` for pnpm 11, `onlyBuiltDependencies` for pnpm 10) so the
+  native binary's postinstall runs without a manual `approve-builds`. With
+  `--use-bun`, `trustedDependencies` in `package.json` does the same.
+- `public/.well-known/security.txt` gets an `Expires` date one year out.
 
-## License
+Template files are checked against a sha256 manifest shipped in the package
+before they are copied; a modified template aborts scaffolding.
 
-MIT
+## React only
+
+PledgeStack renders with React. The Vue, Solid and Svelte starters and the
+`pledge` template (React + Rust backend via `.psx`) were removed in 0.3;
+`--framework vue|solid|svelte` and `--template pledge` exit with a migration
+message. Apps on those stacks can stay on create-pledge-app 0.1 /
+pledgestack 0.2.x.
+
+## Development
+
+```bash
+pnpm build   # Compile TypeScript and regenerate the template manifest
+pnpm dev     # Watch mode
+```

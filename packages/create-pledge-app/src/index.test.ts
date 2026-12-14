@@ -35,10 +35,10 @@ describe('create-pledge-app parseArgs', () => {
     expect(() => parse('app', '--template', 'pledge')).toThrow(/\.psx/);
   });
 
-  it('ignores unknown templates/frameworks instead of accepting arbitrary strings', () => {
-    const o = parse('app', '--template', '../../etc', '--framework', 'angular');
-    expect(o.template).toBeUndefined();
-    expect(o.framework).toBeUndefined();
+  it('rejects unknown templates/frameworks with the valid choices instead of accepting arbitrary strings', () => {
+    expect(() => parse('app', '--template', '../../etc')).toThrow(/Unknown template "..\/..\/etc".*default, blog/);
+    expect(() => parse('app', '--template')).toThrow(/Unknown template/);
+    expect(() => parse('app', '--framework', 'angular')).toThrow(/React apps only/);
   });
 
   it('handles --install / --no-install', () => {
@@ -76,7 +76,9 @@ describe('create-pledge-app generated config', () => {
 
   it('gitignore excludes build output and env files', () => {
     const g = generateGitignore().split('\n');
-    expect(g).toEqual(expect.arrayContaining(['node_modules', '.pledge', '.env', '.env.local']));
+    expect(g).toEqual(expect.arrayContaining(['node_modules', '.pledge', '.env', '.env*.local']));
+    // .env.example documents the variables and must stay committed.
+    expect(g.some((line) => line === '.env*' || line === '.env.*')).toBe(false);
   });
 });
 
@@ -134,12 +136,10 @@ describe('create-pledge-app scaffold', () => {
     }
   });
 
-  it('refuses to overwrite an existing directory', async () => {
+  it('refuses to overwrite an existing directory, naming the clashing files', async () => {
     await scaffold({ name: 'dup', template: 'default', framework: 'react', installDeps: false });
-    const exit = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit'); }) as never);
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    await expect(scaffold({ name: 'dup', template: 'default', framework: 'react', installDeps: false })).rejects.toThrow('exit');
-    expect(exit).toHaveBeenCalledWith(1);
+    await expect(scaffold({ name: 'dup', template: 'default', framework: 'react', installDeps: false }))
+      .rejects.toThrow(/already exists and is not empty:[\s\S]*package\.json/);
   });
 });
 
@@ -179,10 +179,8 @@ describe('validateProjectName (PJ-61)', () => {
     }
   });
   it('rejects scaffold() before touching the filesystem', async () => {
-    const exit = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit'); }) as never);
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    await expect(scaffold({ name: '../../etc/evil', template: 'default', framework: 'react', installDeps: false })).rejects.toThrow('exit');
-    expect(exit).toHaveBeenCalledWith(1);
+    await expect(scaffold({ name: '../../etc/evil', template: 'default', framework: 'react', installDeps: false }))
+      .rejects.toThrow(/Invalid project name/);
   });
 });
 

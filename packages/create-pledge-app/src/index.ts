@@ -1,12 +1,28 @@
 import { writeFileSync, existsSync, cpSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { createHash } from 'node:crypto';
-import { join, resolve, relative } from 'node:path';
+import { createHash, randomBytes } from 'node:crypto';
+import { basename, join, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, type ExecFileSyncOptions } from 'node:child_process';
 import prompts from 'prompts';
 
-interface NpmRegistryResponse {
-  version: string;
+/** The subset of an npm registry version manifest we read. */
+interface NpmManifest {
+  version?: string;
+  dependencies?: Record<string, string>;
+}
+
+/** An expected failure (bad input, existing directory): printed without a stack trace. */
+export class CreateAppError extends Error {
+  override name = 'CreateAppError';
+}
+
+function ownPackageJson(): { version?: string } {
+  try {
+    const pkgPath = fileURLToPath(new URL('../package.json', import.meta.url));
+    return JSON.parse(readFileSync(pkgPath, 'utf-8')) as { version?: string };
+  } catch {
+    return {};
+  }
 }
 
 /**
@@ -16,14 +32,8 @@ interface NpmRegistryResponse {
  * pinning `latest` would give them an older, incompatible stable release.
  */
 function ownChannel(): string {
-  try {
-    const pkgPath = fileURLToPath(new URL('../package.json', import.meta.url));
-    const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8')) as { version?: string };
-    const m = pkg.version?.match(/^\d+\.\d+\.\d+-([a-zA-Z]+)/);
-    return m?.[1] ?? 'latest';
-  } catch {
-    return 'latest';
-  }
+  const m = ownPackageJson().version?.match(/^\d+\.\d+\.\d+-([a-zA-Z]+)/);
+  return m?.[1] ?? 'latest';
 }
 
 /**
@@ -36,41 +46,88 @@ export function sanitizeTerminal(value: string): string {
   return value.replace(/[\x00-\x1f\x7f-\x9f]/g, '');
 }
 
-async function fetchLatestVersion(pkgName: string, tag = 'latest'): Promise<string | null> {
+/**
+ * The registry the user's package manager is configured for (`npm create`,
+ * `pnpm create` and `yarn create` export it as `npm_config_registry`), so a
+ * corporate mirror is used for the version lookup as well as for the install.
+ * Only http(s) URLs are accepted; anything else falls back to npmjs.org.
+ */
+export function registryBase(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env.npm_config_registry;
+  if (configured) {
+    try {
+      const url = new URL(configured);
+      if (url.protocol === 'https:' || url.protocol === 'http:') {
+        return url.href.endsWith('/') ? url.href : `${url.href}/`;
+      }
+    } catch {
+      /* not a URL — use the default */
+    }
+  }
+  return 'https://registry.npmjs.org/';
+}
+
+async function fetchManifest(pkgName: string, tag = 'latest'): Promise<NpmManifest | null> {
   try {
-    // Origin pinned by the URL base; name and tag (`--channel`, user input)
-    // are encoded path segments, so neither can redirect the request.
-    const res = await fetch(new URL(`${encodeURIComponent(pkgName)}/${encodeURIComponent(tag)}`, 'https://registry.npmjs.org/'));
+    // Origin pinned by the URL base; name and tag are encoded path segments,
+    // so neither can redirect the request. A slow or captive network must
+    // not hang the scaffolder: give up after 8 s and use the dist-tag.
+    const res = await fetch(new URL(`${encodeURIComponent(pkgName)}/${encodeURIComponent(tag)}`, registryBase()), {
+      signal: AbortSignal.timeout(8_000),
+    });
     if (!res.ok) return null;
-    const data = (await res.json()) as NpmRegistryResponse;
-    return data.version ?? null;
+    return (await res.json()) as NpmManifest;
   } catch {
     return null;
   }
 }
 
-async function resolveLatestVersions(): Promise<{ pledgestack: string; pledgepack: string }> {
-  const channel = ownChannel();
+async function fetchOnChannel(pkgName: string, channel: string): Promise<NpmManifest | null> {
   // Try the scaffolder's own channel first (e.g. "rc"); if that tag doesn't
   // exist on the registry yet, fall back to "latest" so scaffolding still
   // works before the first prerelease is published.
-  const [pledgestackVer, pledgepackVer] = await Promise.all([
-    fetchLatestVersion('pledgestack', channel).then((v) => v ?? (channel === 'latest' ? null : fetchLatestVersion('pledgestack'))),
-    fetchLatestVersion('pledgepack', channel).then((v) => v ?? (channel === 'latest' ? null : fetchLatestVersion('pledgepack'))),
-  ]);
+  const onChannel = await fetchManifest(pkgName, channel);
+  if (onChannel?.version || channel === 'latest') return onChannel;
+  return fetchManifest(pkgName);
+}
+
+export async function resolveLatestVersions(): Promise<{ pledgestack: string; pledgepack: string }> {
+  const channel = ownChannel();
+  const pledgestack = await fetchOnChannel('pledgestack', channel);
+  // pledgestack declares the pledgepack range it was built and tested
+  // against; using that range keeps the app's own `pledgepack` devDependency
+  // on the same binary as the framework, instead of whatever is newest.
+  const declared = pledgestack?.dependencies?.pledgepack;
+  const pledgepack = declared ? null : await fetchOnChannel('pledgepack', channel);
 
   return {
-    pledgestack: pledgestackVer ? `^${pledgestackVer}` : 'latest',
-    pledgepack: pledgepackVer ? `^${pledgepackVer}` : 'latest',
+    pledgestack: pledgestack?.version ? `^${pledgestack.version}` : 'latest',
+    pledgepack: declared ?? (pledgepack?.version ? `^${pledgepack.version}` : 'latest'),
   };
 }
 
 export const TEMPLATES = ['default', 'blog', 'api', 'saas', 'portfolio', 'dashboard', 'ecommerce', 'portal', 'admin'] as const;
 export type Template = (typeof TEMPLATES)[number];
 
+/** One line per template: the prompt, `--help` and the README all use it. */
+export const TEMPLATE_INFO: Record<Template, { title: string; description: string }> = {
+  default: { title: 'Default', description: 'Starter app with pages, a blog, an API route and a dark theme' },
+  blog: { title: 'Blog', description: 'Blog with static generation and dynamic routes' },
+  api: { title: 'API', description: 'REST API with CRUD routes' },
+  saas: { title: 'SaaS Landing', description: 'Marketing page with pricing, features, testimonials and sessions' },
+  portfolio: { title: 'Portfolio', description: 'Personal portfolio with projects showcase and contact' },
+  dashboard: { title: 'Dashboard', description: 'Admin app: orders table, forms, roles, refunds, audit log' },
+  ecommerce: { title: 'E-commerce', description: 'Catalog, cart, checkout, payment webhooks, admin' },
+  portal: { title: 'Client portal', description: 'Per-client projects, invites, uploads, signed downloads' },
+  admin: { title: 'Admin', description: 'Users, roles, tenants, audit log, settings, jobs, notifications' },
+};
+
 /** PledgeStack renders with React only; `--framework react` is still accepted. */
 export const FRAMEWORKS = ['react'] as const;
 export type Framework = (typeof FRAMEWORKS)[number];
+
+export const PACKAGE_MANAGERS = ['pnpm', 'npm', 'yarn', 'bun'] as const;
+export type PackageManager = (typeof PACKAGE_MANAGERS)[number];
 
 /** Frameworks/templates removed in 0.3 — rejected with a migration hint instead of silently ignored. */
 const REMOVED_FRAMEWORKS = new Set(['vue', 'solid', 'svelte']);
@@ -90,30 +147,98 @@ export interface CreateOptions {
   /** Optional; React is the only framework. */
   framework?: Framework;
   installDeps: boolean;
+  /** Package manager for the install and the printed next steps. Detected when omitted. */
+  packageManager?: PackageManager;
+  /** Initialise a git repository with a first commit. The CLI defaults to true; the API to false. */
+  initGit?: boolean;
 }
 
-export function parseArgs(argv: string[]): Partial<CreateOptions> {
-  const opts: Partial<CreateOptions> = {};
+export interface CliOptions extends Partial<CreateOptions> {
+  help?: boolean;
+  version?: boolean;
+  /** Accept the defaults for every option not given, without prompting. */
+  yes?: boolean;
+}
+
+export const HELP_TEXT = `Usage: create-pledge-app [project-directory] [options]
+
+Creates a PledgeStack app. Use "." to scaffold into the current (empty) directory.
+
+Options:
+  -t, --template <name>   Starter to use (see below)
+      --use-pnpm          Install with pnpm (default when pnpm is available)
+      --use-npm           Install with npm
+      --use-yarn          Install with yarn
+      --use-bun           Install with bun
+      --install           Install dependencies without asking
+      --no-install        Skip installing dependencies
+      --no-git            Don't initialise a git repository
+  -y, --yes               Use the defaults for every option not given
+  -f, --framework react   Accepted for compatibility; React is the only framework
+  -v, --version           Print the create-pledge-app version
+  -h, --help              Show this help
+
+Templates:
+${TEMPLATES.map((t) => `  ${t.padEnd(10)} ${TEMPLATE_INFO[t].description}`).join('\n')}
+
+Examples:
+  npm create pledge-app@latest my-app
+  pnpm create pledge-app my-blog --template blog --no-install
+  npx create-pledge-app . --template api --yes`;
+
+function optionValue(arg: string, args: string[], i: number): [string | undefined, number] {
+  const eq = arg.indexOf('=');
+  if (eq !== -1) return [arg.slice(eq + 1), i];
+  return [args[i + 1], i + 1];
+}
+
+export function parseArgs(argv: string[]): CliOptions {
+  const opts: CliOptions = {};
   const args = argv.slice(2);
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
+    const flag = arg.split('=')[0];
 
-    if (arg === '--template' || arg === '-t' || arg.startsWith('--template=')) {
-      const val = arg.startsWith('--template=') ? arg.split('=')[1] : args[++i];
-      if (val === 'pledge') throw new Error(removedOptionMessage('template', val));
-      if (val && TEMPLATES.includes(val as Template)) {
-        opts.template = val as Template;
+    if (flag === '--template' || flag === '-t') {
+      const [val, next] = optionValue(arg, args, i);
+      i = next;
+      if (val === 'pledge') throw new CreateAppError(removedOptionMessage('template', val));
+      if (!val || !TEMPLATES.includes(val as Template)) {
+        throw new CreateAppError(
+          `Unknown template "${sanitizeTerminal(val ?? '')}". Available templates: ${TEMPLATES.join(', ')}.`,
+        );
       }
-    } else if (arg === '--framework' || arg === '-f' || arg.startsWith('--framework=')) {
-      const val = arg.startsWith('--framework=') ? arg.split('=')[1] : args[++i];
-      if (val && REMOVED_FRAMEWORKS.has(val)) throw new Error(removedOptionMessage('framework', val));
-      if (val && FRAMEWORKS.includes(val as Framework)) {
-        opts.framework = val as Framework;
+      opts.template = val as Template;
+    } else if (flag === '--framework' || flag === '-f') {
+      const [val, next] = optionValue(arg, args, i);
+      i = next;
+      if (val && REMOVED_FRAMEWORKS.has(val)) throw new CreateAppError(removedOptionMessage('framework', val));
+      if (!val || !FRAMEWORKS.includes(val as Framework)) {
+        throw new CreateAppError(`Unknown framework "${sanitizeTerminal(val ?? '')}". PledgeStack scaffolds React apps only.`);
       }
+      opts.framework = val as Framework;
     } else if (arg === '--install' || arg === '--no-install') {
       opts.installDeps = arg === '--install';
-    } else if (!arg.startsWith('-')) {
+    } else if (arg === '--git' || arg === '--no-git') {
+      opts.initGit = arg === '--git';
+    } else if (arg.startsWith('--use-') && PACKAGE_MANAGERS.includes(arg.slice(6) as PackageManager)) {
+      opts.packageManager = arg.slice(6) as PackageManager;
+    } else if (arg === '--yes' || arg === '-y') {
+      opts.yes = true;
+    } else if (arg === '--help' || arg === '-h') {
+      opts.help = true;
+    } else if (arg === '--version' || arg === '-v') {
+      opts.version = true;
+    } else if (arg.startsWith('-') && arg !== '-') {
+      // A typo such as `--tempalte blog` used to be ignored, making "blog"
+      // the project name; refuse it instead.
+      throw new CreateAppError(`Unknown option "${sanitizeTerminal(arg)}". Run create-pledge-app --help for the options.`);
+    } else if (opts.name !== undefined) {
+      throw new CreateAppError(
+        `Only one project directory may be given (got "${sanitizeTerminal(opts.name)}" and "${sanitizeTerminal(arg)}").`,
+      );
+    } else {
       opts.name = arg;
     }
   }
@@ -121,18 +246,38 @@ export function parseArgs(argv: string[]): Partial<CreateOptions> {
   return opts;
 }
 
-export async function createApp(): Promise<void> {
-  let cliOpts: Partial<CreateOptions>;
+export async function createApp(argv: string[] = process.argv): Promise<void> {
   try {
-    cliOpts = parseArgs(process.argv);
+    await runCli(argv);
   } catch (err) {
-    console.error(`\n  ${(err as Error).message}\n`);
+    const message = err instanceof CreateAppError ? err.message : (err as Error)?.stack ?? String(err);
+    console.error(`\n  ${message}\n`);
     process.exit(1);
+  }
+}
+
+async function runCli(argv: string[]): Promise<void> {
+  const cliOpts = parseArgs(argv);
+
+  if (cliOpts.help) {
+    console.log(HELP_TEXT);
+    return;
+  }
+  if (cliOpts.version) {
+    console.log(ownPackageJson().version ?? 'unknown');
+    return;
+  }
+
+  // Without a terminal (CI, a pipe) the prompts can't be answered: use the
+  // defaults rather than wait forever, as `--yes` would.
+  const interactive = !cliOpts.yes && Boolean(process.stdin.isTTY);
+  if (!cliOpts.yes && !interactive) {
+    console.log('No interactive terminal: using the defaults for options not given (pass --yes to silence this).');
   }
 
   const questions: prompts.PromptObject[] = [];
 
-  if (!cliOpts.name) {
+  if (!cliOpts.name && interactive) {
     questions.push({
       type: 'text',
       name: 'name',
@@ -145,29 +290,17 @@ export async function createApp(): Promise<void> {
     });
   }
 
-  if (!cliOpts.template) {
+  if (!cliOpts.template && interactive) {
     questions.push({
       type: 'select',
       name: 'template',
       message: 'Which template would you like to use?',
-      choices: () => {
-        return [
-          { title: 'Default — Starter app with a single page', value: 'default' },
-          { title: 'Blog — Blog with static generation and dynamic routes', value: 'blog' },
-          { title: 'API — REST API with CRUD routes', value: 'api' },
-          { title: 'SaaS Landing — Marketing page with pricing, features, and testimonials', value: 'saas' },
-          { title: 'Portfolio — Personal portfolio with projects showcase and contact', value: 'portfolio' },
-          { title: 'Dashboard — Admin app: orders table, forms, roles, refunds, audit log', value: 'dashboard' },
-          { title: 'E-commerce — Catalog, cart, checkout, payment webhooks, admin', value: 'ecommerce' },
-          { title: 'Client portal — Per-client projects, invites, uploads, signed downloads', value: 'portal' },
-          { title: 'Admin — Users, roles, tenants, audit log, settings, jobs, notifications', value: 'admin' },
-        ];
-      },
+      choices: TEMPLATES.map((t) => ({ title: `${TEMPLATE_INFO[t].title} — ${TEMPLATE_INFO[t].description}`, value: t })),
       initial: 0,
     });
   }
 
-  if (cliOpts.installDeps === undefined) {
+  if (cliOpts.installDeps === undefined && interactive) {
     questions.push({
       type: 'confirm',
       name: 'installDeps',
@@ -176,7 +309,7 @@ export async function createApp(): Promise<void> {
     });
   }
 
-  const response = await prompts(questions, {
+  const response = questions.length === 0 ? {} : await prompts(questions, {
     onCancel: () => {
       console.error('\nCancelled.');
       process.exit(1);
@@ -184,10 +317,12 @@ export async function createApp(): Promise<void> {
   });
 
   const options: CreateOptions = {
-    name: cliOpts.name || response.name,
-    template: cliOpts.template || response.template,
+    name: cliOpts.name || response.name || 'my-pledge-app',
+    template: cliOpts.template || response.template || 'default',
     framework: 'react',
-    installDeps: cliOpts.installDeps ?? response.installDeps,
+    installDeps: cliOpts.installDeps ?? response.installDeps ?? true,
+    packageManager: cliOpts.packageManager,
+    initGit: cliOpts.initGit ?? true,
   };
 
   await scaffold(options);
@@ -197,9 +332,11 @@ export async function createApp(): Promise<void> {
  * Project names must be a single clean directory name — anything else is
  * rejected before it reaches `resolve(cwd, name)` (traversal) or `cd <name>`
  * (terminal/shell confusion). Mirrors the pledgepack `create` rule.
+ * "." is the one exception: it means the current directory.
  */
 export function validateProjectName(name: string): string | null {
   if (!name || name.length === 0) return 'Project name is required';
+  if (name === '.') return null;
   if (name.length > 64) return 'Project name must be 64 characters or fewer';
   // Single segment only — separators (either OS), `..`, drive letters and
   // absolute paths all disappear when the charset is this tight.
@@ -217,22 +354,119 @@ export function validateProjectName(name: string): string | null {
   return null;
 }
 
+/** Entries an otherwise empty target directory may already hold. */
+const HARMLESS_ENTRIES = new Set(['.git', '.gitattributes', '.DS_Store', 'Thumbs.db', '.idea', '.vscode', 'LICENSE', 'LICENSE.md']);
+
+/** Files in `dir` that scaffolding would clash with (empty when it is safe to scaffold there). */
+export function conflictingEntries(dir: string): string[] {
+  return readdirSync(dir).filter((e) => !HARMLESS_ENTRIES.has(e) && !e.endsWith('.iml'));
+}
+
+/** Environment variables a template reads, for `.env.example` and the dev-only `.env.development.local`. */
+interface EnvVar {
+  name: string;
+  description: string;
+  /** Generate a random value into `.env.development.local` so the starter works on first `dev`. */
+  devSecret?: boolean;
+}
+
+const SQLITE_PATH: EnvVar = { name: 'SQLITE_PATH', description: 'SQLite file to persist data in (in-memory when unset)' };
+
+export const TEMPLATE_ENV: Record<Template, EnvVar[]> = {
+  default: [],
+  blog: [],
+  api: [],
+  portfolio: [],
+  saas: [
+    { name: 'PLEDGE_SESSION_SECRET', description: 'Session signing/encryption secret, 32+ characters', devSecret: true },
+  ],
+  dashboard: [
+    SQLITE_PATH,
+    { name: 'DATABASE_URL', description: 'Postgres connection string, if you switch app/lib/app.ts to openPostgres' },
+  ],
+  ecommerce: [
+    { name: 'PAYMENTS_WEBHOOK_SECRET', description: 'Signs payment webhooks (any random string in test mode)', devSecret: true },
+    SQLITE_PATH,
+  ],
+  portal: [
+    { name: 'DOWNLOAD_URL_SECRET', description: 'Signs download URLs, 32+ characters (required in production)', devSecret: true },
+    { name: 'PUBLIC_URL', description: 'Origin used in invite links (default http://localhost:3000)' },
+    { name: 'UPLOAD_DIR', description: 'Directory for uploaded files (kept in memory when unset)' },
+    SQLITE_PATH,
+  ],
+  admin: [SQLITE_PATH],
+};
+
+/** `.env.example`: every variable the template reads, documented, values left empty. */
+export function generateEnvExample(template: Template): string | null {
+  const vars = TEMPLATE_ENV[template];
+  if (vars.length === 0) return null;
+  return [
+    '# Environment variables this app reads. Copy to .env.local (or set them in',
+    '# your host) and fill in real values. .env*.local files are git-ignored.',
+    ...vars.flatMap((v) => ['', `# ${v.description}`, `${v.name}=`]),
+  ].join('\n') + '\n';
+}
+
+/**
+ * `.env.development.local`: random secrets so the starter runs on the first
+ * `pledge dev`. Only `pledge dev` loads this file (`build`/`start` load
+ * `.env.production*`), so these throwaway values can never reach production.
+ */
+export function generateDevEnv(template: Template, random: () => string = () => randomBytes(32).toString('hex')): string | null {
+  const vars = TEMPLATE_ENV[template].filter((v) => v.devSecret);
+  if (vars.length === 0) return null;
+  return [
+    '# Generated by create-pledge-app for local development only. `pledge dev`',
+    '# loads this file; `pledge build` and `pledge start` do not.',
+    ...vars.map((v) => `${v.name}=${random()}`),
+  ].join('\n') + '\n';
+}
+
+/** Starters that open SQLite through `@pledgestack/kit` need `node:sqlite`, unflagged since Node 22.13. */
+const SQLITE_NODE_RANGE = '>=22.13.0';
+
+export function nodeSupportsSqlite(version = process.versions.node): boolean {
+  const [major, minor] = version.split('.').map(Number);
+  return major > 22 || (major === 22 && minor >= 13);
+}
+
 export async function scaffold(options: CreateOptions): Promise<void> {
   const { name, template, installDeps } = options;
   const nameError = validateProjectName(name);
-  if (nameError) {
-    console.error(`Invalid project name: ${nameError}`);
-    process.exit(1);
-  }
+  if (nameError) throw new CreateAppError(`Invalid project name: ${nameError}`);
+  if (!TEMPLATES.includes(template)) throw new CreateAppError(`Unknown template "${sanitizeTerminal(String(template))}".`);
+
   const targetDir = resolve(process.cwd(), name);
+  const inPlace = name === '.';
 
   if (existsSync(targetDir)) {
-    console.error(`Directory "${sanitizeTerminal(name)}" already exists.`);
-    process.exit(1);
+    if (!statSync(targetDir).isDirectory()) {
+      throw new CreateAppError(`"${sanitizeTerminal(name)}" already exists and is not a directory.`);
+    }
+    const conflicts = conflictingEntries(targetDir);
+    if (conflicts.length > 0) {
+      const shown = conflicts.slice(0, 8).map((c) => `    ${sanitizeTerminal(c)}`).join('\n');
+      const more = conflicts.length > 8 ? `\n    …and ${conflicts.length - 8} more` : '';
+      throw new CreateAppError(
+        `Directory "${sanitizeTerminal(name)}" already exists and is not empty:\n${shown}${more}\n` +
+          '  Choose another name, or empty the directory first.',
+      );
+    }
   }
+
+  const pm = options.packageManager ?? detectPackageManager();
+  const projectName = basename(targetDir);
 
   console.log(`\nCreating a new PledgeStack app in ${sanitizeTerminal(targetDir)}\n`);
   console.log(`  Template: ${template}\n`);
+
+  if (TOOLKIT_STARTERS.has(template) && !nodeSupportsSqlite()) {
+    console.warn(
+      `  ⚠ The ${template} starter stores data with node:sqlite, built into Node ${SQLITE_NODE_RANGE.slice(2)}+.\n` +
+        `    You are on Node ${process.versions.node}: upgrade Node, or add better-sqlite3 to the app.\n`,
+    );
+  }
 
   console.log('Resolving latest package versions...\n');
   const versions = await resolveLatestVersions();
@@ -254,9 +488,16 @@ export async function scaffold(options: CreateOptions): Promise<void> {
     );
   }
 
+  // RFC 9116 wants Expires at most a year out; a date fixed in the template
+  // would go stale for every app scaffolded after it.
+  const securityTxt = join(targetDir, 'public', '.well-known', 'security.txt');
+  if (existsSync(securityTxt)) {
+    writeFileSync(securityTxt, readFileSync(securityTxt, 'utf8').replace(/^Expires: .*$/m, `Expires: ${securityTxtExpiry()}`));
+  }
+
   writeFileSync(
     join(targetDir, 'package.json'),
-    JSON.stringify(generatePackageJson(name, versions, template), null, 2) + '\n',
+    JSON.stringify(generatePackageJson(projectName, versions, template, pm), null, 2) + '\n',
   );
 
   writeFileSync(
@@ -269,6 +510,15 @@ export async function scaffold(options: CreateOptions): Promise<void> {
     generateGitignore() + '\n',
   );
 
+  const envExample = generateEnvExample(template);
+  if (envExample) writeFileSync(join(targetDir, '.env.example'), envExample);
+  const devEnv = generateDevEnv(template);
+  if (devEnv) writeFileSync(join(targetDir, '.env.development.local'), devEnv);
+
+  if (!existsSync(join(targetDir, 'README.md'))) {
+    writeFileSync(join(targetDir, 'README.md'), generateReadme(projectName, template, pm));
+  }
+
   writeFileSync(
     join(targetDir, 'pnpm-workspace.yaml'),
     // `allowBuilds` is the pnpm 11+ key; `onlyBuiltDependencies` is what pnpm
@@ -280,31 +530,87 @@ export async function scaffold(options: CreateOptions): Promise<void> {
       "onlyBuiltDependencies:\n  - pledgepack\n  - esbuild\n",
   );
 
+  let installed = false;
   if (installDeps) {
-    console.log('Installing dependencies...\n');
-    const pm = detectPackageManager();
+    console.log(`Installing dependencies with ${pm}...\n`);
     try {
-      // execFile — no shell between us and the package manager.
-      execFileSync(pmCommand(pm), ['install'], { cwd: targetDir, stdio: 'inherit' });
+      runTool(pm, ['install'], { cwd: targetDir, stdio: 'inherit' });
+      installed = true;
     } catch {
-      // Only fall back to npm if pnpm didn't partially create node_modules
-      if (!existsSync(join(targetDir, 'node_modules'))) {
-        try {
-          execFileSync(pmCommand('npm'), ['install'], { cwd: targetDir, stdio: 'inherit' });
-        } catch {
-          console.warn(`Failed to install dependencies. Run \`${pm} install\` manually.`);
-        }
-      } else {
-        console.warn(`\n  Dependencies installed but build scripts were ignored.`);
-        console.warn(`  Run \`${pm} approve-builds\` to enable pledgepack's native binary.\n`);
-      }
+      console.warn(`\n  ⚠ Installing dependencies failed. Run \`${pm} install\` in the project to retry.\n`);
     }
   }
 
-  console.log('\nNext steps:\n');
-  console.log(`  cd ${sanitizeTerminal(name)}`);
-  if (!installDeps) console.log('  pnpm install');
-  console.log('  pnpm dev\n');
+  if (options.initGit && tryGitInit(targetDir)) {
+    console.log('Initialized a git repository.\n');
+  }
+
+  console.log(`Success! Created ${sanitizeTerminal(projectName)} at ${sanitizeTerminal(targetDir)}\n`);
+  console.log('Next steps:\n');
+  if (!inPlace) console.log(`  cd ${sanitizeTerminal(name)}`);
+  if (!installed) console.log(`  ${pm} install`);
+  console.log(`  ${runScript(pm, 'dev')}\n`);
+  if (devEnv) console.log('  Development secrets were generated in .env.development.local; see .env.example for production.\n');
+}
+
+/** One year from now, in the `Expires:` format of RFC 9116. */
+function securityTxtExpiry(now = new Date()): string {
+  const d = new Date(now);
+  d.setUTCFullYear(d.getUTCFullYear() + 1);
+  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+/**
+ * Runs a package manager. On Windows, npm/pnpm/yarn are `.cmd` shims,
+ * which Node refuses to spawn directly since the CVE-2024-27980 fix (EINVAL),
+ * so they go through `cmd.exe`. Arguments are constants from this file,
+ * never user input — the guard below keeps it that way.
+ */
+function runTool(tool: string, args: string[], opts: ExecFileSyncOptions = {}): void {
+  for (const a of [tool, ...args]) {
+    if (!/^[\w.-]+$/.test(a)) throw new Error(`refusing to run a command with argument ${JSON.stringify(a)}`);
+  }
+  if (process.platform === 'win32') {
+    // Node quotes the joined command: cmd.exe /d /s /c "pnpm install".
+    execFileSync(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', [tool, ...args].join(' ')], opts);
+  } else {
+    execFileSync(tool, args, opts);
+  }
+}
+
+/** How to run a package.json script with each package manager. */
+export function runScript(pm: PackageManager, script: string): string {
+  return pm === 'npm' || pm === 'bun' ? `${pm} run ${script}` : `${pm} ${script}`;
+}
+
+/**
+ * `git init` plus a first commit, as create-next-app does. Skipped inside an
+ * existing repository or without git. A missing git identity leaves the
+ * repository initialised but uncommitted. Returns whether a repository was made.
+ */
+function tryGitInit(dir: string): boolean {
+  // git is a real executable on every platform (no .cmd shim), so it is
+  // spawned directly, never through a shell.
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
+  try {
+    git('rev-parse', '--is-inside-work-tree');
+    return false; // already in a repository
+  } catch {
+    /* not in a repository — continue */
+  }
+  try {
+    git('init', '--quiet');
+  } catch {
+    return false; // git missing
+  }
+  try {
+    git('checkout', '--quiet', '-b', 'main');
+    git('add', '-A');
+    git('commit', '--quiet', '--no-verify', '-m', 'Initial commit from create-pledge-app');
+  } catch {
+    /* no git identity configured: keep the initialised, uncommitted repository */
+  }
+  return true;
 }
 
 /**
@@ -344,7 +650,7 @@ export function verifyTemplateIntegrity(templateDir: string): void {
   };
   walk(templateDir);
   if (failures.length > 0) {
-    throw new Error(
+    throw new CreateAppError(
       `Template integrity check failed — ${failures.length} file(s) differ from the published ` +
         `manifest:\n  ${failures.slice(0, 10).join('\n  ')}\n` +
         'The templates may have been tampered with; reinstall create-pledge-app.',
@@ -376,7 +682,12 @@ export function starterDependencies(template: string | undefined, versions: { pl
   return template && TOOLKIT_STARTERS.has(template) ? { '@pledgestack/kit': versions.pledgestack, '@pledgestack/secret': versions.pledgestack } : {};
 }
 
-export function generatePackageJson(name: string, versions: { pledgestack: string; pledgepack: string }, template?: string) {
+export function generatePackageJson(
+  name: string,
+  versions: { pledgestack: string; pledgepack: string },
+  template?: string,
+  packageManager?: PackageManager,
+) {
   return {
     name: toPackageName(name),
     version: '0.0.1',
@@ -405,29 +716,76 @@ export function generatePackageJson(name: string, versions: { pledgestack: strin
       '@types/react': '^19.2.0',
       '@types/react-dom': '^19.2.0',
     },
+    // Bun skips dependency install scripts unless trusted; pledgepack's
+    // postinstall fetches its native binary.
+    ...(packageManager === 'bun' ? { trustedDependencies: ['esbuild', 'pledgepack'] } : {}),
     engines: {
-      node: '>=20.0.0',
+      node: template && TOOLKIT_STARTERS.has(template) ? SQLITE_NODE_RANGE : '>=20.0.0',
     },
   };
 }
 
-function detectPackageManager(): 'pnpm' | 'npm' | 'yarn' {
-  const userAgent = process.env.npm_config_user_agent ?? '';
-  if (userAgent.startsWith('pnpm')) return 'pnpm';
-  if (userAgent.startsWith('yarn')) return 'yarn';
-  // Prefer pnpm if installed, even when scaffolded via npx (faster installs)
-  try {
-    execFileSync(pmCommand('pnpm'), ['--version'], { stdio: ['ignore', 'ignore', 'ignore'] });
-    return 'pnpm';
-  } catch {
-    return 'npm';
+export function generateReadme(name: string, template: Template, pm: PackageManager): string {
+  const env = TEMPLATE_ENV[template];
+  const lines = [
+    `# ${name}`,
+    '',
+    `A [PledgeStack](https://github.com/pledgeandgrow/pledgejs) app, created with \`create-pledge-app\` from the **${template}** template: ${TEMPLATE_INFO[template].description.toLowerCase()}.`,
+    '',
+    '## Getting started',
+    '',
+    '```bash',
+    `${pm} install`,
+    runScript(pm, 'dev'),
+    '```',
+    '',
+    'Then open http://localhost:3000. Pages live in `app/`: edit `app/page.tsx` and the browser updates.',
+    '',
+    '## Scripts',
+    '',
+    '| Command | What it does |',
+    '| --- | --- |',
+    `| \`${runScript(pm, 'dev')}\` | Start the dev server with fast refresh |`,
+    `| \`${runScript(pm, 'build')}\` | Build for production |`,
+    `| \`${runScript(pm, 'start')}\` | Serve the production build |`,
+  ];
+  if (env.length > 0) {
+    lines.push(
+      '',
+      '## Environment',
+      '',
+      'This app reads the variables below; `.env.example` documents them.',
+      env.some((v) => v.devSecret)
+        ? '`.env.development.local` holds throwaway secrets for `dev` only; set real values in production.'
+        : 'All are optional in development.',
+      '',
+      ...env.map((v) => `- \`${v.name}\`: ${v.description}`),
+    );
   }
+  lines.push('');
+  return lines.join('\n');
 }
 
-/** npm/pnpm/yarn resolve via their .cmd shim on Windows — never via a shell. */
-function pmCommand(pm: 'pnpm' | 'npm' | 'yarn'): string {
-  return process.platform === 'win32' ? `${pm}.cmd` : pm;
+/**
+ * The package manager to install with: the one that ran us (`pnpm create`,
+ * `yarn create`, `bun create`), else pnpm when it is installed (faster
+ * installs), else npm.
+ */
+export function detectPackageManager(userAgent = process.env.npm_config_user_agent ?? ''): PackageManager {
+  for (const pm of ['pnpm', 'yarn', 'bun'] as const) {
+    if (userAgent.startsWith(pm)) return pm;
+  }
+  pnpmAvailable ??= (() => {
+    try {
+      runTool('pnpm', ['--version'], { stdio: ['ignore', 'ignore', 'ignore'] });
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  return pnpmAvailable ? 'pnpm' : 'npm';
 }
+let pnpmAvailable: boolean | undefined;
 
 /**
  * Starters that render pages with pledgestack-html (`render: 'html'`): their
@@ -460,11 +818,20 @@ export function generateTsConfig(template?: string) {
 
 export function generateGitignore(): string {
   return [
+    '# dependencies',
     'node_modules',
+    '',
+    '# build output',
     '.pledge',
     'dist',
+    '*.tsbuildinfo',
+    'coverage',
+    '',
+    '# env files (.env.example is committed)',
     '.env',
-    '.env.local',
+    '.env*.local',
+    '',
+    '# logs and OS files',
     '*.log',
     '.DS_Store',
   ].join('\n');

@@ -16,7 +16,7 @@ bundler binary.
   package is public; the core ones
   are released together at one version (see "Versioning & releasing"). Each library's `build`
   is `tsc --build` (declarations only) + `scripts/bundle-package.mjs` (esbuild ESM).
-- `packages/create-pledge-app/templates/` — the 8 scaffolded React app
+- `packages/create-pledge-app/templates/` — the 9 scaffolded React app
   templates (`TEMPLATES` in `create-pledge-app/src/index.ts`); there is currently no top-level
   `apps/` directory (the `apps/*` pnpm-workspace glob exists for when one is
   added).
