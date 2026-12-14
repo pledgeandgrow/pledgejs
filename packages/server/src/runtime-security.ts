@@ -11,7 +11,8 @@
  *   filesystem access limited to the app and the declared `fs:*:<path>`.
  * - ROADMAP goal 51: no silent opt-outs — each `unsafe` key is reported.
  */
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
 import http from 'node:http';
@@ -295,6 +296,69 @@ export function nodePermissionArgs(input: PermissionInput): string[] | null {
   for (const p of [...write].sort()) args.push(`--allow-fs-write=${p}`);
   if (processGrant) args.push('--allow-child-process', '--allow-worker');
   return args;
+}
+
+/**
+ * Read paths the app's installed dependencies live at when they are not
+ * inside the app directory: every `node_modules` above the app (hoisted
+ * installs, the pnpm `.pnpm` store at a workspace root) and the real
+ * directory of each symlinked package (pnpm/yarn workspace links),
+ * followed through those packages' own `node_modules`. Without these,
+ * `pledge start` under the permission model cannot load React in a
+ * monorepo app. Read-only: nothing here is ever writable.
+ */
+export function dependencyReadPaths(rootDir: string): string[] {
+  const root = resolve(rootDir);
+  const out = new Set<string>();
+  const covered = (p: string) => [root, ...out].some((d) => {
+    const rel = relative(d, p);
+    return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+  });
+  for (let dir = resolve(root, '..'); ; dir = resolve(dir, '..')) {
+    const nm = join(dir, 'node_modules');
+    if (existsSync(nm)) out.add(nm);
+    if (resolve(dir, '..') === dir) break;
+  }
+  const queue = [root];
+  const seen = new Set<string>();
+  while (queue.length > 0 && seen.size < 2000) {
+    const pkg = queue.shift()!;
+    if (seen.has(pkg)) continue;
+    seen.add(pkg);
+    for (const entry of packageEntries(join(pkg, 'node_modules'))) {
+      let real: string;
+      try {
+        real = realpathSync(entry);
+      } catch {
+        continue;
+      }
+      if (covered(real)) continue;
+      out.add(real);
+      queue.push(real);
+    }
+  }
+  return [...out].sort();
+}
+
+function packageEntries(nodeModules: string): string[] {
+  let names: string[];
+  try {
+    names = readdirSync(nodeModules);
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  for (const name of names) {
+    if (name.startsWith('.')) continue;
+    if (name.startsWith('@')) {
+      try {
+        for (const sub of readdirSync(join(nodeModules, name))) out.push(join(nodeModules, name, sub));
+      } catch {
+        /* not a scope directory */
+      }
+    } else out.push(join(nodeModules, name));
+  }
+  return out;
 }
 
 /** Whether this process already runs under the Node permission model. */

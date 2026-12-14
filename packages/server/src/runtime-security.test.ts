@@ -1,12 +1,15 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import http from 'node:http';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import {
   EgressDeniedError,
   egressDecision,
   egressHostsFromCapabilities,
   hostAllowed,
   installEgressAllowlist,
+  dependencyReadPaths,
   nodePermissionArgs,
   permissionFlag,
 } from './runtime-security';
@@ -90,6 +93,27 @@ describe('ROADMAP goal 47: Node permission model for pledge start', () => {
     expect(args.some((a) => a.startsWith('--allow-fs-write=') && a.endsWith(root))).toBe(false);
     expect(args).not.toContain('--allow-child-process');
     expect(args).not.toContain('--allow-addons');
+  });
+
+  it('grants read on dependencies installed outside the app (pnpm workspace links and store)', () => {
+    const ws = mkdtempSync(join(tmpdir(), 'pledge-deps-'));
+    try {
+      const app = join(ws, 'examples', 'app');
+      const store = join(ws, 'node_modules', '.pnpm', 'react@1', 'node_modules', 'react');
+      const lib = join(ws, 'packages', 'lib');
+      const shared = join(ws, 'packages', 'shared');
+      for (const d of [store, lib, shared, join(app, 'node_modules', '@scope'), join(lib, 'node_modules')]) mkdirSync(d, { recursive: true });
+      symlinkSync(store, join(app, 'node_modules', 'react'), 'junction');
+      symlinkSync(lib, join(app, 'node_modules', '@scope', 'lib'), 'junction');
+      symlinkSync(shared, join(lib, 'node_modules', 'shared'), 'junction');
+      const paths = dependencyReadPaths(app).map((p) => realpathSync(p)).filter((p) => p.startsWith(realpathSync(ws)));
+      // The workspace-root node_modules covers the pnpm store; workspace
+      // packages are followed transitively; nothing outside is added.
+      expect(paths).toEqual([realpathSync(join(ws, 'node_modules')), realpathSync(lib), realpathSync(shared)].sort());
+      expect(paths).not.toContain(realpathSync(ws));
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
   });
 
   it('a process grant allows child processes and workers', () => {
