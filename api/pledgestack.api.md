@@ -3989,6 +3989,9 @@ function createServerFn(options?: {
 // cspReportFile
 function cspReportFile(rootDir: string, outDir: string): string;
 
+// dependencyReadPaths
+function dependencyReadPaths(rootDir: string): string[];
+
 // detectBot
 function detectBot(request: {
     headers?: Record<string, string>;
@@ -4202,6 +4205,9 @@ function hostAllowed(host: string, port: string | number | undefined, allow: rea
 
 // html
 function html(strings: TemplateStringsArray, ...values: HtmlInterpolation[]): SafeHtml;
+
+// httpErrorStatus
+function httpErrorStatus(err: unknown): number | null;
 
 // httpRequestAttributes
 function httpRequestAttributes(method: string, url: string, status: number, durationMs: number): SpanAttributes;
