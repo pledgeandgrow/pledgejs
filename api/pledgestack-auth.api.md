@@ -818,6 +818,8 @@ class SessionManager {
     verifySession(token: string): SessionData | null;
     verifySessionAsync(token: string): Promise<SessionData | null>;
     onPermissionsChanged(userId: string): Promise<void>;
+    get sessionCookieName(): string;
+    sessionToken(cookieHeader: string | null | undefined): string | null;
     getSession(req: PledgeRequest): SessionData | null;
     getSessionAsync(req: PledgeRequest): Promise<SessionData | null>;
     revokeSession(tokenOrJti: string): Promise<boolean>;

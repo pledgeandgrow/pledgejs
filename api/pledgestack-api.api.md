@@ -279,7 +279,7 @@ interface UploadResult {
 }
 
 // ValidatedApiRouteHandler
-type ValidatedApiRouteHandler<V extends ApiValidateSpec> = (req: PledgeRequest, input: ValidatedInput<V>) => Promise<PledgeResponse> | PledgeResponse;
+type ValidatedApiRouteHandler<V extends ApiValidateSpec> = (req: UntrustedRequest, input: ValidatedInput<V>) => Promise<PledgeResponse> | PledgeResponse;
 
 // ValidatedInput
 type ValidatedInput<V extends ApiValidateSpec> = {

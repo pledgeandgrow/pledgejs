@@ -80,6 +80,7 @@ interface BundlerAdapter {
     startDevServer(config: PledgeConfig, options: DevServerOptions): Promise<DevServerHandle>;
     transformFile(sourcePath: string, options: TransformOptions): Promise<TransformResult>;
     resolveProductionPath(sourcePath: string, config: PledgeConfig): string;
+    securityPanel?(config: PledgeConfig): unknown;
     dispose?(): Promise<void>;
 }
 
@@ -720,6 +721,9 @@ interface RateLimitStoreLike {
     }>;
 }
 
+// RawRequestInputName
+type RawRequestInputName = 'params' | 'query' | 'headers' | 'cookies' | 'body';
+
 // RedirectTarget
 type RedirectTarget = SafeUrl | SameOriginPath;
 
@@ -1003,6 +1007,11 @@ interface Untrusted<T = unknown> {
         readonly __shape?: T;
     };
 }
+
+// UntrustedRequest
+type UntrustedRequest = Omit<PledgeRequest, RawRequestInputName | 'input'> & {
+    readonly input: RequestInput;
+};
 
 // UserConfig
 type UserConfig = DeepPartial<PledgeConfig> & {

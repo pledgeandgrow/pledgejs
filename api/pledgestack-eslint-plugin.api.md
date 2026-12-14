@@ -22,6 +22,7 @@ const plugin: {
         readonly 'no-unsafe-fetch': Rule.RuleModule;
         readonly 'no-secrets-in-client': Rule.RuleModule;
         readonly 'require-safety-comment': Rule.RuleModule;
+        readonly 'no-unvalidated-input': Rule.RuleModule;
     };
 };
 
@@ -45,6 +46,7 @@ const plugin: {
         readonly 'no-unsafe-fetch': Rule.RuleModule;
         readonly 'no-secrets-in-client': Rule.RuleModule;
         readonly 'require-safety-comment': Rule.RuleModule;
+        readonly 'no-unvalidated-input': Rule.RuleModule;
     };
 };
 

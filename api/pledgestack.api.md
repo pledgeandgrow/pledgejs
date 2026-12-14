@@ -119,6 +119,7 @@ interface BundlerAdapter {
     startDevServer(config: PledgeConfig, options: DevServerOptions): Promise<DevServerHandle>;
     transformFile(sourcePath: string, options: TransformOptions): Promise<TransformResult>;
     resolveProductionPath(sourcePath: string, config: PledgeConfig): string;
+    securityPanel?(config: PledgeConfig): unknown;
     dispose?(): Promise<void>;
 }
 
@@ -1070,6 +1071,9 @@ interface RateLimitStoreLike {
     }>;
 }
 
+// RawRequestInputName
+type RawRequestInputName = 'params' | 'query' | 'headers' | 'cookies' | 'body';
+
 // RedirectTarget
 type RedirectTarget = SafeUrl | SameOriginPath;
 
@@ -1594,6 +1598,11 @@ interface Untrusted<T = unknown> {
         readonly __shape?: T;
     };
 }
+
+// UntrustedRequest
+type UntrustedRequest = Omit<PledgeRequest, RawRequestInputName | 'input'> & {
+    readonly input: RequestInput;
+};
 
 // UserConfig
 type UserConfig = DeepPartial<PledgeConfig> & {
@@ -2670,6 +2679,14 @@ interface DatabaseAdapter<T = unknown> {
     query?<R = Record<string, unknown>>(q: SqlQuery): Promise<R[]>;
 }
 
+// DevCertificate
+interface DevCertificate {
+    key: string;
+    cert: string;
+    hosts: string[];
+    notAfter: Date;
+}
+
 // DevRouteAssets
 interface DevRouteAssets {
     version: 1;
@@ -3045,6 +3062,11 @@ interface NodeServerOptions {
     wsAuthenticate?: WsUpgradeOptions['authenticate'];
     wsLoader?: WsUpgradeOptions['loadWs'];
     runtimeCsp?: RuntimeCsp;
+    bundlerReady?: Promise<unknown>;
+    https?: {
+        key: string;
+        cert: string;
+    };
     onShutdown?: Array<() => Promise<void> | void>;
     shutdownDrainMs?: number;
     shutdownExit?: (code: number) => void;
@@ -3649,6 +3671,11 @@ interface Untrusted<T = unknown> {
     };
 }
 
+// UntrustedRequest
+type UntrustedRequest = Omit<PledgeRequest, RawRequestInputName | 'input'> & {
+    readonly input: RequestInput;
+};
+
 // ValidHref
 type ValidHref<H> = RoutesRegistered extends false ? H : H extends RouteHref | ExternalHref ? H : H extends string ? HrefMatchesRoute<H> extends true ? H : never : H;
 
@@ -3893,6 +3920,12 @@ function createRequestLogger(requestContext: {
     path?: string;
 }): Logger;
 
+// createSelfSignedCertificate
+function createSelfSignedCertificate(hosts: string[], { days, now }?: {
+    days?: number;
+    now?: Date;
+}): DevCertificate;
+
 // createServerFn
 function createServerFn(options?: {
     id?: string;
@@ -3918,6 +3951,9 @@ function detectOsSandboxLauncher(env: {
     launcher: OsSandboxLauncher;
     path: string;
 };
+
+// devCertHosts
+function devCertHosts(hostname?: string): string[];
 
 // devRouteAssetsAsRouteAssets
 function devRouteAssetsAsRouteAssets(dev: DevRouteAssets): RouteAssets;
@@ -4207,6 +4243,11 @@ function loadEnv(rootDir: string, mode?: string): void;
 
 // loadInstrumentation
 function loadInstrumentation(config: import('../../shared/src/index').PledgeConfig, server: unknown, isDev: boolean): Promise<void>;
+
+// loadOrCreateDevCertificate
+function loadOrCreateDevCertificate(rootDir: string, hostname?: string): DevCertificate & {
+    created: boolean;
+};
 
 // loadPledgeAssetManifest
 function loadPledgeAssetManifest(config: PledgeConfig): PledgeAssetManifest | null;
@@ -6485,6 +6526,8 @@ class SessionManager {
     verifySession(token: string): SessionData | null;
     verifySessionAsync(token: string): Promise<SessionData | null>;
     onPermissionsChanged(userId: string): Promise<void>;
+    get sessionCookieName(): string;
+    sessionToken(cookieHeader: string | null | undefined): string | null;
     getSession(req: PledgeRequest): SessionData | null;
     getSessionAsync(req: PledgeRequest): Promise<SessionData | null>;
     revokeSession(tokenOrJti: string): Promise<boolean>;
@@ -7580,7 +7623,7 @@ interface UploadResult {
 }
 
 // ValidatedApiRouteHandler
-type ValidatedApiRouteHandler<V extends ApiValidateSpec> = (req: PledgeRequest, input: ValidatedInput<V>) => Promise<PledgeResponse> | PledgeResponse;
+type ValidatedApiRouteHandler<V extends ApiValidateSpec> = (req: UntrustedRequest, input: ValidatedInput<V>) => Promise<PledgeResponse> | PledgeResponse;
 
 // ValidatedInput
 type ValidatedInput<V extends ApiValidateSpec> = {
@@ -9634,5 +9677,103 @@ function trackPageview(endpoint?: string): boolean;
 
 ```ts
 // (no exports)
+
+```
+
+## `pledgestack/config`
+
+```ts
+// PledgeConfig
+interface PledgeConfig {
+    rootDir: string;
+    appDir: string;
+    publicDir: string;
+    outDir: string;
+    defaultRuntime: Runtime;
+    framework?: Framework;
+    rsc: boolean;
+    tailwind: boolean;
+    output: OutputMode;
+    i18n?: I18nConfig;
+    middlewarePath?: string;
+    plugins?: PledgePlugin[];
+    pledgepack?: PledgePackConfig;
+    mdx?: {
+        frontmatter?: boolean;
+        remarkPlugins?: string[];
+        rehypePlugins?: string[];
+    };
+    alias?: Record<string, string>;
+    bundler?: 'pledgepack' | 'vite';
+    siteUrl?: string;
+    security?: 'standard' | 'strict';
+    session?: PledgeSessionConfig;
+    securityHeaders?: boolean;
+    hydration?: 'full' | 'islands' | 'none';
+    isolationHeaders?: {
+        coop?: 'same-origin' | 'same-origin-allow-popups' | 'unsafe-none' | false;
+        corp?: 'same-origin' | 'same-site' | 'cross-origin' | false;
+        coep?: 'credentialless' | 'require-corp' | false;
+        permissionsPolicy?: string | false;
+    };
+    csrf?: boolean;
+    ppr?: boolean;
+    botDetection?: boolean;
+    rateLimit?: boolean | {
+        maxTokens?: number;
+        refillRate?: number;
+        methods?: string[];
+        store?: RateLimitStoreLike;
+        allowPerProcessStore?: boolean;
+    };
+    actionAudit?: (event: ActionAuditEvent) => void;
+    bruteForceProtection?: boolean;
+    trustedProxies?: string[];
+    supplyChain?: 'off' | 'warn' | 'strict';
+    cdn?: CdnConfig;
+    geoRestriction?: GeoRestrictionSettings;
+    cors?: PledgeCorsConfig;
+    csp?: Record<string, string>;
+    cspReportOnly?: boolean;
+    allowedRedirects?: string[];
+    authPaths?: string[];
+    maskForbidden?: boolean;
+    compression?: boolean;
+    envSchema?: Record<string, EnvVarSchema>;
+    capabilities?: {
+        modules?: Record<string, string[]>;
+        packages?: Record<string, string[]>;
+        defaultApp?: string[];
+        defaultPackage?: string[];
+    };
+    jsBudgets?: {
+        default?: number;
+        routes?: Record<string, number>;
+    };
+    egress?: {
+        allow?: string[];
+        enforce?: boolean;
+    };
+    ssrf?: {
+        allowHosts?: string[];
+        allowPrivate?: boolean;
+        allowLoopback?: boolean;
+    };
+    onionLocation?: string;
+    logging?: {
+        ip?: 'truncate' | 'omit';
+    };
+    sandbox?: 'landlock' | false;
+    instances?: number;
+    unsafe?: UnsafeOptOuts;
+}
+
+// UserConfig
+type UserConfig = DeepPartial<PledgeConfig> & {
+    rootDir?: string;
+};
+
+// defineConfig
+function defineConfig(config: UserConfig): UserConfig;
 
 ```

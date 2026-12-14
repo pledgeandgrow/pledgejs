@@ -186,6 +186,13 @@ interface DevRouteAssets {
     pages: Record<string, DevPageAssets>;
 }
 
+// DevSecurityPanel
+interface DevSecurityPanel {
+    source: 'build' | 'dev';
+    mode: string;
+    routes: RouteSecurityPanel[];
+}
+
 // DiagnosticCode
 type DiagnosticCode = keyof typeof DIAGNOSTIC_CODES;
 
@@ -507,6 +514,18 @@ function devAllowedHosts(hostname?: string): string[];
 function devRouteAssetsFromPlan(plan: Pick<ClientEntryPlan, 'pages' | 'entries'>, opts?: {
     fastRefresh?: boolean;
 }): DevRouteAssets;
+
+// devSecurityPanel
+function devSecurityPanel(input: {
+    rootDir: string;
+    appDir: string;
+    outDir: string;
+    pages: ReadonlyArray<{
+        path: string;
+        pageFile: string;
+    }>;
+    declaredCapabilities: Record<string, string[]>;
+}): DevSecurityPanel;
 
 // formatDiagnostics
 function formatDiagnostics(file: DiagnosticsFile, opts?: {
