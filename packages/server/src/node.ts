@@ -134,7 +134,7 @@ export function startNodeServer(options: NodeServerOptions) {
   const scheme = tls ? 'https' : 'http';
   // The caller reports a failed bundler start; here it only gates requests.
   bundlerReady?.catch(() => {});
-  if (isDev && bundlerReady) void prewarmDevSsr(config.rootDir);
+  if (isDev && bundlerReady) void prewarmDevSsr(config.rootDir, { jsxImportSource: config.render === 'html' ? 'pledgestack/html' : undefined });
   // Dev adds pledgepack's HMR policy (CONTRACT §6).
   const trustedTypesPolicies = runtimeCsp.trustedTypesPolicies ?? (isDev ? ['pledge', 'pledge#hmr'] : ['pledge']);
   const { handler, invalidate } = createRequestHandler({ config, isDev, pledgepackPort, adapter });

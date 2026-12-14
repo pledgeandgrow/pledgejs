@@ -1,0 +1,74 @@
+# pledgestack-html
+
+PledgeStack's own server renderer. Pages and layouts are ordinary `.tsx`
+files, rendered to HTML on the server **without React**. Interactive parts
+are **sprouts**: components that render on the server and grow into live
+React components in the browser. React runs only there.
+
+Turn it on in `pledge.config.ts`:
+
+```ts
+export default defineConfig({ render: 'html' });
+```
+
+and point JSX at this package in `tsconfig.json`:
+
+```json
+{ "compilerOptions": { "jsx": "react-jsx", "jsxImportSource": "pledgestack/html" } }
+```
+
+```tsx
+// app/orders/page.tsx: runs on the server, ships no JavaScript
+import OrdersTable from './OrdersTable.sprout';
+
+export default async function OrdersPage() {
+  const rows = await orders.list();
+  return (
+    <main class="page">
+      <h1>Orders</h1>
+      <OrdersTable rows={rows} grow="visible" />
+    </main>
+  );
+}
+```
+
+```tsx
+// app/orders/OrdersTable.sprout.tsx: the only code that ships to the browser
+/** @jsxImportSource react */
+import { useState } from 'react';
+import { sprout } from 'pledgestack/client';
+
+export default sprout('OrdersTable', function OrdersTable({ rows }: { rows: Row[] }) {
+  const [sort, setSort] = useState<'date' | 'total'>('date');
+  // …
+});
+```
+
+## What pages can do
+
+- Function components, including `async` ones (awaited in place).
+- `class` or `className`, `for` or `htmlFor`, `style` objects, boolean attributes.
+- `metadata` / `generateMetadata`, `viewport`, `layout`, `template`, `head` and
+  `not-found` files, as with the React renderer.
+
+Pages cannot use hooks, context, refs or event handlers (`onClick`): those
+need the browser. Put them in a sprout.
+
+## Security rules
+
+Every rule throws or neutralises at render time:
+
+1. Text and attribute values are escaped.
+2. Element and attribute names are validated, so spreading untrusted keys
+   cannot inject markup.
+3. `on*` attributes are refused (inline handlers are also what a CSP blocks).
+4. `javascript:`, `vbscript:` and non-image `data:` URLs in URL attributes
+   (`href`, `src`, `action`, `srcset`, …) become `about:blank#blocked`.
+5. `<script>`/`<style>` text that could end the element early is refused.
+6. Unescaped markup needs a `SafeHtml` value: the `html` tagged template or
+   `unsafeHtml(markup, justification)`, both listed by `pledge audit`.
+   `dangerouslySetInnerHTML.__html` accepts only `SafeHtml`.
+7. Sprout props must be plain JSON data: functions, class instances, cycles
+   and `Secret` values are refused, and props over 64 KiB (configurable) are too.
+
+Design: [docs/design/html-renderer-and-sprouts.md](../../docs/design/html-renderer-and-sprouts.md).

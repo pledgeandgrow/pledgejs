@@ -20,7 +20,15 @@ export interface PledgeConfig {
   defaultRuntime: Runtime;
   /** UI framework (default and only value: 'react'). Kept so existing configs that say `framework: 'react'` still validate. */
   framework?: Framework;
-  /** Whether to enable React Server Components (default: true) */
+  /**
+   * How pages and layouts render on the server (docs/design/html-renderer-and-sprouts.md):
+   * - `'react'` (default): React on the server, optionally with Server Components (`rsc`).
+   * - `'html'`: PledgeStack's own renderer (`pledgestack-html`). Pages ship no
+   *   JavaScript; interactive parts are sprouts (`*.sprout.tsx`), the only
+   *   place React runs. Implies `rsc: false` and sprout-only hydration.
+   */
+  render?: 'react' | 'html';
+  /** Whether to enable React Server Components (default: true; always false with `render: 'html'`) */
   rsc: boolean;
   /** Whether to enable Tailwind CSS (default: true) */
   tailwind: boolean;
@@ -613,6 +621,9 @@ export const DEFAULT_CONFIG: PledgeConfig = {
 
 export function resolveConfig(userConfig: UserConfig): PledgeConfig {
   const config = { ...DEFAULT_CONFIG, ...userConfig };
+  // render: 'html' has no Server Components: drop the default `rsc: true`
+  // (an explicit `rsc: true` stays, so validateConfig can report the conflict).
+  if (userConfig.render === 'html' && userConfig.rsc !== true) config.rsc = false;
   // Deep merge alias config with defaults (#231)
   if (userConfig.alias || config.alias) {
     config.alias = { ...DEFAULT_CONFIG.alias, ...userConfig.alias };
@@ -763,6 +774,15 @@ export function validateConfig(config: PledgeConfig): string[] {
 
   if (config.security !== undefined && !['standard', 'strict'].includes(config.security)) {
     errors.push(`config.security must be 'standard' or 'strict' (got: "${config.security}")`);
+  }
+
+  if (config.render !== undefined && config.render !== 'react' && config.render !== 'html') {
+    errors.push(`config.render must be 'react' or 'html' (got: "${String(config.render)}")`);
+  }
+  if (config.render === 'html') {
+    if (config.rsc === true) errors.push("config.render 'html' renders pages without React Server Components: remove rsc: true (or use render: 'react')");
+    if (config.ppr === true) errors.push("config.ppr is not supported with render: 'html' yet: remove ppr: true");
+    if (config.hydration === 'full') errors.push("config.hydration 'full' hydrates whole pages with React, which render: 'html' pages are not: use 'islands' (sprouts only) or 'none'");
   }
 
   // Boolean fields

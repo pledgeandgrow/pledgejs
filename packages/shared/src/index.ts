@@ -21,3 +21,5 @@ export * from './safe-path';
 export * from './external-origins';
 export * from './pii';
 export * from './trace-hooks';
+export * from './sprout';
+export * from './head-tags';

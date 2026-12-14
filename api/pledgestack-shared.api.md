@@ -125,6 +125,12 @@ const DEFAULT_CONFIG: PledgeConfig;
 // DEFAULT_DEV_PORT
 const DEFAULT_DEV_PORT = 3000;
 
+// DEFAULT_GROW
+const DEFAULT_GROW: GrowStrategy;
+
+// DEFAULT_MAX_PROPS_BYTES
+const DEFAULT_MAX_PROPS_BYTES: number;
+
 // DEFAULT_PROD_PORT
 const DEFAULT_PROD_PORT = 3000;
 
@@ -210,6 +216,9 @@ type Framework = 'react';
 // GENESIS_HASH
 const GENESIS_HASH: string;
 
+// GROW_STRATEGIES
+const GROW_STRATEGIES: readonly GrowStrategy[];
+
 // GenericErrorModule
 interface GenericErrorModule {
     default: unknown;
@@ -280,6 +289,9 @@ interface GeoRestrictionSettings {
     countries: string[];
     blockMessage?: string;
 }
+
+// GrowStrategy
+type GrowStrategy = 'load' | 'visible' | 'idle' | 'interaction' | 'media';
 
 // HeadMetadata
 interface HeadMetadata {
@@ -459,6 +471,7 @@ interface PledgeConfig {
     outDir: string;
     defaultRuntime: Runtime;
     framework?: Framework;
+    render?: 'react' | 'html';
     rsc: boolean;
     tailwind: boolean;
     output: OutputMode;
@@ -895,6 +908,15 @@ type RoutesRegistered = [
 // Runtime
 type Runtime = 'node' | 'edge';
 
+// SPROUT
+const SPROUT: unique symbol;
+
+// SPROUT_NAME_RE
+const SPROUT_NAME_RE: RegExp;
+
+// SPROUT_TAG
+const SPROUT_TAG = "pledge-sprout";
+
 // SafeHtml
 interface SafeHtml {
     readonly [SAFE_HTML]: true;
@@ -956,6 +978,33 @@ interface ServerContext {
     locals: Record<string, unknown>;
 }
 
+// SproutControlProps
+interface SproutControlProps {
+    grow?: GrowStrategy;
+    growMedia?: string;
+}
+
+// SproutInfo
+interface SproutInfo {
+    name: string;
+    runtime: string;
+    component: unknown;
+    ssr: boolean;
+    maxPropsBytes: number;
+}
+
+// SproutOptions
+interface SproutOptions {
+    ssr?: boolean;
+    maxPropsBytes?: number;
+    runtime?: string;
+}
+
+// SproutPropsError
+class SproutPropsError extends Error {
+    constructor(sprout: string, path: string, problem: string);
+}
+
 // SqlDialect
 type SqlDialect = 'postgres' | 'sqlite' | 'mysql';
 
@@ -999,6 +1048,7 @@ interface TransformOptions {
     devServerPort?: number;
     rootDir?: string;
     hostname?: string;
+    render?: 'react' | 'html';
 }
 
 // TransformResult
@@ -1206,8 +1256,14 @@ function isUntrusted(value: unknown): value is Untrusted<unknown>;
 // listSecurityOptOuts
 function listSecurityOptOuts(config: Partial<PledgeConfig>): string[];
 
+// makeSproutInfo
+function makeSproutInfo(name: string, component: unknown, options?: SproutOptions): SproutInfo;
+
 // markPiiFields
 function markPiiFields<T extends Record<string, unknown>>(record: T, fields: readonly string[]): T;
+
+// mergeHeadMetadata
+function mergeHeadMetadata(base: HeadMetadata, override: HeadMetadata): HeadMetadata;
 
 // parseAuditLogLines
 function parseAuditLogLines(text: string): {
@@ -1239,6 +1295,12 @@ function progressiveDocument(envelope: {
 
 // redactPii
 function redactPii<T>(value: T, replacement?: unknown, seen?: Set<object>): T;
+
+// renderMetadataHeadTags
+function renderMetadataHeadTags(metadata: HeadMetadata, route: ResolvedRoute): string;
+
+// renderViewportMetaTags
+function renderViewportMetaTags(viewport: Viewport | undefined): string;
 
 // requestInput
 function requestInput(req: Pick<PledgeRequest, 'params' | 'query' | 'headers' | 'cookies' | 'body'>): RequestInput;
@@ -1291,6 +1353,9 @@ function scrubSensitiveText(text: string, options?: ScrubOptions): string;
 // serializeSearch
 function serializeSearch(values: Readonly<Record<string, unknown>> | undefined): string;
 
+// serializeSproutProps
+function serializeSproutProps(sprout: string, props: Record<string, unknown>, maxBytes?: number): string;
+
 // setPledgeAssetManifest
 function setPledgeAssetManifest(manifest: PledgeAssetManifest | null | undefined): void;
 
@@ -1305,6 +1370,16 @@ function splitDocumentMarkup(content: string): {
     head: string;
     body: string;
 } | null;
+
+// splitSproutProps
+function splitSproutProps(sprout: string, props: Record<string, unknown>): {
+    own: Record<string, unknown>;
+    grow: GrowStrategy;
+    growMedia?: string;
+};
+
+// sproutInfoOf
+function sproutInfoOf(component: unknown): SproutInfo | undefined;
 
 // sql
 const sql: SqlTag;
@@ -1362,6 +1437,9 @@ function validateEnv(schema: Record<string, EnvVarSchema>, env?: Record<string, 
 
 // validateOnionLocation
 function validateOnionLocation(value: string): string;
+
+// validateSproutName
+function validateSproutName(name: string): string;
 
 // verifyAuditChain
 function verifyAuditChain(entries: readonly object[], from?: string): AuditChainResult;

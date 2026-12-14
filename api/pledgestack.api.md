@@ -198,6 +198,12 @@ const DEFAULT_CONFIG: PledgeConfig;
 // DEFAULT_DEV_PORT
 const DEFAULT_DEV_PORT = 3000;
 
+// DEFAULT_GROW
+const DEFAULT_GROW: GrowStrategy;
+
+// DEFAULT_MAX_PROPS_BYTES
+const DEFAULT_MAX_PROPS_BYTES: number;
+
 // DEFAULT_PROD_PORT
 const DEFAULT_PROD_PORT = 3000;
 
@@ -328,6 +334,9 @@ type Framework = 'react';
 // GENESIS_HASH
 const GENESIS_HASH: string;
 
+// GROW_STRATEGIES
+const GROW_STRATEGIES: readonly GrowStrategy[];
+
 // GenericErrorModule
 interface GenericErrorModule {
     default: unknown;
@@ -407,6 +416,9 @@ interface GlobalErrorModule {
         children?: ReactNode;
     }>;
 }
+
+// GrowStrategy
+type GrowStrategy = 'load' | 'visible' | 'idle' | 'interaction' | 'media';
 
 // GuardOptions
 interface GuardOptions {
@@ -774,6 +786,7 @@ interface PledgeConfig {
     outDir: string;
     defaultRuntime: Runtime;
     framework?: Framework;
+    render?: 'react' | 'html';
     rsc: boolean;
     tailwind: boolean;
     output: OutputMode;
@@ -1425,6 +1438,15 @@ type RoutesRegistered = [
 // Runtime
 type Runtime = 'node' | 'edge';
 
+// SPROUT
+const SPROUT: unique symbol;
+
+// SPROUT_NAME_RE
+const SPROUT_NAME_RE: RegExp;
+
+// SPROUT_TAG
+const SPROUT_TAG = "pledge-sprout";
+
 // SSGContext
 interface SSGContext {
     config: PledgeConfig;
@@ -1508,6 +1530,33 @@ interface ServerContext {
     res: PledgeResponse;
     config: import('./config').PledgeConfig;
     locals: Record<string, unknown>;
+}
+
+// SproutControlProps
+interface SproutControlProps {
+    grow?: GrowStrategy;
+    growMedia?: string;
+}
+
+// SproutInfo
+interface SproutInfo {
+    name: string;
+    runtime: string;
+    component: unknown;
+    ssr: boolean;
+    maxPropsBytes: number;
+}
+
+// SproutOptions
+interface SproutOptions {
+    ssr?: boolean;
+    maxPropsBytes?: number;
+    runtime?: string;
+}
+
+// SproutPropsError
+class SproutPropsError extends Error {
+    constructor(sprout: string, path: string, problem: string);
 }
 
 // SqlDialect
@@ -1601,6 +1650,7 @@ interface TransformOptions {
     devServerPort?: number;
     rootDir?: string;
     hostname?: string;
+    render?: 'react' | 'html';
 }
 
 // TransformResult
@@ -2070,6 +2120,9 @@ function ipForLog(ip: string | undefined, config?: {
 // isAssetSpecifier
 function isAssetSpecifier(specifier: string): boolean;
 
+// isHtmlRenderer
+function isHtmlRenderer(): boolean;
+
 // isParallelSlot
 function isParallelSlot(segment: string): boolean;
 
@@ -2133,6 +2186,9 @@ function loadISRConfig(configPath: string): Promise<RevalidationWorkerConfig>;
 // loadMessages
 function loadMessages(locale: string, messagesDir: string): Promise<Record<string, string>>;
 
+// makeSproutInfo
+function makeSproutInfo(name: string, component: unknown, options?: SproutOptions): SproutInfo;
+
 // markPiiFields
 function markPiiFields<T extends Record<string, unknown>>(record: T, fields: readonly string[]): T;
 
@@ -2147,6 +2203,9 @@ function maybeRedirectLocale(pathname: string, acceptLanguage: string, config: I
 
 // memoize
 function memoize<T extends (...args: never[]) => Promise<unknown>>(fn: T, options?: MemoOptions): T;
+
+// mergeHeadMetadata
+function mergeHeadMetadata(base: HeadMetadata, override: HeadMetadata): HeadMetadata;
 
 // mergeMetadata
 function mergeMetadata(parent: HeadMetadata, child: HeadMetadata): HeadMetadata;
@@ -2228,6 +2287,9 @@ function readPageInfo(routes: ResolvedRoute[], outPath: string): Promise<RouteTy
 // redactPii
 function redactPii<T>(value: T, replacement?: unknown, seen?: Set<object>): T;
 
+// registerHtmlRendererFactory
+function registerHtmlRendererFactory(factory: () => RendererAdapter): void;
+
 // registerISR
 function registerISR(pattern: string, options: {
     revalidate: number;
@@ -2243,6 +2305,9 @@ function renderHeadTags(metadata: HeadMetadata, route?: ResolvedRoute): string;
 
 // renderHintTag
 function renderHintTag(hint: ResourceHint): string;
+
+// renderMetadataHeadTags
+function renderMetadataHeadTags(metadata: HeadMetadata, route: ResolvedRoute): string;
 
 // renderNotFound
 function renderNotFound(ctx: SSRContext): Promise<string>;
@@ -2270,6 +2335,9 @@ function renderSSR(ctx: SSRContext): Promise<string>;
 
 // renderSSRStream
 function renderSSRStream(ctx: StreamSSRContext): Promise<string>;
+
+// renderViewportMetaTags
+function renderViewportMetaTags(viewport: Viewport | undefined): string;
 
 // renderViewportTags
 function renderViewportTags(viewport: Viewport | undefined): string;
@@ -2359,6 +2427,9 @@ function scrubSensitiveText(text: string, options?: ScrubOptions): string;
 // serializeSearch
 function serializeSearch(values: Readonly<Record<string, unknown>> | undefined): string;
 
+// serializeSproutProps
+function serializeSproutProps(sprout: string, props: Record<string, unknown>, maxBytes?: number): string;
+
 // setIsr
 function setIsr(key: string, html: string, revalidateSeconds: number): void;
 
@@ -2379,6 +2450,16 @@ function splitDocumentMarkup(content: string): {
     head: string;
     body: string;
 } | null;
+
+// splitSproutProps
+function splitSproutProps(sprout: string, props: Record<string, unknown>): {
+    own: Record<string, unknown>;
+    grow: GrowStrategy;
+    growMedia?: string;
+};
+
+// sproutInfoOf
+function sproutInfoOf(component: unknown): SproutInfo | undefined;
 
 // sql
 const sql: SqlTag;
@@ -2480,6 +2561,9 @@ function validateEnv(schema: Record<string, EnvVarSchema>, env?: Record<string, 
 
 // validateOnionLocation
 function validateOnionLocation(value: string): string;
+
+// validateSproutName
+function validateSproutName(name: string): string;
 
 // verifyAuditChain
 function verifyAuditChain(entries: readonly object[], from?: string): AuditChainResult;
@@ -5165,6 +5249,14 @@ interface SpaNavigationOptions {
     rootId?: string;
 }
 
+// SproutComponent
+interface SproutComponent<P> {
+    (props: P & SproutControlProps): ReactNode;
+    readonly sproutName: string;
+    readonly Component: ComponentType<P>;
+    readonly [SPROUT]: SproutInfo;
+}
+
 // SuspenseBoundary
 function SuspenseBoundary({ children, fallback, name, onError }: SuspenseBoundaryProps): import("react").FunctionComponentElement<import("react").SuspenseProps>;
 
@@ -5545,6 +5637,12 @@ function loadOfflineCache(): Promise<void>;
 // mountIsland
 function mountIsland<P extends Record<string, unknown>>(name: string, islandComp: IslandComponent<P>): number;
 
+// mountSprout
+function mountSprout<P extends Record<string, unknown>>(name: string, sproutComp: SproutComponent<P> | {
+    islandName?: string;
+    Component?: ComponentType<P>;
+}): number;
+
 // mutate
 function mutate<T = unknown>(url: string, options?: MutateOptions): Promise<T>;
 
@@ -5669,6 +5767,9 @@ function setPrefetchBudget(budget: Partial<PrefetchBudget>): void;
 
 // signModuleForRefresh
 function signModuleForRefresh(): void;
+
+// sprout
+function sprout<P extends Record<string, unknown>>(name: string, Component: ComponentType<P>, options?: SproutOptions): SproutComponent<P>;
 
 // swapRootContent
 function swapRootContent(content: string): void;
@@ -5841,6 +5942,9 @@ function useTransitionCallback<T extends unknown[]>(callback: (...args: T) => Pr
     execute: (...args: T) => void;
     error: Error | null;
 };
+
+// whenReady
+function whenReady(el: HTMLElement, strategy: GrowStrategy, media: string | null, grow: () => void): () => void;
 
 // withErrorTelemetry
 function withErrorTelemetry<P extends Record<string, unknown>>(ErrorComponent: ComponentType<P & {
@@ -9834,6 +9938,7 @@ interface PledgeConfig {
     outDir: string;
     defaultRuntime: Runtime;
     framework?: Framework;
+    render?: 'react' | 'html';
     rsc: boolean;
     tailwind: boolean;
     output: OutputMode;
@@ -9918,5 +10023,234 @@ type UserConfig = DeepPartial<PledgeConfig> & {
 
 // defineConfig
 function defineConfig(config: UserConfig): UserConfig;
+
+```
+
+## `pledgestack/html`
+
+```ts
+// BLOCKED_URL
+const BLOCKED_URL = "about:blank#blocked";
+
+// Child
+type Child = HtmlNode | SafeHtml | string | number | bigint | boolean | null | undefined | readonly Child[] | Promise<Child>;
+
+// Component
+type Component<P = Record<string, unknown>> = (props: P) => Child | Promise<Child>;
+
+// Fragment
+function Fragment(props: {
+    children?: Child;
+}): Child;
+
+// GROW_STRATEGIES
+const GROW_STRATEGIES: readonly GrowStrategy[];
+
+// GrowStrategy
+type GrowStrategy = 'load' | 'visible' | 'idle' | 'interaction' | 'media';
+
+// HtmlAttributes
+interface HtmlAttributes {
+    children?: Child;
+    class?: string;
+    className?: string;
+    id?: string;
+    style?: string | StyleObject;
+    title?: string;
+    lang?: string;
+    dir?: 'ltr' | 'rtl' | 'auto';
+    hidden?: boolean | 'until-found';
+    tabindex?: number | string;
+    tabIndex?: number | string;
+    role?: string;
+    slot?: string;
+    dangerouslySetInnerHTML?: {
+        __html: SafeHtml;
+    };
+    [handler: `on${string}`]: never;
+    [attribute: string]: unknown;
+}
+
+// HtmlNode
+interface HtmlNode {
+    readonly $$html: typeof HTML_NODE;
+    readonly type: string | Component<never>;
+    readonly props: Record<string, unknown>;
+}
+
+// HtmlRenderError
+class HtmlRenderError extends Error {
+    constructor(message: string);
+}
+
+// JSX
+namespace JSX {
+    type Element = HtmlNode;
+    type ElementType = string | ((props: never) => Child | Promise<Child>) | (((props: never) => unknown) & {
+        readonly [SPROUT]: SproutInfo;
+    }) | (((props: never) => unknown) & {
+        readonly islandName: string;
+    });
+    interface ElementChildrenAttribute {
+        children: unknown;
+    }
+    interface IntrinsicAttributes {
+        key?: string | number | bigint | null;
+    }
+    interface IntrinsicElements {
+        [tag: string]: HtmlAttributes;
+    }
+}
+
+// RenderOptions
+interface RenderOptions {
+    onSprout?: (info: SproutInfo) => void;
+}
+
+// SafeHtml
+interface SafeHtml {
+    readonly [SAFE_HTML]: true;
+    readonly value: string;
+    toString(): string;
+}
+
+// SproutControlProps
+interface SproutControlProps {
+    grow?: GrowStrategy;
+    growMedia?: string;
+}
+
+// SproutOptions
+interface SproutOptions {
+    ssr?: boolean;
+    maxPropsBytes?: number;
+    runtime?: string;
+}
+
+// SproutPropsError
+class SproutPropsError extends Error {
+    constructor(sprout: string, path: string, problem: string);
+}
+
+// SproutRuntime
+interface SproutRuntime {
+    renderToString(component: unknown, props: Record<string, unknown>): string | Promise<string>;
+}
+
+// StyleObject
+type StyleObject = Record<string, string | number | null | undefined | false>;
+
+// html
+function html(strings: TemplateStringsArray, ...values: HtmlInterpolation[]): SafeHtml;
+
+// isHtmlNode
+function isHtmlNode(value: unknown): value is HtmlNode;
+
+// isSafeHtml
+function isSafeHtml(value: unknown): value is SafeHtml;
+
+// registerSproutRuntime
+function registerSproutRuntime(name: string, runtime: SproutRuntime): void;
+
+// renderToHtml
+function renderToHtml(node: Child, opts?: RenderOptions): Promise<string>;
+
+// sanitizeUrl
+function sanitizeUrl(url: string): string;
+
+// unsafeHtml
+function unsafeHtml(markup: string, justification: string): SafeHtml;
+
+```
+
+## `pledgestack/html/jsx-runtime`
+
+```ts
+// Fragment
+function Fragment(props: {
+    children?: Child;
+}): Child;
+
+// HtmlAttributes
+interface HtmlAttributes {
+    children?: Child;
+    class?: string;
+    className?: string;
+    id?: string;
+    style?: string | StyleObject;
+    title?: string;
+    lang?: string;
+    dir?: 'ltr' | 'rtl' | 'auto';
+    hidden?: boolean | 'until-found';
+    tabindex?: number | string;
+    tabIndex?: number | string;
+    role?: string;
+    slot?: string;
+    dangerouslySetInnerHTML?: {
+        __html: SafeHtml;
+    };
+    [handler: `on${string}`]: never;
+    [attribute: string]: unknown;
+}
+
+// JSX
+namespace JSX {
+    type Element = HtmlNode;
+    type ElementType = string | ((props: never) => Child | Promise<Child>) | (((props: never) => unknown) & {
+        readonly [SPROUT]: SproutInfo;
+    }) | (((props: never) => unknown) & {
+        readonly islandName: string;
+    });
+    interface ElementChildrenAttribute {
+        children: unknown;
+    }
+    interface IntrinsicAttributes {
+        key?: string | number | bigint | null;
+    }
+    interface IntrinsicElements {
+        [tag: string]: HtmlAttributes;
+    }
+}
+
+// StyleObject
+type StyleObject = Record<string, string | number | null | undefined | false>;
+
+// jsx
+function jsx(type: string | Component<never>, props: Record<string, unknown> | null, key?: unknown): HtmlNode;
+
+// jsxs
+const jsxs: typeof jsx;
+
+```
+
+## `pledgestack/html/jsx-dev-runtime`
+
+```ts
+// Fragment
+function Fragment(props: {
+    children?: Child;
+}): Child;
+
+// JSX
+namespace JSX {
+    type Element = HtmlNode;
+    type ElementType = string | ((props: never) => Child | Promise<Child>) | (((props: never) => unknown) & {
+        readonly [SPROUT]: SproutInfo;
+    }) | (((props: never) => unknown) & {
+        readonly islandName: string;
+    });
+    interface ElementChildrenAttribute {
+        children: unknown;
+    }
+    interface IntrinsicAttributes {
+        key?: string | number | bigint | null;
+    }
+    interface IntrinsicElements {
+        [tag: string]: HtmlAttributes;
+    }
+}
+
+// jsxDEV
+function jsxDEV(type: string | Component<never>, props: Record<string, unknown> | null, key?: unknown): HtmlNode;
 
 ```

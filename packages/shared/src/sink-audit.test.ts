@@ -25,6 +25,16 @@ interface Allowed {
 /** Sinks that are not routed through trustedHtml, each with why that is safe. */
 const SINK_ALLOWLIST: readonly Allowed[] = [
   {
+    file: 'packages/html/src/jsx-runtime.ts',
+    line: /dangerouslySetInnerHTML\?: \{ __html: SafeHtml \};/,
+    reason: 'pledgestack-html prop type: __html is typed SafeHtml, the same rule trustedHtml() enforces',
+  },
+  {
+    file: 'packages/html/src/render.ts',
+    line: /dangerouslySetInnerHTML/,
+    reason: 'pledgestack-html renderer: the only write is assertSafeHtml(__html), which throws on anything but SafeHtml (html`` or unsafeHtml with a justification); tested in render.test.tsx rule 6',
+  },
+  {
     file: 'packages/client/src/navigation.ts',
     line: /return root\.innerHTML;/,
     reason: 'read of already-sanitized markup (sanitizeNavigationMarkup), not a write sink',

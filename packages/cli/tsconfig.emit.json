@@ -47,6 +47,8 @@
       "pledgestack-bundler-vite": ["../bundler-vite/src/index.ts"],
       "pledgestack-privacy": ["../privacy/src/index.ts"],
       "pledgestack-privacy/*": ["../privacy/src/*"],
+      "pledgestack-html": ["../html/src/index.ts"],
+      "pledgestack-html/*": ["../html/src/*"],
       "pledgepack": ["../pledgepack/index.d.ts"]
     }
   },

@@ -37,3 +37,21 @@ describe('initRenderer', () => {
     await expect(initRenderer(configWith(fw))).rejects.toThrow(/0\.2\.x|React only|PSX/);
   });
 });
+
+describe("initRenderer with render: 'html'", () => {
+  beforeEach(() => {
+    resetRendererRegistry();
+  });
+
+  it('uses the pledgestack-html adapter instead of the registry, then switches back', async () => {
+    getRendererRegistry().register(stubAdapter());
+    const { isHtmlRenderer } = await import('./renderer-manager');
+    const html = await initRenderer({ render: 'html' } as unknown as PledgeConfig);
+    expect((html as RendererAdapter & { renderMode?: string }).renderMode).toBe('html');
+    expect(getRenderer()).toBe(html);
+    expect(isHtmlRenderer()).toBe(true);
+    await initRenderer(configWith(undefined));
+    expect(isHtmlRenderer()).toBe(false);
+    expect((getRenderer() as RendererAdapter & { renderMode?: string }).renderMode).toBeUndefined();
+  });
+});

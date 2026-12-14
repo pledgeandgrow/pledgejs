@@ -21,7 +21,10 @@ import { pathToFileURL } from 'node:url';
 
 /**
  * The hooks module, registered from a `data:` URL so it works from bundled
- * builds. Plain JavaScript; `initialize` receives `{ root, esbuildUrl }`.
+ * builds. Plain JavaScript; `initialize` receives `{ root, esbuildUrl, jsxImportSource }`.
+ * `jsxImportSource` (`pledgestack/html` for `render: 'html'` apps) applies to
+ * every file except sprouts (`*.sprout.tsx`, React); a file's own
+ * `@jsxImportSource` pragma always wins (esbuild reads it).
  */
 export const DEV_SSR_HOOKS_SOURCE = String.raw`
 import { realpathSync } from 'node:fs';
@@ -30,6 +33,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 let roots = [];
 let esbuild = null;
 let esbuildUrl = '';
+let jsxImportSource;
 export async function initialize(data) {
   roots = [data.root];
   // Node resolves file: URLs to their real path, so a project under a
@@ -46,6 +50,7 @@ export async function initialize(data) {
     } catch {}
   }
   esbuildUrl = data.esbuildUrl;
+  jsxImportSource = data.jsxImportSource || undefined;
 }
 const EXTS = ['.tsx', '.ts', '.jsx', '.mts', '.js', '.mjs'];
 const TRANSFORM = /\.(tsx|ts|jsx|mts)$/;
@@ -91,6 +96,7 @@ export async function load(url, context, next) {
       const loader = clean.endsWith('.tsx') ? 'tsx' : clean.endsWith('.jsx') ? 'jsx' : 'ts';
       const out = await esbuild.transform(src, {
         loader, format: 'esm', jsx: 'automatic', target: 'node20',
+        jsxImportSource: /\.sprout\.[jt]sx?$/.test(clean) ? 'react' : jsxImportSource,
         sourcemap: 'inline', sourcefile: file, logLevel: 'silent',
       });
       return { format: 'module', source: out.code, shortCircuit: true };
@@ -104,14 +110,14 @@ let state: { generation: number } | null = null;
 let unavailable = false;
 
 /** Registers the hooks once per process. False when Node or esbuild cannot. */
-export function installDevSsrLoader(rootDir: string): boolean {
+export function installDevSsrLoader(rootDir: string, opts: { jsxImportSource?: string } = {}): boolean {
   if (state) return true;
   if (unavailable || typeof register !== 'function') return false;
   try {
     const req = createRequire(import.meta.url);
     const esbuildUrl = pathToFileURL(req.resolve('esbuild')).href;
     const root = pathToFileURL(rootDir.endsWith(sep) ? rootDir : rootDir + sep).href;
-    register(`data:text/javascript,${encodeURIComponent(DEV_SSR_HOOKS_SOURCE)}`, { data: { root, esbuildUrl } });
+    register(`data:text/javascript,${encodeURIComponent(DEV_SSR_HOOKS_SOURCE)}`, { data: { root, esbuildUrl, jsxImportSource: opts.jsxImportSource ?? '' } });
     state = { generation: 0 };
     return true;
   } catch {

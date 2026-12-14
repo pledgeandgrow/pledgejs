@@ -579,6 +579,7 @@ function parseDiagnostics(raw: unknown): DiagnosticsFile;
 function planClientEntries(rootDir: string, appDirRel: string, opts?: {
     defaultHydration?: HydrationMode;
     clientModule?: string;
+    render?: 'react' | 'html';
 }): ClientEntryPlan;
 
 // pledgepackAdapter

@@ -21,6 +21,9 @@ const FRAMEWORKS: readonly [
 // Framework
 type Framework = (typeof FRAMEWORKS)[number];
 
+// HTML_RENDER_TEMPLATES
+const HTML_RENDER_TEMPLATES: ReadonlySet<string>;
+
 // TEMPLATES
 const TEMPLATES: readonly [
     "default",
@@ -76,8 +79,9 @@ function generatePackageJson(name: string, versions: {
 };
 
 // generateTsConfig
-function generateTsConfig(): {
+function generateTsConfig(template?: string): {
     compilerOptions: {
+        jsxImportSource?: string | undefined;
         target: string;
         module: string;
         moduleResolution: string;

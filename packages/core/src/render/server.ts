@@ -242,6 +242,15 @@ export async function renderSSR(ctx: SSRContext): Promise<string> {
  * Renders the not-found page for a given route segment.
  */
 export async function renderNotFound(ctx: SSRContext): Promise<string> {
+  // render: 'html' — the html adapter renders not-found pages too (no React).
+  const { getRenderer, isHtmlRenderer } = await import('./renderer-manager');
+  if (isHtmlRenderer()) {
+    return getRenderer().renderNotFound({
+      match: ctx.match,
+      tree: ctx.tree,
+      modules: ctx.modules as unknown as Map<string, AnyGenericModule>,
+    });
+  }
   const { match, tree, modules } = ctx;
 
   // Find the closest not-found.tsx in the layout chain

@@ -28,6 +28,9 @@ const entryPoints = [
   { in: join(srcDir, 'privacy.ts'), out: 'privacy' },
   { in: join(srcDir, 'server-only.ts'), out: 'server-only' },
   { in: join(srcDir, 'config.ts'), out: 'config' },
+  { in: join(srcDir, 'html.ts'), out: 'html' },
+  { in: join(srcDir, 'html-jsx-runtime.ts'), out: 'html-jsx-runtime' },
+  { in: join(srcDir, 'html-jsx-dev-runtime.ts'), out: 'html-jsx-dev-runtime' },
 ];
 
 const commonOptions = {
@@ -93,6 +96,8 @@ const commonOptions = {
     // side-effect registration) so user apps don't need unpublished
     // `pledgestack-renderer-*` packages installed.
     'pledgestack-renderer-react': join(__dirname, '..', '..', 'renderer-react', 'src', 'index.ts'),
+    // The src directory (not index.ts) so subpaths resolve too: pledgestack-html/adapter → src/adapter.ts.
+    'pledgestack-html': join(__dirname, '..', '..', 'html', 'src'),
     // Bundler adapters — inlined so they work without separate npm packages
     'pledgestack-bundler-pledgepack': join(__dirname, '..', '..', 'bundler-pledgepack', 'src', 'index.ts'),
     'pledgestack-bundler-vite': join(__dirname, '..', '..', 'bundler-vite', 'src', 'index.ts'),

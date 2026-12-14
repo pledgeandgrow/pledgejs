@@ -119,6 +119,21 @@
       "import": "./dist/config.js",
       "default": "./dist/config.js"
     },
+    "./html": {
+      "types": "./dist/html.d.ts",
+      "import": "./dist/html.js",
+      "default": "./dist/html.js"
+    },
+    "./html/jsx-runtime": {
+      "types": "./dist/html-jsx-runtime.d.ts",
+      "import": "./dist/html-jsx-runtime.js",
+      "default": "./dist/html-jsx-runtime.js"
+    },
+    "./html/jsx-dev-runtime": {
+      "types": "./dist/html-jsx-dev-runtime.d.ts",
+      "import": "./dist/html-jsx-dev-runtime.js",
+      "default": "./dist/html-jsx-dev-runtime.js"
+    },
     "./package.json": "./package.json"
   },
   "bin": {
@@ -176,7 +191,8 @@
     "pledgestack-privacy": "workspace:*",
     "pledgestack-bundler-pledgepack": "workspace:*",
     "pledgestack-bundler-vite": "workspace:*",
-    "pledgestack-deploy": "workspace:*"
+    "pledgestack-deploy": "workspace:*",
+    "pledgestack-html": "workspace:*"
   },
   "engines": {
     "node": ">=20.0.0"

@@ -187,3 +187,20 @@ describe("security: 'strict' profile", () => {
     expect(config.supplyChain).toBeUndefined();
   });
 });
+
+describe("render: 'html' (docs/design/html-renderer-and-sprouts.md)", () => {
+  it('turns Server Components off unless rsc: true is explicit', () => {
+    const config = resolveConfig({ render: 'html' });
+    expect(config.rsc).toBe(false);
+    expect(validateConfig(config)).toEqual([]);
+    expect(resolveConfig({}).rsc).toBe(true);
+  });
+
+  it('reports the settings it cannot honour', () => {
+    expect(validateConfig(resolveConfig({ render: 'html', rsc: true })).join('\n')).toMatch(/without React Server Components/);
+    expect(validateConfig(resolveConfig({ render: 'html', ppr: true })).join('\n')).toMatch(/ppr is not supported/);
+    expect(validateConfig(resolveConfig({ render: 'html', hydration: 'full' })).join('\n')).toMatch(/hydration 'full'/);
+    expect(validateConfig(resolveConfig({ render: 'html', hydration: 'islands' }))).toEqual([]);
+    expect(validateConfig(resolveConfig({ render: 'vue' as never })).join('\n')).toMatch(/config.render must be/);
+  });
+});

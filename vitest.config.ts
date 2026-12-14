@@ -27,6 +27,12 @@ export default defineConfig({
   resolve: {
     alias: {
       'pledgestack-shared': resolve(__dirname, 'packages/shared/src/index.ts'),
+      // Subpaths before the bare name: an alias also matches `name/…`.
+      'pledgestack-html/jsx-runtime': resolve(__dirname, 'packages/html/src/jsx-runtime.ts'),
+      'pledgestack-html/jsx-dev-runtime': resolve(__dirname, 'packages/html/src/jsx-dev-runtime.ts'),
+      'pledgestack-html/adapter': resolve(__dirname, 'packages/html/src/adapter.ts'),
+      'pledgestack-html': resolve(__dirname, 'packages/html/src/index.ts'),
+      '@pledgestack/ui': resolve(__dirname, 'packages/ui/src/index.ts'),
       'pledgestack-core': resolve(__dirname, 'packages/core/src/index.ts'),
       'pledgestack-server': resolve(__dirname, 'packages/server/src/index.ts'),
       'pledgestack-client': resolve(__dirname, 'packages/client/src/index.ts'),

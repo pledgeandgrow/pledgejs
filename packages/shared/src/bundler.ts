@@ -86,6 +86,8 @@ export interface TransformOptions {
    * hostname the bundler's dev server was started with — if the server binds
    * to 0.0.0.0 or a LAN IP, transforms fetched via `localhost` will fail. */
   hostname?: string;
+  /** `config.render`: `'html'` compiles JSX (except `*.sprout.*` files) for pledgestack/html. */
+  render?: 'react' | 'html';
 }
 
 /** Result of transforming a file */

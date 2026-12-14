@@ -261,7 +261,7 @@ export async function scaffold(options: CreateOptions): Promise<void> {
 
   writeFileSync(
     join(targetDir, 'tsconfig.json'),
-    JSON.stringify(generateTsConfig(), null, 2) + '\n',
+    JSON.stringify(generateTsConfig(template), null, 2) + '\n',
   );
 
   writeFileSync(
@@ -429,7 +429,15 @@ function pmCommand(pm: 'pnpm' | 'npm' | 'yarn'): string {
   return process.platform === 'win32' ? `${pm}.cmd` : pm;
 }
 
-export function generateTsConfig() {
+/**
+ * Starters that render pages with pledgestack-html (`render: 'html'`): their
+ * JSX compiles for pledgestack/html, and React runs only in `*.sprout.tsx`
+ * files (which carry a `@jsxImportSource react` pragma).
+ */
+export const HTML_RENDER_TEMPLATES: ReadonlySet<string> = new Set(['blog']);
+
+export function generateTsConfig(template?: string) {
+  const html = template !== undefined && HTML_RENDER_TEMPLATES.has(template);
   return {
     compilerOptions: {
       target: 'ES2022',
@@ -443,6 +451,7 @@ export function generateTsConfig() {
       resolveJsonModule: true,
       isolatedModules: true,
       jsx: 'react-jsx',
+      ...(html ? { jsxImportSource: 'pledgestack/html' } : {}),
     },
     // The generated route registry makes <Link href> / redirect() typed (goal 125).
     include: ['app', 'pledge.config.ts', '.pledge/__pledge_route_types.d.ts'],

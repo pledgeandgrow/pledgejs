@@ -1,3 +1,5 @@
+import ShareButton from './ShareButton.sprout';
+
 const posts: Record<string, { title: string; date: string; body: string[] }> = {
   'hello-pledgestack': {
     title: 'Hello PledgeStack',
@@ -65,6 +67,8 @@ export default function BlogPost({ params }: { params: { slug: string } }) {
       {post.body.map((para, i) => (
         <p key={i}>{para}</p>
       ))}
+      {/* The only JavaScript on this page: a sprout that grows on first interaction. */}
+      <ShareButton title={post.title} grow="interaction" />
     </div>
   );
 }

@@ -16,9 +16,9 @@ export function devWarmupModulePath(rootDir: string): string {
 }
 
 /** Resolves when the hook and esbuild are warm; never rejects. */
-export async function prewarmDevSsr(rootDir: string): Promise<boolean> {
+export async function prewarmDevSsr(rootDir: string, opts: { jsxImportSource?: string } = {}): Promise<boolean> {
   try {
-    if (process.env.PLEDGE_DEV_SSR_LOADER === '0' || !installDevSsrLoader(rootDir)) return false;
+    if (process.env.PLEDGE_DEV_SSR_LOADER === '0' || !installDevSsrLoader(rootDir, opts)) return false;
     const file = devWarmupModulePath(rootDir);
     const source = 'export const warm: number = 1;\n';
     // Written once: an unchanged file does not wake the bundler's watcher.

@@ -186,7 +186,8 @@ export const viteAdapter: BundlerAdapter = {
       format: 'esm',
       sourcemap: 'inline',
       jsx: 'automatic',
-      jsxImportSource: 'react',
+      // render: 'html' pages compile for pledgestack/html; sprouts stay React (a file's own pragma wins).
+      jsxImportSource: options.render === 'html' && !/\.sprout\.[jt]sx?$/.test(sourcePath) ? 'pledgestack/html' : 'react',
       define: {
         'process.env.NODE_ENV': options.isDev ? '"development"' : '"production"',
       },

@@ -30,5 +30,6 @@ export * from './offline-hooks';
 export * from './revalidation-api';
 export * from './trusted-types';
 export * from './island-entry';
+export * from './sprout';
 // ROADMAP-2 goal 112: hydration mismatches reported to the dev overlay.
 export { parseHydrationError, reportRecoverableError, type HydrationReport } from './hydration-report';

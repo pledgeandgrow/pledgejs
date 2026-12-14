@@ -357,6 +357,14 @@ interface SpaNavigationOptions {
     rootId?: string;
 }
 
+// SproutComponent
+interface SproutComponent<P> {
+    (props: P & SproutControlProps): ReactNode;
+    readonly sproutName: string;
+    readonly Component: ComponentType<P>;
+    readonly [SPROUT]: SproutInfo;
+}
+
 // SuspenseBoundary
 function SuspenseBoundary({ children, fallback, name, onError }: SuspenseBoundaryProps): import("react").FunctionComponentElement<import("react").SuspenseProps>;
 
@@ -737,6 +745,12 @@ function loadOfflineCache(): Promise<void>;
 // mountIsland
 function mountIsland<P extends Record<string, unknown>>(name: string, islandComp: IslandComponent<P>): number;
 
+// mountSprout
+function mountSprout<P extends Record<string, unknown>>(name: string, sproutComp: SproutComponent<P> | {
+    islandName?: string;
+    Component?: ComponentType<P>;
+}): number;
+
 // mutate
 function mutate<T = unknown>(url: string, options?: MutateOptions): Promise<T>;
 
@@ -861,6 +875,9 @@ function setPrefetchBudget(budget: Partial<PrefetchBudget>): void;
 
 // signModuleForRefresh
 function signModuleForRefresh(): void;
+
+// sprout
+function sprout<P extends Record<string, unknown>>(name: string, Component: ComponentType<P>, options?: SproutOptions): SproutComponent<P>;
 
 // swapRootContent
 function swapRootContent(content: string): void;
@@ -1033,6 +1050,9 @@ function useTransitionCallback<T extends unknown[]>(callback: (...args: T) => Pr
     execute: (...args: T) => void;
     error: Error | null;
 };
+
+// whenReady
+function whenReady(el: HTMLElement, strategy: GrowStrategy, media: string | null, grow: () => void): () => void;
 
 // withErrorTelemetry
 function withErrorTelemetry<P extends Record<string, unknown>>(ErrorComponent: ComponentType<P & {

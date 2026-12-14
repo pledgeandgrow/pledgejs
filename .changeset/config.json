@@ -6,6 +6,7 @@
     [
       "@pledgestack/kit",
       "@pledgestack/secret",
+      "@pledgestack/ui",
       "pledgestack",
       "pledgestack-a11y",
       "pledgestack-adapters",
@@ -18,6 +19,7 @@
       "pledgestack-deploy",
       "pledgestack-eslint-plugin",
       "pledgestack-font",
+      "pledgestack-html",
       "pledgestack-image",
       "pledgestack-og",
       "pledgestack-overlay",

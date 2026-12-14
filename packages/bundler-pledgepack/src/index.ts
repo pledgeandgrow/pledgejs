@@ -72,7 +72,7 @@ export function devAllowedHosts(hostname?: string): string[] {
  */
 export function prepareDevPolicyArgs(config: PledgeConfig, opts: { hostname?: string } = {}): string[] {
   const root = config.rootDir;
-  const plan = planClientEntries(root, config.appDir, { defaultHydration: config.hydration });
+  const plan = planClientEntries(root, config.appDir, { defaultHydration: config.hydration, render: config.render });
   writeClientEntries(root, plan);
   const policy = createBuildPolicyV2(config, { dev: true, entries: plan.entries, allowedHosts: devAllowedHosts(opts.hostname) });
   const policyPath = writeBuildPolicyV2(root, policy);
@@ -175,7 +175,7 @@ export const pledgepackAdapter: BundlerAdapter = {
 
   securityPanel(config: PledgeConfig) {
     const root = config.rootDir;
-    const plan = planClientEntries(root, config.appDir, { defaultHydration: config.hydration });
+    const plan = planClientEntries(root, config.appDir, { defaultHydration: config.hydration, render: config.render });
     return devSecurityPanel({
       rootDir: root,
       appDir: config.appDir,
@@ -578,6 +578,7 @@ export async function buildContractV3(config: PledgeConfig, start = Date.now()):
   const outAbs = join(root, config.outDir);
   const plan = planClientEntries(root, config.appDir, {
     defaultHydration: config.hydration,
+    render: config.render,
   });
   writeClientEntries(root, plan);
   const appAbs = join(root, config.appDir);

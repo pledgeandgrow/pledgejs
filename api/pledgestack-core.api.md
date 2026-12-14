@@ -933,6 +933,9 @@ function initRenderer(config: PledgeConfig): Promise<RendererAdapter>;
 // invalidateIsr
 function invalidateIsr(key?: string): void;
 
+// isHtmlRenderer
+function isHtmlRenderer(): boolean;
+
 // isParallelSlot
 function isParallelSlot(segment: string): boolean;
 
@@ -1032,6 +1035,9 @@ function rateLimitGuard(options: {
 function readPageInfo(routes: ResolvedRoute[], outPath: string): Promise<RouteTypesPageInfo & {
     problems: string[];
 }>;
+
+// registerHtmlRendererFactory
+function registerHtmlRendererFactory(factory: () => RendererAdapter): void;
 
 // registerISR
 function registerISR(pattern: string, options: {
@@ -1638,6 +1644,9 @@ function initRenderer(config: PledgeConfig): Promise<RendererAdapter>;
 // invalidateIsr
 function invalidateIsr(key?: string): void;
 
+// isHtmlRenderer
+function isHtmlRenderer(): boolean;
+
 // isRendererInitialized
 function isRendererInitialized(): boolean;
 
@@ -1661,6 +1670,9 @@ function prerenderError(route: ResolvedRoute, pathname: string, rootDir: string 
 
 // prerenderStaticShell
 function prerenderStaticShell(ctx: PPRContext): Promise<string>;
+
+// registerHtmlRendererFactory
+function registerHtmlRendererFactory(factory: () => RendererAdapter): void;
 
 // renderDynamicHoles
 function renderDynamicHoles(ctx: PPRContext): Promise<ReadableStream<Uint8Array>>;

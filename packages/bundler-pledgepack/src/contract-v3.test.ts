@@ -112,6 +112,28 @@ describe('planClientEntries', () => {
     });
     expect(() => planClientEntries(root, 'app')).toThrow(/island names must be unique/);
   });
+
+  it('plans sprout entries that call mountSprout (docs/design/html-renderer-and-sprouts.md)', () => {
+    expect(islandImports(`import T from './Total.sprout';\nconst C = import('./Chart.sprout.tsx');`)).toEqual(['./Total.sprout', './Chart.sprout.tsx']);
+    const root = app({
+      'app/layout.tsx': 'export default function L({children}){return children}',
+      'app/orders/page.tsx': `import Total from './Total.sprout';\nexport default function P(){return null}`,
+      'app/orders/Total.sprout.tsx': '',
+      'app/about/page.tsx': 'export default function A(){return null}',
+    });
+    const plan = planClientEntries(root, 'app', { render: 'html' });
+    const byFile = Object.fromEntries(plan.pages.map((p) => [p.pageFile, p]));
+    // render: 'html' pages default to sprout-only hydration; no sprouts → no JS at all.
+    expect(byFile['app/orders/page.tsx']).toMatchObject({ hydration: 'islands', entries: ['runtime', 'island:Total'] });
+    expect(byFile['app/about/page.tsx']).toMatchObject({ hydration: 'islands', entries: [] });
+    expect(plan.entries.map((e) => e.id)).not.toContain('route:/orders');
+    expect(plan.files['.pledge/gen/client/islands/Total.tsx']).toContain('mountSprout("Total", Sprout)');
+  });
+
+  it("refuses hydration 'full' on render: 'html' pages", () => {
+    const root = app({ 'app/page.tsx': `export const hydration = 'full';\nexport default function P(){return null}` });
+    expect(() => planClientEntries(root, 'app', { render: 'html' })).toThrow(/render: 'html' pages render without React/);
+  });
 });
 
 describe('golden files', () => {
