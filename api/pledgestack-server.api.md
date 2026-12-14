@@ -226,6 +226,14 @@ interface DatabaseAdapter<T = unknown> {
     query?<R = Record<string, unknown>>(q: SqlQuery): Promise<R[]>;
 }
 
+// DevCertificate
+interface DevCertificate {
+    key: string;
+    cert: string;
+    hosts: string[];
+    notAfter: Date;
+}
+
 // DevRouteAssets
 interface DevRouteAssets {
     version: 1;
@@ -601,6 +609,11 @@ interface NodeServerOptions {
     wsAuthenticate?: WsUpgradeOptions['authenticate'];
     wsLoader?: WsUpgradeOptions['loadWs'];
     runtimeCsp?: RuntimeCsp;
+    bundlerReady?: Promise<unknown>;
+    https?: {
+        key: string;
+        cert: string;
+    };
     onShutdown?: Array<() => Promise<void> | void>;
     shutdownDrainMs?: number;
     shutdownExit?: (code: number) => void;
@@ -1205,6 +1218,11 @@ interface Untrusted<T = unknown> {
     };
 }
 
+// UntrustedRequest
+type UntrustedRequest = Omit<PledgeRequest, RawRequestInputName | 'input'> & {
+    readonly input: RequestInput;
+};
+
 // ValidHref
 type ValidHref<H> = RoutesRegistered extends false ? H : H extends RouteHref | ExternalHref ? H : H extends string ? HrefMatchesRoute<H> extends true ? H : never : H;
 
@@ -1449,6 +1467,12 @@ function createRequestLogger(requestContext: {
     path?: string;
 }): Logger;
 
+// createSelfSignedCertificate
+function createSelfSignedCertificate(hosts: string[], { days, now }?: {
+    days?: number;
+    now?: Date;
+}): DevCertificate;
+
 // createServerFn
 function createServerFn(options?: {
     id?: string;
@@ -1474,6 +1498,9 @@ function detectOsSandboxLauncher(env: {
     launcher: OsSandboxLauncher;
     path: string;
 };
+
+// devCertHosts
+function devCertHosts(hostname?: string): string[];
 
 // devRouteAssetsAsRouteAssets
 function devRouteAssetsAsRouteAssets(dev: DevRouteAssets): RouteAssets;
@@ -1763,6 +1790,11 @@ function loadEnv(rootDir: string, mode?: string): void;
 
 // loadInstrumentation
 function loadInstrumentation(config: import('pledgestack-shared').PledgeConfig, server: unknown, isDev: boolean): Promise<void>;
+
+// loadOrCreateDevCertificate
+function loadOrCreateDevCertificate(rootDir: string, hostname?: string): DevCertificate & {
+    created: boolean;
+};
 
 // loadPledgeAssetManifest
 function loadPledgeAssetManifest(config: PledgeConfig): PledgeAssetManifest | null;
@@ -2280,6 +2312,11 @@ interface NodeServerOptions {
     wsAuthenticate?: WsUpgradeOptions['authenticate'];
     wsLoader?: WsUpgradeOptions['loadWs'];
     runtimeCsp?: RuntimeCsp;
+    bundlerReady?: Promise<unknown>;
+    https?: {
+        key: string;
+        cert: string;
+    };
     onShutdown?: Array<() => Promise<void> | void>;
     shutdownDrainMs?: number;
     shutdownExit?: (code: number) => void;

@@ -565,6 +565,17 @@ interface RouteTreeNode {
     slots?: Record<string, RouteTreeNode>;
 }
 
+// RouteTypesError
+class RouteTypesError extends Error {
+    readonly problems: string[];
+    constructor(problems: string[]);
+}
+
+// RouteTypesPageInfo
+interface RouteTypesPageInfo {
+    search?: Record<string, string>;
+}
+
 // Router
 type Router = ReturnType<typeof createRouter>;
 
@@ -850,7 +861,7 @@ function generateReport(results: BudgetResult[]): string;
 function generateResourceHints(config: ResourceHintConfig): ResourceHint[];
 
 // generateRouteTypes
-function generateRouteTypes(routes: ResolvedRoute[], _config: PledgeConfig): string;
+function generateRouteTypes(routes: ResolvedRoute[], _config: PledgeConfig, pages?: RouteTypesPageInfo): string;
 
 // generateStandalone
 function generateStandalone(options: StandaloneOptions): Promise<string>;
@@ -1016,6 +1027,11 @@ function rateLimitGuard(options: {
     max: number;
     keyFn?: (req: PledgeRequest) => string;
 }): RouteGuard;
+
+// readPageInfo
+function readPageInfo(routes: ResolvedRoute[], outPath: string): Promise<RouteTypesPageInfo & {
+    problems: string[];
+}>;
 
 // registerISR
 function registerISR(pattern: string, options: {
@@ -1315,6 +1331,17 @@ interface RouteTreeNode {
     slots?: Record<string, RouteTreeNode>;
 }
 
+// RouteTypesError
+class RouteTypesError extends Error {
+    readonly problems: string[];
+    constructor(problems: string[]);
+}
+
+// RouteTypesPageInfo
+interface RouteTypesPageInfo {
+    search?: Record<string, string>;
+}
+
 // Router
 type Router = ReturnType<typeof createRouter>;
 
@@ -1367,7 +1394,7 @@ function flattenRouteTree(tree: RouteTree): ResolvedRoute[];
 function formatRouteConflicts(conflicts: RouteConflict[]): string;
 
 // generateRouteTypes
-function generateRouteTypes(routes: ResolvedRoute[], _config: PledgeConfig): string;
+function generateRouteTypes(routes: ResolvedRoute[], _config: PledgeConfig, pages?: RouteTypesPageInfo): string;
 
 // getI18nPatterns
 function getI18nPatterns(pattern: string, config: I18nConfig): string[];
@@ -1392,6 +1419,11 @@ function maybeRedirectLocale(pathname: string, acceptLanguage: string, config: I
 
 // pathToPattern
 function pathToPattern(filePath: string): string;
+
+// readPageInfo
+function readPageInfo(routes: ResolvedRoute[], outPath: string): Promise<RouteTypesPageInfo & {
+    problems: string[];
+}>;
 
 // watchRouteTypes
 function watchRouteTypes(config: PledgeConfig, options?: {

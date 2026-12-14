@@ -10,5 +10,7 @@ that is tested in this repository.
 | [Client portals](portals.md) | `portal` | `packages/create-pledge-app/src/starter-flows.test.ts` |
 | [Shops](shops.md) | `ecommerce` | `packages/create-pledge-app/src/starter-flows.test.ts` |
 
+Across all starters: [typed routes, search params and loaders](typed-routes.md).
+
 Before going live, work through the [ops hardening checklist](../ops-hardening.md).
 The security model behind every guide: [security.md](../security.md).

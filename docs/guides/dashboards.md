@@ -66,8 +66,10 @@ double-submit guard. Every action writes who changed what to the audit log.
 
 `tableParams` + `loadTable` + `<DataTable>` give server-side pagination,
 sorting, filtering and CSV export. Sort columns are checked against the
-schema, so a URL cannot inject an `ORDER BY`. Typed page parameters come from
-`defineSearchParams`.
+schema, so a URL cannot inject an `ORDER BY`. The table state is the orders
+page's search schema (`export const search = ordersTable`): `definePage()`
+hands the page the validated state and its loader's data, typed, and links to
+the page type-check their search params. See [typed routes](typed-routes.md).
 
 ## 5. Ship it
 
