@@ -27,7 +27,7 @@ import { tryServeOgImage } from './og-image';
 import { CspReportCollector, cspReportFile, parseCspReports } from './csp-reports';
 import { generateETag, isETagMatch } from './etag';
 import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize, validateCsrfToken } from 'pledgestack-auth';
-import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch } from 'pledgestack-shared';
+import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, escapeHtml } from 'pledgestack-shared';
 import { corsMiddleware, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
 import { setBruteForceStore } from './safety-net';
 
@@ -1554,6 +1554,21 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         if (pending._notFoundCalled) {
           return await renderNotFoundResponse(context, req.url.pathname, security, cspNonce);
         }
+        // A page that refuses the request with an HTTP error (`@pledgestack/kit`'s
+        // `permissions.assert()` → ForbiddenError, `requireContext()` →
+        // UnauthorizedError, `new HttpError(404, …)`) answers with that 4xx,
+        // not a 500. Only these error names count: an unrelated error that
+        // happens to carry a `status` (an upstream fetch) stays a 500.
+        const httpStatus = clientErrorStatus(err);
+        if (httpStatus === 404) return await renderNotFoundResponse(context, req.url.pathname, security, cspNonce);
+        if (httpStatus) {
+          const title = httpStatus === 401 ? 'Unauthorized' : httpStatus === 403 ? 'Forbidden' : 'Request refused';
+          return {
+            status: httpStatus,
+            headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+            body: renderErrorPage(httpStatus, title, escapeHtml((err as Error).message)),
+          };
+        }
         logRequestError('Render error', err, req, config);
         return {
           status: 500,
@@ -2001,6 +2016,17 @@ export function parseCookies(headers: Record<string, string>): Record<string, st
     }
   }
   return cookies;
+}
+
+/**
+ * The 4xx status of an HTTP error thrown while rendering a page, or null.
+ * Recognises `@pledgestack/kit`'s HttpError family by name (the kit is not a
+ * dependency of the server), with an integer status from 400 to 499.
+ */
+function clientErrorStatus(err: unknown): number | null {
+  if (!(err instanceof Error) || !/^(HttpError|UnauthorizedError|ForbiddenError)$/.test(err.name)) return null;
+  const status = (err as Error & { status?: unknown }).status;
+  return typeof status === 'number' && Number.isInteger(status) && status >= 400 && status < 500 ? status : null;
 }
 
 /**

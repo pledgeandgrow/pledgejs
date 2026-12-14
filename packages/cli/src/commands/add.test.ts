@@ -148,6 +148,19 @@ describe('pledge add auth / payments (ROADMAP goal 82)', () => {
     expect(byPath['app/lib/session.ts']).not.toContain(STUB_MARKER);
   });
 
+  it('auth: no top-level await, and the login page ships no client JS (strict builds, registry bundles)', () => {
+    const byPath = Object.fromEntries(generateAuth().map((f) => [f.path, f.contents]));
+    // A top-level await in a shared server module left `auth` undefined in the
+    // login route of a pledgepack build (found by docs/tutorial).
+    for (const path of ['app/lib/auth.ts', 'app/lib/session.ts', 'app/api/auth/login/route.ts', 'app/api/auth/logout/route.ts']) {
+      expect(byPath[path], path).not.toMatch(/^\S.*\bawait\b/m);
+    }
+    expect(byPath['app/lib/auth.ts']).toContain('export function getAuth(): Promise<ResolvedAuth>');
+    // Without it the login route became a client route and a strict build refused
+    // the server-only env reads it reaches (PP-SEC-002).
+    expect(byPath['app/login/page.tsx']).toContain("export const hydration = 'none';");
+  });
+
   it('payments: Money totals, provider-agnostic checkout action and a verified idempotent webhook', () => {
     const files = generatePayments({ currency: 'USD' });
     const byPath = Object.fromEntries(files.map((f) => [f.path, f.contents]));

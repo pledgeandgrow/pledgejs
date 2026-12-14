@@ -583,22 +583,31 @@ export function generateAuth(opts: GenerateOptions = {}): GeneratedFile[] {
     ...appContextFiles(appDir).filter((f) => !f.path.endsWith('/session.ts')),
     {
       path: `${appDir}/lib/auth.ts`,
-      contents: `import { defineAuth } from 'pledgestack/auth';
+      contents: `import { defineAuth, type ResolvedAuth } from 'pledgestack/auth';
+
+let resolved: Promise<ResolvedAuth> | undefined;
 
 /**
  * Auth as configuration (ROADMAP goal 66). Secrets come from the
  * environment: PLEDGE_SESSION_SECRET (32+ chars). Add OAuth providers with
  * { id: 'github', clientId, clientSecret, redirectUri }.
+ *
+ * Resolved on first use rather than with a top-level await, so modules that
+ * import it load in any bundle format and \`pledge build\` can prerender
+ * pages without the session secret.
  */
-export const auth = await defineAuth({
-  appName: process.env.APP_NAME ?? 'PledgeStack app',
-  origin: process.env.APP_ORIGIN ?? 'http://localhost:3000',
-  session: { store: 'memory' },
-  providers: ['password'],
-  mfa: true,
-  passkeys: true,
-  passwordReset: { ttlSeconds: 3600 },
-});
+export function getAuth(): Promise<ResolvedAuth> {
+  resolved ??= defineAuth({
+    appName: process.env.APP_NAME ?? 'PledgeStack app',
+    origin: process.env.APP_ORIGIN ?? 'http://localhost:3000',
+    session: { store: 'memory' },
+    providers: ['password'],
+    mfa: true,
+    passkeys: true,
+    passwordReset: { ttlSeconds: 3600 },
+  });
+  return resolved;
+}
 `,
     },
     {
@@ -618,7 +627,7 @@ export const User = defineSchema('users', {
     {
       path: `${appDir}/lib/session.ts`,
       contents: `import { cookies } from 'pledgestack/server';
-import { auth } from './auth';
+import { getAuth } from './auth';
 
 export interface SessionUser {
   id: string;
@@ -631,7 +640,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   const jar = await cookies();
   const token = jar['__Host-pledge_session'] ?? jar.__pledge_session;
   if (typeof token !== 'string') return null;
-  const session = await auth.sessions.verifySessionAsync(token);
+  const session = await (await getAuth()).sessions.verifySessionAsync(token);
   if (!session?.userId || typeof session.tenantId !== 'string') return null;
   return { id: session.userId, role: String(session.role ?? 'viewer'), tenantId: session.tenantId };
 }
@@ -642,14 +651,16 @@ export async function getSessionUser(): Promise<SessionUser | null> {
       contents: `import { CSRF_COOKIE, defineSchema, f, GLOBAL_SCOPE, createRepository, parseCookies } from '@pledgestack/kit';
 import { validateCsrfToken } from 'pledgestack/auth';
 import { getDb } from '../../../lib/app-context';
-import { auth } from '../../../lib/auth';
+import { getAuth } from '../../../lib/auth';
 import { User } from '../../../lib/users';
 
 const Login = defineSchema('login', { email: f.email().pii(), password: f.string({ max: 1024 }).pii() });
 /** Compared against when the email is unknown, so timing does not reveal which accounts exist. */
-const DUMMY_HASH = await auth.password!.hash('pledge-timing-equalizer');
+let DUMMY_HASH: Promise<string> | undefined;
 
 export async function POST(request: Request) {
+  const auth = await getAuth();
+  DUMMY_HASH ??= auth.password!.hash('pledge-timing-equalizer');
   const form = await request.formData();
   const cookies = parseCookies(request.headers.get('cookie'));
   if (!validateCsrfToken(cookies[CSRF_COOKIE], String(form.get('_csrf') ?? ''))) return new Response('Forbidden', { status: 403 });
@@ -660,7 +671,7 @@ export async function POST(request: Request) {
   const users = createRepository(await getDb(), User);
   const [user] = (await users.list(GLOBAL_SCOPE, { filters: { email }, pageSize: 1 })).rows;
   // Always run a full hash comparison so response time does not reveal whether the email exists.
-  const ok = await auth.password!.verify(password, user?.password_hash ?? DUMMY_HASH);
+  const ok = await auth.password!.verify(password, user?.password_hash ?? await DUMMY_HASH);
   if (!user || !ok) {
     await auth.lockout?.recordFailure(email);
     return Response.redirect(new URL('/login?error=1', request.url), 303);
@@ -673,9 +684,10 @@ export async function POST(request: Request) {
     },
     {
       path: `${appDir}/api/auth/logout/route.ts`,
-      contents: `import { auth } from '../../../lib/auth';
+      contents: `import { getAuth } from '../../../lib/auth';
 
 export async function POST(request: Request) {
+  const auth = await getAuth();
   const jar = request.headers.get('cookie') ?? '';
   const token = /(?:^|;\\s*)(?:__Host-pledge_session|__pledge_session)=([^;]+)/.exec(jar)?.[1] ?? null;
   const cookie = await auth.sessions.destroySession(token);
@@ -686,6 +698,9 @@ export async function POST(request: Request) {
     {
       path: `${appDir}/login/page.tsx`,
       contents: `import { csrfToken } from '../lib/app-context';
+
+// Server-rendered: the form works without client JS (and ships none).
+export const hydration = 'none';
 
 /** Plain HTML form: works without JavaScript; the route checks CSRF, lockout and the password. */
 export default async function LoginPage({ searchParams }: { searchParams: Record<string, string> }) {

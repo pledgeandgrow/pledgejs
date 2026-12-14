@@ -369,3 +369,70 @@ jobs:
           PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge${{ runner.os == 'Windows' && '.exe' || '' }}
         run: node scripts/e2e-smoke.mjs
         timeout-minutes: 20
+
+  # ROADMAP goal 90: the docs site (site/) builds with PledgeStack itself
+  # (static export, strict profile, every page and link checked, each page
+  # loaded in Chromium), and the tutorial it publishes still works: every
+  # command and code block of docs/tutorial/ runs end to end.
+  docs-site:
+    name: Docs site + tutorial
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: pledgestack
+
+      - name: Checkout pledgepack (sibling repo)
+        uses: actions/checkout@v5
+        with:
+          repository: pledgeandgrow/pledgepack
+          path: pledgepack
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          package_json_file: pledgestack/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: pledgestack/pnpm-lock.yaml
+
+      - name: Build pledgepack release binary
+        working-directory: pledgepack
+        run: cargo build --release --bin pledge
+
+      - name: Install dependencies
+        working-directory: pledgestack
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        working-directory: pledgestack
+        run: pnpm build:packages
+
+      - name: Build create-pledge-app
+        working-directory: pledgestack
+        run: pnpm --filter create-pledge-app run build
+
+      - name: Install Chromium
+        working-directory: pledgestack
+        run: npx playwright install --with-deps chromium
+
+      - name: Build the docs site
+        working-directory: pledgestack
+        env:
+          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
+        run: pnpm site:build
+
+      - name: Load every page in Chromium
+        working-directory: pledgestack
+        run: node site/scripts/browser-check.mjs
+
+      - name: Run the tutorial end to end
+        working-directory: pledgestack
+        env:
+          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
+        run: node scripts/tutorial-e2e.mjs
+        timeout-minutes: 20
