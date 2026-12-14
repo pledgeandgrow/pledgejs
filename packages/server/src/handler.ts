@@ -1559,15 +1559,15 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         // UnauthorizedError, `new HttpError(404, …)`, or anything with the
         // HttpError shape) answers with that 4xx, not a 500. An unrelated error
         // that merely carries a `status` (an upstream fetch) stays a 500. The
-        // message is shown, escaped, in dev only (renderErrorPage hides it in
-        // production: messages may carry internal detail).
+        // message is shown, escaped, in dev only (production gets a generic line:
+        // messages may carry internal detail).
         const httpStatus = clientErrorStatus(err) ?? httpErrorStatus(err);
         if (httpStatus === 404) return await renderNotFoundResponse(context, req.url.pathname, security, cspNonce);
         if (httpStatus !== null) {
           return {
             status: httpStatus,
             headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
-            body: renderErrorPage(httpStatus, CLIENT_ERROR_TITLES[httpStatus] ?? 'Request Error', escapeHtml((err as Error).message)),
+            body: renderErrorPage(httpStatus, CLIENT_ERROR_TITLES[httpStatus] ?? 'Request Error', process.env.NODE_ENV === 'production' ? 'The request could not be completed.' : escapeHtml((err as Error).message)),
           };
         }
         logRequestError('Render error', err, req, config);
