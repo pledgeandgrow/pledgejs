@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/pledgestack.svg)](https://www.npmjs.com/package/pledgestack)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A full-stack **multi-framework** web framework with file-based routing, SSR/SSG/ISR, React Server Components, API routes, middleware, edge runtime support, and Rust native addons for rendering, compression, search, rate limiting, and more. Supports **React, Vue, Solid, and Svelte** via pluggable renderer adapters.
+The secure **React** framework for dashboards, portals and shops: file-based routing, SSR/SSG/ISR, React Server Components, API routes, middleware and a secure-by-default posture. Self-hosting on Node (`pledge start`) and Docker (`pledge docker`) is first-class; Cloudflare, Vercel and Netlify are optional `pledge deploy` targets.
 
 ## Install
 
@@ -25,9 +25,8 @@ npx pledge start    # Start production server
 
 ```bash
 # Create a new project
-npx pledge create my-app
+npm create pledge-app@latest my-app
 cd my-app
-npm install
 
 # Start dev server
 npx pledge dev
@@ -43,35 +42,27 @@ npx pledge start
 
 | Command | Description |
 |---------|-------------|
+| `pledge init` | Add PledgeStack to an existing project (detects Next.js, Vite, CRA) |
 | `pledge dev` | Start dev server with HMR, DevTools overlay, error overlay |
 | `pledge build` | Build for production (PledgePack bundler, plugin hooks, SBOM generation, CDN purge) |
-| `pledge start` | Start production server (health checks, metrics, graceful shutdown) |
-| `pledge create [name]` | Scaffold a new project (7 templates + 3 framework starters) |
-| `pledge init` | Initialize PledgeStack in existing project |
-| `pledge info` | Show environment info |
-| `pledge doctor` | Diagnose common issues (Rust toolchain, Cargo, env, production readiness) |
-| `pledge env-check` | Validate environment variables against `envSchema` in `pledge.config.ts` |
-| `pledge lint` | Run ESLint with PledgeStack rules |
-| `pledge typecheck` | TypeScript type checking |
-| `pledge test` | Run Vitest + Rust test runner |
-| `pledge clean` | Remove build artifacts and caches |
-| `pledge add <crate>` | Add a Rust crate (PSX integration) |
-| `pledge remove <crate>` | Remove a Rust crate |
-| `pledge list` | List installed Rust crates |
-| `pledge update <crate>` | Update a Rust crate |
-| `pledge analyze` | Bundle analysis — per-module `.node` size breakdown |
-| `pledge bench` | Benchmark Rust addons vs JS fallbacks |
-| `pledge fmt` | Format Rust code (cargo fmt) |
-| `pledge docs` | Generate API reference from TypeScript source |
-| `pledge upgrade` | Upgrade PledgeStack with codemods |
-| `pledge why <module>` | Trace why a module is in the bundle |
-| `pledge docker [--optimized]` | Generate Dockerfile, .dockerignore, docker-compose.yml. `--optimized` produces a Rust-addon-aware multi-stage build instead of the plain single-stage default. |
-| `pledge storybook` | Set up Storybook |
+| `pledge start` | Start the production Node server (health checks, metrics, graceful shutdown) — first-class self-hosting |
+| `pledge add` | Reserved for the `resource` / `auth` / `payments` generators (coming soon) |
+| `pledge verify` | Rebuild into a sibling dir and compare byte for byte with the build output |
+| `pledge doctor` | Diagnose common issues (`--production` for prod settings) |
+| `pledge upgrade` | Check for a newer version, update `package.json` and install |
+| `pledge deploy` | Deploy to an optional managed platform (Cloudflare, Vercel, Netlify) |
+| `pledge docker` | Generate Dockerfile, .dockerignore, docker-compose.yml — first-class self-hosting |
+| `pledge auth rotate-secret` | Generate a new session secret with a zero-downtime rotation recipe |
 | `pledge codemod` | Run code transformations (next-to-pledge, next-image, next-router, etc.) |
-| `pledge sync-aliases` | Sync tsconfig path aliases |
-| `pledge generate-route-types` | Generate typed route declarations |
-| `pledge check-routes` | Detect route conflicts |
-| `pledge search [query]` | Index pages and search content (embedded full-text search) |
+| `pledge clean` | Remove build artifacts and caches |
+| `pledge typecheck` | TypeScript type checking |
+| `pledge typegen` | Write the typed-routes declaration (`.pledge/__pledge_route_types.d.ts`) without building (typed routes: `docs/guides/typed-routes.md`) |
+
+`pledge --help` lists exactly these commands. Removed in 0.3: `create` (use
+`npm create pledge-app`), `info`, `env-check`, `lint`, `test`, `fmt`, `bench`,
+`analyze`, `playground`, `remove`, `list`, `update`, `why`, `docs`, `search`,
+`storybook`, `content`, `sync-aliases`, `generate-route-types`, `check-routes`
+(route types and conflict checks run inside `pledge build`).
 
 ## Configuration
 
@@ -85,12 +76,11 @@ export default defineConfig({
   publicDir: 'public',
   outDir: '.pledge',
   defaultRuntime: 'node',
-  framework: 'react',          // 'react' | 'vue' | 'solid' | 'svelte'
-  rsc: true,                   // React Server Components (React only)
+  rsc: true,                   // React Server Components
   ppr: false,                  // Partial Prerendering
   tailwind: true,
   output: 'standalone',        // 'standalone' | 'export'
-  bundler: 'pledgepack',       // 'pledgepack' | 'vite' (vite is the pure-JS fallback)
+  bundler: 'pledgepack',       // 'pledgepack' | 'vite' (vite: dev-only fallback until 2027-06-30)
   securityHeaders: true,       // Auto-apply security headers + CSP
   siteUrl: 'https://example.com',
   // CSP directives (optional — defaults to restrictive policy)

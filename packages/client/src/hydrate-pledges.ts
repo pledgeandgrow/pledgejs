@@ -1,4 +1,5 @@
 import { hydrateRoot, createRoot } from 'react-dom/client';
+import { reportRecoverableError } from './hydration-report';
 import { createElement, type ComponentType } from 'react';
 import {
   PLEDGE_MARKER,
@@ -13,6 +14,7 @@ import {
   type PledgeManifestEntry,
 } from 'pledgestack-shared';
 import { getPledgeRegistry } from './pledge';
+import { clearChildren } from './trusted-types';
 
 /**
  * Client-side pledge hydration runtime.
@@ -174,13 +176,13 @@ function hydratePledge(entry: PledgeManifestEntry, element: HTMLElement): void {
 
     if (entry.strategy === 'only') {
       // No SSR content — create fresh root
-      element.innerHTML = '';
+      clearChildren(element);
       const root = createRoot(element);
       root.render(createElement(Component, props));
       hydratedElements.set(element, root);
     } else {
       // Hydrate existing SSR content
-      hydratedElements.set(element, hydrateRoot(element, createElement(Component, props)));
+      hydratedElements.set(element, hydrateRoot(element, createElement(Component, props), { onRecoverableError: (error, info) => reportRecoverableError(error, info) }));
     }
   };
 

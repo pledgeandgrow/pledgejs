@@ -1,0 +1,9 @@
+{
+  "description": "pledgepack builds route and API modules for Node",
+  "exitCode": 0,
+  "codes": [],
+  "server": [
+    { "id": "server:route:/orders", "file": "app/orders/page.tsx" },
+    { "id": "server:api:/api/orders", "file": "app/api/orders/route.ts" }
+  ]
+}

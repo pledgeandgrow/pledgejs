@@ -1,4 +1,14 @@
-export { defineApiRoute, type ApiRouteHandler, type ApiRouteOptions } from './route';
+export {
+  defineApiRoute,
+  validateRequestInput,
+  type ApiRouteHandler,
+  type ApiRouteOptions,
+  type ApiValidateSpec,
+  type SchemaOutput,
+  type ValidatedApiRouteHandler,
+  type ValidatedInput,
+  type ValidatedInputName,
+} from './route';
 export { apiVersion, type VersionOptions } from './versioning';
 export { validateRequest, type ValidationSchema, type ValidationResult } from './validation';
 export { generateOpenAPI, type OpenAPIOptions, type OpenAPISpec } from './openapi';

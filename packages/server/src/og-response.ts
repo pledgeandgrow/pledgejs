@@ -1,4 +1,3 @@
-import { renderSvgToImage, isNativeOgRendererAvailable } from 'pledgestack-core';
 import { layoutTreeToSvg, OgLayoutError, esc as escapeXml } from './og-layout';
 
 /**
@@ -11,8 +10,7 @@ import { layoutTreeToSvg, OgLayoutError, esc as escapeXml } from './og-layout';
  *  1. SVG-rooted trees are converted to SVG directly; div/span/img trees are
  *     laid out with a small flexbox engine (see og-layout.ts) and converted
  *     to SVG.
- *  2. The SVG is rasterized to PNG with the native rust-og-renderer addon
- *     when compiled, otherwise with the optional `sharp` package.
+ *  2. The SVG is rasterized to PNG with the optional `sharp` package.
  *  3. If neither rasterizer is available the response is a clear `501` with an
  *     actionable message — the body is never serialized JSX labelled image/png.
  */
@@ -31,8 +29,6 @@ interface OgBody {
 export interface OgRasterizers {
   /** Override the sharp loader (tests). Resolve to a module exposing the sharp default export, or null. */
   loadSharp?: () => Promise<unknown | null>;
-  /** Force the native addon on/off (tests). */
-  native?: boolean;
 }
 
 const MAX_DIMENSION = 4096;
@@ -66,15 +62,10 @@ async function defaultLoadSharp(): Promise<unknown | null> {
 /** Rasterizes an SVG string to PNG bytes, or returns null when no rasterizer is available. */
 export async function rasterizeSvgToPng(
   svg: string,
-  width: number,
-  height: number,
+  _width: number,
+  _height: number,
   deps: OgRasterizers = {},
 ): Promise<Buffer | null> {
-  const useNative = deps.native ?? isNativeOgRendererAvailable();
-  if (useNative) {
-    const { buffer, contentType } = renderSvgToImage(svg, width, height);
-    if (contentType === 'image/png') return buffer;
-  }
   const sharp = await (deps.loadSharp ?? defaultLoadSharp)();
   if (typeof sharp === 'function') {
     const png = await (sharp as (input: Buffer, opts?: object) => { png: () => { toBuffer: () => Promise<Buffer> } })(
@@ -123,7 +114,7 @@ export async function maybeRenderOgResponse(response: Response, deps: OgRasteriz
     return ogError(
       501,
       'ImageResponse cannot be rendered to PNG: no rasterizer is available. ' +
-        'Install the optional `sharp` package (npm install sharp) or compile the native rust-og-renderer addon.',
+        'Install the optional `sharp` package (npm install sharp).',
       response,
     );
   }

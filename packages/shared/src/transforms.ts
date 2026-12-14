@@ -117,7 +117,13 @@ export async function fetchFromPledgepack(
   // Encode per segment: a file named "my page#1.tsx" would otherwise have its
   // "#..." parsed as a URL fragment and fetch the wrong module.
   const url = `http://${host}:${port}/${relPath.split('/').map(encodeURIComponent).join('/')}`;
-  const response = await fetch(url);
+  // PLEDGEPACK_DEV_TOKEN is set by the bundler adapter when it spawns the dev
+  // server; PledgePack then requires X-Pledge-Token on every request.
+  const devToken = process.env.PLEDGEPACK_DEV_TOKEN;
+  // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: the local dev server (host/port from the bundler adapter); path segments are encodeURIComponent-ed
+  const response = await fetch(url, {
+    headers: devToken ? { 'X-Pledge-Token': devToken } : undefined,
+  });
 
   if (!response.ok) {
     throw new Error(`PledgePack transform failed for ${relPath}: ${response.status} ${response.statusText}`);
@@ -151,48 +157,6 @@ export async function transformLocally(sourcePath: string, ext: string): Promise
     },
   });
   return result.code;
-}
-
-/**
- * Transforms TSX code locally using esbuild (for PSX files when PledgePack is unavailable).
- */
-export async function transformTsxLocally(tsxCode: string, isDev: boolean): Promise<string> {
-  const { transform } = await import('esbuild');
-  const result = await transform(tsxCode, {
-    loader: 'tsx',
-    target: 'es2022',
-    format: 'esm',
-    sourcemap: 'inline',
-    jsx: 'automatic',
-    jsxImportSource: 'react',
-    define: {
-      'process.env.NODE_ENV': isDev ? '"development"' : '"production"',
-    },
-  });
-  return result.code;
-}
-
-/**
- * Generates a fallback JS stub when Rust compilation is not available.
- * Throws clear errors when rust.* functions are called.
- */
-export function generateRustFallback(moduleName: string): string {
-  return `/**
- * Fallback stub for ${moduleName}.psx — Rust addon not compiled.
- * Install Rust toolchain (cargo) to enable native Rust execution.
- */
-const notCompiled = (name) => () => {
-  throw new Error(
-    '[PledgeStack] rust.' + name + '() is not available — Rust addon not compiled.\\n' +
-    'Install Rust toolchain: https://rustup.rs\\n' +
-    'Then restart the dev server.'
-  );
-};
-
-export const rust = new Proxy({}, {
-  get: (_, prop) => notCompiled(String(prop)),
-});
-`;
 }
 
 /**
@@ -297,37 +261,75 @@ export function stubAssetImports(code: string): string {
 export function devImportMapScript(versions?: {
   react?: string;
   reactDom?: string;
-  vue?: string;
-  solidJs?: string;
-  svelte?: string;
-}): string {
+  reactRefresh?: string;
+}, devTools?: DevToolsTags, pledgeDeps?: readonly string[]): string {
   const react = versions?.react ? `react@${versions.react}` : 'react';
   const reactDom = versions?.reactDom ? `react-dom@${versions.reactDom}` : 'react-dom';
-  const vue = versions?.vue ? `vue@${versions.vue}` : 'vue';
-  const solidJs = versions?.solidJs ? `solid-js@${versions.solidJs}` : 'solid-js';
-  const svelte = versions?.svelte ? `svelte@${versions.svelte}` : 'svelte';
+  // With pledgepack's dev tooling, React's development builds: Fast Refresh
+  // needs them (production react-dom has no refresh hooks and the production
+  // react-refresh runtime refuses to run).
+  const dev = devTools ? '?dev' : '';
   const map = {
     imports: {
-      react: `https://esm.sh/${react}`,
-      'react/jsx-runtime': `https://esm.sh/${react}/jsx-runtime`,
-      'react/jsx-dev-runtime': `https://esm.sh/${react}/jsx-dev-runtime`,
-      'react-dom': `https://esm.sh/${reactDom}`,
-      'react-dom/client': `https://esm.sh/${reactDom}/client`,
+      react: `https://esm.sh/${react}${dev}`,
+      'react/jsx-runtime': `https://esm.sh/${react}/jsx-runtime${dev}`,
+      'react/jsx-dev-runtime': `https://esm.sh/${react}/jsx-dev-runtime${dev}`,
+      'react-dom': `https://esm.sh/${reactDom}${dev}`,
+      'react-dom/client': `https://esm.sh/${reactDom}/client${dev}`,
       'react-server-dom-webpack/client': 'https://esm.sh/react-server-dom-webpack/client',
-      vue: `https://esm.sh/${vue}`,
-      'solid-js/web': `https://esm.sh/${solidJs}/web`,
-      svelte: `https://esm.sh/${svelte}`,
       'pledgestack-client': '/node_modules/pledgestack/dist/client.js',
       'pledgestack/client': '/node_modules/pledgestack/dist/client.js',
-    },
+      ...(devTools?.fastRefresh
+        ? { 'react-refresh/runtime': `https://esm.sh/${versions?.reactRefresh ? `react-refresh@${versions.reactRefresh}` : 'react-refresh'}/runtime${dev}` }
+        : {}),
+    } as Record<string, string>,
   };
+  // pledgepack >= handoff 5 pre-bundles React's CommonJS packages into
+  // `node_modules/.pledge-deps/` and rewrites its modules to import them
+  // there (CONTRACT-NOTES "§8 handoff binary 5"). Every module must then
+  // share that one React: map the bare specifiers to the same files, and
+  // load what is not pre-bundled (react-dom) from esm.sh with React
+  // external, so it resolves `react` through this map too.
+  if (pledgeDeps?.includes('react.js')) {
+    const DEPS = '/node_modules/.pledge-deps/';
+    const PREBUNDLED: Record<string, string> = {
+      'react.js': 'react',
+      'react_jsx-runtime.js': 'react/jsx-runtime',
+      'react_jsx-dev-runtime.js': 'react/jsx-dev-runtime',
+      'react-refresh_runtime.js': 'react-refresh/runtime',
+    };
+    for (const [file, spec] of Object.entries(PREBUNDLED)) {
+      if (pledgeDeps.includes(file)) map.imports[spec] = DEPS + file;
+    }
+    const ext = dev ? '?dev&external=react' : '?external=react';
+    map.imports['react-dom'] = `https://esm.sh/${reactDom}${ext}`;
+    map.imports['react-dom/client'] = `https://esm.sh/${reactDom}/client${ext}`;
+    map.imports['react-server-dom-webpack/client'] = 'https://esm.sh/react-server-dom-webpack/client?external=react,react-dom';
+  }
   // Bundled deps (react-refresh, config defaults) evaluate `process.env` /
   // `process.cwd()` at module top level — shim the pieces the browser lacks
   // before any module in the graph executes.
   const shim =
     `<script>window.process=window.process||{env:{NODE_ENV:"development"},cwd:function(){return"/"},browser:true};</script>`;
   // Escape `</` so the JSON can never prematurely close the script tag.
-  return `${shim}<script type="importmap">${JSON.stringify(map).replace(/</g, '\\u003c')}</script>`;
+  const importMap = `${shim}<script type="importmap">${JSON.stringify(map).replace(/</g, '\\u003c')}</script>`;
+  if (!devTools) return importMap;
+  // CONTRACT-V3 §6 dev tooling, after the import map (a module script before
+  // it would freeze module resolution): the React Refresh runtime first, so it
+  // hooks React before react-dom loads; then pledgejs's overlay; then
+  // pledgepack's HMR client (classic script, deferred).
+  const tags = [
+    devTools.fastRefresh ? '<script type="module" src="/__pledge_refresh_runtime.js"></script>' : '',
+    '<script type="module" src="/__pledge__/dev-overlay.js"></script>',
+    '<script defer src="/__pledge_hmr_client.js"></script>',
+  ];
+  return importMap + tags.join('');
+}
+
+/** pledgepack dev tooling injected next to the dev import map (CONTRACT-V3 §6). */
+export interface DevToolsTags {
+  /** `dev.fast_refresh`: load pledgepack's React Refresh runtime. */
+  fastRefresh: boolean;
 }
 
 /**

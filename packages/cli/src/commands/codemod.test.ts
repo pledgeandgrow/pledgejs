@@ -79,7 +79,7 @@ describe('runCodemod file handling', () => {
   it('walks directories (as documented: `pledge codemod <name> src/`)', async () => {
     const res = await runCodemod({ name: 'next-router-to-pledge-router', path: dir });
     expect(res.filesChanged).toBe(2);
-    expect(readFileSync(join(dir, 'sub', 'b.ts'), 'utf-8')).toContain("'pledgestack/router'");
+    expect(readFileSync(join(dir, 'sub', 'b.ts'), 'utf-8')).toContain("'pledgestack/client'");
     // vendored and non-source files are left alone
     expect(readFileSync(join(dir, 'node_modules', 'x', 'c.ts'), 'utf-8')).toContain('next/link');
     expect(readFileSync(join(dir, 'notes.md'), 'utf-8')).toContain('next/link');

@@ -21,13 +21,13 @@ const entryPoints = [
   { in: join(srcDir, 'seo.ts'), out: 'seo' },
   { in: join(srcDir, 'image.ts'), out: 'image' },
   { in: join(srcDir, 'font.ts'), out: 'font' },
-  { in: join(srcDir, 'mdx.ts'), out: 'mdx' },
   { in: join(srcDir, 'og.ts'), out: 'og' },
   { in: join(srcDir, 'sitemap.ts'), out: 'sitemap' },
-  { in: join(srcDir, 'rss.ts'), out: 'rss' },
   { in: join(srcDir, 'ws.ts'), out: 'ws' },
   { in: join(srcDir, 'adapters.ts'), out: 'adapters' },
   { in: join(srcDir, 'privacy.ts'), out: 'privacy' },
+  { in: join(srcDir, 'server-only.ts'), out: 'server-only' },
+  { in: join(srcDir, 'config.ts'), out: 'config' },
 ];
 
 const commonOptions = {
@@ -65,8 +65,10 @@ const commonOptions = {
     // Optional remote cache backends (dynamically imported)
     'redis',
     '@aws-sdk/client-s3',
-    // Native addons (compiled at runtime by cargo)
-    '*.node',
+    // macOS-only native optional dependency of the inlined Vite/Rollup
+    // watcher (loaded with a guarded import); esbuild cannot bundle its
+    // .node binary, and installs on other platforms do not have it.
+    'fsevents',
   ],
   alias: {
     'pledgestack-shared': join(__dirname, '..', '..', 'shared', 'src', 'index.ts'),
@@ -81,7 +83,6 @@ const commonOptions = {
     'pledgestack-seo': join(__dirname, '..', '..', 'seo', 'src', 'index.ts'),
     'pledgestack-image': join(__dirname, '..', '..', 'image', 'src', 'index.ts'),
     'pledgestack-font': join(__dirname, '..', '..', 'font', 'src', 'index.ts'),
-    'pledgestack-mdx': join(__dirname, '..', '..', 'mdx', 'src', 'index.ts'),
     'pledgestack-og': join(__dirname, '..', '..', 'og', 'src', 'index.ts'),
     'pledgestack-sitemap': join(__dirname, '..', '..', 'sitemap', 'src', 'index.ts'),
     'pledgestack-rss': join(__dirname, '..', '..', 'rss', 'src', 'index.ts'),
@@ -92,9 +93,6 @@ const commonOptions = {
     // side-effect registration) so user apps don't need unpublished
     // `pledgestack-renderer-*` packages installed.
     'pledgestack-renderer-react': join(__dirname, '..', '..', 'renderer-react', 'src', 'index.ts'),
-    'pledgestack-renderer-vue': join(__dirname, '..', '..', 'renderer-vue', 'src', 'index.ts'),
-    'pledgestack-renderer-solid': join(__dirname, '..', '..', 'renderer-solid', 'src', 'index.ts'),
-    'pledgestack-renderer-svelte': join(__dirname, '..', '..', 'renderer-svelte', 'src', 'index.ts'),
     // Bundler adapters — inlined so they work without separate npm packages
     'pledgestack-bundler-pledgepack': join(__dirname, '..', '..', 'bundler-pledgepack', 'src', 'index.ts'),
     'pledgestack-bundler-vite': join(__dirname, '..', '..', 'bundler-vite', 'src', 'index.ts'),

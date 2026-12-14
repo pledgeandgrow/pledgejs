@@ -1,67 +1,42 @@
 /**
- * Renderer manager — resolves and loads the appropriate renderer adapter
- * based on the framework config.
+ * Renderer manager — resolves the React renderer adapter.
  *
- * This is the bridge between the framework-agnostic core and the
- * framework-specific renderer adapters.
+ * React is the only renderer (VISION.md); the registry stays as the seam
+ * between core and pledgestack-renderer-react so core has no compile-time
+ * dependency on the renderer package (renderer-react depends on core).
  */
 
-import type { PledgeConfig, Framework, RendererAdapter } from 'pledgestack-shared';
-import { getRendererRegistry } from 'pledgestack-shared';
+import type { PledgeConfig, RendererAdapter } from 'pledgestack-shared';
+import { getRendererRegistry, frameworkMigrationMessage } from 'pledgestack-shared';
 
 let initialized = false;
 
 /**
- * Initializes the renderer registry by importing the appropriate adapter.
+ * Initializes the renderer registry with the React adapter.
  * Called once at server startup.
- *
- * The React adapter is always available (bundled with pledgestack-core).
- * Other adapters are dynamically imported if installed.
  */
 export async function initRenderer(config: PledgeConfig): Promise<RendererAdapter> {
-  const framework: Framework = config.framework ?? 'react';
-  // 'pledge' is the full-stack React + Rust backend mode — the UI layer is
-  // React, so it resolves the React adapter (there is no separate
-  // 'pledgestack-renderer-pledge' package).
-  const adapterFramework: Framework = framework === 'pledge' ? 'react' : framework;
+  const framework = (config.framework ?? 'react') as string;
+  if (framework !== 'react') throw new Error(frameworkMigrationMessage(framework));
   const registry = getRendererRegistry();
 
-  // If the adapter is already registered, use it
-  let adapter = registry.get(adapterFramework);
+  let adapter = registry.get('react');
 
   if (!adapter) {
-    // Try to dynamically import the adapter package. The specifier is built
-    // from a variable (not a string literal) so TypeScript treats this as an
-    // untyped dynamic import instead of statically resolving and type-checking
-    // the renderer package's source — core must not have a compile-time
-    // dependency on renderer-* packages, since they depend on core, not the
-    // other way around (a literal specifier here creates a circular project
-    // reference and breaks `tsc -b` for every renderer package).
-    const rendererModuleName: string = `pledgestack-renderer-${adapterFramework}`;
+    // The specifier is built from a variable (not a string literal) so
+    // TypeScript does not statically resolve the renderer package's source —
+    // a literal specifier creates a circular project reference.
+    const rendererModuleName: string = 'pledgestack-renderer-react';
     try {
       await import(rendererModuleName);
-      adapter = registry.get(adapterFramework);
+      adapter = registry.get('react');
     } catch {
       // Adapter package not installed
     }
   }
 
   if (!adapter) {
-    // Fall back to React if the requested framework's adapter isn't available
-    if (adapterFramework !== 'react') {
-      console.warn(`[pledgestack] Renderer adapter for "${adapterFramework}" not found. Install pledgestack-renderer-${adapterFramework} or use framework: 'react'.`);
-      try {
-        const reactModuleName: string = 'pledgestack-renderer-react';
-        await import(reactModuleName);
-        adapter = registry.get('react');
-      } catch {
-        // React adapter also not available — use the built-in fallback
-      }
-    }
-
-    if (!adapter) {
-      throw new Error(`No renderer adapter available for framework "${framework}". Install pledgestack-renderer-${adapterFramework}.`);
-    }
+    throw new Error('No renderer adapter available. Install pledgestack-renderer-react (bundled in the pledgestack package).');
   }
 
   registry.setDefault(adapter.framework);

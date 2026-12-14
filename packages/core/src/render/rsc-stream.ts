@@ -10,7 +10,7 @@ import { renderToPipeableStream } from 'react-dom/server';
 import { createElement, Suspense, Component, type ReactNode, type ComponentType } from 'react';
 import { Writable } from 'node:stream';
 import type { RouteMatch, ResolvedRoute, PledgeConfig, Viewport, AnyGenericModule, RenderSecurity } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, progressiveDocument, type PledgeManifest } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, HeadMetadata, TemplateModule } from '../router/types';
 import { getLayoutChain } from '../router/router';
 import type { RouteTree } from '../router/types';
@@ -188,46 +188,28 @@ export async function renderRSCStream(ctx: RSCStreamContext): Promise<ReadableSt
 
   return new Promise<ReadableStream<Uint8Array>>((resolve, reject) => {
     let shellReady = false;
-    let closed = false;
-    const encoder = new TextEncoder();
-    let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
-
-    // Create the stream up front so its controller exists before React starts
-    // producing output. React's chunks are then enqueued as they arrive (shell
-    // first, then each Suspense boundary as it resolves) — genuinely
-    // progressive, rather than buffering the whole render and emitting it in a
-    // single start() call at onAllReady (which was not streaming at all).
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        streamController = controller;
-        controller.enqueue(encoder.encode(shellBefore));
-      },
-    });
-
+    // Shell first, then each Suspense boundary as it resolves; the envelope
+    // closes when React ends its output (ROADMAP-2 goal 130).
+    const doc = progressiveDocument({ before: () => shellBefore, after: shellAfter });
     const writable = new Writable({
+      highWaterMark: 1 << 30,
       write(chunk: Buffer, _encoding, callback) {
-        if (streamController && !closed) {
-          streamController.enqueue(new Uint8Array(chunk));
-        }
+        doc.write(new Uint8Array(chunk));
+        callback();
+      },
+      final(callback) {
+        doc.end();
         callback();
       },
     });
 
     const { pipe } = renderToPipeableStream(createElement(() => element as ReactNode), {
+      nonce: ctx.security?.cspNonce,
       onShellReady() {
         shellReady = true;
-        // The shell is ready — hand the stream to the caller now (minimal TTFB)
-        // and start piping React's output into it.
-        resolve(stream);
         pipe(writable);
-      },
-      onAllReady() {
-        if (closed) return;
-        closed = true;
-        if (streamController) {
-          streamController.enqueue(encoder.encode(shellAfter));
-          streamController.close();
-        }
+        doc.start();
+        resolve(doc.stream);
       },
       onShellError(error) {
         reject(error);

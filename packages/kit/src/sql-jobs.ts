@@ -1,0 +1,125 @@
+/**
+ * Durable job backend on the app database (ROADMAP-2 goals 170, 171).
+ *
+ * Several app instances share one table; a job is claimed with a
+ * conditional `UPDATE … WHERE status = …`, so exactly one instance runs
+ * it. A job whose instance died mid-run is handed out again once its lease
+ * expires. Works on SQLite and Postgres through `Database`.
+ */
+
+import { sql, type Database } from './db';
+import type { JobBackend, JobListFilter, JobRecord } from './jobs';
+
+interface JobRow {
+  id: string;
+  name: string;
+  payload: string;
+  attempts: number | string;
+  max_attempts: number | string;
+  run_at: number | string;
+  status: JobRecord['status'];
+  last_error: string | null;
+  created_at: number | string;
+  updated_at: number | string;
+}
+
+function toRecord(r: JobRow): JobRecord {
+  return {
+    id: r.id, name: r.name, payload: JSON.parse(r.payload) as unknown, attempts: Number(r.attempts), maxAttempts: Number(r.max_attempts),
+    runAt: Number(r.run_at), status: r.status, ...(r.last_error ? { lastError: r.last_error } : {}),
+    createdAt: Number(r.created_at), updatedAt: Number(r.updated_at),
+  };
+}
+
+export interface SqlJobBackendOptions {
+  /** A running job not finished within this many ms is handed out again (default 5 min). */
+  leaseMs?: number;
+  /** Clock for `updated_at` (default `Date.now`); pass the queue's clock in tests. */
+  now?: () => number;
+}
+
+/** Creates the jobs and schedule tables if needed. Safe to call on every start. */
+export async function ensureJobTables(db: Database): Promise<void> {
+  await db.exec(`CREATE TABLE IF NOT EXISTS "pledge_jobs" (
+  "id" TEXT PRIMARY KEY,
+  "name" TEXT NOT NULL,
+  "payload" TEXT NOT NULL,
+  "attempts" INTEGER NOT NULL,
+  "max_attempts" INTEGER NOT NULL,
+  "run_at" BIGINT NOT NULL,
+  "status" TEXT NOT NULL,
+  "last_error" TEXT,
+  "created_at" BIGINT NOT NULL,
+  "updated_at" BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "pledge_jobs_due_idx" ON "pledge_jobs" ("status", "run_at");
+CREATE TABLE IF NOT EXISTS "pledge_schedule_runs" (
+  "name" TEXT NOT NULL,
+  "slot" BIGINT NOT NULL,
+  "claimed_at" BIGINT NOT NULL,
+  PRIMARY KEY ("name", "slot")
+);`);
+}
+
+export function sqlJobBackend(db: Database, options: SqlJobBackendOptions = {}): JobBackend {
+  const lease = options.leaseMs ?? 5 * 60_000;
+  const clock = options.now ?? Date.now;
+  let ready: Promise<void> | undefined;
+  const init = () => (ready ??= ensureJobTables(db));
+  return {
+    async push(job) {
+      await init();
+      const t = job.createdAt ?? job.runAt;
+      await db.execute(sql`INSERT INTO pledge_jobs (id, name, payload, attempts, max_attempts, run_at, status, last_error, created_at, updated_at)
+        VALUES (${job.id}, ${job.name}, ${JSON.stringify(job.payload ?? null)}, ${job.attempts}, ${job.maxAttempts}, ${job.runAt}, ${job.status}, ${job.lastError ?? null}, ${t}, ${job.updatedAt ?? t})`);
+    },
+    async claimDue(now, limit) {
+      await init();
+      const candidates = await db.query<JobRow>(sql`SELECT * FROM pledge_jobs
+        WHERE (status = 'pending' AND run_at <= ${now}) OR (status = 'running' AND updated_at <= ${now - lease})
+        ORDER BY run_at LIMIT ${limit}`);
+      const claimed: JobRecord[] = [];
+      for (const c of candidates) {
+        // Only one instance's UPDATE matches the row version it read.
+        const { rowsAffected } = await db.execute(sql`UPDATE pledge_jobs SET status = 'running', attempts = attempts + 1, updated_at = ${now}
+          WHERE id = ${c.id} AND status = ${c.status} AND updated_at = ${Number(c.updated_at)} AND attempts = ${Number(c.attempts)}`);
+        if (rowsAffected === 1) claimed.push({ ...toRecord(c), status: 'running', attempts: Number(c.attempts) + 1, updatedAt: now });
+      }
+      return claimed;
+    },
+    async complete(id) {
+      await db.execute(sql`UPDATE pledge_jobs SET status = 'done', updated_at = ${clock()} WHERE id = ${id}`);
+    },
+    async fail(id, error, retryAt) {
+      const message = error.slice(0, 2000);
+      if (retryAt === null) {
+        await db.execute(sql`UPDATE pledge_jobs SET status = 'failed', last_error = ${message}, updated_at = ${clock()} WHERE id = ${id}`);
+      } else {
+        await db.execute(sql`UPDATE pledge_jobs SET status = 'pending', last_error = ${message}, run_at = ${retryAt}, updated_at = ${clock()} WHERE id = ${id}`);
+      }
+    },
+    async get(id) {
+      await init();
+      const [row] = await db.query<JobRow>(sql`SELECT * FROM pledge_jobs WHERE id = ${id}`);
+      return row ? toRecord(row) : undefined;
+    },
+    async list(filter: JobListFilter = {}) {
+      await init();
+      const limit = Math.min(Math.max(1, filter.limit ?? 100), 500);
+      const name = filter.name ?? null;
+      const rows: JobRow[] = [];
+      for (const status of filter.status ?? [null]) {
+        rows.push(...(await db.query<JobRow>(sql`SELECT * FROM pledge_jobs
+          WHERE (CAST(${name} AS TEXT) IS NULL OR name = ${name}) AND (CAST(${status} AS TEXT) IS NULL OR status = ${status})
+          ORDER BY updated_at DESC, id LIMIT ${limit}`)));
+      }
+      return rows.map(toRecord).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, limit);
+    },
+    async retry(id, now) {
+      await init();
+      const { rowsAffected } = await db.execute(sql`UPDATE pledge_jobs SET status = 'pending', attempts = 0, run_at = ${now}, updated_at = ${now}
+        WHERE id = ${id} AND status = 'failed'`);
+      return rowsAffected === 1;
+    },
+  };
+}

@@ -8,11 +8,19 @@ export interface OpenAPIOptions {
     method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
     summary?: string;
     description?: string;
+    /** Mark true to keep the route out of the generated spec (default in production). */
+    internal?: boolean;
     parameters?: Array<{ name: string; in: 'query' | 'path' | 'header'; required?: boolean; schema: { type: string } }>;
     requestBody?: { content: Record<string, { schema: unknown }>; required?: boolean };
     responses?: Record<string, { description: string }>;
     tags?: string[];
   }>;
+  /**
+   * SECURITY-100 E-47: include routes marked `internal` and framework
+   * `/__pledge__/*` endpoints in the spec. Defaults to NODE_ENV !==
+   * 'production' — production specs omit internal surface unless opted in.
+   */
+  includeInternal?: boolean;
 }
 
 export interface OpenAPISpec {
@@ -23,9 +31,11 @@ export interface OpenAPISpec {
 }
 
 export function generateOpenAPI(options: OpenAPIOptions): OpenAPISpec {
+  const includeInternal = options.includeInternal ?? process.env.NODE_ENV !== 'production';
   const paths: Record<string, Record<string, unknown>> = {};
 
   for (const route of options.routes) {
+    if (!includeInternal && (route.internal || route.path.startsWith('/__pledge__/'))) continue;
     if (!paths[route.path]) paths[route.path] = {};
 
     paths[route.path][route.method.toLowerCase()] = {

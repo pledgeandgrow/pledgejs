@@ -7,22 +7,24 @@
  * 3. Update package.json dependencies and install
  * 4. Regenerate route types and sync aliases
  *
- * There is intentionally no automatic codemod step: PledgeStack has not
- * shipped a version-to-version breaking change that needs a source rewrite.
- * The Next.js-migration codemods live behind the explicit `pledge codemod`
- * command and must never run implicitly against user source on an upgrade.
+ * Breaking-change codemods (ROADMAP goal 88): when the upgrade crosses a
+ * release that introduced one (`UPGRADE_CODEMODS` in codemod.ts), it is
+ * applied to `pledge.config.*` only — never to user source. `--check`
+ * reports them without writing; `--skip-codemods` skips them. The Next.js
+ * migration codemods stay behind the explicit `pledge codemod` command.
  */
 
 import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { execSync } from 'node:child_process';
-import { detectPackageManager } from './init';
+import { execFileSync } from 'node:child_process';
+import { detectPackageManager, pmCommand } from './init';
+import { applyUpgradeCodemods } from './codemod';
 
 interface UpgradeOptions {
   /** Check for updates without applying */
   check?: boolean;
-  /** @deprecated No-op: `pledge upgrade` no longer runs codemods. Kept so existing scripts don't break. */
+  /** Skip the breaking-change config codemods. */
   skipCodemods?: boolean;
   /** Skip dependency installation */
   skipInstall?: boolean;
@@ -55,21 +57,14 @@ async function getCurrentVersion(rootDir: string): Promise<string> {
  * `pledge upgrade --force` write "^0.0.0" into package.json.
  */
 export function getLatestVersion(): string | null {
+  const opts = { encoding: 'utf-8' as const, timeout: 10000, stdio: ['pipe', 'pipe', 'pipe'] as ['pipe', 'pipe', 'pipe'] };
   try {
-    const output = execSync('npm view pledgestack version', {
-      encoding: 'utf-8',
-      timeout: 10000,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    }).trim();
+    const output = execFileSync(pmCommand('npm'), ['view', 'pledgestack', 'version'], opts).trim();
     return output || null;
   } catch {
     // npm not available or package not found — check local monorepo
     try {
-      const output = execSync('pnpm view pledgestack version', {
-        encoding: 'utf-8',
-        timeout: 10000,
-        stdio: ['pipe', 'pipe', 'pipe'],
-      }).trim();
+      const output = execFileSync(pmCommand('pnpm'), ['view', 'pledgestack', 'version'], opts).trim();
       return output || null;
     } catch {
       return null;
@@ -173,12 +168,21 @@ export async function upgradeCommand(opts: UpgradeOptions = {}): Promise<void> {
   const updateAvailable = compareVersions(latest, current) > 0;
   console.log(`  Latest version:  ${latest}\n`);
 
+  // SECURITY-100 G-66: npm's `dist.integrity` guarantees tarball bytes match
+  // the packument; `dist.attestations` carries sigstore provenance when the
+  // package was published with `npm publish --provenance`. Missing
+  // attestations can't fail the upgrade (not all registries emit them), but
+  // the operator should know the release isn't provenance-signed.
+  warnIfUnprovenanced(latest);
+
   if (!updateAvailable && !opts.force) {
     console.log('  ✓ You are on the latest version!\n');
     return;
   }
 
   if (opts.check) {
+    const pending = await applyUpgradeCodemods(rootDir, current, latest, compareVersions, { dryRun: true });
+    for (const a of pending) console.log(`  Would apply codemod ${a.codemod} to ${a.file} (${a.changes} change(s))`);
     console.log('  Update available! Run `pledge upgrade` (without --check) to apply.\n');
     return;
   }
@@ -203,7 +207,11 @@ export async function upgradeCommand(opts: UpgradeOptions = {}): Promise<void> {
   console.log();
 
   if (opts.skipCodemods) {
-    console.log('  Note: --skip-codemods is deprecated and has no effect (upgrade no longer runs codemods).\n');
+    console.log('  → Skipping breaking-change codemods (--skip-codemods).\n');
+  } else {
+    const applied = await applyUpgradeCodemods(rootDir, current, latest, compareVersions);
+    for (const a of applied) console.log(`  → Codemod ${a.codemod}: ${a.file} (${a.changes} change(s))`);
+    if (applied.length) console.log('    Review these edits with `git diff`.\n');
   }
 
   // 2. Install dependencies
@@ -211,7 +219,7 @@ export async function upgradeCommand(opts: UpgradeOptions = {}): Promise<void> {
     console.log('  → Installing dependencies...');
     try {
       const pm = await detectPackageManager(rootDir);
-      execSync(`${pm} install`, { cwd: rootDir, stdio: 'inherit', timeout: 120000 });
+      execFileSync(pmCommand(pm), ['install'], { cwd: rootDir, stdio: 'inherit', timeout: 120000 });
       console.log('    ✓ Dependencies installed\n');
     } catch {
       console.log('    ⚠ Failed to install dependencies automatically');
@@ -242,4 +250,29 @@ export async function upgradeCommand(opts: UpgradeOptions = {}): Promise<void> {
   console.log('    1. Review the package.json changes with `git diff`');
   console.log('    2. Run `pledge build` to verify the upgrade');
   console.log('    3. Run `pledge dev` to test in development\n');
+}
+
+/**
+ * G-66: warn when the target release lacks npm provenance attestations.
+ * Tarball integrity is still verified by the package manager's own
+ * dist.integrity check at install — this only signals whether sigstore
+ * provenance exists for extra assurance. Registry unreachable/unparseable
+ * is silently skipped (the upgrade itself must not fail on a probe).
+ */
+export function warnIfUnprovenanced(latest: string): void {
+  try {
+    const raw = execFileSync(pmCommand('npm'), ['view', `pledgestack@${latest}`, '--json'], {
+      encoding: 'utf-8',
+      timeout: 15000,
+    });
+    const meta = JSON.parse(raw) as { dist?: { attestations?: unknown; integrity?: string } };
+    if (!meta.dist?.attestations) {
+      console.log(
+        '  ⚠ This release has no npm provenance attestations — tarball bytes are still\n' +
+          '    integrity-checked by your package manager, but the release is not sigstore-signed.\n',
+      );
+    }
+  } catch {
+    // Probe failure must never block the upgrade.
+  }
 }

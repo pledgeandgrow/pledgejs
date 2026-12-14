@@ -1,5 +1,7 @@
 import type { Rule } from 'eslint';
 import type { FunctionDeclaration, ArrowFunctionExpression, VariableDeclarator } from 'estree';
+import { findUnjustifiedEscapeHatches } from './escape-hatches';
+import { noUnvalidatedInput } from './unvalidated-input';
 
 /** Filename of the linted file — `context.filename` (ESLint 9) with a fallback for older cores. Path separators are normalized so rules work on Windows. */
 function filenameOf(context: Rule.RuleContext): string {
@@ -216,11 +218,11 @@ const noNewFunc: Rule.RuleModule = {
 };
 
 /** True for `{{ __html: fn(...) }}` where the callee's name contains "sanitize". */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+ 
 function isSanitizedHtml(value: any): boolean {
   const obj = value?.type === 'JSXExpressionContainer' ? value.expression : undefined;
   if (obj?.type !== 'ObjectExpression') return false;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+   
   const html = obj.properties.find((p: any) => p.type === 'Property' && (p.key?.name === '__html' || p.key?.value === '__html'));
   const call = html?.value;
   if (call?.type !== 'CallExpression') return false;
@@ -238,7 +240,7 @@ const noDangerouslySetInnerHTML: Rule.RuleModule = {
   },
   create(context) {
     return {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+       
       JSXAttribute(node: any) {
         const name = node.name as { type: string; name?: string };
         if (name.type === 'JSXIdentifier' && name.name === 'dangerouslySetInnerHTML') {
@@ -310,6 +312,38 @@ const noSecretsInClient: Rule.RuleModule = {
   },
 };
 
+/**
+ * ROADMAP goal 49: every security escape hatch (`dangerouslySetInnerHTML`,
+ * `unsafeHtml(`/`unsafeSql(`/`unsafeUrl(`/`unsafePath(`/`unsafeUnwrap(`, raw
+ * SQL string queries, DOM HTML sinks, relaxed CSP sources, granted
+ * capabilities) needs a `// SAFETY: <reason>` comment on the same or the
+ * previous line. Same findings as `pledge audit`.
+ */
+const requireSafetyComment: Rule.RuleModule = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Require a `// SAFETY: <reason>` comment on every security escape hatch' },
+    messages: { unjustified: '{{what}} needs a `// SAFETY: <reason>` comment on this or the previous line (see `pledge audit`).' },
+    schema: [],
+  },
+  create(context) {
+    return {
+      Program() {
+        // The whole file text: Program's range can exclude leading/trailing
+        // comments, which is exactly where a SAFETY comment may sit.
+        const source = (context.sourceCode ?? context.getSourceCode()).text;
+        for (const hit of findUnjustifiedEscapeHatches(source)) {
+          context.report({
+            loc: { start: { line: hit.line, column: hit.column }, end: { line: hit.line, column: hit.column + 1 } },
+            messageId: 'unjustified',
+            data: { what: hit.description },
+          });
+        }
+      },
+    };
+  },
+};
+
 const plugin = {
   rules: {
     'no-default-export-in-page': noDefaultExportInPage,
@@ -322,8 +356,11 @@ const plugin = {
     'no-dangerously-set-inner-html': noDangerouslySetInnerHTML,
     'no-unsafe-fetch': noUnsafeFetch,
     'no-secrets-in-client': noSecretsInClient,
+    'require-safety-comment': requireSafetyComment,
+    'no-unvalidated-input': noUnvalidatedInput,
   },
 } as const;
 
 export default plugin;
 export { plugin as pledgePlugin };
+export { ESCAPE_HATCH_PATTERNS, findUnjustifiedEscapeHatches } from './escape-hatches';

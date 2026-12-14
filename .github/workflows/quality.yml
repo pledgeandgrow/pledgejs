@@ -1,0 +1,158 @@
+name: Quality
+
+# ROADMAP-2 section H (goals 192–199): mutation score, cross-browser e2e,
+# accessibility, web vitals, load, docs examples and the public API freeze.
+# Every job runs on each pull request; mark them required in the branch
+# protection settings.
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  # Goal 193 (+ 194: e2e/a11y/kit-a11y.spec.ts runs in every browser).
+  cross-browser:
+    name: E2E (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build packages
+        run: pnpm build:packages
+      - name: Install ${{ matrix.browser }}
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Playwright suite (security, a11y, client, uploads, perf)
+        env:
+          PLEDGE_E2E_BROWSERS: ${{ matrix.browser }}
+        run: pnpm test:e2e
+        timeout-minutes: 20
+      - name: Upload traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces-${{ matrix.browser }}
+          path: test-results/
+          retention-days: 7
+
+  # Goal 192: mutation score of the auth and session code.
+  mutation:
+    name: Mutation score (auth, sessions)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build packages
+        run: pnpm build:packages
+      - name: Mutation check
+        run: node scripts/mutation-check.mjs
+        timeout-minutes: 45
+
+  # Goals 198 and 199: docs examples compile and run; public API reviewed.
+  docs-and-api:
+    name: Docs examples + API report
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build packages
+        run: pnpm build:packages
+      - name: Docs examples
+        run: node scripts/check-docs-examples.mjs
+      - name: Public API report
+        run: node scripts/api-report.mjs
+
+  # Goals 195 and 196: web vitals budget and load test on a built starter.
+  # Builds need pledgepack (see ci.yml e2e-smoke).
+  perf:
+    name: Web vitals + load test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: pledgestack
+      - name: Checkout pledgepack (sibling repo)
+        uses: actions/checkout@v5
+        with:
+          repository: pledgeandgrow/pledgepack
+          # PLEDGEPACK_REF (repository variable) pins another ref; default main.
+          ref: ${{ vars.PLEDGEPACK_REF || 'main' }}
+          path: pledgepack
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          package_json_file: pledgestack/package.json
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: pledgestack/pnpm-lock.yaml
+      - name: Install Zig and build the native library (pinned by pledgepack)
+        uses: ./pledgestack/.github/actions/setup-pledgepack-zig
+
+      - name: Build pledgepack release binary
+        working-directory: pledgepack
+        run: cargo build --release --bin pledge
+      - name: Install dependencies
+        working-directory: pledgestack
+        run: pnpm install --frozen-lockfile
+      - name: Build packages
+        working-directory: pledgestack
+        run: pnpm build:packages
+      - name: Install Chromium
+        working-directory: pledgestack
+        run: npx playwright install --with-deps chromium
+      - name: Web vitals budget
+        working-directory: pledgestack
+        env:
+          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
+        run: node scripts/web-vitals.mjs
+        timeout-minutes: 15
+      - name: Load test (p99 + heap)
+        working-directory: pledgestack
+        env:
+          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
+          LOAD_STARTER: default
+          LOAD_DURATION_S: "60"
+          LOAD_OUT: ${{ github.workspace }}/load-result.json
+        run: node scripts/load-test.mjs
+        timeout-minutes: 15
+      - name: Upload load result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-result
+          path: load-result.json
+          retention-days: 90

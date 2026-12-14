@@ -59,7 +59,9 @@ describe('eslint-plugin-pledge', () => {
       'no-new-func',
       'no-secrets-in-client',
       'no-unsafe-fetch',
+      'no-unvalidated-input',
       'no-use-client-in-server',
+      'require-safety-comment',
     ]);
   });
 
@@ -181,5 +183,38 @@ describe('client directive handling', () => {
     expect(ids(lint('no-dangerously-set-inner-html', safe, 'a.tsx'))).toEqual(['noDanger']);
     expect(lint('no-dangerously-set-inner-html', safe, 'a.tsx', [{ allowSanitized: true }])).toEqual([]);
     expect(ids(lint('no-dangerously-set-inner-html', unsafe, 'a.tsx', [{ allowSanitized: true }]))).toEqual(['noDanger']);
+  });
+});
+
+describe('require-safety-comment (ROADMAP goal 49)', () => {
+  const rule = 'require-safety-comment';
+
+  it('flags escape hatches without a SAFETY comment', () => {
+    expect(ids(lint(rule, 'const a = <div dangerouslySetInnerHTML={{ __html: x }} />;', 'a.tsx'))).toEqual(['unjustified']);
+    expect(ids(lint(rule, "const h = unsafeHtml(markup, 'x');", 'a.ts'))).toEqual(['unjustified']);
+    expect(ids(lint(rule, "const q = unsafeSql(raw, 'x');", 'a.ts'))).toEqual(['unjustified']);
+    expect(ids(lint(rule, "db.query('select * from t where id = ' + id);", 'a.ts'))).toEqual(['unjustified']);
+    expect(ids(lint(rule, 'await prisma.$queryRawUnsafe(q);', 'a.ts'))).toEqual(['unjustified']);
+    expect(ids(lint(rule, 'el.innerHTML = html;', 'a.ts'))).toEqual(['unjustified']);
+    expect(ids(lint(rule, "const csp = \"script-src 'unsafe-inline'\";", 'a.ts'))).toEqual(['unjustified']);
+    expect(ids(lint(rule, "export const capabilities = ['db'];", 'app/page.tsx'))).toEqual(['unjustified']);
+  });
+
+  it('accepts a SAFETY comment on the same or the previous line', () => {
+    expect(lint(rule, "// SAFETY: static legal text from the repo\nconst h = unsafeHtml(markup, 'static');", 'a.ts')).toEqual([]);
+    expect(lint(rule, "const h = unsafeHtml(markup, 'static'); // SAFETY: static legal text", 'a.ts')).toEqual([]);
+    expect(lint(rule, "export const capabilities = ['db']; /* SAFETY: orders page reads the DB */", 'app/page.tsx')).toEqual([]);
+  });
+
+  it('needs a reason, and a SAFETY comment two lines up does not count', () => {
+    expect(ids(lint(rule, "// SAFETY:\nconst h = unsafeHtml(m, 'x');", 'a.ts'))).toEqual(['unjustified']);
+    expect(ids(lint(rule, "// SAFETY: far away\n\nconst h = unsafeHtml(m, 'x');", 'a.ts'))).toEqual(['unjustified']);
+  });
+
+  it('ignores the typed alternatives and comments', () => {
+    expect(lint(rule, 'const q = sql`select * from t where id = ${id}`; db.query(q);', 'a.ts')).toEqual([]);
+    expect(lint(rule, 'const h = html`<p>${x}</p>`;', 'a.ts')).toEqual([]);
+    expect(lint(rule, '// never use unsafeHtml( here\nconst y = 1;', 'a.ts')).toEqual([]);
+    expect(lint(rule, "router.get('/select');", 'a.ts')).toEqual([]);
   });
 });

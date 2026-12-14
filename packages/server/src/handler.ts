@@ -8,8 +8,10 @@ import { renderRSCToHTML } from 'pledgestack-core';
 import { renderRSCStream } from 'pledgestack-core';
 import { renderSSRStream } from 'pledgestack-core';
 import { initRenderer } from 'pledgestack-core';
-import { ColdStartOptimizer } from 'pledgestack-core';
 import { applyScriptSecurity, generateCspNonce } from 'pledgestack-core';
+import { devRouteAssetsAsRouteAssets, injectRouteAssets, injectRouteAssetsStream, pageAssetsFor, type RouteAssets } from './route-assets';
+import { devErrorPayload, devErrorScriptTag } from './dev-overlay';
+import { egressScopeHook } from './egress-hook';
 import { resolveClientIdentifier } from './trusted-proxy';
 import type { PageModule, LayoutModule, RouteHandlerModule, MiddlewareModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, TemplateModule } from 'pledgestack-core';
 import type { RouteTree } from 'pledgestack-core';
@@ -18,14 +20,16 @@ import { setRequestContext, clearRequestContext, getSigningSecret, hasConfigured
 import { createMatcher } from './middleware-matcher';
 import { getServerAction } from './actions';
 import { dispatchServerFn, hasServerFn } from './server-fn';
-import { ACTION_ENDPOINT } from 'pledgestack-shared';
+import { ACTION_ENDPOINT, FORM_ACTION_FIELD, FORM_REDIRECT_FIELD, FORM_CSRF_FIELD, FORM_CSRF_COOKIE } from 'pledgestack-shared';
 import { PluginRunner } from 'pledgestack-shared';
 import { tryServeSeoRoute } from './seo-routes';
 import { tryServeOgImage } from './og-image';
+import { CspReportCollector, cspReportFile, parseCspReports } from './csp-reports';
 import { generateETag, isETagMatch } from './etag';
-import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize } from 'pledgestack-auth';
-import { hmacSha256Hex, timingSafeEqualStr, setPledgeAssetManifest } from 'pledgestack-shared';
+import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize, validateCsrfToken } from 'pledgestack-auth';
+import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, escapeHtml } from 'pledgestack-shared';
 import { corsMiddleware, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
+import { setBruteForceStore } from './safety-net';
 
 /**
  * Decide whether a state-changing request passes CSRF checks.
@@ -41,6 +45,20 @@ import { corsMiddleware, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
  * rejected (fail-closed) — previously a simply-omitted `Origin` header skipped
  * the check entirely.
  */
+/**
+ * ROADMAP-2 goals 163/166: a request's server error is logged with emails,
+ * tokens and IP addresses scrubbed, and reported to the configured error
+ * tracker (if any) without request bodies, cookies or credentials.
+ */
+function logRequestError(label: string, err: unknown, req: { method: string; url: URL; headers: Record<string, string>; body?: unknown }, config: PledgeConfig): void {
+  const ip = config.unsafe?.fullIpLogging === true ? 'full' : config.logging?.ip === 'omit' ? 'omit' : 'truncate';
+  const shown = err instanceof Error ? scrubError(err, { ip }) : typeof err === 'string' ? scrubSensitiveText(err, { ip }) : err;
+  console.error(`[pledgestack] ${label}:`, shown);
+  void import('./observability')
+    .then((o) => o.reportRequestError(err, { method: req.method, url: req.url, headers: req.headers, body: req.body ?? undefined }))
+    .catch(() => undefined);
+}
+
 function passesCsrf(headers: Record<string, string>, siteOrigin: string): boolean {
   const hasCookies = !!(headers['cookie'] ?? headers['Cookie']);
   if (!hasCookies) return true;
@@ -102,16 +120,157 @@ function rateLimitHeaders(maxTokens: number, result: { remaining?: number; retry
 }
 
 /**
- * Cookie name carrying the action-endpoint token. The token is a static
- * HMAC of the server secret — a MAC, not a nonce — so it is safe to issue
- * on shared/ISR-cached HTML. Not `__Host-`-prefixed: the prefix would force
- * Secure and break enforcement on plain-HTTP deployments that still want it.
+ * Cookie name carrying the action-endpoint token. Not `__Host-`-prefixed:
+ * the prefix would force Secure and break enforcement on plain-HTTP
+ * deployments that still want it.
+ *
+ * Token format (v2): `v2.<issuedMs>.<hmac>` where the HMAC covers
+ * `pledge-action-endpoint|v2|<iat>|<binding>` and `binding` is a SHA-256 of
+ * the request's principal cookies (`__pledge_session`, `__pledge_csrf`).
+ * A leaked token therefore can't be replayed from a different principal's
+ * jar, and it self-expires after ACTION_TOKEN_MAX_AGE_MS — while staying
+ * fully stateless and safe to issue on shared/ISR-cached HTML (the cookie
+ * is re-issued per response, never baked into markup).
+ * v1 static-format tokens are rejected outright: accepting them would make
+ * the session binding optional and defeat the upgrade.
  */
 const ACTION_TOKEN_COOKIE = 'pledge_at';
+/**
+ * SECURITY-100 C-23 / ROADMAP goal 53: whenever the token cookie is issued
+ * with `Secure` (https requests, or any request under NODE_ENV=production)
+ * it carries the `__Host-` prefix — Secure, `Path=/`, no `Domain` — so a
+ * sibling subdomain cannot plant or shadow it. Plain-HTTP (non-production)
+ * deployments keep the plain `pledge_at` name, since browsers refuse
+ * `__Host-` cookies without Secure.
+ */
+const ACTION_TOKEN_HOST_COOKIE = '__Host-pledge_at';
 
-/** The expected action-token value for the configured signing secret. */
-function expectedActionToken(): string {
-  return hmacSha256Hex(getSigningSecret(), 'pledge-action-endpoint');
+/** Whether this request's action-token cookie is (or must be) `Secure`. */
+function actionTokenSecure(url: URL): boolean {
+  return url.protocol === 'https:' || process.env.NODE_ENV === 'production';
+}
+
+/** The action-token cookie name for a request: `__Host-pledge_at` when Secure. */
+function actionTokenCookieName(url: URL): string {
+  return actionTokenSecure(url) ? ACTION_TOKEN_HOST_COOKIE : ACTION_TOKEN_COOKIE;
+}
+const ACTION_TOKEN_VERSION = 'v2';
+const ACTION_TOKEN_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+// Both session-cookie spellings: `__Host-pledge_session` (Secure default,
+// SECURITY-100 C-23) and the legacy `__pledge_session` (plain-HTTP / Domain
+// opt-outs). Including both keeps the binding stable across the rename.
+const ACTION_TOKEN_BIND_COOKIES = ['__Host-pledge_session', '__pledge_session', '__pledge_csrf'] as const;
+
+/**
+ * Binding digest for the request's principal cookies. Requests without any
+ * of the bound cookies get the anonymous binding ('') — an anonymous token
+ * carries no privilege anyway, and there is nothing to bind it to.
+ */
+function actionTokenBinding(cookies: Record<string, string | undefined>): string {
+  const parts = ACTION_TOKEN_BIND_COOKIES.map((n) => cookies[n] ?? '');
+  if (parts.every((p) => p === '')) return '';
+  return sha256Hex(parts.join('|'));
+}
+
+/** Issue a v2 session-bound action token for an HTML response. */
+function issueActionToken(cookies: Record<string, string | undefined>): string {
+  const iat = Date.now();
+  const mac = hmacSha256Hex(
+    getSigningSecret(),
+    `pledge-action-endpoint|v2|${iat}|${actionTokenBinding(cookies)}`,
+  );
+  return `v2.${iat}.${mac}`;
+}
+
+/**
+ * The request's cookies updated with the token-binding cookies this response
+ * sets (`Set-Cookie` in `cookies` or a raw header); a deletion (`Max-Age=0`
+ * or an empty value) clears the entry.
+ */
+function withResponseCookies(
+  cookies: Record<string, string | undefined>,
+  setCookies: readonly string[],
+  headers: Record<string, string>,
+): Record<string, string | undefined> {
+  const raw = [...setCookies];
+  for (const [k, v] of Object.entries(headers)) if (k.toLowerCase() === 'set-cookie' && typeof v === 'string') raw.push(v);
+  const out = { ...cookies };
+  for (const c of raw) {
+    const first = c.split(';')[0];
+    const eq = first.indexOf('=');
+    if (eq < 1) continue;
+    const name = first.slice(0, eq).trim();
+    if (!(ACTION_TOKEN_BIND_COOKIES as readonly string[]).includes(name)) continue;
+    let value = first.slice(eq + 1).trim();
+    try {
+      value = decodeURIComponent(value); // parseCookies hands the endpoint decoded values
+    } catch {
+      // keep the raw value
+    }
+    out[name] = value === '' || /;\s*max-age=0\b/i.test(c) ? undefined : value;
+  }
+  return out;
+}
+
+/** Verify a v2 action token against the request's own principal cookies. */
+function verifyActionToken(token: string | undefined, cookies: Record<string, string | undefined>): boolean {
+  if (!token) return false;
+  const [version, iatRaw, mac] = token.split('.');
+  if (version !== ACTION_TOKEN_VERSION || !iatRaw || !mac) return false;
+  const iat = Number(iatRaw);
+  const now = Date.now();
+  if (!Number.isSafeInteger(iat) || iat > now || now - iat > ACTION_TOKEN_MAX_AGE_MS) return false;
+  const expected = hmacSha256Hex(
+    getSigningSecret(),
+    `pledge-action-endpoint|v2|${iat}|${actionTokenBinding(cookies)}`,
+  );
+  return timingSafeEqualStr(mac, expected);
+}
+
+/**
+ * Action-arg caps applied BEFORE the body is parsed (goal B-13): the raw
+ * body is byte-bounded, the parsed args array is count-bounded, and the
+ * JSON tree is depth-bounded so `deepSanitize`'s recursion can't be pushed
+ * into stack exhaustion by a deeply nested payload.
+ */
+const MAX_ACTION_BODY_BYTES = 256 * 1024;
+const MAX_ACTION_ARGS = 16;
+const MAX_ACTION_ARG_DEPTH = 10;
+
+/** Deepest object/array nesting in a JSON-shaped value (primitives = 0). */
+function jsonDepth(value: unknown, depth = 0): number {
+  if (depth > MAX_ACTION_ARG_DEPTH || value === null || typeof value !== 'object') return depth;
+  let max = depth;
+  for (const v of Array.isArray(value) ? value : Object.values(value)) {
+    max = Math.max(max, jsonDepth(v, depth + 1));
+    if (max > MAX_ACTION_ARG_DEPTH) break;
+  }
+  return max;
+}
+
+/**
+ * Forensics hook (goal B-20): `config.actionAudit` receives one event per
+ * terminal action-endpoint outcome. Exceptions from the hook are swallowed —
+ * an audit sink must never break the request it observes.
+ */
+function emitActionAudit(
+  config: PledgeConfig,
+  event: {
+    actionId: string;
+    kind: 'server-fn' | 'action' | 'unknown';
+    clientIdentifier: string;
+    ok: boolean;
+    status: number;
+    durationMs: number;
+  },
+): void {
+  try {
+    if (!config.actionAudit) return;
+    // ROADMAP goal 58: audit events carry a truncated address by default.
+    config.actionAudit({ ...event, clientIdentifier: ipForLog(event.clientIdentifier, config) ?? '' });
+  } catch {
+    // Audit sinks must not break requests.
+  }
 }
 
 /**
@@ -132,8 +291,55 @@ function redirectResponse(
   return { status, headers: { Location: safe }, body: null };
 }
 
+/**
+ * ROADMAP goal 63: parses a no-JS form post to the action endpoint
+ * (urlencoded or multipart) with the same byte cap as JSON action bodies.
+ */
+async function parseActionForm(body: unknown, contentType: string): Promise<{ form: FormData } | PledgeResponse> {
+  const bytes = typeof body === 'string' ? Buffer.from(body, 'utf-8') : Buffer.isBuffer(body) ? body : Buffer.alloc(0);
+  if (bytes.length > MAX_ACTION_BODY_BYTES) return formErrorResponse(413, 'The form submission is too large.');
+  try {
+    const form = await new Request('http://localhost/', { method: 'POST', headers: { 'content-type': contentType }, body: new Uint8Array(bytes) }).formData();
+    return { form };
+  } catch {
+    return formErrorResponse(400, 'The form submission could not be read.');
+  }
+}
+
+/** Plain HTML error page for a no-JS form post (no request data echoed). */
+function formErrorResponse(status: number, message: string): PledgeResponse {
+  return {
+    status,
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+    // `message` is always a framework constant — never request data.
+    body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${status}</title></head><body><h1>${status}</h1><p>${message}</p><p><a href="/">Home</a></p></body></html>`,
+  };
+}
+
+/**
+ * 303 See Other after a successful no-JS form post: to the form's
+ * `$pledge_redirect` field, else back to the same-origin page that posted
+ * it (Referer), else `/`. Only same-origin destinations are used.
+ */
+function formRedirect(target: string | undefined, headers: Record<string, string>, origin: string, config: PledgeConfig): PledgeResponse {
+  const sameOriginPath = (v: string | undefined): string | null => {
+    if (!v) return null;
+    try {
+      const u = new URL(v, origin);
+      if (u.origin !== origin) return null;
+      if (u.pathname === ACTION_ENDPOINT) return null;
+      return u.pathname + u.search;
+    } catch {
+      return null;
+    }
+  };
+  const dest = sameOriginPath(target) ?? sameOriginPath(headers['referer']) ?? '/';
+  const r = redirectResponse(dest, 303, config, origin);
+  return { ...r, headers: { ...r.headers, 'Cache-Control': 'no-store' } };
+}
+
 /** Strips CR/LF and other control chars from a response header value. */
-function sanitizeHeaderValue(value: string): string {
+export function sanitizeHeaderValue(value: string): string {
   // eslint-disable-next-line no-control-regex -- intentional: control chars in header values enable response splitting.
   return value.replace(/[\x00-\x08\x0a-\x1f\x7f]/g, '');
 }
@@ -168,6 +374,8 @@ interface HandlerContext {
   assetIntegrity: Record<string, string>;
   /** Import map injected into dev HTML so bare specifiers in unbundled modules resolve */
   devImportMap?: string;
+  /** CONTRACT-V3 per-page client assets (null before the pledgepack 0.6 build) */
+  routeAssets?: RouteAssets | null;
 }
 
 export interface RequestHandlerOptions {
@@ -206,7 +414,21 @@ function collectAllFilePaths(routes: ResolvedRoute[]): string[] {
  */
 export function createRequestHandler(options: RequestHandlerOptions) {
   const { config, isDev = false, pledgepackPort, adapter } = options;
+
+  // SECURITY-100 C-29: a configured object-typed session store is shared
+  // with the brute-force counter so lockout is enforced across instances
+  // (Redis/KV prefixes `pledge:session:` vs `bf:` don't collide). String
+  // store configs ('memory'/'redis') resolve lazily in auth's
+  // createSessionManager — apps wanting shared counters there can call
+  // setBruteForceStore() with their resolved store directly.
+  const sessionStore = config.session?.store;
+  if (sessionStore && typeof sessionStore === 'object' && 'get' in sessionStore) {
+    setBruteForceStore(sessionStore);
+  }
+
   let localCtx: HandlerContext | null = null;
+  // ROADMAP-2 goal 144: violation reports, created on the first report.
+  let cspReports: CspReportCollector | null = null;
   // Promise singleton to prevent concurrent double-initialization: two
   // simultaneous first-requests both seeing localCtx === null would each run
   // the full init (scanning app dir, loading all modules), doing duplicate
@@ -268,28 +490,13 @@ export function createRequestHandler(options: RequestHandlerOptions) {
   async function doEnsureContext(): Promise<HandlerContext> {
     if (localCtx) return localCtx;
 
-    // Cold-start optimization: wrap the initialization path in the optimizer
-    // so critical modules are pre-warmed and cold start time is measured.
-    // On serverless/edge runtimes the first request pays the init cost; the
-    // optimizer tracks that cost and pre-loads the critical path (renderer,
-    // router, module loader) so subsequent requests hit a warm cache.
-    const coldStart = new ColdStartOptimizer({
-      modules: ['renderer', 'routes', 'modules', 'middleware'],
-      criticalModules: ['renderer', 'routes'],
-      preloadCritical: true,
-      trackMetrics: true,
-    });
-
-    coldStart.registerLoader('renderer', () => initRenderer(config));
-    coldStart.registerLoader('routes', async () => {
-      const files = await scanAppDir(join(config.rootDir, config.appDir));
-      return resolveRoutes(files, config);
-    });
-
-    // Pre-warm the critical path (renderer + route resolution)
-    await coldStart.initialize();
-
-    const routes = (await coldStart.get('routes')) as ReturnType<typeof resolveRoutes>;
+    // Initialize the renderer and resolve routes in parallel (the critical
+    // path the first request pays for).
+    const coldStartBegin = Date.now();
+    const [, routes] = await Promise.all([
+      initRenderer(config),
+      scanAppDir(join(config.rootDir, config.appDir)).then((files) => resolveRoutes(files, config)),
+    ]);
     const router = createRouter(routes, config);
 
     // Load all modules including convention files
@@ -325,6 +532,34 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       // Hashing is best-effort — never block startup on it.
     }
 
+    // CONTRACT-V3 route assets. A corrupt table fails closed: startup errors
+    // rather than serving pages whose scripts have no integrity.
+    let routeAssets: RouteAssets | null = null;
+    if (!isDev) {
+      try {
+        const { loadRouteAssets } = await import('./route-assets-fs');
+        routeAssets = loadRouteAssets(config);
+      } catch (err) {
+        if (err instanceof Error && /route-assets\.json/.test(err.message)) throw err;
+      }
+    }
+    // CONTRACT-V3 §6 (goals 113/114): `pledge dev` on pledgepack's dev server
+    // writes the dev route table; pages load the same generated entries as
+    // in production, plus the dev tooling (Fast Refresh, overlay, HMR).
+    let devTools: { fastRefresh: boolean } | undefined;
+    if (isDev) {
+      try {
+        const { loadDevRouteAssets } = await import('./route-assets-fs');
+        const dev = loadDevRouteAssets(config);
+        if (dev) {
+          routeAssets = devRouteAssetsAsRouteAssets(dev);
+          devTools = { fastRefresh: dev.fastRefresh };
+        }
+      } catch (err) {
+        console.warn(`[pledgestack] ignoring the dev route table: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
     // Dev-only import map: transformed app modules and the generated
     // router/client scripts use bare specifiers the browser cannot resolve
     // without it. Same pattern as pledgepack's own dev shell.
@@ -332,7 +567,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     if (isDev) {
       try {
         const { buildDevImportMap } = await import('./virtual-modules');
-        devImportMap = buildDevImportMap(config);
+        devImportMap = buildDevImportMap(config, devTools);
       } catch {
         // Missing node_modules must never block startup.
       }
@@ -349,17 +584,20 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       pluginRunner,
       assetIntegrity,
       devImportMap,
+      routeAssets,
     };
 
     // Report cold start metrics when enabled (e.g. PLEDGE_COLD_START_METRICS=1)
     if (process.env.PLEDGE_COLD_START_METRICS === '1') {
-      console.log(coldStart.generateReport());
+      console.log(`[pledgestack] cold start: renderer + routes initialized in ${Date.now() - coldStartBegin}ms`);
     }
 
     return localCtx;
   }
 
   async function innerHandler(req: TransportRequest, signal?: AbortSignal): Promise<PledgeResponse> {
+    stripInternalRequestHeaders(req.headers);
+
     const context = await ensureContext();
     const { router, middleware } = context;
 
@@ -367,7 +605,11 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     // framework emits and mirrored into the CSP header by the runtime
     // adapter. RenderSecurity.assetIntegrity carries build-stable SRI hashes.
     const cspNonce = generateCspNonce();
-    const security: RenderSecurity = { cspNonce, assetIntegrity: context.assetIntegrity };
+    const security: RenderSecurity = {
+      cspNonce,
+      assetIntegrity: context.assetIntegrity,
+      strict: config.security === 'strict',
+    };
     /** Stamps nonce/integrity on a buffered HTML response body. */
     const secureHtml = (html: string) => applyScriptSecurity(html, security);
 
@@ -381,13 +623,19 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       params: {},
       // deepSanitize strips __proto__/constructor/prototype keys so a query
       // like ?__proto__[x]=1 can't pollute downstream object merges.
-      query: deepSanitize(Object.fromEntries(req.url.searchParams.entries())),
+      // The raw query string rides along under a non-enumerable symbol, so a
+      // typed page (definePage) decodes repeated keys (?tag=a&tag=b) through
+      // its schema; the record itself keeps one value per key as before.
+      query: withRawSearch(deepSanitize(Object.fromEntries(req.url.searchParams.entries())), req.url.search),
       cookies: parseCookies(req.headers),
       signal,
       // Resolved through trustedProxies — route code should use this rather
       // than trusting raw forwarded headers.
       ip: clientIdentifier(req.headers, config, req.remoteAddress),
     };
+    // ROADMAP goal 40: the same inputs as Untrusted values (lazy getters, so
+    // params assigned after routing are seen) — read via validate(schema, …).
+    pledgeReq.input = requestInput(pledgeReq);
     req._pledgeReq = pledgeReq;
 
     // Set request context so server utilities can access it
@@ -495,13 +743,16 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     // Start tracing span for this request
     let tracingSpan: { end: (error?: Error) => void } | null = null;
     try {
-      const { startSpan, isTracingEnabled } = await import('./tracing');
+      const { startSpan, isTracingEnabled, remoteParentSpan } = await import('./tracing');
       if (isTracingEnabled()) {
+        // ROADMAP-2 goal 183: continue an incoming W3C trace; otherwise a new
+        // trace (never a span left active by unrelated work).
+        const traceparent = req.headers['traceparent'];
         const span = startSpan(`HTTP ${req.method} ${req.url.pathname}`, {
           'http.method': req.method,
           'http.url': req.url.toString(),
           'http.request_id': sanitizedRequestId,
-        });
+        }, remoteParentSpan(typeof traceparent === 'string' ? traceparent : null));
         tracingSpan = span;
       }
     } catch {
@@ -536,14 +787,33 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         const rawReport = typeof req.body === 'string'
           ? req.body
           : Buffer.isBuffer(req.body) ? req.body.toString('utf-8') : '';
-        try {
-          const report = JSON.parse(rawReport || '{}') as Record<string, unknown>;
-          const violation = (report['csp-report'] ?? report) as Record<string, unknown>;
-          console.warn('[pledgestack/csp-report]', JSON.stringify(violation).slice(0, 2000));
-        } catch {
-          // Malformed report — discard.
+        // ROADMAP-2 goal 144: normalized (no query strings), aggregated and
+        // summarized for `pledge doctor`. Malformed reports are discarded.
+        const violations = parseCspReports(rawReport.slice(0, 64 * 1024));
+        if (violations.length) {
+          cspReports ??= new CspReportCollector({ file: cspReportFile(config.rootDir, config.outDir) });
+          cspReports.record(violations);
+          for (const v of violations) console.warn('[pledgestack/csp-report]', JSON.stringify(v));
         }
         return { status: 204, headers: {}, body: null };
+      }
+
+      // The action endpoint only speaks POST — lock the method early so
+      // GET/PUT/DELETE probes never reach the pipeline (goal B-18). An
+      // OPTIONS preflight gets a short-circuit 204 advertising POST only.
+      if (req.url.pathname === ACTION_ENDPOINT && req.method !== 'POST') {
+        if (req.method === 'OPTIONS') {
+          return {
+            status: 204,
+            headers: { 'Access-Control-Allow-Methods': 'POST', Allow: 'POST' },
+            body: null,
+          };
+        }
+        return {
+          status: 405,
+          headers: { 'Content-Type': 'application/json', Allow: 'POST' },
+          body: JSON.stringify({ message: 'Method Not Allowed — actions accept POST only' }),
+        };
       }
 
       // Handle server action endpoint
@@ -554,61 +824,56 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           if (mwResponse) return mwResponse;
         }
 
-        // Content-type allowlist: action calls are JSON RPC. Rejecting
-        // anything else also blocks HTML form posts, which can't set
-        // application/json and would otherwise reach the parser.
+        // Content-type allowlist: action calls are JSON RPC, plus plain HTML
+        // form posts (ROADMAP goal 63: forms work without JavaScript). Form
+        // posts carry the action id in a field and must pass a double-submit
+        // CSRF token check on top of the origin check below.
         const actionContentType = (req.headers['content-type'] ?? '').toLowerCase();
-        if (!actionContentType.includes('application/json')) {
+        const isFormPost = actionContentType.startsWith('application/x-www-form-urlencoded')
+          || actionContentType.startsWith('multipart/form-data');
+        if (!actionContentType.includes('application/json') && !isFormPost) {
           return {
             status: 415,
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: 'Unsupported Media Type — expected application/json' }),
+            body: JSON.stringify({ message: 'Unsupported Media Type — expected application/json or a form post' }),
           };
         }
 
-        // Action-endpoint token: when a deployment secret is configured,
-        // HTML responses carry a `pledge_at` cookie (HMAC of the secret) that
-        // same-site fetches send automatically. A client that never loaded a
-        // page — scanners hammering the RPC endpoint directly — gets 403.
-        // This layers on CSRF + rate limiting; it is deliberately skipped
-        // when no secret exists so dev workflows are unaffected.
-        if (hasConfiguredSecret()) {
-          const token = pledgeReq.cookies[ACTION_TOKEN_COOKIE];
-          if (!token || !timingSafeEqualStr(token, expectedActionToken())) {
-            return {
-              status: 403,
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ message: 'Missing or invalid action token' }),
-            };
-          }
+        let formData: FormData | null = null;
+        if (isFormPost) {
+          const parsedForm = await parseActionForm(req.body, req.headers['content-type'] ?? '');
+          if ('status' in parsedForm) return parsedForm;
+          formData = parsedForm.form;
+        }
+        const formField = (name: string): string | undefined => {
+          const v = formData?.get(name);
+          return typeof v === 'string' ? v : undefined;
+        };
+
+        const actionId = isFormPost ? formField(FORM_ACTION_FIELD) : req.headers['x-pledge-action-id'];
+        if (!actionId) {
+          return { status: 400, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Missing action ID' }) };
         }
 
-        if (config.rateLimit !== false) {
-          const { checkRateLimit } = await import('pledgestack-core');
-          const rl = typeof config.rateLimit === 'object' ? config.rateLimit : {};
-          const maxTokens = rl.maxTokens ?? 100;
-          const rateResult = checkRateLimit(
-            `action:${clientIdentifier(req.headers, config, req.remoteAddress)}`,
-            maxTokens,
-            rl.refillRate ?? 2,
-          );
-          if (!rateResult.allowed) {
-            return {
-              status: 429,
-              headers: {
-                'Content-Type': 'application/json',
-                ...rateLimitHeaders(maxTokens, rateResult),
-              },
-              body: JSON.stringify({ error: 'Too Many Requests', retryAfterMs: rateResult.retryAfterMs }),
-            };
-          }
+        // Action-endpoint token: when a deployment secret is configured,
+        // HTML responses carry a `pledge_at` cookie (v2: session-bound +
+        // timestamped HMAC — see issueActionToken). A client that never
+        // loaded a page — scanners hammering the RPC endpoint directly —
+        // gets 403, and a token exfiltrated from one session cannot be
+        // replayed under a different session jar. Deliberately skipped when
+        // no secret exists so dev workflows are unaffected.
+        if (hasConfiguredSecret() && !verifyActionToken(pledgeReq.cookies[actionTokenCookieName(req.url)], pledgeReq.cookies)) {
+          return {
+            status: 403,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: 'Missing or invalid action token' }),
+          };
         }
 
         // Server actions are state-changing and cookie-authenticated, so they
-        // must pass the same CSRF check as any other mutating request. This
-        // branch returns early (before the general CSRF block below), so the
-        // check has to be applied here explicitly — otherwise any third-party
-        // page could POST a known action id with the victim's cookies.
+        // must pass the same CSRF check as any other mutating request — and
+        // it must run BEFORE the action-id allowlist below, so a cross-site
+        // caller can't enumerate valid ids through 404-vs-403 probes.
         // CSRF is decoupled from securityHeaders — disabling headers should
         // not silently disable CSRF protection.
         if (config.csrf !== false && !passesCsrf(req.headers, req.url.origin)) {
@@ -618,45 +883,130 @@ export function createRequestHandler(options: RequestHandlerOptions) {
             body: JSON.stringify({ error: 'CSRF check failed' }),
           };
         }
+        // No-JS form posts: double-submit token (cookie == hidden field),
+        // required even without cookies — a plain cross-site form must never
+        // trigger an action.
+        if (isFormPost && config.csrf !== false
+          && !validateCsrfToken(pledgeReq.cookies[FORM_CSRF_COOKIE], formField(FORM_CSRF_FIELD))) {
+          return formErrorResponse(403, 'Invalid or missing CSRF token. Reload the page and submit the form again.');
+        }
 
-        const actionId = req.headers['x-pledge-action-id'];
-        if (!actionId) {
-          return { status: 400, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Missing action ID' }) };
+        if (config.rateLimit !== false) {
+          const { checkRateLimit } = await import('pledgestack-core');
+          const rl = typeof config.rateLimit === 'object' ? config.rateLimit : {};
+          const maxTokens = rl.maxTokens ?? 100;
+          const clientId = clientIdentifier(req.headers, config, req.remoteAddress);
+          // Two buckets (goal B-19): a coarse per-client endpoint cap (4×) so
+          // total volume stays bounded, plus a per-action sub-bucket at the
+          // configured limit so one hot action can't starve the rest.
+          // A configured shared store (Redis…) replaces the per-process bucket (goal 77).
+          const hit = (key: string, max: number, refill: number) =>
+            rl.store ? rl.store.hit(key, max, refill) : checkRateLimit(key, max, refill);
+          const globalResult = await hit(`action:${clientId}`, maxTokens * 4, rl.refillRate ?? 2);
+          const perActionResult = globalResult.allowed
+            ? await hit(`action:${clientId}:${actionId}`, maxTokens, rl.refillRate ?? 2)
+            : globalResult;
+          if (!perActionResult.allowed) {
+            return {
+              status: 429,
+              headers: {
+                'Content-Type': 'application/json',
+                ...rateLimitHeaders(maxTokens, perActionResult),
+              },
+              body: JSON.stringify({ error: 'Too Many Requests', retryAfterMs: perActionResult.retryAfterMs }),
+            };
+          }
+        }
+
+        // Action-id allowlist BEFORE body parse (goal B-14): the id must be
+        // a registered server function or legacy action — unknown ids get a
+        // uniform 404 (no id echo, no "found vs threw" oracle past CSRF).
+        const isServerFn = hasServerFn(actionId);
+        const actionFn = isServerFn ? undefined : getServerAction(actionId);
+        if (!isServerFn && !actionFn) {
+          emitActionAudit(config, {
+            actionId,
+            kind: 'unknown',
+            clientIdentifier: clientIdentifier(req.headers, config, req.remoteAddress),
+            ok: false,
+            status: 404,
+            durationMs: 0,
+          });
+          return { status: 404, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Unknown action' }) };
         }
 
         // Parse body (may arrive as a Buffer from the Node server, or a string
-        // from edge runtimes).
+        // from edge runtimes). Byte/arg/depth caps run before deepSanitize so
+        // a hostile payload can't exhaust the recursion budget (goal B-13).
         const rawBody = typeof req.body === 'string'
           ? req.body
           : Buffer.isBuffer(req.body) ? req.body.toString('utf-8') : '';
+        if (rawBody.length > MAX_ACTION_BODY_BYTES) {
+          return {
+            status: 413,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: 'Action body too large' }),
+          };
+        }
         let args: unknown[];
-        try {
+        const formRedirectTarget = formField(FORM_REDIRECT_FIELD);
+        if (formData) {
+          // The action receives the submitted FormData (framework fields removed).
+          for (const k of [FORM_ACTION_FIELD, FORM_REDIRECT_FIELD, FORM_CSRF_FIELD]) formData.delete(k);
+          args = [formData];
+        } else try {
           const parsed = JSON.parse(rawBody || '{}') as { args?: unknown[] };
-          // Strip __proto__/constructor/prototype keys so action args can't
-          // pollute objects they get merged into downstream.
-          args = Array.isArray(parsed.args) ? deepSanitize(parsed.args) : [];
+          if (!Array.isArray(parsed.args)) {
+            args = [];
+          } else if (parsed.args.length > MAX_ACTION_ARGS || jsonDepth(parsed.args) > MAX_ACTION_ARG_DEPTH) {
+            return {
+              status: 400,
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ message: 'Action arguments exceed size/depth limits' }),
+            };
+          } else {
+            // Strip __proto__/constructor/prototype keys so action args can't
+            // pollute objects they get merged into downstream.
+            args = deepSanitize(parsed.args);
+          }
         } catch {
           return { status: 400, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Invalid JSON body' }) };
         }
 
+        const clientId = clientIdentifier(req.headers, config, req.remoteAddress);
+        const dispatchStart = Date.now();
+
         // Try server functions first (new TanStack Start-style API).
         // Server functions use the same action endpoint and ID header but
         // are registered via createServerFn() rather than serverAction().
-        if (hasServerFn(actionId)) {
+        if (isServerFn) {
           try {
             const result = await dispatchServerFn(actionId, args, {
               method: req.method,
               url: req.url.toString(),
               headers: req.headers,
             });
+            emitActionAudit(config, {
+              actionId, kind: 'server-fn', clientIdentifier: clientId,
+              ok: true, status: 200, durationMs: Date.now() - dispatchStart,
+            });
+            if (isFormPost) return formRedirect(formRedirectTarget, req.headers, req.url.origin, config);
             return {
               status: 200,
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ result }),
+              // Sanitize the result the same way as inputs — a returned
+              // own-property `__proto__` key would serialize fine and could
+              // pollute client-side merges (goal B-17).
+              body: JSON.stringify({ result: deepSanitize(result) }),
             };
           } catch (err) {
-            console.error('[pledgestack] Server function error:', err);
+            logRequestError('Server function error', err, req, config);
             const isProd = process.env.NODE_ENV === 'production';
+            emitActionAudit(config, {
+              actionId, kind: 'server-fn', clientIdentifier: clientId,
+              ok: false, status: 500, durationMs: Date.now() - dispatchStart,
+            });
+            if (isFormPost) return formErrorResponse(500, 'The form could not be submitted. Please try again.');
             return {
               status: 500,
               headers: { 'Content-Type': 'application/json' },
@@ -665,27 +1015,37 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           }
         }
 
-        // Fall back to legacy server actions
-        const actionFn = getServerAction(actionId);
-        if (!actionFn) {
-          return { status: 404, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: `Action "${actionId}" not found` }) };
-        }
-
         try {
-          const result = await actionFn(...args);
+          const result = await actionFn!(...args);
+          emitActionAudit(config, {
+            actionId, kind: 'action', clientIdentifier: clientId,
+            ok: true, status: 200, durationMs: Date.now() - dispatchStart,
+          });
+          // Post/Redirect/Get: a no-JS submission lands on a GET page, so a
+          // reload never re-submits.
+          if (isFormPost) return formRedirect(formRedirectTarget, req.headers, req.url.origin, config);
           return {
             status: 200,
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ result }),
+            body: JSON.stringify({ result: deepSanitize(result) }),
           };
         } catch (err) {
-          console.error('[pledgestack] Server action error:', err);
+          logRequestError('Server action error', err, req, config);
           // In production, don't leak internal error details to the client.
           const isProd = process.env.NODE_ENV === 'production';
+          emitActionAudit(config, {
+            actionId, kind: 'action', clientIdentifier: clientId,
+            ok: false, status: 500, durationMs: Date.now() - dispatchStart,
+          });
+          if (isFormPost) return formErrorResponse(500, 'The form could not be submitted. Please try again.');
           return {
             status: 500,
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: isProd ? 'Action failed' : (err instanceof Error ? err.message : 'Action failed') }),
+            body: JSON.stringify({
+              message: isProd ? 'Action failed' : (err instanceof Error ? err.message : 'Action failed'),
+              // Dev only (goal 118): location and code frame for the overlay.
+              ...(isDev ? { devError: devErrorPayload(err, config.rootDir) } : {}),
+            }),
           };
         }
       }
@@ -713,14 +1073,23 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         }
       }
 
-      // Auto-apply rate limiting (if enabled in config)
-      if (config.rateLimit) {
+      // Auto-apply rate limiting (if enabled in config). `methods` scopes
+      // the limit to those HTTP methods — mutation-only limiting avoids
+      // throttling page views while still covering state-changing routes.
+      const rateLimitCfg = typeof config.rateLimit === 'object' ? config.rateLimit : {};
+      const rateLimitApplies =
+        config.rateLimit &&
+        (!rateLimitCfg.methods ||
+          rateLimitCfg.methods.some((m) => m.toUpperCase() === req.method));
+      if (rateLimitApplies) {
         const { checkRateLimit } = await import('pledgestack-core');
-        const rateLimitConfig = typeof config.rateLimit === 'object' ? config.rateLimit : {};
+        const rateLimitConfig = rateLimitCfg;
         const maxTokens = rateLimitConfig.maxTokens ?? 100;
         const refillRate = rateLimitConfig.refillRate ?? 10;
         const ip = clientIdentifier(req.headers, config, req.remoteAddress);
-        const rateResult = checkRateLimit(ip, maxTokens, refillRate);
+        const rateResult = rateLimitConfig.store
+          ? await rateLimitConfig.store.hit(ip, maxTokens, refillRate)
+          : checkRateLimit(ip, maxTokens, refillRate);
         if (!rateResult.allowed) {
           return {
             status: 429,
@@ -815,6 +1184,9 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         return await renderNotFoundResponse(context, req.url.pathname, security, cspNonce);
       }
 
+      egressScopeHook()?.enter(match.route.filePath);
+      (req as TransportRequest & { _pledgeRouteFile?: string })._pledgeRouteFile = match.route.filePath;
+
       // Update params in request context
       pledgeReq.params = match.params;
       setRequestContext(pledgeReq);
@@ -906,10 +1278,17 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           }
         }
 
+        // HTML from a route handler is buffered so the transport can hash
+        // its inline scripts into the CSP (a stream would force the
+        // 'unsafe-inline' fallback — found by the browser suite, goal 93).
+        const routeContentType = ogRendered.headers.get('content-type') ?? '';
+        const routeBody = routeContentType.includes('text/html') && ogRendered.body && req.method !== 'HEAD'
+          ? await ogRendered.text()
+          : ogRendered.body;
         return {
           status: ogRendered.status,
           headers: responseHeaders,
-          body: ogRendered.body,
+          body: routeBody,
           ...(setCookies.length > 0 ? { cookies: setCookies } : {}),
         };
       }
@@ -1125,10 +1504,21 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           }
         }
 
+        // CONTRACT-V3 §5: swap the generic client tag for this page's own
+        // entries (modulepreload + module scripts with SRI), or drop every
+        // framework script on a zero-JS page.
+        if (context.routeAssets) {
+          const pageAssets = pageAssetsFor(context.routeAssets, config.rootDir, match.route.filePath);
+          if (pageAssets) finalHtml = injectRouteAssets(finalHtml, pageAssets, isrEligible ? undefined : { nonce: cspNonce });
+        }
+
         // Stamp CSP nonce + SRI on emitted scripts. ISR-cached HTML is shared
         // across requests, so it gets SRI only — a frozen nonce could never
         // match the next request's CSP nonce.
-        finalHtml = applyScriptSecurity(finalHtml, isrEligible ? { assetIntegrity: security.assetIntegrity } : security);
+        finalHtml = applyScriptSecurity(
+          finalHtml,
+          isrEligible ? { assetIntegrity: security.assetIntegrity, strict: security.strict } : security,
+        );
 
         // Cache policy: ISR pages may be held by shared caches for the
         // revalidate window (opted in via `revalidate`); every other dynamic
@@ -1164,11 +1554,29 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         if (pending._notFoundCalled) {
           return await renderNotFoundResponse(context, req.url.pathname, security, cspNonce);
         }
-        console.error('[pledgestack] Render error:', err);
+        // A page that refuses the request with an HTTP error (`@pledgestack/kit`'s
+        // `permissions.assert()` → ForbiddenError, `requireContext()` →
+        // UnauthorizedError, `new HttpError(404, …)`, or anything with the
+        // HttpError shape) answers with that 4xx, not a 500. An unrelated error
+        // that merely carries a `status` (an upstream fetch) stays a 500. The
+        // message is shown, escaped, in dev only (production gets a generic line:
+        // messages may carry internal detail).
+        const httpStatus = clientErrorStatus(err) ?? httpErrorStatus(err);
+        if (httpStatus === 404) return await renderNotFoundResponse(context, req.url.pathname, security, cspNonce);
+        if (httpStatus !== null) {
+          return {
+            status: httpStatus,
+            headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+            body: renderErrorPage(httpStatus, CLIENT_ERROR_TITLES[httpStatus] ?? 'Request Error', process.env.NODE_ENV === 'production' ? 'The request could not be completed.' : escapeHtml((err as Error).message)),
+          };
+        }
+        logRequestError('Render error', err, req, config);
         return {
           status: 500,
           headers: { 'Content-Type': 'text/html; charset=utf-8' },
-          body: renderErrorPage(500, 'Internal Server Error', 'Something went wrong while rendering this page.'),
+          // In dev, a page whose module failed to load reports the load error
+          // (e.g. a syntax error in a component it imports), not "not found".
+          body: renderErrorPage(500, 'Internal Server Error', 'Something went wrong while rendering this page.', isDev ? devErrorScriptTag(devErrorPayload(context.moduleLoader.loadError?.(match.route.filePath) ?? err, config.rootDir)) : ''),
         };
       }
     } finally {
@@ -1235,11 +1643,35 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     }
   }
 
+  /**
+   * CONTRACT-V3 §5 for every HTML page response, whichever render path
+   * produced it (buffered, RSC, streamed, PPR): the page's own entries, or
+   * no script at all on a zero-JS page.
+   */
+  function withRouteAssets(response: PledgeResponse, req: TransportRequest): PledgeResponse {
+    const file = (req as TransportRequest & { _pledgeRouteFile?: string })._pledgeRouteFile;
+    const assets = localCtx?.routeAssets;
+    if (!file || !assets || response.status === 304) return response;
+    const type = String(response.headers?.['Content-Type'] ?? response.headers?.['content-type'] ?? '');
+    if (!type.startsWith('text/html')) return response;
+    const page = pageAssetsFor(assets, config.rootDir, file);
+    if (!page) return response;
+    const o = response.cspNonce ? { nonce: response.cspNonce } : undefined;
+    if (typeof response.body === 'string') return { ...response, body: injectRouteAssets(response.body, page, o) };
+    if (response.body instanceof ReadableStream) return { ...response, body: injectRouteAssetsStream(response.body, page, o) };
+    return response;
+  }
+
   async function handler(req: TransportRequest): Promise<PledgeResponse> {
     try {
-      const response = await withTimeout((signal) => innerHandler(req, signal), REQUEST_TIMEOUT_MS);
+      // ROADMAP-2 goal 146: each request runs in its own egress scope,
+      // narrowed to the matched route once routing is done.
+      const egressHook = egressScopeHook();
+      const response = egressHook
+        ? await egressHook.run(() => withTimeout((signal) => innerHandler(req, signal), REQUEST_TIMEOUT_MS))
+        : await withTimeout((signal) => innerHandler(req, signal), REQUEST_TIMEOUT_MS);
       await trackFailedAuth(req, response);
-      return finalizeResponse(response, req, config, localCtx?.devImportMap);
+      return finalizeResponse(withRouteAssets(response, req), req, config, localCtx?.devImportMap);
     } catch (err) {
       // redirect() thrown outside the render tree (route handlers, middleware,
       // module init) lands here — honor it like an in-render redirect.
@@ -1255,7 +1687,12 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         try {
           const context = await ensureContext();
           const cspNonce = generateCspNonce();
-          const resp = await renderNotFoundResponse(context, req.url.pathname, { cspNonce, assetIntegrity: context.assetIntegrity }, cspNonce);
+          const resp = await renderNotFoundResponse(
+            context,
+            req.url.pathname,
+            { cspNonce, assetIntegrity: context.assetIntegrity, strict: config.security === 'strict' },
+            cspNonce,
+          );
           return finalizeResponse(resp, req, config, context.devImportMap);
         } catch {
           // fall through to the generic 500
@@ -1269,12 +1706,15 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           body: renderErrorPage(504, 'Gateway Timeout', 'The request took too long to process.'),
         };
       }
-      console.error('[pledgestack] Unhandled request error:', err);
-      return {
+      logRequestError('Unhandled request error', err, req, config);
+      // ROADMAP-2 goal 118: in dev the page carries the error (message,
+      // file:line:column, code frame) for the overlay. Never in production.
+      const devError = isDev ? devErrorScriptTag(devErrorPayload(err, config.rootDir)) : '';
+      return finalizeResponse({
         status: 500,
         headers: { 'Content-Type': 'text/html; charset=utf-8' },
-        body: renderErrorPage(500, 'Internal Server Error', 'Something went wrong on the server.'),
-      };
+        body: renderErrorPage(500, 'Internal Server Error', 'Something went wrong on the server.', devError),
+      }, req, config, localCtx?.devImportMap);
     }
   }
 
@@ -1340,8 +1780,43 @@ function ensureCacheControl(resp: PledgeResponse): PledgeResponse {
  *  5. maskForbidden — optional 403→404 to prevent resource enumeration
  *  6. action token — HTML responses carry the signed `pledge_at` cookie
  */
+/**
+ * Reserved framework-internal header namespaces (request side). Strip
+ * inbound `x-pledge-*`/`x-middleware-*` before anything reads them — a
+ * client spoofing one could masquerade as already-authenticated internal
+ * traffic (the x-middleware-subrequest bypass class). `x-pledge-action-id`
+ * is the one legitimate client→server member — its value is validated
+ * against the action registry anyway.
+ */
+const ALLOWED_INTERNAL_REQUEST_HEADERS = new Set(['x-pledge-action-id']);
+
+export function stripInternalRequestHeaders(headers: Record<string, string | string[] | undefined>): void {
+  for (const key of Object.keys(headers)) {
+    const lower = key.toLowerCase();
+    if (lower.startsWith('x-middleware-') || (lower.startsWith('x-pledge-') && !ALLOWED_INTERNAL_REQUEST_HEADERS.has(lower))) {
+      delete headers[key];
+    }
+  }
+}
+
+/**
+ * The framework-internal response namespace: `x-pledge-*` markers (e.g. the
+ * OG rasterization flags consumed by maybeRenderOgResponse) are wire-
+ * invisible to clients — stripped here so they can't leak, and can't be
+ * reflected back in as spoofed internals on the next request.
+ */
+export function stripInternalResponseHeaders(headers: Record<string, string>): Record<string, string> {
+  const internalKeys = Object.keys(headers).filter((k) => k.toLowerCase().startsWith('x-pledge-'));
+  if (internalKeys.length === 0) return headers;
+  const out = { ...headers };
+  for (const key of internalKeys) delete out[key];
+  return out;
+}
+
 function finalizeResponse(resp: PledgeResponse, req: TransportRequest, config: PledgeConfig, devImportMap?: string): PledgeResponse {
   let out = mergeResponseState(resp, req);
+
+  out = { ...out, headers: stripInternalResponseHeaders(out.headers) };
 
   // Dev import map: HTML responses get the <script type="importmap"> that lets
   // the browser resolve bare specifiers in unbundled transformed modules.
@@ -1387,20 +1862,54 @@ function finalizeResponse(resp: PledgeResponse, req: TransportRequest, config: P
 
   // 6. Issue the action-endpoint token on HTML responses when a deployment
   //    secret is configured. The cookie rides along on same-site fetches;
-  //    the action endpoint requires it (see innerHandler).
+  //    the action endpoint requires it (see innerHandler). v2 tokens are
+  //    bound to the request's session cookie and self-expire.
   if (hasConfiguredSecret()) {
     const contentType = out.headers['Content-Type'] ?? out.headers['content-type'] ?? '';
     if (contentType.includes('text/html')) {
-      const secure = req.url.protocol === 'https:' || process.env.NODE_ENV === 'production';
-      const tokenCookie = `${ACTION_TOKEN_COOKIE}=${expectedActionToken()}; HttpOnly; SameSite=Lax; Path=/${secure ? '; Secure' : ''}`;
+      const secure = actionTokenSecure(req.url);
+      const tokenName = actionTokenCookieName(req.url);
+      // Bind to the principal cookies the browser will hold after THIS
+      // response: a page that sets the session/CSRF cookie for the first
+      // time (e.g. a no-JS form page, ROADMAP goal 63) must issue a token
+      // that verifies on the next request.
+      const bindCookies = withResponseCookies(req._pledgeReq?.cookies ?? {}, out.cookies ?? [], out.headers);
+      const tokenCookie = `${tokenName}=${issueActionToken(bindCookies)}; HttpOnly; SameSite=Lax; Path=/${secure ? '; Secure' : ''}`;
       const existing = out.cookies ?? [];
-      if (!existing.some((c) => c.startsWith(`${ACTION_TOKEN_COOKIE}=`))) {
+      if (!existing.some((c) => c.startsWith(`${tokenName}=`))) {
         out = { ...out, cookies: [...existing, tokenCookie] };
+        // D-38: a Set-Cookie response that an operator has made explicitly
+        // cacheable must Vary on Cookie — otherwise a shared cache may serve
+        // one user's token-issuing response to another.
+        const varyKey = Object.keys(out.headers).find((k) => k.toLowerCase() === 'vary');
+        const vary = varyKey ? out.headers[varyKey] : '';
+        if (!vary.toLowerCase().split(',').map((s) => s.trim()).includes('cookie')) {
+          out = { ...out, headers: { ...out.headers, [varyKey ?? 'Vary']: vary ? `${vary}, Cookie` : 'Cookie' } };
+        }
       }
     }
   }
 
+  // 7. D-38: any Set-Cookie riding an explicitly-cacheable response (route
+  //    opted out of the no-store default) must Vary on Cookie, or a shared
+  //    cache could replay one user's cookie-setting response to another.
+  out = ensureVaryCookie(out);
+
   return out;
+}
+
+function ensureVaryCookie(resp: PledgeResponse): PledgeResponse {
+  const keys = Object.keys(resp.headers);
+  const setsCookie = (resp.cookies?.length ?? 0) > 0 || keys.some((k) => k.toLowerCase() === 'set-cookie');
+  if (!setsCookie) return resp;
+  const ccKey = keys.find((k) => k.toLowerCase() === 'cache-control');
+  const cc = (ccKey ? resp.headers[ccKey] : '').toLowerCase();
+  if (/\b(no-store|private)\b/.test(cc)) return resp;
+  const varyKey = keys.find((k) => k.toLowerCase() === 'vary');
+  const vary = varyKey ? resp.headers[varyKey] : '';
+  const tokens = vary.toLowerCase().split(',').map((s) => s.trim());
+  if (tokens.includes('cookie') || tokens.includes('*')) return resp;
+  return { ...resp, headers: { ...resp.headers, [varyKey ?? 'Vary']: vary ? `${vary}, Cookie` : 'Cookie' } };
 }
 
 /**
@@ -1511,6 +2020,17 @@ export function parseCookies(headers: Record<string, string>): Record<string, st
 }
 
 /**
+ * The 4xx status of an HTTP error thrown while rendering a page, or null.
+ * Recognises `@pledgestack/kit`'s HttpError family by name (the kit is not a
+ * dependency of the server), with an integer status from 400 to 499.
+ */
+function clientErrorStatus(err: unknown): number | null {
+  if (!(err instanceof Error) || !/^(HttpError|UnauthorizedError|ForbiddenError)$/.test(err.name)) return null;
+  const status = (err as Error & { status?: unknown }).status;
+  return typeof status === 'number' && Number.isInteger(status) && status >= 400 && status < 500 ? status : null;
+}
+
+/**
  * Renders a user-friendly HTML error page.
  *
  * In dev mode, includes the error message and stack trace for debugging.
@@ -1519,7 +2039,17 @@ export function parseCookies(headers: Record<string, string>): Record<string, st
  * If a global-error.tsx module is available, it would be rendered here —
  * for now we use a built-in fallback that matches PledgeStack's styling.
  */
-function renderErrorPage(status: number, title: string, message: string): string {
+const CLIENT_ERROR_TITLES: Record<number, string> = { 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 409: 'Conflict', 410: 'Gone', 422: 'Unprocessable Content', 429: 'Too Many Requests' };
+
+/** The 4xx status of an HttpError-shaped error (`status` + `toResponse()`), else null. */
+export function httpErrorStatus(err: unknown): number | null {
+  if (!(err instanceof Error)) return null;
+  const e = err as Error & { status?: unknown; toResponse?: unknown };
+  if (typeof e.toResponse !== 'function' || typeof e.status !== 'number') return null;
+  return Number.isInteger(e.status) && e.status >= 400 && e.status <= 499 ? e.status : null;
+}
+
+function renderErrorPage(status: number, title: string, message: string, devExtra = ''): string {
   const isDev = process.env.NODE_ENV !== 'production';
   const devDetails = isDev ? `\n    <p class="detail">${message}</p>` : '';
 
@@ -1547,7 +2077,7 @@ function renderErrorPage(status: number, title: string, message: string): string
     <h1 class="title">${title}</h1>
     <p class="message">${message}</p>${devDetails}
     <p><a href="/">Go home</a></p>
-  </div>
+  </div>${devExtra}
 </body>
 </html>`;
 }

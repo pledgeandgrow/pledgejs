@@ -4,7 +4,7 @@
  * `ImageResponse` (pledgestack-og) serializes a JSX tree of `div` / `span` /
  * `p` / `h1..h6` / `img` / `svg` elements. This module lays that tree out with
  * a small subset of CSS flexbox and emits an SVG document, which the OG
- * renderer then rasterizes to PNG (native addon or `sharp`).
+ * renderer then rasterizes to PNG (with the optional `sharp` package).
  *
  * Supported style properties (everything is `display: flex`, like Satori):
  *   width, height (px, %), padding*, gap, flexDirection, flexGrow / flex,
@@ -230,7 +230,7 @@ function serializeInlineSvg(el: RawElement): string {
 // ---------------------------------------------------------------------------
 
 function glyphWidth(ch: string, fontSize: number, weight: number): number {
-  const base = /[A-Z0-9MW@%]/.test(ch) ? 0.66 : /[ilj.,:;'|!()\[\] ]/.test(ch) ? 0.3 : /[mw]/.test(ch) ? 0.8 : 0.55;
+  const base = /[A-Z0-9MW@%]/.test(ch) ? 0.66 : /[ilj.,:;'|!()[\] ]/.test(ch) ? 0.3 : /[mw]/.test(ch) ? 0.8 : 0.55;
   const wide = /[⺀-￿]/.test(ch) ? 1 : base;
   return wide * fontSize * (weight >= 600 ? 1.06 : 1);
 }

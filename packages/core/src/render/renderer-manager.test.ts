@@ -3,11 +3,11 @@ import { getRendererRegistry, resetRendererRegistry } from 'pledgestack-shared';
 import type { RendererAdapter, PledgeConfig } from 'pledgestack-shared';
 import { initRenderer, getRenderer } from './renderer-manager';
 
-function stubAdapter(framework: 'react' | 'vue'): RendererAdapter {
+function stubAdapter(): RendererAdapter {
   return {
-    framework,
-    fileExtension: framework === 'react' ? 'tsx' : 'vue',
-    handledExtensions: [framework === 'react' ? 'tsx' : 'vue'],
+    framework: 'react',
+    fileExtension: 'tsx',
+    handledExtensions: ['tsx'],
     renderToString: async () => '',
     renderToStream: async () => '',
     renderToReadableStream: async () => new ReadableStream(),
@@ -16,8 +16,8 @@ function stubAdapter(framework: 'react' | 'vue'): RendererAdapter {
   };
 }
 
-function configWith(framework: PledgeConfig['framework']): PledgeConfig {
-  return { framework } as PledgeConfig;
+function configWith(framework: string | undefined): PledgeConfig {
+  return { framework } as unknown as PledgeConfig;
 }
 
 describe('initRenderer', () => {
@@ -25,19 +25,15 @@ describe('initRenderer', () => {
     resetRendererRegistry();
   });
 
-  it('resolves the "pledge" full-stack framework to the React adapter', async () => {
-    // 'pledge' = React UI + Rust backend; there is no pledgestack-renderer-pledge
-    // package — it must use the registered React adapter without warning/throwing.
-    getRendererRegistry().register(stubAdapter('react'));
-    const adapter = await initRenderer(configWith('pledge'));
+  it('uses the registered React adapter', async () => {
+    getRendererRegistry().register(stubAdapter());
+    const adapter = await initRenderer(configWith(undefined));
     expect(adapter.framework).toBe('react');
     expect(getRenderer().framework).toBe('react');
   });
 
-  it('uses the registered adapter for its own framework', async () => {
-    getRendererRegistry().register(stubAdapter('react'));
-    getRendererRegistry().register(stubAdapter('vue'));
-    const adapter = await initRenderer(configWith('vue'));
-    expect(adapter.framework).toBe('vue');
+  it.each(['vue', 'solid', 'svelte', 'pledge'])('rejects removed framework %s with a migration message', async (fw) => {
+    getRendererRegistry().register(stubAdapter());
+    await expect(initRenderer(configWith(fw))).rejects.toThrow(/0\.2\.x|React only|PSX/);
   });
 });

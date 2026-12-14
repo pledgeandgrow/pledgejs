@@ -1,5 +1,10 @@
 export * from './hydrate';
 export * from './router';
+// Typed links (ROADMAP-2 goal 125): build hrefs for <Link> from route patterns.
+export { route, type RouteHref, type RouteParams, type ValidHref } from 'pledgestack-shared';
+// Typed routes: href() with typed params and search params, and typed pages.
+export { href, serializeSearch, type HrefOptions, type RouteSearch, type SearchValue } from 'pledgestack-shared';
+export * from './define-page';
 export * from './route-chain';
 export * from './navigation';
 // router.ts re-exports navigation's classifyNavigation — the duplicate star
@@ -22,5 +27,8 @@ export * from './use-hook';
 export * from './data-hooks';
 export * from './advanced-hooks';
 export * from './offline-hooks';
-export * from './rust-hooks';
 export * from './revalidation-api';
+export * from './trusted-types';
+export * from './island-entry';
+// ROADMAP-2 goal 112: hydration mismatches reported to the dev overlay.
+export { parseHydrationError, reportRecoverableError, type HydrationReport } from './hydration-report';

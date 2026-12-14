@@ -3,6 +3,7 @@ import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   TEMPLATES,
   FRAMEWORKS,
@@ -11,6 +12,8 @@ import {
   generatePackageJson,
   generateTsConfig,
   generateGitignore,
+  sanitizeTerminal,
+  verifyTemplateIntegrity,
 } from './index';
 
 const versions = { pledgestack: '^0.2.0', pledgepack: '^0.4.2' };
@@ -20,8 +23,16 @@ describe('create-pledge-app parseArgs', () => {
 
   it('reads the project name, template and framework (long, short and = forms)', () => {
     expect(parse('my-app', '--template', 'blog', '--framework', 'react')).toMatchObject({ name: 'my-app', template: 'blog', framework: 'react' });
-    expect(parse('-t', 'api', '-f', 'vue')).toMatchObject({ template: 'api', framework: 'vue' });
-    expect(parse('--template=saas', '--framework=svelte')).toMatchObject({ template: 'saas', framework: 'svelte' });
+    expect(parse('-t', 'api', '-f', 'react')).toMatchObject({ template: 'api', framework: 'react' });
+    expect(parse('--template=saas', '--framework=react')).toMatchObject({ template: 'saas', framework: 'react' });
+  });
+
+  it('rejects the removed vue/solid/svelte frameworks and the pledge template with a migration message', () => {
+    for (const fw of ['vue', 'solid', 'svelte']) {
+      expect(() => parse('app', '--framework', fw)).toThrow(/React apps only/);
+      expect(() => parse('app', `--framework=${fw}`)).toThrow(/React apps only/);
+    }
+    expect(() => parse('app', '--template', 'pledge')).toThrow(/\.psx/);
   });
 
   it('ignores unknown templates/frameworks instead of accepting arbitrary strings', () => {
@@ -37,14 +48,14 @@ describe('create-pledge-app parseArgs', () => {
   });
 
   it('exposes every documented template and framework', () => {
-    expect([...TEMPLATES]).toEqual(expect.arrayContaining(['default', 'pledge', 'blog', 'api', 'saas', 'portfolio', 'dashboard', 'ecommerce']));
-    expect([...FRAMEWORKS]).toEqual(['react', 'vue', 'solid', 'svelte']);
+    expect([...TEMPLATES]).toEqual(['default', 'blog', 'api', 'saas', 'portfolio', 'dashboard', 'ecommerce', 'portal', 'admin']);
+    expect([...FRAMEWORKS]).toEqual(['react']);
   });
 });
 
 describe('create-pledge-app generated config', () => {
   it('react package.json depends on pledgestack (which bundles the renderers) and react 19', () => {
-    const pkg = generatePackageJson('My App', versions, 'react') as any;
+    const pkg = generatePackageJson('My App', versions) as any;
     expect(pkg.name).toBe('my-app');
     expect(pkg.private).toBe(true);
     expect(pkg.type).toBe('module');
@@ -59,16 +70,8 @@ describe('create-pledge-app generated config', () => {
     expect(Object.keys(pkg.dependencies).some((d) => d.startsWith('pledgestack-renderer'))).toBe(false);
   });
 
-  it('per-framework dependencies', () => {
-    expect((generatePackageJson('a', versions, 'vue') as any).dependencies.vue).toBeDefined();
-    expect((generatePackageJson('a', versions, 'solid') as any).dependencies['solid-js']).toBeDefined();
-    expect((generatePackageJson('a', versions, 'svelte') as any).dependencies.svelte).toBeDefined();
-  });
-
-  it('tsconfig uses the right JSX mode per framework', () => {
-    expect(generateTsConfig('react').compilerOptions).toMatchObject({ jsx: 'react-jsx', strict: true });
-    expect(generateTsConfig('solid').compilerOptions).toMatchObject({ jsx: 'preserve', jsxImportSource: 'solid-js' });
-    expect((generateTsConfig('vue').compilerOptions as Record<string, unknown>).jsx).toBeUndefined();
+  it('tsconfig uses the React JSX transform', () => {
+    expect(generateTsConfig().compilerOptions).toMatchObject({ jsx: 'react-jsx', strict: true });
   });
 
   it('gitignore excludes build output and env files', () => {
@@ -123,23 +126,6 @@ describe('create-pledge-app scaffold', () => {
     expect(pkg.devDependencies.pledgepack).toBe('^0.4.2');
   });
 
-  it('every non-React framework gets its own default template', async () => {
-    for (const fw of ['vue', 'solid', 'svelte'] as const) {
-      await scaffold({ name: `app-${fw}`, template: 'default', framework: fw, installDeps: false });
-      const files = readdirSync(join(cwd, `app-${fw}`, 'app'));
-      expect(files.length).toBeGreaterThan(0);
-      const pkg = JSON.parse(await readFile(join(cwd, `app-${fw}`, 'package.json'), 'utf-8'));
-      expect(Object.keys(pkg.dependencies)).toContain(fw === 'solid' ? 'solid-js' : fw);
-    }
-  });
-
-  it('falls back to the default template for React-only templates on other frameworks', async () => {
-    await scaffold({ name: 'blogvue', template: 'blog', framework: 'vue', installDeps: false });
-    expect(vi.mocked(console.warn).mock.calls.flat().join(' ')).toMatch(/only available for React/);
-    const vuePage = readdirSync(join(cwd, 'blogvue', 'app'));
-    expect(vuePage.some((f) => f.endsWith('.vue'))).toBe(true);
-  });
-
   it('every documented React template scaffolds a non-empty app directory', async () => {
     for (const t of TEMPLATES) {
       await scaffold({ name: `t-${t}`, template: t, framework: 'react', installDeps: false });
@@ -167,5 +153,69 @@ describe('generatePackageJson name sanitisation', () => {
   });
   it('falls back to a default when nothing valid remains', () => {
     expect(genPkg('###', v, 'react').name).toBe('my-pledge-app');
+  });
+});
+
+import { validateProjectName } from './index';
+describe('validateProjectName (PJ-61)', () => {
+  it('accepts ordinary project names', () => {
+    for (const n of ['my-app', 'app_2', 'site.v3', 'MyApp']) {
+      expect(validateProjectName(n)).toBeNull();
+    }
+  });
+  it('rejects traversal and path separators', () => {
+    for (const n of ['..', '../x', 'a/b', 'a\\b', '../../etc', './x']) {
+      expect(validateProjectName(n)).toBeTypeOf('string');
+    }
+  });
+  it('rejects absolute paths and drive letters', () => {
+    for (const n of ['/etc/passwd', 'C:\\x', 'c:/x', '\\\\host\\share']) {
+      expect(validateProjectName(n)).toBeTypeOf('string');
+    }
+  });
+  it('rejects empty, dotted-edge and device names', () => {
+    for (const n of ['', 'trailing.', 'con', 'NUL', 'com1', 'aux']) {
+      expect(validateProjectName(n)).toBeTypeOf('string');
+    }
+  });
+  it('rejects scaffold() before touching the filesystem', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit'); }) as never);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(scaffold({ name: '../../etc/evil', template: 'default', framework: 'react', installDeps: false })).rejects.toThrow('exit');
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+});
+
+describe('G-69: sanitizeTerminal strips ANSI/control sequences', () => {
+  it('removes escape sequences and C0/C1 controls', () => {
+    expect(sanitizeTerminal('normal-name')).toBe('normal-name');
+    expect(sanitizeTerminal('[2J[H forged output')).toBe('[2J[H forged output');
+    expect(sanitizeTerminal('name\x07bell\x1bclear')).toBe('namebellclear');
+  });
+});
+
+describe('G-63: template integrity verification', () => {
+  it('passes on the shipped templates', () => {
+    expect(() =>
+      verifyTemplateIntegrity(fileURLToPath(new URL('../templates/default', import.meta.url))),
+    ).not.toThrow();
+  });
+
+  it('throws on a tampered or unmanifested file', async () => {
+    const { mkdtempSync, writeFileSync, mkdirSync, rmSync } = await import('node:fs');
+    const root = mkdtempSync(join(tmpdir(), 'tpl-int-'));
+    try {
+      mkdirSync(join(root, 't'));
+      writeFileSync(join(root, 't', 'a.txt'), 'good');
+      writeFileSync(
+        join(root, '.integrity.json'),
+        JSON.stringify({ files: { 't/a.txt': '0'.repeat(64) } }),
+      );
+      expect(() => verifyTemplateIntegrity(join(root, 't'))).toThrow(/integrity/i);
+      writeFileSync(join(root, 't', 'evil.txt'), 'injected');
+      expect(() => verifyTemplateIntegrity(join(root, 't'))).toThrow(/integrity/i);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

@@ -1,0 +1,6 @@
+{
+  "description": "a client island imports a module that is only a server entry",
+  "exitCode": 3,
+  "codes": ["PP-BND-002"],
+  "server": [{ "id": "server:api:/api/orders", "file": "app/api/orders/route.ts" }]
+}

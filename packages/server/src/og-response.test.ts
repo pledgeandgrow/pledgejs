@@ -24,7 +24,7 @@ const realSharp = async () => sharp;
 describe('ImageResponse -> PNG rendering', () => {
   it('renders a div/flex tree to a real PNG with the requested dimensions', async () => {
     const res = new ImageResponse(card(), { width: 600, height: 315 });
-    const out = await maybeRenderOgResponse(res, { native: false, loadSharp: realSharp });
+    const out = await maybeRenderOgResponse(res, { loadSharp: realSharp });
     expect(out.status).toBe(200);
     expect(out.headers.get('content-type')).toBe('image/png');
     expect(out.headers.get('x-pledge-og-rendered')).toBe('true');
@@ -44,20 +44,19 @@ describe('ImageResponse -> PNG rendering', () => {
   it('renders SVG-rooted trees too', async () => {
     const tree = el('svg', { width: 100, height: 50 }, el('rect', { width: 100, height: 50, fill: '#00ff00' }));
     const res = new ImageResponse(tree, { width: 100, height: 50 });
-    const out = await maybeRenderOgResponse(res, { native: false, loadSharp: realSharp });
+    const out = await maybeRenderOgResponse(res, { loadSharp: realSharp });
     const { data } = await sharp(Buffer.from(await out.arrayBuffer())).raw().toBuffer({ resolveWithObject: true });
     expect([data[0], data[1], data[2]]).toEqual([0, 255, 0]);
   });
 
   it('returns a clear 501 (never serialized JSX labelled image/png) when no rasterizer exists', async () => {
     const res = new ImageResponse(card(), { width: 600, height: 315 });
-    const out = await maybeRenderOgResponse(res, { native: false, loadSharp: async () => null });
+    const out = await maybeRenderOgResponse(res, { loadSharp: async () => null });
     expect(out.status).toBe(501);
     expect(out.headers.get('content-type')).toContain('application/json');
     expect(out.headers.get('x-pledge-og-error')).toBe('true');
     const body = (await out.json()) as { message: string };
     expect(body.message).toMatch(/sharp/);
-    expect(body.message).toMatch(/rust-og-renderer/);
   });
 
   it('leaves non-OG and already-rendered responses untouched', async () => {
@@ -73,15 +72,15 @@ describe('ImageResponse -> PNG rendering', () => {
     const res = new Response(JSON.stringify({ element: tree, width: 100, height: 100 }), {
       headers: { 'x-pledge-og': 'true', 'x-pledge-og-rendered': 'false' },
     });
-    const out = await maybeRenderOgResponse(res, { native: false, loadSharp: realSharp });
+    const out = await maybeRenderOgResponse(res, { loadSharp: realSharp });
     expect(out.status).toBe(422);
   });
 });
 
 describe('rasterizeSvgToPng', () => {
-  it('returns null when neither native nor sharp is available', async () => {
+  it('returns null when sharp is not available', async () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
-    expect(await rasterizeSvgToPng(svg, 10, 10, { native: false, loadSharp: async () => null })).toBeNull();
+    expect(await rasterizeSvgToPng(svg, 10, 10, { loadSharp: async () => null })).toBeNull();
   });
 });
 

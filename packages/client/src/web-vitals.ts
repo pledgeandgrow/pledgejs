@@ -1,5 +1,5 @@
 /**
- * Web Vitals monitoring — automatic CLS, LCP, FID, INP, TTFB reporting.
+ * Web Vitals monitoring â€” automatic CLS, LCP, FID, INP, TTFB reporting.
  *
  * Provides:
  * - Automatic collection of Core Web Vitals
@@ -24,6 +24,13 @@ export interface WebVitalsConfig {
   onMetric?: (metric: WebVitalMetric) => void;
   /** Reporting endpoint URL */
   endpoint?: string;
+  /**
+   * ROADMAP goal 59: consent check, evaluated at send time. Metrics are sent
+   * to `endpoint` only when this returns true — without it nothing leaves the
+   * browser (`onMetric` still runs locally). Wire it to the visitor's
+   * analytics consent, e.g. `() => hasConsentCookie('analytics')`.
+   */
+  consent?: () => boolean;
   /** Whether to report immediately (default: true) */
   reportImmediate?: boolean;
   /** Batch reporting interval in seconds (default: 5) */
@@ -75,12 +82,13 @@ export function collectMetric(
 }
 
 /**
- * Web Vitals monitor — collects and reports Core Web Vitals.
+ * Web Vitals monitor â€” collects and reports Core Web Vitals.
  *
  * Usage:
  * ```typescript
  * const monitor = new WebVitalsMonitor({
  *   endpoint: '/api/vitals',
+ *   consent: () => analyticsConsentGiven(), // nothing is sent without it
  *   getRoute: () => window.location.pathname,
  * });
  * monitor.start();
@@ -138,6 +146,18 @@ export class WebVitalsMonitor {
     this.batch = [];
   }
 
+  /**
+   * F-54: telemetry must never carry query strings, hashes, or a full URL —
+   * only the path component survives, regardless of what the caller's
+   * getRoute returns (referrer/search leakage would otherwise report
+   * user-supplied tokens in URLs).
+   */
+  private scrubbedRoute(): string | undefined {
+    const raw = this.config.getRoute?.();
+    if (!raw) return raw;
+    return raw.split('?')[0].split('#')[0];
+  }
+
   private observeCLS(): void {
     let clsValue = 0;
     const observer = new PerformanceObserver((list) => {
@@ -146,7 +166,7 @@ export class WebVitalsMonitor {
           clsValue += (entry as any).value;
         }
       }
-      const route = this.config.getRoute?.();
+      const route = this.scrubbedRoute();
       this.report(collectMetric('CLS', clsValue, [], route));
     });
     observer.observe({ type: 'layout-shift', buffered: true });
@@ -156,7 +176,7 @@ export class WebVitalsMonitor {
     const observer = new PerformanceObserver((list) => {
       const entries = list.getEntries();
       const lastEntry = entries[entries.length - 1];
-      const route = this.config.getRoute?.();
+      const route = this.scrubbedRoute();
       this.report(collectMetric('LCP', lastEntry.startTime, entries, route));
     });
     observer.observe({ type: 'largest-contentful-paint', buffered: true });
@@ -166,7 +186,7 @@ export class WebVitalsMonitor {
     const observer = new PerformanceObserver((list) => {
       const entry = list.getEntries()[0];
       if (entry) {
-        const route = this.config.getRoute?.();
+        const route = this.scrubbedRoute();
         this.report(collectMetric('FCP', entry.startTime, [entry], route));
       }
     });
@@ -177,7 +197,7 @@ export class WebVitalsMonitor {
     const navEntry = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
     if (navEntry) {
       const ttfb = navEntry.responseStart - navEntry.requestStart;
-      const route = this.config.getRoute?.();
+      const route = this.scrubbedRoute();
       this.report(collectMetric('TTFB', ttfb, [navEntry], route));
     }
   }
@@ -189,16 +209,28 @@ export class WebVitalsMonitor {
         const duration = (entry as any).duration || 0;
         if (duration > maxDuration) maxDuration = duration;
       }
-      const route = this.config.getRoute?.();
+      const route = this.scrubbedRoute();
       this.report(collectMetric('INP', maxDuration, [], route));
     });
     observer.observe({ type: 'interaction', buffered: true });
   }
 
+  /** Whether metrics may leave the browser now (endpoint + consent). */
+  canSend(): boolean {
+    if (!this.config.endpoint || !this.config.consent) return false;
+    try {
+      return this.config.consent() === true;
+    } catch {
+      return false;
+    }
+  }
+
   private sendMetric(metric: WebVitalMetric): void {
+    if (!this.canSend()) return;
     if (this.config.endpoint && typeof navigator !== 'undefined' && navigator.sendBeacon) {
       navigator.sendBeacon(this.config.endpoint, JSON.stringify(metric));
     } else if (this.config.endpoint && typeof fetch !== 'undefined') {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: endpoint is the app's web-vitals config, set by the developer
       fetch(this.config.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -209,9 +241,11 @@ export class WebVitalsMonitor {
   }
 
   private sendBatch(metrics: WebVitalMetric[]): void {
+    if (!this.canSend()) return;
     if (this.config.endpoint && typeof navigator !== 'undefined' && navigator.sendBeacon) {
       navigator.sendBeacon(this.config.endpoint, JSON.stringify({ metrics }));
     } else if (this.config.endpoint && typeof fetch !== 'undefined') {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: endpoint is the app's web-vitals config, set by the developer
       fetch(this.config.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { decodeJWT, generateKeyPair, signJWT, verifyJWT } from './jwt';
+import { createHmac } from 'node:crypto';
+import { decodeJWT, generateECKeyPair, generateKeyPair, JWKSManager, signJWT, verifyJWT } from './jwt';
 
 // RSA-2048 key generation is CPU-heavy and can exceed the default 5s timeout
 // when the full suite runs many workers in parallel. Give these tests headroom.
@@ -50,6 +51,69 @@ describe('JWT', () => {
       const payload = verifyJWT(token, publicKey);
       expect(payload?.iat).toBeDefined();
       expect(payload?.exp).toBeDefined();
+    });
+  });
+
+  describe('alg-confusion / kid corpus (SECURITY-100 C-28)', () => {
+    const b64u = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const forge = (header: unknown, payload: unknown, sig: string) =>
+      `${b64u(header)}.${b64u(payload)}.${sig}`;
+    const hs256 = (payload: unknown, secret: string, header: Record<string, unknown> = {}) =>
+      `${b64u({ alg: 'HS256', typ: 'JWT', ...header })}.${b64u(payload)}.${createHmac('sha256', secret)
+        .update(`${b64u({ alg: 'HS256', typ: 'JWT', ...header })}.${b64u(payload)}`)
+        .digest('base64url')}`;
+
+    it('rejects HS256 tokens when pinned to the default asymmetric algorithms', () => {
+      // Classic alg-confusion: attacker signs with the public key as the
+      // HMAC secret. The alg allowlist must stop this before key use.
+      const { publicKey } = generateKeyPair();
+      const token = hs256({ sub: 'victim', exp: Math.floor(Date.now() / 1000) + 3600 }, publicKey);
+      expect(verifyJWT(token, publicKey)).toBeNull();
+    });
+
+    it('rejects alg:none tokens', () => {
+      const { publicKey } = generateKeyPair();
+      const none = forge({ alg: 'none', typ: 'JWT' }, { sub: 'victim', exp: Math.floor(Date.now() / 1000) + 3600 }, '');
+      expect(verifyJWT(none, publicKey)).toBeNull();
+    });
+
+    it('rejects tokens whose alg is not in the configured allowlist', () => {
+      const { publicKey, privateKey } = generateKeyPair();
+      const token = signJWT({ sub: 'u' }, privateKey); // RS256
+      expect(verifyJWT(token, publicKey, { algorithms: ['ES256'] })).toBeNull();
+    });
+
+    it('kid path-traversal values never resolve a key', () => {
+      const jwks = new JWKSManager();
+      const kp = generateKeyPair();
+      jwks.addKey(kp, true);
+      for (const kid of ['../../dev/null', '../../etc/passwd', '..\\..\\win.ini', '%2e%2e%2f', '/etc/passwd', '']) {
+        const token = signJWT({ sub: 'victim' }, kp.privateKey, { keyid: kid });
+        expect(jwks.verify(token)).toBeNull();
+      }
+    });
+
+    it('a valid kid pointing at the wrong key cannot launder a signature', () => {
+      // Token signed by A but claiming kid=B must fail: B's public key can't
+      // verify A's signature — kid is a lookup hint, never an auth bypass.
+      const jwks = new JWKSManager();
+      const a = generateKeyPair('key-a');
+      const b = generateKeyPair('key-b');
+      jwks.addKey(a);
+      jwks.addKey(b, true);
+      const token = signJWT({ sub: 'victim' }, a.privateKey, { keyid: 'key-b' });
+      expect(jwks.verify(token)).toBeNull();
+    });
+
+    it('ES256-pinned verify rejects RS256-signed tokens and vice versa', () => {
+      const ec = generateECKeyPair();
+      const rsa = generateKeyPair();
+      const ecToken = signJWT({ sub: 'u' }, ec.privateKey, { algorithm: 'ES256' });
+      const rsaToken = signJWT({ sub: 'u' }, rsa.privateKey, { algorithm: 'RS256' });
+      expect(verifyJWT(ecToken, ec.publicKey)).not.toBeNull();
+      expect(verifyJWT(ecToken, ec.publicKey, { algorithms: ['ES256'] })).not.toBeNull();
+      expect(verifyJWT(ecToken, rsa.publicKey)).toBeNull();
+      expect(verifyJWT(rsaToken, ec.publicKey, { algorithms: ['ES256'] })).toBeNull();
     });
   });
 

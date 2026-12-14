@@ -33,7 +33,7 @@ export default [
 ## API
 
 - Conventions: `no-default-export-in-page` and `no-default-export-in-layout` (require a default export), `no-async-in-client-component`, `no-use-client-in-server`.
-- Security: `no-eval`, `no-implied-eval`, `no-new-func`, `no-dangerously-set-inner-html`, `no-unsafe-fetch` (dynamic URLs), `no-secrets-in-client` (hard-coded secrets in client files).
+- Security: `no-eval`, `no-implied-eval`, `no-new-func`, `no-dangerously-set-inner-html`, `no-unsafe-fetch` (dynamic URLs), `no-secrets-in-client` (hard-coded secrets in client files), `require-safety-comment` (every escape hatch — `unsafeHtml`, `unsafeSql`, raw SQL, `dangerouslySetInnerHTML`, `innerHTML`, relaxed CSP, granted capabilities — needs a `// SAFETY: <reason>` comment; same findings as `pledge audit`). `no-unvalidated-input`: in handlers whose request is a `PledgeRequest` or `UntrustedRequest` (or a `defineApiRoute` handler), reading `req.params`, `req.query`, `req.url.searchParams`, `req.body`, `req.headers` or `req.cookies` — or a property inside a `req.input.*` box — without `validate()`; the same reads are type errors on `UntrustedRequest`.
 
 ## Notes
 

@@ -422,7 +422,19 @@ export async function cachedFetchWithCookies(
   const cacheKey = typeof url === 'string' ? url : url.toString();
   const cookies = options.cookies ?? {};
   const variantCookies = options.variantCookies ?? [];
-  const variantKey = cookieCacheKey(cacheKey, variantCookies, cookies);
+  // Credential headers (Authorization et al.) also personalize the response
+  // but aren't part of cookieCacheKey — fold them in so two authenticated
+  // callers that share the same variant cookies can't collide.
+  const reqHeaders = new Headers(options.headers);
+  const credDigest = ['authorization', 'cookie', 'proxy-authorization']
+    .map((h) => reqHeaders.get(h) ?? '')
+    .some(Boolean)
+    ? ':' + createHash('sha256')
+        .update(['authorization', 'cookie', 'proxy-authorization'].map((h) => reqHeaders.get(h) ?? '').join(''))
+        .digest('hex')
+        .slice(0, 16)
+    : '';
+  const variantKey = cookieCacheKey(cacheKey, variantCookies, cookies) + credDigest;
   const cacheOpts = options.next ?? {};
   const revalidate = cacheOpts.revalidate ?? 0;
 

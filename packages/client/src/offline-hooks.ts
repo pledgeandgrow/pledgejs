@@ -302,6 +302,7 @@ export async function syncOfflineMutations(
     await updateMutationStatus(mutation.id!, 'syncing');
 
     try {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: replays a browser-queued mutation to its app-supplied URL; browser-side, not a server-side SSRF vector
       const res = await fetch(mutation.url, {
         method: mutation.method,
         headers: mutation.headers,
@@ -543,6 +544,7 @@ export function useOfflineMutation(
 
       if (isOnline) {
         try {
+          // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: browser-side mutation to an app-supplied URL; not a server-side SSRF vector
           const res = await fetch(url, { method, headers, body: bodyStr });
           if (!res.ok) throw new Error(`Mutation failed: ${res.status}`);
 

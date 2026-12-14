@@ -1,0 +1,1 @@
+{ "description": "every route is over a 10-byte JS budget (strict: error)", "exitCode": 3, "codes": ["PP-BUD-001"], "config": { "jsBudgets": { "default": 10 } } }

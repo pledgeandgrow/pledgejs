@@ -6,9 +6,6 @@ on:
   pull_request:
     branches: [main, master]
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   lint-and-typecheck:
     name: Lint & Typecheck
@@ -28,6 +25,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # ROADMAP goal 4: every [x] goal in docs/SECURITY-100.md must name an
+      # existing *.test.ts — fails the run otherwise.
+      - name: Security goals name a regression test
+        run: node scripts/check-security-tests.mjs
+
       # Build must precede typecheck: the package tsconfigs use composite
       # project references, so cross-package imports resolve to the
       # referenced packages' dist/*.d.ts (TS6305 on a clean checkout).
@@ -42,6 +44,18 @@ jobs:
 
       - name: Release check (metadata, versions, dist entry points)
         run: pnpm check:release
+
+      # ROADMAP goals 33 + 98: every "covered" exploit class names an existing
+      # test, and SECURITY.md lists the same classes as docs/security.md.
+      - name: Security docs (exploit-class table, SECURITY-100 regression tests)
+        run: |
+          node scripts/check-exploit-table.mjs
+          node scripts/check-security-tests.mjs
+
+      # ROADMAP goal 13: the status page and ROADMAP's current-state block are
+      # generated; a checkbox or package change without regenerating fails.
+      - name: Generated status is current
+        run: node scripts/gen-status.mjs --check
 
   test:
     name: Test (${{ matrix.os }})
@@ -66,17 +80,195 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The webpack .cjs PSX loader require()s pledgestack-core's built
-      # bundle — outside vitest's source aliases — so build core (and its
-      # workspace deps via `...`) before running the suite.
-      - name: Build core (needed by the webpack loader test)
-        run: pnpm --filter "pledgestack-core..." run build
+      # Some suites run the built CLI (starters-doctor loads each starter's
+      # config through node_modules/pledgestack/dist; dev-route-types
+      # typechecks against the packages' dist/*.d.ts).
+      - name: Build packages
+        run: pnpm build:packages
 
       - name: Run tests
-        run: npx vitest run --coverage
+        run: npx vitest run --coverage --maxWorkers=4
 
-  e2e-smoke:
-    name: E2E Smoke (pack → scaffold → build → serve)
+      # PJ-95: aggregate per-package coverage floors for the security-critical
+      # packages (vitest glob thresholds are per-file, not per-package).
+      - name: Coverage floors (server/auth/api/client)
+        run: node scripts/check-coverage-floors.mjs
+
+  # ROADMAP goal 94: the parser fuzz suites (router, cookies, headers,
+  # multipart, manifest) at 100x the iterations `pnpm test` uses. A failure
+  # prints FUZZ_SEED=<n>; replay it locally with that env var.
+  fuzz:
+    name: Fuzz parsers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Fuzz (FUZZ_RUNS=20000)
+        env:
+          FUZZ_RUNS: "20000"
+        run: npx vitest run --testTimeout=600000 fuzz.test
+        timeout-minutes: 20
+
+  # ROADMAP-2 goal 117: `pledge dev` answers its first page within 1.5 s
+  # (median of 3 cold starts of the default starter; fails above the budget).
+  dev-startup:
+    name: Dev startup budget
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: pledgestack
+
+      - name: Checkout pledgepack (sibling repo)
+        uses: actions/checkout@v5
+        with:
+          repository: pledgeandgrow/pledgepack
+          # PLEDGEPACK_REF (repository variable) pins another ref; default main.
+          ref: ${{ vars.PLEDGEPACK_REF || 'main' }}
+          path: pledgepack
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          package_json_file: pledgestack/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: pledgestack/pnpm-lock.yaml
+
+      - name: Install Zig and build the native library (pinned by pledgepack)
+        uses: ./pledgestack/.github/actions/setup-pledgepack-zig
+
+      - name: Build pledgepack release binary
+        working-directory: pledgepack
+        run: cargo build --release --bin pledge
+
+      - name: Install dependencies
+        working-directory: pledgestack
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        working-directory: pledgestack
+        run: pnpm build:packages
+
+      - name: Dev startup (budget 1500 ms)
+        working-directory: pledgestack
+        env:
+          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
+          DEV_STARTUP_BUDGET_MS: "1500"
+        run: node scripts/dev-startup.mjs
+        timeout-minutes: 10
+
+  # ROADMAP-2 goal 124: the fast test loop (`pnpm test`, slow files listed in
+  # test/slow-tests.json run separately) stays under 60 s, and no unlisted
+  # file takes more than 5 s.
+  test-duration:
+    name: Test loop budget
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Built before the timed loop: suites that need dist/ (see the test job).
+      - name: Build packages
+        run: pnpm build:packages
+
+      - name: Fast test loop (budget 60 s)
+        run: node scripts/test-loop.mjs --budget 60000
+
+      - name: Slow tests
+        run: node scripts/test-loop.mjs --slow
+
+  # ROADMAP-2 goal 151: `pledge audit --diff` on every pull request. The
+  # fixture proves the command (a PR adding an unsafe sink, a capability, a
+  # relaxed CSP and an opt-out is flagged); then each starter is diffed
+  # against the PR's base and the result is posted as a PR comment. An
+  # unjustified addition fails the job.
+  audit-diff:
+    name: Security audit diff
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build:packages
+
+      - name: audit --diff on the fixture PR
+        run: node scripts/audit-diff-fixture.mjs
+
+      - name: pledge audit --diff against the base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "$BASE_REF"
+          : > audit-diff.md
+          status=0
+          for t in packages/create-pledge-app/templates/*/; do
+            mkdir -p "$t/node_modules"
+            ln -sfn "$PWD/packages/cli" "$t/node_modules/pledgestack"
+            echo "#### ${t%/}" >> audit-diff.md
+            node packages/cli/dist/bin.js audit "$t" --diff "origin/$BASE_REF" --markdown >> audit-diff.md || status=1
+          done
+          cat audit-diff.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+      - name: Comment the audit diff on the pull request
+        if: always() && hashFiles('audit-diff.md') != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR" --body-file audit-diff.md --edit-last || gh pr comment "$PR" --body-file audit-diff.md
+
+  # ROADMAP goal 93: browser e2e security suite — CSP, Trusted Types, CSRF
+  # and cookie flags proven in a real Chromium against the framework's Node
+  # server (fixture: e2e/security/fixture-server.mjs).
+  e2e-security:
+    name: E2E Security (Playwright)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -96,45 +288,198 @@ jobs:
       - name: Build packages
         run: pnpm build:packages
 
-      - name: Build create-pledge-app
-        run: pnpm --filter create-pledge-app run build
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
 
-      - name: E2E smoke test
-        run: node scripts/e2e-smoke.mjs
+      - name: Playwright security suite
+        run: pnpm test:e2e
         timeout-minutes: 15
 
-  rust-checks:
-    name: Rust Checks
+      - name: Upload traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7
+
+  # ROADMAP goal 18: pack → scaffold → install → build → serve on Linux and
+  # Windows for every PR. Builds need pledgepack >= MIN_PLEDGEPACK_VERSION
+  # (bundler-pledgepack/src/binary-resolver.ts), which npm does not ship yet,
+  # so the binary is built from the sibling repo (as in contract.yml) and
+  # handed over through PLEDGEPACK_BINARY.
+  e2e-smoke:
+    name: E2E Smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: pledgestack
+
+      - name: Checkout pledgepack (sibling repo)
+        uses: actions/checkout@v5
+        with:
+          repository: pledgeandgrow/pledgepack
+          # PLEDGEPACK_REF (repository variable) pins another ref; default main.
+          ref: ${{ vars.PLEDGEPACK_REF || 'main' }}
+          path: pledgepack
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          package_json_file: pledgestack/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: pledgestack/pnpm-lock.yaml
+
+      - name: Install Zig and build the native library (pinned by pledgepack)
+        uses: ./pledgestack/.github/actions/setup-pledgepack-zig
+
+      - name: Build pledgepack release binary
+        working-directory: pledgepack
+        run: cargo build --release --bin pledge
+
+      - name: Install dependencies
+        working-directory: pledgestack
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        working-directory: pledgestack
+        run: pnpm build:packages
+
+      - name: Build create-pledge-app
+        working-directory: pledgestack
+        run: pnpm --filter create-pledge-app run build
+
+      - name: Install Chromium (e2e-smoke loads the built pages)
+        working-directory: pledgestack
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E smoke test
+        working-directory: pledgestack
+        env:
+          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge${{ runner.os == 'Windows' && '.exe' || '' }}
+        run: node scripts/e2e-smoke.mjs
+        timeout-minutes: 20
+
+  # ROADMAP goal 90: the docs site (site/) builds with PledgeStack itself
+  # (static export, strict profile, every page and link checked, each page
+  # loaded in Chromium), and the tutorial it publishes still works: every
+  # command and code block of docs/tutorial/ runs end to end.
+  docs-site:
+    name: Docs site + tutorial
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy, rustfmt
+          path: pledgestack
 
-      - name: Cache cargo
-        uses: actions/cache@v5
+      - name: Checkout pledgepack (sibling repo)
+        uses: actions/checkout@v5
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            packages/core/native/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          repository: pledgeandgrow/pledgepack
+          path: pledgepack
 
-      - name: Check formatting
-        working-directory: packages/core/native
-        run: cargo fmt --all -- --check
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          package_json_file: pledgestack/package.json
 
-      - name: Run clippy
-        working-directory: packages/core/native
-        run: cargo clippy --all-targets -- -D warnings
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: pledgestack/pnpm-lock.yaml
 
-      - name: Build native addons
-        working-directory: packages/core/native
-        run: cargo build --verbose
+      - name: Build pledgepack release binary
+        working-directory: pledgepack
+        run: cargo build --release --bin pledge
 
-      - name: Run Rust tests
-        working-directory: packages/core/native
-        run: cargo test --verbose
+      - name: Install dependencies
+        working-directory: pledgestack
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        working-directory: pledgestack
+        run: pnpm build:packages
+
+      - name: Build create-pledge-app
+        working-directory: pledgestack
+        run: pnpm --filter create-pledge-app run build
+
+      - name: Install Chromium
+        working-directory: pledgestack
+        run: npx playwright install --with-deps chromium
+
+      - name: Build the docs site
+        working-directory: pledgestack
+        env:
+          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
+        run: pnpm site:build
+
+      - name: Load every page in Chromium
+        working-directory: pledgestack
+        run: node site/scripts/browser-check.mjs
+
+      - name: Run the tutorial end to end
+        working-directory: pledgestack
+        env:
+          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
+        run: node scripts/tutorial-e2e.mjs
+        timeout-minutes: 20
+  ops-console:
+    # Case study (examples/ops-console): strict pledgepack build within the JS
+    # budget, unit tests, backup/restore drill and the Playwright suite in the
+    # runner's preinstalled Google Chrome (channel: 'chrome' — no download).
+    name: Ops console case study
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: pledgestack
+
+      - name: Checkout pledgepack (sibling repo)
+        uses: actions/checkout@v5
+        with:
+          repository: pledgeandgrow/pledgepack
+          path: pledgepack
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          package_json_file: pledgestack/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: pledgestack/pnpm-lock.yaml
+
+      - name: Build pledgepack release binary
+        working-directory: pledgepack
+        run: cargo build --release --bin pledge
+
+      - name: Install dependencies
+        working-directory: pledgestack
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        working-directory: pledgestack
+        run: pnpm build:packages
+
+      - name: Ops console build, unit tests, restore drill and e2e
+        working-directory: pledgestack
+        env:
+          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
+        run: node scripts/ops-console-e2e.mjs
+        timeout-minutes: 20

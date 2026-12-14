@@ -16,7 +16,7 @@ export interface SecurityHeadersOptions {
   hstsPreload?: boolean;
   /** X-Frame-Options value (default: 'DENY') — use 'SAMEORIGIN' to allow same-origin frames */
   frameOptions?: 'DENY' | 'SAMEORIGIN';
-  /** Referrer-Policy (default: 'strict-origin-when-cross-origin') */
+  /** Referrer-Policy (default: 'no-referrer', ROADMAP goal 57) */
   referrerPolicy?: string;
   /** Permissions-Policy — disable unused browser APIs */
   permissionsPolicy?: Record<string, string[]>;
@@ -45,7 +45,7 @@ export const DEFAULT_PERMISSIONS_POLICY: Record<string, string[]> = {
 export const DEFAULT_SECURITY_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Referrer-Policy': 'no-referrer',
   // same-origin-allow-popups keeps OAuth popup flows working while severing
   // cross-origin window.opener access.
   'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
@@ -61,7 +61,7 @@ export function generateSecurityHeaders(options: SecurityHeadersOptions = {}): R
   const headers: Record<string, string> = {
     'X-Content-Type-Options': options.contentTypeOptions ?? 'nosniff',
     'X-Frame-Options': options.frameOptions ?? 'DENY',
-    'Referrer-Policy': options.referrerPolicy ?? 'strict-origin-when-cross-origin',
+    'Referrer-Policy': options.referrerPolicy ?? 'no-referrer',
     'Cross-Origin-Opener-Policy': options.coop ?? 'same-origin-allow-popups',
     'Cross-Origin-Resource-Policy': options.corp ?? 'same-origin',
     'Origin-Agent-Cluster': '?1',
@@ -97,8 +97,9 @@ export function generateSecurityHeaders(options: SecurityHeadersOptions = {}): R
 }
 
 /**
- * Clickjacking protection — combines X-Frame-Options and CSP frame-ancestors.
- * Returns headers that prevent the page from being embedded in an iframe.
+ * Clickjacking protection: the legacy X-Frame-Options header. Modern
+ * browsers follow CSP `frame-ancestors`, which `DEFAULT_CSP` sets to
+ * `'none'`; this header is for browsers without it.
  */
 export function clickjackingHeaders(mode: 'deny' | 'sameorigin' = 'deny'): Record<string, string> {
   if (mode === 'sameorigin') {

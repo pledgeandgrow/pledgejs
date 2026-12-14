@@ -1,0 +1,1 @@
+{ "entry": ["app/entry.client.tsx"], "outDir": "dist" }

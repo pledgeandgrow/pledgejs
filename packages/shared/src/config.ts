@@ -18,9 +18,9 @@ export interface PledgeConfig {
   outDir: string;
   /** Default runtime for routes (default: 'node') */
   defaultRuntime: Runtime;
-  /** UI framework to use (default: 'react'). PledgeStack is framework-agnostic — install the corresponding renderer package. */
+  /** UI framework (default and only value: 'react'). Kept so existing configs that say `framework: 'react'` still validate. */
   framework?: Framework;
-  /** Whether to enable React Server Components (default: true, React only — ignored for other frameworks) */
+  /** Whether to enable React Server Components (default: true) */
   rsc: boolean;
   /** Whether to enable Tailwind CSS (default: true) */
   tailwind: boolean;
@@ -47,16 +47,58 @@ export interface PledgeConfig {
     /** rehype plugin names/paths for PledgePack's MDX transform */
     rehypePlugins?: string[];
   };
-  /** Cargo/Rust compilation configuration (#213) */
-  cargo?: CargoConfig;
   /** TypeScript path aliases (#231) — maps alias prefix to directory */
   alias?: Record<string, string>;
   /** Which bundler to use (default: 'pledgepack'). 'vite' is the pure-JS fallback for environments where the native PledgePack binary can't be installed. */
   bundler?: 'pledgepack' | 'vite';
   /** Site URL for SEO (sitemap, robots.txt, canonical URLs) */
   siteUrl?: string;
+  /**
+   * Security posture profile (default: 'standard').
+   *
+   * 'strict' is the high-security profile: it fails config resolution if any
+   * protection is explicitly disabled (securityHeaders, csrf,
+   * bruteForceProtection, supplyChain: 'off', cspReportOnly), forces
+   * `supplyChain: 'strict'`, enables request rate limiting when unset, and —
+   * at `pledge build` — refuses the `PLEDGE_ALLOW_VITE_BUILD` escape hatch,
+   * so a Vite production build cannot be forced by environment alone.
+   * Use it for regulated/high-threat deployments; accept the tightened
+   * defaults or fix the flagged config rather than working around them.
+   */
+  security?: 'standard' | 'strict';
+  /**
+   * Framework session configuration — consumed by
+   * `createSessionManager` from `pledgestack-auth`, which builds a
+   * `SessionManager` wired to these options. `store` is what turns
+   * stateless HMAC cookies into revocable server-side sessions
+   * (logout-all-devices, compromise response).
+   */
+  session?: PledgeSessionConfig;
   /** Security headers configuration — when true, auto-applies default security headers to all responses (default: true) */
   securityHeaders?: boolean;
+  /**
+   * ROADMAP-2 goals 102–104: default client hydration for pages built with
+   * pledgepack >= 0.6 (CONTRACT-V3). `full` (default) hydrates the whole
+   * page from a per-route entry; `islands` ships only the `*.island.tsx`
+   * components the page imports; `none` ships no JS. A page overrides it
+   * with `export const hydration = '…'`.
+   */
+  hydration?: 'full' | 'islands' | 'none';
+  /**
+   * ROADMAP-2 goal 145: cross-origin isolation headers. Defaults: COOP
+   * `same-origin-allow-popups` (OAuth popups keep working), CORP
+   * `same-origin`, the restrictive `Permissions-Policy`, and no COEP —
+   * except under `security: 'strict'`, which sends COEP `credentialless`
+   * (cross-origin subresources load without cookies; cross-origin iframes
+   * must opt in, so it is off by default). Each header can be overridden
+   * or turned off (`false`) here — the documented opt-out.
+   */
+  isolationHeaders?: {
+    coop?: 'same-origin' | 'same-origin-allow-popups' | 'unsafe-none' | false;
+    corp?: 'same-origin' | 'same-site' | 'cross-origin' | false;
+    coep?: 'credentialless' | 'require-corp' | false;
+    permissionsPolicy?: string | false;
+  };
   /** CSRF protection — when true, enforces same-origin checks on state-changing requests (default: true). Decoupled from securityHeaders. */
   csrf?: boolean;
   /** Partial Prerendering — prerender static shell at build time, stream dynamic holes at request time (default: false) */
@@ -69,7 +111,35 @@ export interface PledgeConfig {
    * RPC endpoint is always rate limited (default 100 burst / 2 per second per
    * client) unless `rateLimit: false` disables that too.
    */
-  rateLimit?: boolean | { maxTokens?: number; refillRate?: number };
+  rateLimit?: boolean | {
+    maxTokens?: number;
+    refillRate?: number;
+    /**
+     * Limit only these HTTP methods (e.g. `['POST','PUT','PATCH','DELETE']`).
+     * Omit to limit every request. Mutation-scoped limiting protects
+     * state-changing endpoints without throttling page views and asset
+     * fetches — `security: 'strict'` uses this by default.
+     */
+    methods?: string[];
+    /**
+     * Shared limiter store (ROADMAP goal 77) — e.g. `redisRateLimitStore`
+     * from pledgestack-server. Without one, limits are per process.
+     */
+    store?: RateLimitStoreLike;
+    /**
+     * Accept the per-process memory store in production deliberately
+     * (single-instance deployments). Otherwise `pledge start` refuses it
+     * under `security: 'strict'` and warns under 'standard'.
+     */
+    allowPerProcessStore?: boolean;
+  };
+  /**
+   * Forensics hook for the server-action/RPC endpoint: invoked once per
+   * terminal outcome (success, failure, unknown action) with the action ID
+   * and request metadata. Exceptions thrown by the hook are swallowed — an
+   * audit sink must never break the request it observes.
+   */
+  actionAudit?: (event: ActionAuditEvent) => void;
   /** Brute force protection — auto-protect auth endpoints (/login, /auth/*). Default: true. */
   bruteForceProtection?: boolean;
   /**
@@ -141,6 +211,148 @@ export interface PledgeConfig {
    * `DATABASE_URL` (or similar) is first accessed (#49).
    */
   envSchema?: Record<string, EnvVarSchema>;
+  /**
+   * Capability grants (ROADMAP goal 44, CONTRACT §3). Keys of `modules` are
+   * POSIX globs relative to the project root; values are capability strings
+   * (`fs`, `fs:read[:path]`, `fs:write[:path]`, `net`, `net:<host>`,
+   * `process`, `env`, `eval`, `db`). Routes can also declare their own
+   * with `export const capabilities = [...] as const`. PledgePack fails the
+   * build when a module reaches an ungranted capability (PP-CAP-001);
+   * `net:<host>` and `fs:*:<path>` qualifiers are enforced at run time by
+   * the egress allowlist and Node's permission model.
+   */
+  capabilities?: {
+    modules?: Record<string, string[]>;
+    packages?: Record<string, string[]>;
+    /** App-code default. Standard: ['db','env','net']; strict: []. */
+    defaultApp?: string[];
+    /** npm-package default (default: [] — supply-chain defence). */
+    defaultPackage?: string[];
+  };
+  /** Per-route client JS budgets in bytes (ROADMAP goal 79, PP-BUD-001). */
+  jsBudgets?: { default?: number; routes?: Record<string, number> };
+  /**
+   * Runtime outbound-network allowlist (ROADMAP goal 46). Hosts from route
+   * `net:<host>` capabilities are always included. Enforced when every
+   * grant is host-qualified or `enforce: true`.
+   */
+  egress?: { allow?: string[]; enforce?: boolean };
+  /**
+   * ROADMAP-2 goal 147: the SSRF guard `pledge start` installs on the
+   * server's `fetch` (on by default). Private, loopback and link-local
+   * addresses are refused after DNS resolution, the resolved address is
+   * pinned for the connection (no DNS rebinding) and every redirect hop is
+   * re-checked. `allowHosts` names internal services that may be reached
+   * on private addresses (their redirects are still checked).
+   */
+  ssrf?: { allowHosts?: string[]; allowPrivate?: boolean; allowLoopback?: boolean };
+  /**
+   * ROADMAP goal 62: the app's onion service, e.g.
+   * `'http://<56-char-v3-address>.onion'`. When set, HTML responses served
+   * over HTTPS carry `Onion-Location: <onion>/<same path>` so Tor Browser
+   * offers the onion site. Validated at config resolve time.
+   */
+  onionLocation?: string;
+  /**
+   * ROADMAP goal 58: request-log privacy. IP addresses are truncated
+   * (IPv4 /24, IPv6 /48) by default; `'omit'` drops them. Full addresses
+   * only through `unsafe.fullIpLogging: true`.
+   */
+  logging?: { ip?: 'truncate' | 'omit' };
+  /**
+   * ROADMAP goal 48: run `pledge start` inside an OS sandbox built from the
+   * declared capabilities. `'landlock'` (Linux only) launches the server
+   * through landrun or bubblewrap with a filesystem/network profile;
+   * `pledge start` refuses clearly when no launcher is available.
+   * Equivalent to `pledge start --sandbox`.
+   */
+  sandbox?: 'landlock' | false;
+  /**
+   * ROADMAP-2 goal 184: how many app instances (processes, containers)
+   * serve this app. Above 1, `pledge doctor` fails when sessions, rate
+   * limits, caches or jobs live in process memory. `PLEDGE_INSTANCES`
+   * overrides it at deploy time.
+   */
+  instances?: number;
+  /**
+   * Explicit security opt-outs (ROADMAP goal 51). There is no other way to
+   * turn these protections off, and each one set here logs a warning at
+   * startup. Under `security: 'strict'` every key is refused.
+   */
+  unsafe?: UnsafeOptOuts;
+}
+
+/** ROADMAP goal 51: the only switches that weaken a default protection. */
+export interface UnsafeOptOuts {
+  /** Drop `require-trusted-types-for 'script'` from the default CSP. */
+  trustedTypes?: false;
+  /** Do not install the runtime egress allowlist. */
+  egress?: false;
+  /** Do not install the SSRF guard on server `fetch` (goal 147). */
+  ssrfGuard?: false;
+  /** Do not run `pledge start` under Node's permission model. */
+  nodePermission?: false;
+  /** Let pledgepack emit inline scripts (CSP inline_scripts: allow). */
+  inlineScripts?: 'allow';
+  /** Disable CSRF origin checks (replaces the legacy `csrf: false`). */
+  csrf?: false;
+  /** Disable the default security headers (replaces `securityHeaders: false`). */
+  securityHeaders?: false;
+  /** Log full client IP addresses instead of truncated ones (ROADMAP goal 58). */
+  fullIpLogging?: true;
+}
+
+/** A rate-limit store shared across instances (ROADMAP goal 77). */
+export interface RateLimitStoreLike {
+  /** True when the store is shared across processes/instances (e.g. Redis). */
+  readonly shared: boolean;
+  hit(
+    key: string,
+    maxTokens: number,
+    refillRate: number,
+  ): { allowed: boolean; remaining: number; retryAfterMs: number } | Promise<{ allowed: boolean; remaining: number; retryAfterMs: number }>;
+}
+
+/**
+ * ROADMAP goal 51: lists every protection the config turns off, through
+ * `unsafe` or the legacy boolean switches. `pledge start`/`pledge dev`
+ * print each one as a warning; strict mode refuses them at resolve time.
+ */
+export function listSecurityOptOuts(config: Partial<PledgeConfig>): string[] {
+  const out: string[] = [];
+  const u = config.unsafe ?? {};
+  if (u.trustedTypes === false) out.push('unsafe.trustedTypes: Trusted Types are not enforced');
+  if (u.egress === false) out.push('unsafe.egress: outbound requests are not restricted to declared hosts');
+  if (u.ssrfGuard === false) out.push('unsafe.ssrfGuard: server fetch can reach private and loopback addresses');
+  if (u.nodePermission === false) out.push('unsafe.nodePermission: pledge start runs without the Node permission model');
+  if (u.inlineScripts === 'allow') out.push('unsafe.inlineScripts: inline <script> tags are allowed in build output');
+  if (u.fullIpLogging === true) out.push('unsafe.fullIpLogging: full client IP addresses are written to logs');
+  if (u.csrf === false || config.csrf === false) out.push('CSRF origin checks are disabled');
+  if (u.securityHeaders === false || config.securityHeaders === false) out.push('default security headers are disabled');
+  if (config.cspReportOnly === true) out.push('CSP is report-only (not enforced)');
+  if (config.bruteForceProtection === false) out.push('brute-force protection is disabled');
+  if (config.rateLimit === false) out.push('rate limiting (including the action endpoint) is disabled');
+  if (config.supplyChain === 'off') out.push('the supply-chain audit is disabled');
+  return out;
+}
+
+/**
+ * One terminal outcome on the server-action/RPC endpoint, delivered to
+ * `PledgeConfig.actionAudit` for forensic logging/metrics.
+ */
+export interface ActionAuditEvent {
+  /** The `X-Pledge-Action-Id` the caller requested (resolved id, not echoed input). */
+  actionId: string;
+  /** Which registry served the call, or 'unknown' for allowlist rejects. */
+  kind: 'server-fn' | 'action' | 'unknown';
+  /** Resolved client identifier (trusted-proxy aware). */
+  clientIdentifier: string;
+  /** Whether the dispatched call succeeded. */
+  ok: boolean;
+  /** HTTP status returned to the caller. */
+  status: number;
+  /** Wall-clock dispatch time in milliseconds (0 for pre-dispatch rejects). */
+  durationMs: number;
 }
 
 /** CORS configuration — mirrors `CorsConfig` in pledgestack-server's cors.ts. */
@@ -198,8 +410,8 @@ export interface CdnConfig {
  * and forwards them to `pledge build` / `pledge serve`.
  */
 export interface PledgePackConfig {
-  /** Target framework for transforms (default: 'react') */
-  framework?: 'react' | 'pledge';
+  /** Target framework for transforms (only 'react') */
+  framework?: 'react';
   /** Generate source maps in production (default: false) */
   sourceMaps?: boolean;
   /** Environment variable prefix for client-side exposure (default: 'PUBLIC_') */
@@ -293,117 +505,93 @@ export interface PluginRouteContext {
   response?: { status: number; body: string };
 }
 
-/**
- * Cargo/Rust compilation configuration (#213 — Cargo profile presets).
- *
- * Controls how Rust code in .psx/.ps files is compiled via cargo.
- * Profile presets can be overridden per-environment via pledge.config.ts.
- */
-export interface CargoConfig {
-  /** Dev profile settings — used during `pledge dev` (default: fast iteration) */
-  dev?: CargoProfileConfig;
-  /** Release profile settings — used during `pledge build` (default: optimized) */
-  release?: CargoProfileConfig;
-  /** Path to the cargo target directory (default: '<root>/target') */
-  targetDir?: string;
-  /** Whether to use sccache for cross-project compilation caching (default: auto-detect) */
-  sccache?: boolean;
-  /** Compilation timeout in milliseconds (default: 30000 dev, 120000 release) */
-  timeout?: number;
-}
-
-/**
- * Cargo profile settings — maps to [profile.dev] / [profile.release] in Cargo.toml.
- */
-export interface CargoProfileConfig {
-  /** Optimization level 0-3 (dev: 1, release: 3) */
-  optLevel?: 0 | 1 | 2 | 3 | 's' | 'z';
-  /** Include debug info (dev: true, release: false) */
-  debug?: boolean | 0 | 1 | 2;
-  /** Link-Time Optimization (dev: false, release: true) */
-  lto?: boolean | 'thin' | 'fat';
-  /** Number of codegen units — fewer = better optimization but slower compile (dev: 16, release: 1) */
-  codegenUnits?: number;
-  /** Strip symbols from binary (dev: false, release: true) */
-  strip?: boolean;
-  /** Panic strategy: 'unwind' for backtraces, 'abort' for smaller binaries (dev: 'unwind', release: 'unwind') */
-  panic?: 'unwind' | 'abort';
-  /** Incremental compilation — only for dev profile (dev: true, release: false) */
-  incremental?: boolean;
-}
-
-/** Default cargo dev profile — optimized for fast iteration */
-export const DEFAULT_CARGO_DEV_PROFILE: CargoProfileConfig = {
-  optLevel: 1,
-  debug: true,
-  lto: false,
-  codegenUnits: 16,
-  strip: false,
-  panic: 'unwind',
-  incremental: true,
-};
-
-/** Default cargo release profile — optimized for production performance */
-export const DEFAULT_CARGO_RELEASE_PROFILE: CargoProfileConfig = {
-  optLevel: 3,
-  debug: false,
-  lto: true,
-  codegenUnits: 1,
-  strip: true,
-  panic: 'unwind',
-  incremental: false,
-};
-
-/** Default cargo configuration */
-export const DEFAULT_CARGO_CONFIG: CargoConfig = {
-  dev: DEFAULT_CARGO_DEV_PROFILE,
-  release: DEFAULT_CARGO_RELEASE_PROFILE,
-  sccache: undefined, // auto-detect
-  timeout: undefined, // use per-mode defaults
-};
-
-/**
- * Generates a [profile.x] section for Cargo.toml from config.
- */
-export function cargoProfileToToml(profile: CargoProfileConfig, name: 'dev' | 'release'): string {
-  const lines: string[] = [`[profile.${name}]`];
-  if (profile.optLevel !== undefined) {
-  const opt = profile.optLevel;
-    lines.push(`opt-level = ${typeof opt === 'string' ? `"${opt}"` : opt}`);
-  }
-  if (profile.debug !== undefined) {
-    lines.push(`debug = ${profile.debug}`);
-  }
-  if (profile.lto !== undefined) {
-    if (profile.lto === true) lines.push('lto = true');
-    else if (profile.lto === false) lines.push('lto = false');
-    else lines.push(`lto = "${profile.lto}"`);
-  }
-  if (profile.codegenUnits !== undefined) {
-    lines.push(`codegen-units = ${profile.codegenUnits}`);
-  }
-  if (profile.strip !== undefined) {
-    lines.push(`strip = ${profile.strip}`);
-  }
-  if (profile.panic !== undefined) {
-    lines.push(`panic = "${profile.panic}"`);
-  }
-  if (profile.incremental !== undefined) {
-    lines.push(`incremental = ${profile.incremental}`);
-  }
-  return lines.join('\n');
-}
 
 export type DeepPartial<T> = {
   [P in keyof T]?: T[P] extends object ? DeepPartial<T[P]> : T[P];
 };
 
+/**
+ * Session configuration — mirrors `AuthConfig` in `pledgestack-auth`, kept
+ * structural here so shared has no dependency on the auth package.
+ */
+export interface PledgeSessionConfig {
+  /**
+   * Signing secret. Falls back to the `PLEDGE_SESSION_SECRET` env var when
+   * unset. Required whenever sessions are used — under `security: 'strict'`
+   * a configured `session` block without a resolvable secret is an error.
+   */
+  secret?: string;
+  /** Retired secrets still accepted for verification (key rotation). */
+  previousSecrets?: string[];
+  /** Encrypt the session payload with AES-256-GCM (default: false). */
+  encrypt?: boolean;
+  /** Cookie name (default: '__pledge_session'). */
+  cookieName?: string;
+  /** Session TTL in seconds (default: 7 days). */
+  ttl?: number;
+  /**
+   * Server-side session record store — enables real revocation:
+   * - `'memory'`: per-process in-memory store (single-instance only)
+   * - `'redis'` / `{ url }`: Redis via `ioredis` (or `redis`) — install the
+   *   driver; used for multi-instance deployments
+   * - a `{ get, set, delete }` object: any `SecurityKeyValueStore`-compatible
+   *   store (e.g. `createSecurityStore`-wrapped KV client)
+   * Omit for stateless HMAC cookies (no early revocation).
+   */
+  store?:
+    | 'memory'
+    | 'redis'
+    | { url?: string; keyPrefix?: string }
+    | {
+        get(key: string): Promise<string | null>;
+        set(key: string, value: string, ttlMs?: number): Promise<void>;
+        delete(key: string): Promise<void>;
+      };
+  /** Cookie attributes (defaults: HttpOnly, Secure, SameSite=lax, path=/). */
+  cookie?: {
+    httpOnly?: boolean;
+    secure?: boolean;
+    sameSite?: 'strict' | 'lax' | 'none';
+    path?: string;
+    domain?: string;
+  };
+}
+
 export type UserConfig = DeepPartial<PledgeConfig> & {
   rootDir?: string;
 };
 
+/**
+ * ROADMAP goal 62: validates a `onionLocation` config value — an
+ * `http(s)://<56-char v3 address>.onion` origin, optionally with a path.
+ * Returns the normalised URL or throws.
+ */
+export function validateOnionLocation(value: string): string {
+  let u: URL;
+  try {
+    u = new URL(value);
+  } catch {
+    throw new Error(`onionLocation must be an absolute http(s)://….onion URL, got ${JSON.stringify(value)}`);
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+    throw new Error('onionLocation must use http: or https:');
+  }
+  if (!/^[a-z2-7]{56}\.onion$/.test(u.hostname)) {
+    throw new Error('onionLocation host must be a v3 onion address (56 base32 characters + ".onion")');
+  }
+  if (u.username || u.password || u.search || u.hash) {
+    throw new Error('onionLocation must not carry credentials, a query or a fragment');
+  }
+  return u.origin + (u.pathname === '/' ? '' : u.pathname);
+}
+
 export const DEFAULT_CONFIG: PledgeConfig = {
-  rootDir: process.cwd(),
+  // A getter, not `process.cwd()`: the client bundle imports this module
+  // through the shared barrel, and a call at load time throws
+  // "process is not defined" in the browser. Read when the config resolves.
+  get rootDir() {
+    return process.cwd();
+  },
   appDir: 'app',
   publicDir: 'public',
   outDir: '.pledge',
@@ -414,7 +602,6 @@ export const DEFAULT_CONFIG: PledgeConfig = {
   output: 'standalone',
   bundler: 'pledgepack',
   securityHeaders: true,
-  cargo: DEFAULT_CARGO_CONFIG,
   alias: {
     '@/app/*': 'app/*',
     '@/lib/*': 'lib/*',
@@ -426,15 +613,6 @@ export const DEFAULT_CONFIG: PledgeConfig = {
 
 export function resolveConfig(userConfig: UserConfig): PledgeConfig {
   const config = { ...DEFAULT_CONFIG, ...userConfig };
-  // Deep merge cargo config with defaults
-  if (userConfig.cargo || config.cargo) {
-    config.cargo = {
-      ...DEFAULT_CARGO_CONFIG,
-      ...userConfig.cargo,
-      dev: { ...DEFAULT_CARGO_DEV_PROFILE, ...userConfig.cargo?.dev },
-      release: { ...DEFAULT_CARGO_RELEASE_PROFILE, ...userConfig.cargo?.release },
-    };
-  }
   // Deep merge alias config with defaults (#231)
   if (userConfig.alias || config.alias) {
     config.alias = { ...DEFAULT_CONFIG.alias, ...userConfig.alias };
@@ -447,11 +625,88 @@ export function resolveConfig(userConfig: UserConfig): PledgeConfig {
       }
     }
   }
+  if (config.unsafe?.csrf === false) config.csrf = false;
+  if (config.unsafe?.securityHeaders === false) config.securityHeaders = false;
+  if (config.onionLocation !== undefined) config.onionLocation = validateOnionLocation(config.onionLocation);
+  applySecurityProfile(config, userConfig);
   return config;
+}
+
+/**
+ * Enforces the `security: 'strict'` profile. Anything the user explicitly
+ * weakened is a hard error (they asked for strict — silently re-enabling
+ * would mask a real misconfiguration); unset knobs get strict defaults.
+ */
+function applySecurityProfile(config: PledgeConfig, userConfig: UserConfig): void {
+  if (config.security !== 'strict') return;
+
+  const violations: string[] = [];
+  if (userConfig.securityHeaders === false) violations.push('securityHeaders: false');
+  if (userConfig.csrf === false) violations.push('csrf: false');
+  if (userConfig.bruteForceProtection === false) violations.push('bruteForceProtection: false');
+  if (userConfig.cspReportOnly === true) violations.push('cspReportOnly: true (strict enforces CSP, it does not only report)');
+  if (userConfig.supplyChain === 'off') violations.push("supplyChain: 'off'");
+  if (userConfig.rateLimit === false) violations.push('rateLimit: false');
+  for (const [key, value] of Object.entries(userConfig.unsafe ?? {})) {
+    if (value !== undefined) violations.push(`unsafe.${key}`);
+  }
+  if (
+    config.session !== undefined &&
+    !config.session.secret &&
+    !process.env.PLEDGE_SESSION_SECRET
+  ) {
+    violations.push('session without secret (set session.secret or PLEDGE_SESSION_SECRET)');
+  }
+  // Stateless HMAC sessions cannot be revoked — under strict, a configured
+  // session block must use a real server-side store (Redis/KV/custom object),
+  // not the per-process 'memory' store and not the stateless default.
+  if (
+    config.session !== undefined &&
+    (config.session.store === undefined || config.session.store === 'memory')
+  ) {
+    violations.push(
+      "session without a revocation-capable store (set session.store to 'redis' or a SecurityKeyValueStore — 'memory' and stateless cookies are per-instance only)",
+    );
+  }
+  if (violations.length > 0) {
+    throw new Error(
+      `pledge.config: security: 'strict' conflicts with explicit settings — ${violations.join(', ')}. ` +
+        `Remove them or use security: 'standard'.`,
+    );
+  }
+
+  config.securityHeaders = true;
+  config.csrf = true;
+  config.bruteForceProtection = true;
+  config.cspReportOnly = false;
+  config.supplyChain = 'strict';
+  if (config.rateLimit === undefined) {
+    // Mutations-only by default under strict — brute-force endpoints already
+    // have their own protection; this covers other state-changing routes
+    // without throttling page views.
+    config.rateLimit = { maxTokens: 60, refillRate: 5, methods: ['POST', 'PUT', 'PATCH', 'DELETE'] };
+  }
 }
 
 export function defineConfig(config: UserConfig): UserConfig {
   return config;
+}
+
+/**
+ * Error text for a `framework` value other than 'react'. Vue/Solid/Svelte
+ * adapters and the PSX `'pledge'` mode were removed in 0.3 (React only).
+ */
+export function frameworkMigrationMessage(framework: string): string {
+  if (framework === 'pledge') {
+    return 'config.framework "pledge" (React + Rust backend via .psx/.ps) was removed in PledgeStack 0.3. ' +
+      'Set framework: \'react\' (or delete the key) and move Rust code behind an HTTP service or WASM — ' +
+      'PledgeStack has no replacement for PSX. Apps that need it can stay on 0.2.x.';
+  }
+  if (framework === 'vue' || framework === 'solid' || framework === 'svelte') {
+    return `config.framework "${framework}" is no longer supported: PledgeStack 0.3 renders with React only. ` +
+      'Stay on pledgestack 0.2.x, or port the app to React and set framework: \'react\' (or delete the key).';
+  }
+  return `config.framework must be 'react' (got: "${framework}"). PledgeStack renders with React only.`;
 }
 
 /**
@@ -486,14 +741,17 @@ export function validateConfig(config: PledgeConfig): string[] {
     errors.push(`config.output must be one of: ${validOutputs.join(', ')} (got: "${config.output}")`);
   }
 
-  if (config.framework) {
-    // 'pledge' is the full-stack React + Rust backend mode (PledgePack's
-    // adapter-pledgestack scans server/api/*.rs); its UI renders via the
-    // React adapter.
-    const validFrameworks: Framework[] = ['react', 'vue', 'solid', 'svelte', 'pledge'];
-    if (!validFrameworks.includes(config.framework)) {
-      errors.push(`config.framework must be one of: ${validFrameworks.join(', ')} (got: "${config.framework}")`);
+  if (config.framework !== undefined) {
+    const framework = config.framework as string;
+    if (framework !== 'react') {
+      errors.push(frameworkMigrationMessage(framework));
     }
+  }
+  if ((config as unknown as Record<string, unknown>).cargo !== undefined) {
+    errors.push(
+      'config.cargo was removed in PledgeStack 0.3 together with PSX (.psx/.ps) and the Rust backend mode. ' +
+      'Delete the `cargo` key; move Rust code behind an HTTP service or compile it to WASM.',
+    );
   }
 
   if (config.bundler) {
@@ -501,6 +759,10 @@ export function validateConfig(config: PledgeConfig): string[] {
     if (!validBundlers.includes(config.bundler)) {
       errors.push(`config.bundler must be one of: ${validBundlers.join(', ')} (got: "${config.bundler}")`);
     }
+  }
+
+  if (config.security !== undefined && !['standard', 'strict'].includes(config.security)) {
+    errors.push(`config.security must be 'standard' or 'strict' (got: "${config.security}")`);
   }
 
   // Boolean fields
@@ -533,6 +795,10 @@ export function validateConfig(config: PledgeConfig): string[] {
       }
       if (config.rateLimit.refillRate !== undefined && (typeof config.rateLimit.refillRate !== 'number' || config.rateLimit.refillRate <= 0)) {
         errors.push('config.rateLimit.refillRate must be a positive number');
+      }
+      const store = config.rateLimit.store as { hit?: unknown } | undefined;
+      if (store !== undefined && (typeof store !== 'object' || store === null || typeof store.hit !== 'function')) {
+        errors.push('config.rateLimit.store must be an object with a hit(key, maxTokens, refillRate) method');
       }
     } else if (typeof config.rateLimit !== 'boolean') {
       errors.push('config.rateLimit must be a boolean or an object with maxTokens/refillRate');

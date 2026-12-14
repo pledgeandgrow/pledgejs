@@ -1,6 +1,9 @@
 import { stableRpcId, registerUnique } from './rpc-id';
 import {
   ACTION_ENDPOINT,
+  FORM_ACTION_FIELD,
+  FORM_CSRF_FIELD,
+  FORM_REDIRECT_FIELD,
   type ServerActionMeta,
 } from 'pledgestack-shared';
 
@@ -60,8 +63,12 @@ export function serverAction<TArgs extends unknown[], TReturn>(
 
   // Client-side: return a proxy that POSTs to the action endpoint
   const clientFn = async (...args: TArgs): Promise<TReturn> => {
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: ACTION_ENDPOINT is a same-origin framework constant
     const response = await fetch(ACTION_ENDPOINT, {
       method: 'POST',
+      // F-53: credentials must never fan out to a cross-origin proxy that
+      // shadows the endpoint — the pledge_at cookie is ambient authority.
+      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
         'X-Pledge-Action-Id': actionId,
@@ -72,6 +79,11 @@ export function serverAction<TArgs extends unknown[], TReturn>(
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({ message: 'Action failed' }));
+      // ROADMAP-2 goal 118: dev responses carry the server-side location and
+      // code frame; the dev overlay shows them.
+      if (error.devError && typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('pledge:action-error', { detail: { ...error.devError, action: name } }));
+      }
       throw new Error(error.message ?? `Server action "${name}" failed`);
     }
 
@@ -105,4 +117,34 @@ export function getAllServerActions(): ServerActionMeta[] {
     });
   }
   return metas;
+}
+
+/**
+ * ROADMAP goal 63: attributes and hidden fields for a `<form>` that posts to
+ * a server action without JavaScript. The endpoint checks the double-submit
+ * CSRF token (`csrfToken` must equal the `__pledge_csrf` cookie — issue both
+ * with pledgestack-auth `generateCsrfToken()` + `csrfCookie()` or the kit's
+ * `issueCsrfToken()`), calls the action with the submitted `FormData`, and
+ * answers 303 to `redirectTo` (Post/Redirect/Get).
+ *
+ * ```tsx
+ * const f = actionForm(addTodo, { csrfToken, redirectTo: '/todos' });
+ * <form action={f.action} method={f.method}>
+ *   {Object.entries(f.fields).map(([n, v]) => <input key={n} type="hidden" name={n} value={v} />)}
+ *   <input name="title" /> <button>Add</button>
+ * </form>
+ * ```
+ */
+export function actionForm(
+  action: (...args: never[]) => unknown,
+  options: { csrfToken: string; redirectTo?: string },
+): { action: string; method: 'post'; fields: Record<string, string> } {
+  const id = (action as unknown as { __pledgeActionId?: string }).__pledgeActionId;
+  if (!id) throw new Error('actionForm: expected a function created with serverAction()');
+  if (options.redirectTo !== undefined && (!options.redirectTo.startsWith('/') || options.redirectTo.startsWith('//'))) {
+    throw new Error('actionForm: redirectTo must be a same-origin path');
+  }
+  const fields: Record<string, string> = { [FORM_ACTION_FIELD]: id, [FORM_CSRF_FIELD]: options.csrfToken };
+  if (options.redirectTo) fields[FORM_REDIRECT_FIELD] = options.redirectTo;
+  return { action: ACTION_ENDPOINT, method: 'post', fields };
 }

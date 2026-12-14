@@ -1,24 +1,61 @@
 import { existsSync, readFileSync, statSync, readdirSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { execSync, execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 import { scanAppDir, resolveRoutes } from 'pledgestack-core';
 import { FILE_CONVENTIONS } from 'pledgestack-shared';
 import type { PledgeConfig, ResolvedRoute } from 'pledgestack-shared';
+import { checkVisionPosture } from './doctor-vision';
+import { applyDoctorFixes, type DoctorFixId } from './doctor-fix';
+import { checkHorizontalScaling } from './doctor-scaling';
 
-interface Diagnostic {
+export interface Diagnostic {
   level: 'error' | 'warning' | 'info' | 'ok';
   category: string;
   message: string;
   fix?: string;
+  /** Set when `pledge doctor --fix` can apply the fix itself (goal 123). */
+  fixId?: DoctorFixId;
 }
 
 /**
  * pledgestack doctor — Diagnoses and reports common PledgeStack project issues.
  *
- * With --production flag, also checks Rust toolchain, Cargo.lock,
- * debug symbols, LTO, and addon stripping for production readiness.
+ * With --production flag, also checks production environment settings
+ * (debug flags, NODE_ENV, required production env).
  */
-export async function doctorCommand(config: PledgeConfig, opts?: { production?: boolean }): Promise<void> {
+export async function doctorCommand(config: PledgeConfig, opts?: { production?: boolean; fix?: boolean }): Promise<void> {
+  let diagnostics = await runDoctorChecks(config, opts);
+  if (opts?.fix) {
+    // A fix can uncover the next problem (an app/ dir lets the route checks
+    // run), so repeat until nothing changes.
+    const applied: string[] = [];
+    for (let pass = 0; pass < 5; pass++) {
+      const done = applyDoctorFixes(config, diagnostics);
+      if (!done.length) break;
+      applied.push(...done);
+      diagnostics = await runDoctorChecks(config, opts);
+    }
+    console.log(applied.length ? bold('\n[Fixed]') : '\nNothing to fix automatically.');
+    for (const a of applied) console.log(`  ${green('✓')} ${a}`);
+  }
+
+  // Print results
+  printDiagnostics(diagnostics);
+
+  const errors = diagnostics.filter((d) => d.level === 'error');
+  const warnings = diagnostics.filter((d) => d.level === 'warning');
+
+  if (errors.length > 0) {
+    console.log(`\n${red('✗')} ${errors.length} error(s) found`);
+    process.exit(1);
+  } else if (warnings.length > 0) {
+    console.log(`\n${yellow('⚠')} ${warnings.length} warning(s) found`);
+  } else {
+    console.log(`\n${green('✓')} All checks passed!`);
+  }
+}
+
+/** Runs every doctor check and returns the diagnostics (no output). */
+export async function runDoctorChecks(config: PledgeConfig, opts?: { production?: boolean }): Promise<Diagnostic[]> {
   const diagnostics: Diagnostic[] = [];
 
   // Check config file
@@ -48,31 +85,27 @@ export async function doctorCommand(config: PledgeConfig, opts?: { production?: 
   // Check dependencies
   checkDependencies(config, diagnostics);
 
+  // Security posture (SECURITY-100 G-68): .env tracked? default/weak secrets?
+  // debug flags in prod? unverified binary overrides?
+  checkSecurityPosture(config, diagnostics);
+
+  // ROADMAP goal 89: capabilities, secrets, CSP/opt-outs, session mode,
+  // pledgepack version, shared rate-limit store.
+  checkVisionPosture(config, diagnostics, { production: opts?.production });
+
+  // ROADMAP-2 goal 184: multi-instance apps keep no state in process memory.
+  checkHorizontalScaling(config, diagnostics);
+
+  // ROADMAP-2 goal 144: CSP / Trusted Types violations seen by the built-in
+  // report endpoint.
+  await checkCspReports(config, diagnostics);
+
   // Production-specific checks
   if (opts?.production) {
-    checkRustToolchain(config, diagnostics);
-    checkCargoLock(config, diagnostics);
-    checkLtoEnabled(config, diagnostics);
-    checkDebugSymbols(config, diagnostics);
-    checkAddonsStripped(config, diagnostics);
     checkNoDebugEnv(config, diagnostics);
     checkProductionEnv(config, diagnostics);
   }
-
-  // Print results
-  printDiagnostics(diagnostics);
-
-  const errors = diagnostics.filter((d) => d.level === 'error');
-  const warnings = diagnostics.filter((d) => d.level === 'warning');
-
-  if (errors.length > 0) {
-    console.log(`\n${red('✗')} ${errors.length} error(s) found`);
-    process.exit(1);
-  } else if (warnings.length > 0) {
-    console.log(`\n${yellow('⚠')} ${warnings.length} warning(s) found`);
-  } else {
-    console.log(`\n${green('✓')} All checks passed!`);
-  }
+  return diagnostics;
 }
 
 function checkConfigFile(config: PledgeConfig, diags: Diagnostic[]): void {
@@ -102,6 +135,7 @@ function checkAppDir(config: PledgeConfig, diags: Diagnostic[]): void {
       category: 'App Dir',
       message: `App directory not found: ${appPath}`,
       fix: `Create the directory: mkdir -p ${config.appDir}`,
+      fixId: 'app-dir',
     });
     return;
   }
@@ -130,13 +164,15 @@ async function checkRoutes(config: PledgeConfig, diags: Diagnostic[]): Promise<v
     diags.push({ level: 'ok', category: 'Routes', message: `Found ${routes.length} route(s)` });
 
     // Check for root page
-    const rootPage = routes.find((r: ResolvedRoute) => r.pattern === '/' || r.pattern === '');
+    // A root layout also has pattern '/', so it must not count as the page.
+    const rootPage = routes.find((r: ResolvedRoute) => !r.isLayout && (r.pattern === '/' || r.pattern === ''));
     if (!rootPage) {
       diags.push({
         level: 'warning',
         category: 'Routes',
         message: 'No root page (app/page.tsx) found',
         fix: 'Create app/page.tsx for the home page',
+        fixId: 'root-page',
       });
     }
 
@@ -153,6 +189,7 @@ async function checkRoutes(config: PledgeConfig, diags: Diagnostic[]): Promise<v
           category: 'Routes',
           message: 'No root layout (app/layout.tsx) found',
           fix: 'Create app/layout.tsx for the root layout',
+          fixId: 'root-layout',
         });
       }
     }
@@ -201,6 +238,7 @@ function checkTsConfig(config: PledgeConfig, diags: Diagnostic[]): void {
         category: 'TypeScript',
         message: 'jsx option not set in tsconfig.json',
         fix: 'Set "compilerOptions.jsx": "react-jsx" in tsconfig.json',
+        fixId: 'tsconfig-jsx',
       });
     }
 
@@ -316,6 +354,69 @@ function checkEnvFiles(config: PledgeConfig, diags: Diagnostic[]): void {
   }
 }
 
+export function checkSecurityPosture(config: PledgeConfig, diags: Diagnostic[]): void {
+  const root = config.rootDir;
+
+  // .env files must be gitignored — committed secrets are the classic leak.
+  const envExists = ['.env', '.env.local', '.env.production'].some((f) => existsSync(join(root, f)));
+  if (envExists) {
+    const gitignore = join(root, '.gitignore');
+    const ignored = existsSync(gitignore) && /^\.env/im.test(readFileSync(gitignore, 'utf8'));
+    diags.push(
+      ignored
+        ? { level: 'ok', category: 'Security', message: '.env files exist and .gitignore covers .env*' }
+        : {
+            level: 'warning',
+            category: 'Security',
+            message: '.env files exist but .gitignore does not ignore .env* — secrets could be committed',
+            fix: "Add '.env*' to .gitignore",
+            fixId: 'gitignore-env',
+          },
+    );
+  }
+
+  // Session/signing secrets must be set and non-trivial for production.
+  const secret = process.env.PLEDGE_SECRET ?? process.env.PLEDGE_SESSION_SECRET;
+  if (!secret) {
+    diags.push({
+      level: 'info',
+      category: 'Security',
+      message: 'No PLEDGE_SECRET / PLEDGE_SESSION_SECRET set — action tokens and sessions are unsigned (dev-only posture)',
+    });
+  } else if (secret.length < 32 || /^(secret|test|changeme|dev|password)/i.test(secret)) {
+    diags.push({
+      level: 'warning',
+      category: 'Security',
+      message: 'Configured secret looks weak or default — use a 256-bit random value in production',
+    });
+  } else {
+    diags.push({ level: 'ok', category: 'Security', message: 'Signing/session secret is configured' });
+  }
+
+  // Debug flags in a production context.
+  if (process.env.NODE_ENV === 'production') {
+    const debug = ['DEBUG', 'PLEDGE_DEBUG', 'PLEDGE_TRACE'].filter((k) => process.env[k]);
+    diags.push(
+      debug.length > 0
+        ? { level: 'warning', category: 'Security', message: `Debug flags set in production: ${debug.join(', ')}`, fix: 'Unset debug env vars in prod' }
+        : { level: 'ok', category: 'Security', message: 'No debug flags in production' },
+    );
+  }
+
+  // PLEDGEPACK_BINARY bypasses the npm-verified resolution path.
+  if (process.env.PLEDGEPACK_BINARY) {
+    diags.push(
+      process.env.PLEDGEPACK_BINARY_SHA256
+        ? { level: 'ok', category: 'Security', message: 'PLEDGEPACK_BINARY override is sha256-pinned' }
+        : {
+            level: 'warning',
+            category: 'Security',
+            message: 'PLEDGEPACK_BINARY override active without PLEDGEPACK_BINARY_SHA256 — binary is unverified',
+          },
+    );
+  }
+}
+
 function checkBuildOutput(config: PledgeConfig, diags: Diagnostic[]): void {
   const outPath = join(config.rootDir, config.outDir);
   // An existing out dir isn't proof of a build — stray files (logs, caches)
@@ -369,221 +470,6 @@ function checkDependencies(config: PledgeConfig, diags: Diagnostic[]): void {
 // ---------------------------------------------------------------------------
 // Production checks (--production flag)
 // ---------------------------------------------------------------------------
-
-function checkRustToolchain(_config: PledgeConfig, diags: Diagnostic[]): void {
-  try {
-    const rustcVersion = execSync('rustc --version', { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    diags.push({ level: 'ok', category: 'Production:Rust', message: `Rust toolchain: ${rustcVersion}` });
-
-    const cargoVersion = execSync('cargo --version', { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    diags.push({ level: 'ok', category: 'Production:Rust', message: `Cargo: ${cargoVersion}` });
-
-    // Check for minimum Rust version (1.70+ recommended for PledgeStack)
-    const versionMatch = rustcVersion.match(/rustc (\d+)\.(\d+)/);
-    if (versionMatch) {
-      const major = parseInt(versionMatch[1], 10);
-      const minor = parseInt(versionMatch[2], 10);
-      if (major < 1 || (major === 1 && minor < 70)) {
-        diags.push({
-          level: 'warning',
-          category: 'Production:Rust',
-          message: `Rust version ${major}.${minor} is below recommended 1.70+`,
-          fix: 'Run: rustup update stable',
-        });
-      }
-    }
-  } catch {
-    diags.push({
-      level: 'error',
-      category: 'Production:Rust',
-      message: 'Rust toolchain not found — required for production PSX builds',
-      fix: 'Install Rust: https://rustup.rs/',
-    });
-  }
-}
-
-function checkCargoLock(config: PledgeConfig, diags: Diagnostic[]): void {
-  const cargoLockPath = join(config.rootDir, 'Cargo.lock');
-  if (!existsSync(cargoLockPath)) {
-    diags.push({
-      level: 'error',
-      category: 'Production:Rust',
-      message: 'Cargo.lock not found — must be committed for reproducible production builds',
-      fix: 'Run: cargo generate-lockfile && git add Cargo.lock',
-    });
-    return;
-  }
-  diags.push({ level: 'ok', category: 'Production:Rust', message: 'Cargo.lock found' });
-
-  // Check if Cargo.lock is up to date
-  try {
-    const output = execSync('cargo metadata --no-deps --format-version 1', {
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      cwd: config.rootDir,
-    });
-    const metadata = JSON.parse(output);
-    if (metadata.packages && metadata.packages.length > 0) {
-      diags.push({ level: 'ok', category: 'Production:Rust', message: `Cargo.lock has ${metadata.packages.length} package(s)` });
-    }
-  } catch {
-    diags.push({
-      level: 'warning',
-      category: 'Production:Rust',
-      message: 'Could not verify Cargo.lock is up to date',
-      fix: 'Run: cargo update --lock',
-    });
-  }
-}
-
-function checkLtoEnabled(config: PledgeConfig, diags: Diagnostic[]): void {
-  const nativeDir = join(config.rootDir, 'packages', 'core', 'native');
-  const cargoTomlPath = existsSync(join(nativeDir, 'Cargo.toml'))
-    ? join(nativeDir, 'Cargo.toml')
-    : findCargoToml(config.rootDir);
-
-  if (!cargoTomlPath) {
-    diags.push({
-      level: 'info',
-      category: 'Production:Rust',
-      message: 'No Cargo.toml found — LTO check skipped',
-    });
-    return;
-  }
-
-  const content = readFileSync(cargoTomlPath, 'utf-8');
-  const hasLto = content.includes('lto = true') || content.includes('lto = "thin"');
-  const hasOptLevel = content.includes('opt-level = 3') || content.includes('opt-level = "z"') || content.includes('opt-level = "s"');
-
-  if (hasLto) {
-    diags.push({ level: 'ok', category: 'Production:Rust', message: 'LTO enabled in Cargo.toml' });
-  } else {
-    diags.push({
-      level: 'warning',
-      category: 'Production:Rust',
-      message: 'LTO not enabled — production binaries will be 20-30% larger',
-      fix: 'Add `[profile.release]\nlto = true` to Cargo.toml',
-    });
-  }
-
-  if (hasOptLevel) {
-    diags.push({ level: 'ok', category: 'Production:Rust', message: 'Optimization level set in Cargo.toml' });
-  } else {
-    diags.push({
-      level: 'info',
-      category: 'Production:Rust',
-      message: 'No explicit opt-level in Cargo.toml — default is 3 for release',
-    });
-  }
-
-  // Check for strip = true
-  if (content.includes('strip = true')) {
-    diags.push({ level: 'ok', category: 'Production:Rust', message: 'Strip enabled in Cargo.toml' });
-  } else {
-    diags.push({
-      level: 'warning',
-      category: 'Production:Rust',
-      message: 'Strip not enabled — debug symbols will be included in production binary',
-      fix: 'Add `strip = true` to [profile.release] in Cargo.toml',
-    });
-  }
-}
-
-function checkDebugSymbols(config: PledgeConfig, diags: Diagnostic[]): void {
-  const nativeDir = join(config.rootDir, 'packages', 'core', 'native');
-  if (!existsSync(nativeDir)) {
-    diags.push({
-      level: 'info',
-      category: 'Production:Rust',
-      message: 'No native directory found — debug symbol check skipped',
-    });
-    return;
-  }
-
-  // Look for .node files and check for debug symbols
-  let foundAddons = false;
-  let foundDebugSymbols = false;
-
-  function scanDir(dir: string) {
-    const entries = readdirSync(dir, { withFileTypes: true });
-    for (const entry of entries) {
-      const fullPath = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        scanDir(fullPath);
-      } else if (entry.name.endsWith('.node')) {
-        foundAddons = true;
-        const stat = statSync(fullPath);
-        // Large .node files (>1MB) may contain debug symbols
-        if (stat.size > 1024 * 1024) {
-          // On Windows, check for .pdb files
-          if (process.platform === 'win32') {
-            const pdbPath = fullPath.replace(/\.node$/, '.pdb');
-            if (existsSync(pdbPath)) {
-              foundDebugSymbols = true;
-              diags.push({
-                level: 'warning',
-                category: 'Production:Rust',
-                message: `Debug symbols found: ${entry.name}.pdb (${formatBytes(statSync(pdbPath).size)})`,
-                fix: `Delete ${entry.name}.pdb or rebuild with strip = true`,
-              });
-            }
-          } else {
-            // On Unix, use `file` command
-            try {
-              const output = execFileSync('file', [fullPath], { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] });
-              if (output.includes('not stripped') || output.includes('with debug_info')) {
-                foundDebugSymbols = true;
-                diags.push({
-                  level: 'warning',
-                  category: 'Production:Rust',
-                  message: `${entry.name} is not stripped (${formatBytes(stat.size)})`,
-                  fix: 'Rebuild with `strip = true` in Cargo.toml [profile.release]',
-                });
-              }
-            } catch {
-              // Can't check — skip
-            }
-          }
-        }
-      }
-    }
-  }
-
-  scanDir(nativeDir);
-
-  if (!foundAddons) {
-    diags.push({
-      level: 'info',
-      category: 'Production:Rust',
-      message: 'No .node addons found — run `pledge build` first',
-    });
-  } else if (!foundDebugSymbols) {
-    diags.push({ level: 'ok', category: 'Production:Rust', message: 'All .node addons are stripped' });
-  }
-}
-
-function checkAddonsStripped(config: PledgeConfig, diags: Diagnostic[]): void {
-  // This is partially covered by checkDebugSymbols, but we also check
-  // for the `strip` setting in Cargo.toml
-  const nativeDir = join(config.rootDir, 'packages', 'core', 'native');
-  const cargoTomlPath = existsSync(join(nativeDir, 'Cargo.toml'))
-    ? join(nativeDir, 'Cargo.toml')
-    : findCargoToml(config.rootDir);
-
-  if (!cargoTomlPath) return;
-
-  const content = readFileSync(cargoTomlPath, 'utf-8');
-  if (content.includes('strip = true') || content.includes('strip = "symbols"')) {
-    diags.push({ level: 'ok', category: 'Production:Rust', message: 'Strip setting enabled in Cargo.toml' });
-  } else if (content.includes('strip = false')) {
-    diags.push({
-      level: 'error',
-      category: 'Production:Rust',
-      message: 'Strip explicitly disabled in Cargo.toml — production binary will contain debug symbols',
-      fix: 'Remove `strip = false` or set `strip = true` in [profile.release]',
-    });
-  }
-}
 
 function checkNoDebugEnv(_config: PledgeConfig, diags: Diagnostic[]): void {
   // Check that NODE_ENV is not "development" in production
@@ -665,6 +551,7 @@ function checkProductionEnv(config: PledgeConfig, diags: Diagnostic[]): void {
         category: 'Production:Env',
         message: '.gitignore does not exclude .env files — secrets may be committed',
         fix: 'Add .env* to .gitignore',
+        fixId: 'gitignore-env',
       });
     } else {
       diags.push({ level: 'ok', category: 'Production:Env', message: '.gitignore excludes .env files' });
@@ -675,24 +562,6 @@ function checkProductionEnv(config: PledgeConfig, diags: Diagnostic[]): void {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function findCargoToml(dir: string): string | null {
-  let current = dir;
-  for (let i = 0; i < 10; i++) {
-    const candidate = join(current, 'Cargo.toml');
-    if (existsSync(candidate)) return candidate;
-    const parent = dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
-  return null;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
 
 function printDiagnostics(diags: Diagnostic[]): void {
 
@@ -727,4 +596,23 @@ function bold(s: string): string {
 }
 function dim(s: string): string {
   return `\x1b[2m${s}\x1b[0m`;
+}
+
+/** Summarizes `<outDir>/csp-reports.json` (written by the `/__pledge__/csp-report` endpoint). */
+export async function checkCspReports(config: PledgeConfig, diags: Diagnostic[]): Promise<void> {
+  const { cspReportFile, readCspReportSummary, formatCspReportSummary } = await import('pledgestack-server');
+  const summary = readCspReportSummary(cspReportFile(config.rootDir, config.outDir));
+  if (!summary || summary.total === 0) {
+    diags.push({ level: 'ok', category: 'CSP reports', message: 'No CSP or Trusted Types violations reported' });
+    return;
+  }
+  const enforced = summary.groups.filter((g) => g.disposition === 'enforce').reduce((n, g) => n + g.count, 0);
+  diags.push({
+    level: enforced > 0 ? 'warning' : 'info',
+    category: 'CSP reports',
+    message: `${summary.total} violation report(s) in ${summary.groups.length} group(s)${summary.dropped ? `, ${summary.dropped} not grouped` : ''}`,
+  });
+  for (const line of formatCspReportSummary(summary)) {
+    diags.push({ level: 'info', category: 'CSP reports', message: line });
+  }
 }

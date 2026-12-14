@@ -1,0 +1,69 @@
+{
+  "schema_version": 2,
+  "pledgepack_version": "0.5.0",
+  "frontend": [
+    {
+      "path": "/orders",
+      "file": "app/orders/page.ts",
+      "params": [],
+      "ssr": true,
+      "static_gen": false,
+      "layout": "app/layout.tsx",
+      "template": null,
+      "loading": null,
+      "error_boundary": null,
+      "head": null,
+      "route_type": "Page"
+    }
+  ],
+  "api": [
+    {
+      "path": "/api/orders",
+      "file": "app/api/orders/route.ts",
+      "params": [],
+      "methods": ["GET", "POST"]
+    }
+  ],
+  "backend": [],
+  "middleware": [
+    {
+      "file": "middleware.ts",
+      "name": "root",
+      "ext": "js",
+      "applies_to": []
+    }
+  ],
+  "server_entry": null,
+  "root_layout": "app/layout.tsx",
+  "not_found": null,
+  "global_error": null,
+  "routes": [
+    {
+      "path": "/orders",
+      "file": "app/orders/page.ts",
+      "client_assets": [
+        {
+          "file": "client/orders.3f9a1c.js",
+          "integrity": "sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC",
+          "bytes": 48213,
+          "kind": "script"
+        }
+      ],
+      "js_bytes": 48213,
+      "capabilities": ["db", "net:api.stripe.com"]
+    }
+  ],
+  "csp": {
+    "script_hashes": [],
+    "style_hashes": ["sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="]
+  },
+  "build": {
+    "inputs_hash": "sha256-n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg=",
+    "reproducible": true,
+    "policy_hash": "sha256-LCa0a2j/xo/5m0U8HTBBNBNCLXBkg7+g+YpeiGJm564="
+  },
+  "capabilities_report": {
+    "sharp": ["fs"],
+    "app/orders/page.ts": ["db", "net"]
+  }
+}

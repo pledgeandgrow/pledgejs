@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "diagnostics": [
+    {
+      "code": "PP-CAP-001",
+      "severity": "error",
+      "message": "module app/orders/page.ts uses capability fs, which is not granted",
+      "module": "app/orders/page.ts",
+      "capability": "fs",
+      "import_chain": ["app/orders/page.ts", "lib/report.ts", "node:fs"],
+      "route": "/orders"
+    }
+  ]
+}

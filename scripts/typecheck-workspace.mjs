@@ -36,12 +36,9 @@ const PROJECTS = [
   // via the root tsconfig's path aliases.
   'packages/cli/tsconfig.json',
   // Not referenced by pledgestack-core (would create a circular project
-  // reference — renderer-* depends on core, not the other way around), so
-  // each needs its own invocation to be checked at all.
+  // reference — renderer-react depends on core, not the other way around), so
+  // it needs its own invocation to be checked at all.
   'packages/renderer-react/tsconfig.json',
-  'packages/renderer-vue/tsconfig.json',
-  'packages/renderer-solid/tsconfig.json',
-  'packages/renderer-svelte/tsconfig.json',
   // Leaf plugins only reached via `export *` re-exports in the CLI. A bare
   // re-export doesn't always force the target's own bodies through contextual
   // checks reliably, so list them explicitly — packages/mdx shipped a
@@ -49,11 +46,20 @@ const PROJECTS = [
   'packages/mdx/tsconfig.json',
   'packages/content/tsconfig.json',
   'packages/deploy/tsconfig.json',
+  'packages/secret/tsconfig.json',
+  'packages/kit/tsconfig.json',
   // Standalone (not part of the composite/project-reference graph).
   'packages/eslint-plugin-pledge/tsconfig.json',
   'packages/create-pledge-app/tsconfig.json',
-  'packages/vscode-extension/tsconfig.json',
-  'packages/vscode-psx/tsconfig.json',
+  // Compile-fail tests for the typed sinks (ROADMAP goals 34-37, 40): every
+  // `@ts-expect-error` there must still be an error (TS2578 otherwise).
+  'typetests/tsconfig.json',
+  // The docs site (site/): its pages render site/lib/generated/content.ts,
+  // written below from the Markdown before the check.
+  'site/tsconfig.json',
+  // The case-study app, typechecked the way an app outside the monorepo
+  // would be: through its node_modules and the packages' built types.
+  'examples/ops-console/tsconfig.json',
 ];
 
 let failed = false;
@@ -71,6 +77,8 @@ function run(label, command, args) {
     console.error(`\x1b[31m✗ ${label} failed\x1b[0m`);
   }
 }
+
+run('site content (gen-content.mjs)', 'node', ['site/scripts/gen-content.mjs']);
 
 for (const tsconfig of PROJECTS) {
   run(tsconfig, 'npx', ['tsc', '--noEmit', '-p', tsconfig]);

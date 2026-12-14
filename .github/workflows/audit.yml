@@ -1,5 +1,5 @@
 # Security audit workflow
-# Runs npm audit and cargo audit for Rust crates.
+# Runs pnpm audit for the npm dependency tree.
 
 name: Security Audit
 
@@ -34,18 +34,3 @@ jobs:
 
       - name: Run npm audit
         run: pnpm audit --audit-level=high
-
-  cargo-audit:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Install cargo-audit
-        run: cargo install cargo-audit
-
-      - name: Run cargo audit
-        working-directory: packages/core/native
-        run: cargo audit

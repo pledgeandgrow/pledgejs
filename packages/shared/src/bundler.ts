@@ -3,10 +3,13 @@ import type { PledgeConfig } from './config';
 /**
  * Bundler adapter types.
  *
- * PledgeStack supports pluggable bundlers. The default is PledgePack (Rust-based);
- * Vite is kept as a pure-JS fallback for environments where the native
- * PledgePack binary can't be installed. Select it by installing
- * `pledgestack-bundler-vite` and setting `bundler` in pledge.config.ts.
+ * PledgeStack supports pluggable bundlers. The default is PledgePack (Rust-based)
+ * and it is the only supported production bundler — `pledge build` refuses
+ * `bundler: 'vite'` unless PLEDGE_ALLOW_VITE_BUILD=1 is set (unsupported
+ * escape hatch — itself disabled under `security: 'strict'`). The Vite adapter remains supported for `pledge dev` and
+ * single-file transforms in environments where the native PledgePack
+ * binary can't run. Select it by installing `pledgestack-bundler-vite`
+ * and setting `bundler` in pledge.config.ts.
  *
  * ## Usage in pledge.config.ts
  * ```typescript
@@ -45,6 +48,16 @@ export interface BuildResult {
   warnings?: string[];
   /** Duration of the build in milliseconds */
   durationMs?: number;
+  /**
+   * PledgePack policy diagnostics (CONTRACT §4) — present when the bundler
+   * reported any. `exitCode: 3` means the build was refused for policy
+   * violations; the CLI renders `rendered` and exits with the same code.
+   */
+  diagnostics?: {
+    exitCode?: number;
+    rendered: string;
+    items: Array<{ code: string; severity: 'error' | 'warning'; message: string; module?: string; route?: string; capability?: string; import_chain?: string[] }>;
+  };
 }
 
 /** Dev server handle returned by startDevServer */
@@ -67,8 +80,6 @@ export interface TransformOptions {
   isDev: boolean;
   /** Port of the dev server (if running) */
   devServerPort?: number;
-  /** Cargo configuration for Rust compilation */
-  cargoConfig?: PledgeConfig['cargo'];
   /** Project root directory — used for resolving relative paths to the dev server */
   rootDir?: string;
   /** Hostname of the dev server (defaults to 'localhost'). Must match the
@@ -108,7 +119,7 @@ export interface BundlerAdapter {
   startDevServer(config: PledgeConfig, options: DevServerOptions): Promise<DevServerHandle>;
 
   /**
-   * Transform a single source file (TS/TSX/JSX/PSX/PS) to JavaScript.
+   * Transform a single source file (TS/TSX/JSX/MDX) to JavaScript.
    * Returns a file:// URL that can be dynamically imported.
    *
    * In dev mode, this may fetch from the dev server.
@@ -121,6 +132,14 @@ export interface BundlerAdapter {
    * Used by the module loader to find pre-built modules.
    */
   resolveProductionPath(sourcePath: string, config: PledgeConfig): string;
+
+  /**
+   * Dev only (ROADMAP-2 goal 122): the devtools security panel data — per
+   * route, capabilities (used, granted, ungranted), permissions, validated
+   * inputs and shipped JS. `pledge dev` serves it at
+   * `/__pledge__/security-panel.json` for the dev overlay's Security panel.
+   */
+  securityPanel?(config: PledgeConfig): unknown;
 
   /**
    * Clean up any resources (temp files, caches, etc.)

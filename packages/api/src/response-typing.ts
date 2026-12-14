@@ -1,4 +1,5 @@
-import type { PledgeResponse } from 'pledgestack-shared';
+import type { PledgeResponse, SafeHtml, RedirectTarget } from 'pledgestack-shared';
+import { assertSafeHtml, toLocation } from 'pledgestack-shared';
 
 export type ResponseContentType =
   | 'application/json'
@@ -63,10 +64,12 @@ export function json<T>(data: T, init?: TypedResponseInit): PledgeResponse {
 
 /**
  * Type-safe HTML response helper.
- * Ensures Content-Type is text/html.
+ * Ensures Content-Type is text/html. ROADMAP goal 34: the body must be
+ * `SafeHtml` (build it with the `html` tagged template from
+ * pledgestack-shared); a raw string is a type error and throws at runtime.
  */
-export function html(body: string, init?: TypedResponseInit): PledgeResponse {
-  assertBodyType('text/html', body);
+export function html(markup: SafeHtml, init?: TypedResponseInit): PledgeResponse {
+  const body = assertSafeHtml(markup, 'html() response');
   return {
     status: init?.status ?? 200,
     headers: {
@@ -164,13 +167,15 @@ export function noContent(init?: TypedResponseInit): PledgeResponse {
 }
 
 /**
- * Redirect response.
+ * Redirect response. ROADMAP goal 35: `destination` is a `SafeUrl` (from
+ * `safeUrl()`) or a same-origin path literal; raw strings are a type error.
  */
-export function redirect(destination: string, permanent = false, init?: TypedResponseInit): PledgeResponse {
+export function redirect(destination: RedirectTarget, permanent = false, init?: TypedResponseInit): PledgeResponse {
+  const location = toLocation(destination);
   return {
     status: permanent ? 301 : 302,
     headers: {
-      Location: destination,
+      Location: location,
       ...init?.headers,
     },
     body: '',
@@ -178,13 +183,33 @@ export function redirect(destination: string, permanent = false, init?: TypedRes
 }
 
 /**
+ * SECURITY-100 E-50: keys in `details` that carry server internals
+ * (stack traces, code frames, file paths) are stripped in production —
+ * matching handler.ts's prod error generalization. Dev keeps them for DX.
+ */
+const SENSITIVE_DETAIL_KEYS = new Set([
+  'stack', 'stackTrace', 'frames', 'codeFrame', 'codeframe', 'fileName',
+  'lineNumber', 'columnNumber', 'source', 'internals',
+]);
+
+function safeDetails(details: Record<string, unknown>): Record<string, unknown> {
+  if (process.env.NODE_ENV !== 'production') return details;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(details)) {
+    if (!SENSITIVE_DETAIL_KEYS.has(key)) out[key] = value;
+  }
+  return out;
+}
+
+/**
  * Error response helper — ensures consistent error format.
  */
 export function errorResponse(status: number, message: string, details?: Record<string, unknown>): PledgeResponse {
+  const safe = details ? safeDetails(details) : undefined;
   return {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
-    body: JSON.stringify({ error: message, ...(details ? { details } : {}) }),
+    body: JSON.stringify({ error: message, ...(safe && Object.keys(safe).length > 0 ? { details: safe } : {}) }),
   };
 }
 

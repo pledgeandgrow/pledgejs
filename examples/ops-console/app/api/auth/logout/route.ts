@@ -1,0 +1,18 @@
+import { logout } from '../../../lib/auth-flow';
+import { getOps } from '../../../lib/ops';
+import { currentContextFor, sessionToken } from '../../../lib/session';
+
+/** Sign out: the server-side session record is deleted, not just the cookie. */
+export async function POST(request: Request) {
+  const ops = await getOps();
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return new Response('Malformed body', { status: 400 });
+  }
+  const token = sessionToken(ops, request);
+  const ctx = await currentContextFor(request);
+  const result = await logout(ops, request, form, token, ctx?.user.id ?? null);
+  return new Response(null, { status: 303, headers: { location: '/login', 'set-cookie': result.setCookie, 'cache-control': 'no-store' } });
+}

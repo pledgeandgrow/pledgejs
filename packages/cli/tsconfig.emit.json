@@ -33,8 +33,6 @@
       "pledgestack-image/*": ["../image/src/*"],
       "pledgestack-font": ["../font/src/index.ts"],
       "pledgestack-font/*": ["../font/src/*"],
-      "pledgestack-mdx": ["../mdx/src/index.ts"],
-      "pledgestack-mdx/*": ["../mdx/src/*"],
       "pledgestack-og": ["../og/src/index.ts"],
       "pledgestack-og/*": ["../og/src/*"],
       "pledgestack-sitemap": ["../sitemap/src/index.ts"],
@@ -56,7 +54,8 @@
     "src/**/*",
     "../client/src/declarations.d.ts",
     "../core/src/declarations.d.ts",
-    "../server/src/declarations.d.ts"
+    "../server/src/declarations.d.ts",
+    "../auth/src/declarations.d.ts"
   ],
   "exclude": ["node_modules", "dist", "src/**/*.test.ts"]
 }

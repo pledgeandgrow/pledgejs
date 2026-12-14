@@ -1,12 +1,13 @@
 /**
  * Error boundary telemetry — client-side HOC for automatic error capture.
  *
- * Item 175 of the PledgeStack roadmap.
+ * Server-side counterpart: `safety-net.ts`.
  * Wraps error.tsx boundary components to automatically report errors.
  */
 
 import { useEffect, type ComponentType, type ReactNode } from 'react';
 import { createElement } from 'react';
+import { redactPii } from 'pledgestack-shared';
 
 export interface ErrorTelemetryContext {
   route?: string;
@@ -17,6 +18,11 @@ export interface ErrorTelemetryContext {
 
 export interface ErrorBoundaryTelemetryConfig {
   endpoint?: string;
+  /**
+   * ROADMAP goal 59: consent check evaluated per report. Nothing is sent to
+   * `endpoint` unless this returns true.
+   */
+  consent?: () => boolean;
   sanitizeStacks: boolean;
   sampleRate: number;
 }
@@ -37,7 +43,11 @@ function sanitizeStack(stack: string): string {
     .replace(/https?:\/\/.+/g, '[url]');
 }
 
-async function reportError(error: Error, context?: ErrorTelemetryContext): Promise<void> {
+/**
+ * Reports an error to the configured endpoint — only with `consent()`
+ * returning true (ROADMAP goal 59). `pii()` values are redacted (goal 60).
+ */
+export async function reportErrorTelemetry(error: Error, context?: ErrorTelemetryContext): Promise<void> {
   if (Math.random() > config.sampleRate) return;
 
   const report: Record<string, unknown> = {
@@ -54,12 +64,20 @@ async function reportError(error: Error, context?: ErrorTelemetryContext): Promi
     }
   }
 
-  if (config.endpoint) {
+  let allowed = false;
+  try {
+    allowed = config.consent?.() === true;
+  } catch {
+    allowed = false;
+  }
+  if (config.endpoint && allowed) {
     try {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: endpoint is the app's telemetry config, set by the developer
       await fetch(config.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(report),
+        // ROADMAP goal 60: pii()-marked context values never leave the browser.
+        body: JSON.stringify(redactPii(report)),
       });
     } catch {
       // Silently fail
@@ -76,7 +94,7 @@ export function withErrorTelemetry<P extends Record<string, unknown>>(
 ): ComponentType<P & { error: Error; reset: () => void }> {
   function WrappedComponent(props: P & { error: Error; reset: () => void }) {
     useEffect(() => {
-      reportError(props.error, {
+      reportErrorTelemetry(props.error, {
         route: typeof window !== 'undefined' ? window.location.pathname : undefined,
       });
     }, [props.error]);

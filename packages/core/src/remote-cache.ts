@@ -263,6 +263,7 @@ function createHttpCache(config: RemoteCacheConfig, prefix: string, _ttl: number
   return {
     async get(key: string): Promise<RemoteCacheEntry | null> {
       try {
+        // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: endpoint is build config; the key is encodeURIComponent-ed into one path segment
         const res = await fetch(`${endpoint}/${encodeURIComponent(prefix + key)}`);
         if (!res.ok) return null;
         const data = Buffer.from(await res.arrayBuffer());
@@ -273,6 +274,7 @@ function createHttpCache(config: RemoteCacheConfig, prefix: string, _ttl: number
     },
 
     async set(key: string, data: Buffer, _tags?: string[]): Promise<void> {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: endpoint is build config; the key is encodeURIComponent-ed into one path segment
       await fetch(`${endpoint}/${encodeURIComponent(prefix + key)}`, {
         method: 'PUT',
         body: new Uint8Array(data) as unknown as BodyInit,
@@ -281,19 +283,23 @@ function createHttpCache(config: RemoteCacheConfig, prefix: string, _ttl: number
     },
 
     async delete(key: string): Promise<void> {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: endpoint is build config; the key is encodeURIComponent-ed into one path segment
       await fetch(`${endpoint}/${encodeURIComponent(prefix + key)}`, { method: 'DELETE' });
     },
 
     async has(key: string): Promise<boolean> {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: endpoint is build config; the key is encodeURIComponent-ed into one path segment
       const res = await fetch(`${endpoint}/${encodeURIComponent(prefix + key)}`, { method: 'HEAD' });
       return res.ok;
     },
 
     async clear(): Promise<void> {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: endpoint is build config; the key is encodeURIComponent-ed into one path segment
       await fetch(`${endpoint}/${encodeURIComponent(prefix)}`, { method: 'DELETE' });
     },
 
     async keys(): Promise<string[]> {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: endpoint is build config; the key is encodeURIComponent-ed into one path segment
       const res = await fetch(`${endpoint}/?prefix=${encodeURIComponent(prefix)}`);
       if (!res.ok) return [];
       const data = await res.json() as string[];

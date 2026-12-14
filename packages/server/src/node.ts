@@ -1,21 +1,28 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server, request as httpRequest } from 'node:http';
-import { join, extname, sep } from 'node:path';
+import { createServer as createHttpsServer } from 'node:https';
+import { join, extname } from 'node:path';
 import { createHash } from 'node:crypto';
-import { timingSafeEqualStr, inlineScriptHashes } from 'pledgestack-shared';
+import { readFile } from 'node:fs/promises';
+import { timingSafeEqualStr, inlineScriptHashes, trySafePath } from 'pledgestack-shared';
 import type { PledgeConfig, BundlerAdapter } from 'pledgestack-shared';
 import { createRequestHandler } from './handler';
 import { tryServePledgeVirtual, tryServeRouterModule } from './virtual-modules';
 import { loadInstrumentation } from './instrumentation';
-import { compressResponse, readFileFast } from 'pledgestack-core';
+import { compressResponse } from 'pledgestack-core';
 import { applySecurityHeaders } from './security-headers';
+import { applyLoggingPrivacy } from './observability';
 import { staticAssetHeaders } from './mime-types';
 import { createHealthCheck } from './health';
 import { createMetricsCollector, createMetricsMiddleware } from './metrics';
 import { validateHost } from './dns-rebinding';
 import { isRemoteTrusted } from './trusted-proxy';
 import { setupGracefulShutdown } from './graceful-shutdown';
+import { createMaintenanceGate, isMaintenanceExempt, maintenanceResponse } from './maintenance';
 import { createWsUpgradeHandler, type WsRouteHandler, type WsUpgradeOptions } from './ws-upgrade';
 import { createHMRWatcher, type HMRWatcher } from './hmr';
+import { createHmrFrameFilter } from './hmr-filter';
+import { prewarmDevSsr } from './dev-prewarm';
+import type { RuntimeCsp } from './runtime-security';
 
 export interface NodeServerOptions {
   config: PledgeConfig;
@@ -36,6 +43,33 @@ export interface NodeServerOptions {
   wsAuthenticate?: WsUpgradeOptions['authenticate'];
   /** @internal test hook: override the lazy `ws` loader. */
   wsLoader?: WsUpgradeOptions['loadWs'];
+  /**
+   * CSP inputs from the PledgePack manifest v2 (CONTRACT §5–§6): manifest
+   * script/style hashes and the Trusted Types policy names. `pledge start`
+   * fills this from `__pledge_ps_manifest.json`.
+   */
+  runtimeCsp?: RuntimeCsp;
+  /**
+   * Dev only (ROADMAP-2 goal 117): resolves when the bundler's dev server is
+   * up. `pledge dev` opens this server while pledgepack is still starting;
+   * every request and HMR upgrade waits for it (a failed start answers 503).
+   */
+  bundlerReady?: Promise<unknown>;
+  /**
+   * Serve over TLS with this key and certificate (PEM) — `pledge dev --https`
+   * (ROADMAP-2 goal 121). Requests then see an `https:` URL, so `Secure` and
+   * `__Host-` cookies behave as in production.
+   */
+  https?: { key: string; cert: string };
+  /**
+   * ROADMAP-2 goal 182: run on SIGTERM/SIGINT after in-flight requests have
+   * finished (e.g. `queue.shutdown()` so running jobs complete).
+   */
+  onShutdown?: Array<() => Promise<void> | void>;
+  /** ms that `/ready` answers 503 before the listener closes (default 0; `PLEDGE_SHUTDOWN_DRAIN_MS`). */
+  shutdownDrainMs?: number;
+  /** @internal test hook: replaces `process.exit` at the end of a graceful shutdown. */
+  shutdownExit?: (code: number) => void;
 }
 
 /**
@@ -81,9 +115,31 @@ function writeError(
   res.end(body);
 }
 
+const gracefulShutdowns = new WeakMap<Server, (signal: string) => Promise<void>>();
+
+/**
+ * Starts the same graceful shutdown a SIGTERM would, for one server only
+ * (ROADMAP-2 goals 182, 186): readiness 503, drain delay, listener closed,
+ * in-flight requests finished, `onShutdown` hooks, then the exit hook.
+ * For embedding and for running several servers in one process.
+ */
+export function shutdownNodeServer(server: Server, reason = 'shutdownNodeServer'): Promise<void> {
+  const fn = gracefulShutdowns.get(server);
+  if (!fn) throw new Error('shutdownNodeServer: not a server started by startNodeServer');
+  return fn(reason);
+}
+
 export function startNodeServer(options: NodeServerOptions) {
-  const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, adapter, wsRoutes = {}, wsAuthenticate, wsLoader } = options;
+  const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, adapter, wsRoutes = {}, wsAuthenticate, wsLoader, runtimeCsp = {}, bundlerReady, https: tls, onShutdown = [] } = options;
+  const scheme = tls ? 'https' : 'http';
+  // The caller reports a failed bundler start; here it only gates requests.
+  bundlerReady?.catch(() => {});
+  if (isDev && bundlerReady) void prewarmDevSsr(config.rootDir);
+  // Dev adds pledgepack's HMR policy (CONTRACT §6).
+  const trustedTypesPolicies = runtimeCsp.trustedTypesPolicies ?? (isDev ? ['pledge', 'pledge#hmr'] : ['pledge']);
   const { handler, invalidate } = createRequestHandler({ config, isDev, pledgepackPort, adapter });
+  // ROADMAP goal 58: truncated (or omitted) client IPs in framework logs.
+  applyLoggingPrivacy(config);
 
   // Dev-mode SSR invalidation: the handler's module loader caches transformed
   // modules per request context, but nothing cleared it on file change — edits
@@ -120,15 +176,29 @@ export function startNodeServer(options: NodeServerOptions) {
   const shutdownServers: Server[] = [];
   const shutdown = setupGracefulShutdown({
     servers: shutdownServers,
-    onShutdown: [],
+    onShutdown,
+    drainDelayMs: options.shutdownDrainMs ?? (parseInt(process.env.PLEDGE_SHUTDOWN_DRAIN_MS ?? '0', 10) || 0),
+    ...(options.shutdownExit ? { exit: options.shutdownExit } : {}),
   });
 
-  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+  // ROADMAP-2 goal 190: `pledge maintenance on` answers 503 everywhere but the probes.
+  const maintenance = createMaintenanceGate(config.rootDir);
+
+  const listener = async (req: IncomingMessage, res: ServerResponse) => {
     // Track in-flight request for graceful shutdown
     shutdown.trackRequest(req, res);
 
+    if (bundlerReady) {
+      try {
+        await bundlerReady;
+      } catch {
+        writeError(res, 503, 'The bundler dev server failed to start');
+        return;
+      }
+    }
+
     try {
-      const url = new URL(req.url ?? '/', `http://${hostname}:${port}`);
+      const url = new URL(req.url ?? '/', `${scheme}://${hostname}:${port}`);
 
       // DNS rebinding protection in dev mode
       if (isDev) {
@@ -139,12 +209,31 @@ export function startNodeServer(options: NodeServerOptions) {
         }
       }
 
-      // Health check endpoint
+      // Liveness: the process is up (ROADMAP-2 goal 182).
       if (url.pathname === '/health') {
         const result = await healthCheck.handler();
-        res.writeHead(result.status, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(result.body));
+        res.writeHead(result.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(result.body);
         return;
+      }
+
+      // Readiness: 503 once shutdown has started, so load balancers stop
+      // sending new traffic while in-flight requests finish.
+      if (url.pathname === '/ready') {
+        const ready = !shutdown.isShuttingDown();
+        res.writeHead(ready ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ status: ready ? 'ready' : 'shutting-down' }));
+        return;
+      }
+
+      if (!isDev && !isMaintenanceExempt(url.pathname)) {
+        const state = maintenance.check();
+        if (state) {
+          const page = maintenanceResponse(state);
+          res.writeHead(page.status, page.headers);
+          res.end(req.method === 'HEAD' ? undefined : page.body);
+          return;
+        }
       }
 
       // Metrics endpoint — require authentication via bearer token to prevent
@@ -161,6 +250,19 @@ export function startNodeServer(options: NodeServerOptions) {
         const metrics = JSON.stringify(metricsCollector.export(), null, 2);
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(metrics);
+        return;
+      }
+
+      // ROADMAP-2 goal 122: the dev overlay's Security panel reads this (dev only).
+      if (isDev && url.pathname === '/__pledge__/security-panel.json') {
+        let body: unknown;
+        try {
+          body = adapter?.securityPanel ? await adapter.securityPanel(config) : { source: 'none', mode: 'unknown', routes: [], unavailable: 'this bundler has no security panel' };
+        } catch (err) {
+          body = { source: 'none', mode: 'unknown', routes: [], unavailable: String((err as Error)?.message ?? err) };
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        res.end(JSON.stringify(body));
         return;
       }
 
@@ -213,7 +315,9 @@ export function startNodeServer(options: NodeServerOptions) {
       // origin — allow it in CSP so strict script-src doesn't break HMR.
       const cspExtras = isDev && pledgepackPort
         ? {
-            scriptSrc: [`http://${hostname}:${pledgepackPort}`, `http://localhost:${pledgepackPort}`],
+            // React and react-refresh come from esm.sh in dev (the dev import
+            // map); hash-only CSPs (error pages, no nonce) need the host.
+            scriptSrc: [`http://${hostname}:${pledgepackPort}`, `http://localhost:${pledgepackPort}`, 'https://esm.sh'],
             connectSrc: [
               `http://${hostname}:${pledgepackPort}`, `http://localhost:${pledgepackPort}`,
               `ws://${hostname}:${pledgepackPort}`, `ws://localhost:${pledgepackPort}`,
@@ -239,14 +343,23 @@ export function startNodeServer(options: NodeServerOptions) {
         {
           cspNonce: response.cspNonce,
           scriptHashes,
+          manifestScriptHashes: runtimeCsp.scriptHashes,
+          styleHashes: runtimeCsp.styleHashes,
+          trustedTypesPolicies,
           reportOnly: config.cspReportOnly === true,
           reportUri: '/__pledge__/csp-report',
+          requestPath: url.pathname + url.search,
           ...cspExtras,
         },
       );
       // Dev servers are discoverable — keep them out of search indexes even
       // if the port leaks to the public internet.
       if (isDev) headers['X-Robots-Tag'] = 'noindex, nofollow';
+      // `pledge dev --https`: no HSTS from a dev server — it would pin
+      // localhost to https in the browser for a year (goal 121).
+      if (isDev && tls && !Object.keys(response.headers ?? {}).some((k) => k.toLowerCase() === 'strict-transport-security')) {
+        delete headers['Strict-Transport-Security'];
+      }
       // Emit each Set-Cookie as its own header (Node's writeHead accepts an
       // array value for a header field).
       if (response.cookies && response.cookies.length > 0) {
@@ -267,12 +380,12 @@ export function startNodeServer(options: NodeServerOptions) {
           // side-channel. Responses that mutate credentials (Set-Cookie) are
           // the riskiest class — they're the moments apps also render
           // token-bearing HTML — so they skip compression entirely. The
-          // framework's own `pledge_at` action-token cookie is exempt: it is
+          // framework's own `pledge_at` / `__Host-pledge_at` action-token cookie is exempt: it is
           // a constant anti-CSRF marker, not a user credential. Steady pages
           // without credential Set-Cookie still compress.
           // config.compression === false is the global opt-out.
           const credentialMutation = (response.cookies ?? []).some(
-            (c) => !c.startsWith('pledge_at='),
+            (c) => !c.startsWith('pledge_at=') && !c.startsWith('__Host-pledge_at='),
           );
           const compressionEnabled = config.compression !== false && !credentialMutation;
           if (acceptEncoding && compressionEnabled) {
@@ -350,7 +463,8 @@ export function startNodeServer(options: NodeServerOptions) {
 </html>`;
       writeError(res, 500, errorHtml, 'text/html; charset=utf-8');
     }
-  });
+  };
+  const server: Server = tls ? createHttpsServer({ key: tls.key, cert: tls.cert }, listener) : createServer(listener);
 
   const wsUpgrade = createWsUpgradeHandler({
     routes: wsRoutes,
@@ -364,8 +478,9 @@ export function startNodeServer(options: NodeServerOptions) {
     const upgradeUrl = req.url ?? '';
     // PledgePack HMR
     if (upgradeUrl.includes('/__pledge_hmr')) {
-      if (proxyTarget) proxyUpgrade(req, socket, head, proxyTarget);
-      else socket.destroy();
+      if (!proxyTarget) socket.destroy();
+      else if (bundlerReady) bundlerReady.then(() => proxyUpgrade(req, socket, head, proxyTarget), () => socket.destroy());
+      else proxyUpgrade(req, socket, head, proxyTarget);
       return;
     }
     // Vite HMR
@@ -384,7 +499,7 @@ export function startNodeServer(options: NodeServerOptions) {
   });
 
   server.listen(port, hostname, async () => {
-    console.log(`\n  PledgeStack ${isDev ? 'dev' : 'production'} server running at http://${hostname}:${port}\n`);
+    console.log(`\n  PledgeStack ${isDev ? 'dev' : 'production'} server running at ${scheme}://${hostname}:${port}\n`);
 
     // Restore fetch cache from KV store on startup (production only)
     if (!isDev) {
@@ -413,6 +528,9 @@ export function startNodeServer(options: NodeServerOptions) {
 
   // Register server with graceful shutdown (push to array captured by closure)
   shutdownServers.push(server);
+  // A closed server no longer needs its signal handlers (tests, embedding).
+  server.on('close', () => shutdown.dispose());
+  gracefulShutdowns.set(server, shutdown.shutdown);
 
   if (devWatcher) {
     const w = devWatcher;
@@ -437,10 +555,38 @@ function shouldProxyToBundler(pathname: string): boolean {
   return false;
 }
 
+/**
+ * Headers for a request forwarded to the internal PledgePack dev server.
+ * The access token is attached server-side and client-supplied copies are
+ * dropped — the bundler must only ever see the proxy's token, never a
+ * spoofed `?token=`/`pledge_token`/`x-pledge-token` from the client.
+ */
+export function bundlerProxyHeaders(req: IncomingMessage): Record<string, string | string[] | undefined> {
+  const devToken = process.env.PLEDGEPACK_DEV_TOKEN;
+  const headers: Record<string, string | string[] | undefined> = { ...req.headers };
+  delete headers['x-pledge-token'];
+  if (typeof headers.cookie === 'string') {
+    const scrubbed = headers.cookie
+      .split(';')
+      .filter((c) => c.trim().split('=')[0] !== 'pledge_token')
+      .join(';');
+    if (scrubbed) headers.cookie = scrubbed; else delete headers.cookie;
+  }
+  if (devToken) headers['x-pledge-token'] = devToken;
+  return headers;
+}
+
+/** Forwarded path with a client-supplied `?token=` stripped — auth rides the header only. */
+export function bundlerProxyPath(rawUrl: string | undefined): string {
+  const url = new URL(rawUrl ?? '/', 'http://internal');
+  url.searchParams.delete('token');
+  return url.pathname + url.search;
+}
+
 function proxyRequest(req: IncomingMessage, res: ServerResponse, target: string) {
-  const proxyReq = httpRequest(target + req.url, {
+  const proxyReq = httpRequest(target + bundlerProxyPath(req.url), {
     method: req.method,
-    headers: req.headers,
+    headers: bundlerProxyHeaders(req),
     timeout: 30000, // 30s timeout — prevents indefinite hang if bundler is stuck
   }, (proxyRes) => {
     res.writeHead(proxyRes.statusCode ?? 200, proxyRes.headers);
@@ -462,15 +608,26 @@ function proxyRequest(req: IncomingMessage, res: ServerResponse, target: string)
   req.pipe(proxyReq);
 }
 
+/**
+ * The proxy answers the browser's handshake without extensions, so the
+ * upstream must not negotiate any (a compressed frame would reach a browser
+ * that never agreed to it, and the HMR filter reads plain frames).
+ */
+function withoutWsExtensions(headers: Record<string, string | string[] | undefined>): Record<string, string | string[] | undefined> {
+  const out = { ...headers };
+  for (const k of Object.keys(out)) if (k.toLowerCase() === 'sec-websocket-extensions') delete out[k];
+  return out;
+}
+
 function proxyUpgrade(req: IncomingMessage, socket: import('node:stream').Duplex, _head: Buffer, target: string) {
   const targetUrl = new URL(target);
   const proxyReq = httpRequest({
     hostname: targetUrl.hostname,
     port: targetUrl.port,
-    path: req.url,
+    path: bundlerProxyPath(req.url),
     method: 'GET',
     headers: {
-      ...req.headers,
+      ...withoutWsExtensions(bundlerProxyHeaders(req)),
       host: targetUrl.host,
     },
   });
@@ -485,11 +642,36 @@ function proxyUpgrade(req: IncomingMessage, socket: import('node:stream').Duplex
         : '') +
       `\r\n`
     );
-    if (proxyHead.length > 0) socket.write(proxyHead);
-    proxySocket.pipe(socket);
+    // pledgepack's HMR socket goes through a frame filter (hmr-filter.ts);
+    // other upgrades (Vite) are piped as they are.
+    const toClient = String(req.url ?? '').includes('/__pledge_hmr') ? createHmrFrameFilter() : null;
+    if (toClient) {
+      toClient.pipe(socket);
+      if (proxyHead.length > 0) toClient.write(proxyHead);
+      proxySocket.pipe(toClient);
+    } else {
+      if (proxyHead.length > 0) socket.write(proxyHead);
+      proxySocket.pipe(socket);
+    }
     socket.pipe(proxySocket);
     proxySocket.on('error', () => socket.destroy());
     socket.on('error', () => proxySocket.destroy());
+    // A clean client close (FIN, not error) must also drop the upstream leg —
+    // otherwise proxySocket stays half-open forever and bundler-side close()
+    // waits on it indefinitely.
+    socket.on('close', () => proxySocket.destroy());
+  });
+  proxyReq.on('response', (proxyRes) => {
+    // Upstream answered the upgrade as a plain HTTP response — it doesn't
+    // own WS on this path. Surface the refusal to the client and drop the
+    // socket; leaving it open leaks a tracked connection per upgrade.
+    socket.write(
+      `HTTP/1.1 ${proxyRes.statusCode ?? 502} ${proxyRes.statusMessage ?? 'Bad Gateway'}\r\n` +
+      'Content-Length: 0\r\n' +
+      'Connection: close\r\n\r\n',
+      () => socket.destroy(),
+    );
+    proxyRes.resume();
   });
   proxyReq.on('error', (err) => {
     console.error('[pledgestack] WebSocket proxy error:', err);
@@ -534,12 +716,13 @@ async function tryServeStatic(
   }
 
   const publicDir = join(config.rootDir, config.publicDir);
-  const filePath = join(publicDir, pathname);
-
-  if (!filePath.startsWith(publicDir + sep) && filePath !== publicDir) return false;
+  // ROADMAP goal 37: only a SafePath (contained in public/, no symlink
+  // escape, no drive letters/NUL) reaches readFile.
+  const filePath = trySafePath(publicDir, pathname.replace(/^\/+/, ''));
+  if (!filePath) return false;
 
   try {
-    const content = await readFileFast(filePath);
+    const content = await readFile(filePath);
     const ext = extname(filePath);
     const contentType = getContentType(ext);
 

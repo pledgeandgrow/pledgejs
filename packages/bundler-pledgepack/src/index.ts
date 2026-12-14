@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
-import { join, extname, relative } from 'node:path';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { dirname, join, extname, relative } from 'node:path';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { FILE_CONVENTIONS, compileMDX } from 'pledgestack-shared';
 import type {
   BundlerAdapter,
   BuildResult,
@@ -14,17 +15,107 @@ import type {
   TransformResult,
 } from 'pledgestack-shared';
 import type { PledgeConfig } from 'pledgestack-shared';
-import { resolveBinary, runPledgepack } from './binary-resolver';
+import { CONTRACT_V3_PLEDGEPACK_VERSION, pledgepackBinaryVersion, resolveBinary, runPledgepack, usesContractV3 } from './binary-resolver';
+import { planClientEntries, writeClientEntries } from './entries';
+import { devRouteAssetsFromPlan, routeAssetsFromManifest, writeDevRouteAssets, writeRouteAssets } from './route-assets';
+import { LATEST_MANIFEST_SCHEMA_VERSION, validateManifestFile, type ManifestV3 } from './manifest';
 export { resolveBinary, runPledgepack };
+import { EXPECTED_MANIFEST_SCHEMA_VERSION, isSafeManifestFile, resolveContained } from './manifest';
+export { LATEST_MANIFEST_SCHEMA_VERSION, type ManifestV3, type ManifestEntryV3, type ManifestRouteV3 } from './manifest';
+export { EXPECTED_MANIFEST_SCHEMA_VERSION, isSafeManifestFile, resolveContained, validateManifestFile, validateRouteManifest } from './manifest';
 import { PLEDGEPACK_DEFAULT_PORT } from './transforms';
-import type { Plugin as EsbuildPlugin, PluginBuild } from 'esbuild';
+import { contractArgs, createBuildPolicy, createBuildPolicyV2, writeBuildPolicy, writeBuildPolicyV2 } from './policy';
+import { PledgepackDiagnosticsError, formatDiagnostics, readDiagnostics } from './diagnostics';
+export * from './policy';
+export * from './diagnostics';
+export { manifestCapabilities, manifestCspSources, MANIFEST_TRUSTED_KEYS_ENV, canonicalJson } from './manifest';
+export type { ManifestV2, ManifestRouteV2, ManifestClientAsset, ManifestValidation } from './manifest';
+export { MIN_PLEDGEPACK_VERSION } from './binary-resolver';
+export { pledgepackBinaryVersion, usesContractV3, CONTRACT_V3_PLEDGEPACK_VERSION } from './binary-resolver';
+export { planClientEntries, writeClientEntries, toPledgepackPath, readHydrationMode, islandImports, GEN_CLIENT_DIR, DEFAULT_CLIENT_MODULE, type ClientEntryPlan, type PageEntryPlan, type PolicyEntry, type HydrationMode, type EntryKind } from './entries';
+export { routeAssetsFromManifest, writeRouteAssets, clientFileUrl, ROUTE_ASSETS_FILE, type RouteAssets, type PageAssets, type AssetRef } from './route-assets';
+export { devRouteAssetsFromPlan, writeDevRouteAssets, DEV_ROUTE_ASSETS_FILE, type DevRouteAssets, type DevPageAssets } from './route-assets';
+export { securityPanelData, scanRouteSource, collectRouteSecurityFacts, grantedCapabilities, devSecurityPanel, type RouteSecurityFacts, type RouteSecurityPanel, type DevSecurityPanel } from './security-panel';
+import { devSecurityPanel } from './security-panel';
+import { collectRouteCapabilities } from './policy';
+export { jsBudgetReport, jsBudgetReportFromManifest, formatJsBudgetReport, budgetFor, type JsBudgetConfig, type JsBudgetReport, type RouteJsBudget } from './js-budget';
+
+/**
+ * CONTRACT §2–§3: write `.pledge/build-policy.json` for this config and
+ * return the global flags (`--framework pledgestack --policy <path>`) every
+ * pledgepack invocation must carry.
+ */
+export function preparePolicyArgs(config: PledgeConfig, opts: { dev?: boolean } = {}): string[] {
+  const policyPath = writeBuildPolicy(config.rootDir, createBuildPolicy(config, opts));
+  return contractArgs(policyPath);
+}
+
+/**
+ * CONTRACT-V3 §6 `dev.allowed_hosts`: the hosts pledgepack's dev server
+ * accepts (port ignored). The browser talks to pledgejs's server, whose
+ * proxy forwards the browser's `Host`, so the bind hostname is added unless
+ * it is a wildcard address.
+ */
+export function devAllowedHosts(hostname?: string): string[] {
+  const hosts = ['localhost', '127.0.0.1'];
+  const h = (hostname ?? '').replace(/^\[|\]$/g, '').toLowerCase();
+  if (h && h !== '0.0.0.0' && h !== '::' && !hosts.includes(h)) hosts.push(h);
+  return hosts;
+}
+
+/**
+ * ROADMAP-2 goals 113/114/119: `pledge dev` runs pledgepack's dev server on a
+ * CONTRACT-V3 policy v2. Generates the same client entries as `pledge build`
+ * (so dev loads what production loads), writes the policy with the `dev`
+ * block (live diagnostics, Fast Refresh, allowed hosts) and the dev route
+ * table the server injects into HTML. Returns the global flags.
+ */
+export function prepareDevPolicyArgs(config: PledgeConfig, opts: { hostname?: string } = {}): string[] {
+  const root = config.rootDir;
+  const plan = planClientEntries(root, config.appDir, { defaultHydration: config.hydration });
+  writeClientEntries(root, plan);
+  const policy = createBuildPolicyV2(config, { dev: true, entries: plan.entries, allowedHosts: devAllowedHosts(opts.hostname) });
+  const policyPath = writeBuildPolicyV2(root, policy);
+  writeDevRouteAssets(root, devRouteAssetsFromPlan(plan, { fastRefresh: policy.dev.fast_refresh }));
+  return contractArgs(policyPath);
+}
+
+/**
+ * `pledge dev` writes transformed modules to `.pledge-cache/` directories
+ * next to their sources. They are not app code: left in `app/`, a later
+ * production build would scan them (CONTRACT §3 graph) and report their
+ * transpiled helpers as capability violations. Removed before every build.
+ */
+export async function removeDevTransformCaches(rootDir: string, dirs: readonly string[] = ['app', 'src', 'lib', 'components']): Promise<string[]> {
+  const removed: string[] = [];
+  const visit = async (dir: string): Promise<void> => {
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name === 'node_modules') continue;
+      const p = join(dir, e.name);
+      if (e.name === '.pledge-cache') {
+        await rm(p, { recursive: true, force: true });
+        removed.push(p);
+      } else {
+        await visit(p);
+      }
+    }
+  };
+  for (const d of dirs) await visit(join(rootDir, d));
+  return removed;
+}
 
 /**
  * Cached route manifest (loaded once per build, not per request).
  * Invalidated when `resolveProductionPath` is called after a fresh build
  * (the manifest's mtime changes).
  */
-let cachedManifest: { routes: Array<{ file?: string }>; manifestPath: string; mtime: number } | null = null;
+let cachedManifest: { routes: Array<{ file?: string }>; serverEntries: Record<string, string>; manifestPath: string; mtime: number } | null = null;
 
 /**
  * PledgePack's own startup banner (printed with println!, so RUST_LOG can't
@@ -56,47 +147,72 @@ export function forwardFiltered(stream: NodeJS.ReadableStream | null, out: NodeJ
  * Wraps the existing PledgePack Rust binary for build, dev server,
  * and file transformation. This is the default bundler for PledgeStack.
  *
- * .psx/manifest contract:
- *   - PledgePack (Rust adapter-pledgestack) owns route discovery and
- *     manifest generation (__pledge_ps_manifest.json). It also copies
- *     .psx/.ps files to .rs in the output dir for cargo build.
- *   - This adapter (bundler-pledgepack) owns the TS/TSX transformation
- *     (delegating to the pledgepack binary), .psx→TSX transpilation (the
- *     JSX extraction via pledgestack-core's transformPSX), and Rust addon
- *     compilation (spawning cargo for the .node addon). It consumes the
- *     manifest as a fallback in resolveProductionPath.
+ * Manifest contract:
+ *   - PledgePack owns route discovery and manifest generation
+ *     (__pledge_ps_manifest.json); this adapter consumes the manifest as a
+ *     fallback in resolveProductionPath.
+ *   - This adapter owns the TS/TSX transformation (delegating to the
+ *     pledgepack binary).
  *   - See pledgepack/docs/CONNECTION.md for the full responsibility split.
  *
  * transformFile delegates to pledgestack-server's transformFile so that
- * .psx/.ps/.vue/.svelte/.mdx/.ts/.tsx all go through the SAME code path
- * as the no-adapter fallback. This eliminates a duplicated transformPSXFile
- * / compileRustAddon that had drifted out of sync (missing source-map
- * error mapping, HMR notification, println! bridge, and incremental
- * compilation state). The server's version has all of those features.
+ * .mdx/.ts/.tsx go through the SAME code path as the no-adapter fallback.
  */
+/**
+ * PJ-76 ⇄ PP-98: `security: "strict"` in pledge.config propagates to every
+ * spawned PledgePack process via `PLEDGE_SECURITY_PRESET=strict`. PledgePack
+ * treats the env var as raise-only — it can tighten a deployment to strict
+ * but can never weaken a strict file config. One switch, both sides
+ * enforced (strict refuses unsigned plugins, insecure remote cache,
+ * sourcesContent maps, inline event handlers, entropy-tier secret hits).
+ */
+export function securityPresetEnv(config: PledgeConfig): Record<string, string> {
+  return config.security === 'strict' ? { PLEDGE_SECURITY_PRESET: 'strict' } : {};
+}
+
 export const pledgepackAdapter: BundlerAdapter = {
   name: 'pledgepack',
+
+  securityPanel(config: PledgeConfig) {
+    const root = config.rootDir;
+    const plan = planClientEntries(root, config.appDir, { defaultHydration: config.hydration });
+    return devSecurityPanel({
+      rootDir: root,
+      appDir: config.appDir,
+      outDir: config.outDir,
+      pages: plan.pages,
+      declaredCapabilities: collectRouteCapabilities(root, config.appDir),
+    });
+  },
 
   async build(config: PledgeConfig): Promise<BuildResult> {
     const start = Date.now();
     try {
-      const aliasArgs = await pledgepackAliasArgs(config);
-      await runPledgepack([...aliasArgs, 'build', '--out-dir', config.outDir]);
-      // PledgePack only emits client chunks — bundle each route module into
-      // .pledge/server/ for SSG/SSR, matching the layout every other adapter
-      // produces and resolveProductionPath expects.
-      await buildServerModules(config);
-      // The rendered HTML references /__pledge__/client.js for hydration —
-      // in production there is no dev server to synthesise that module, so
-      // bundle a self-contained equivalent (route map + client runtime +
-      // react) into the out dir where the static server can reach it.
-      await buildClientBundle(config);
-      return {
-        outDir: join(config.rootDir, config.outDir),
-        success: true,
-        durationMs: Date.now() - start,
-      };
+      await removeDevTransformCaches(config.rootDir);
+      // CONTRACT-V3: pledgepack >= 0.6.0 builds the client (per-route and
+      // island entries) and the server modules from a v2 policy.
+      const version = pledgepackBinaryVersion();
+      if (version && !usesContractV3()) {
+        throw new Error(
+          `pledgepack ${version} is too old: pledgestack builds need pledgepack >= ${CONTRACT_V3_PLEDGEPACK_VERSION} ` +
+            '(CONTRACT-V3: policy v2, route manifest v3). Upgrade pledgepack or point PLEDGEPACK_BINARY at a newer binary.',
+        );
+      }
+      return await buildContractV3(config, start);
     } catch (err) {
+      if (err instanceof PledgepackDiagnosticsError) {
+        return {
+          outDir: join(config.rootDir, config.outDir),
+          success: false,
+          error: err.message,
+          durationMs: Date.now() - start,
+          diagnostics: {
+            exitCode: err.exitCode,
+            rendered: formatDiagnostics(err.diagnostics, { color: process.stdout.isTTY }),
+            items: err.diagnostics.diagnostics,
+          },
+        };
+      }
       return {
         outDir: join(config.rootDir, config.outDir),
         success: false,
@@ -133,7 +249,17 @@ export const pledgepackAdapter: BundlerAdapter = {
     await checkPortAvailable(hostname, port);
 
     const aliasArgs = await pledgepackAliasArgs(config);
-    const spawnArgs = [...aliasArgs, 'dev', '--port', String(port), '--host', hostname];
+    // Dev app transforms from an earlier session would enter the policy graph.
+    await removeDevTransformCaches(config.rootDir);
+    const spawnArgs = [...prepareDevPolicyArgs(config, { hostname }), ...aliasArgs, 'dev', '--port', String(port), '--host', hostname];
+    // Access token for the internal PledgePack dev server. PledgePack reads
+    // PLEDGEPACK_DEV_TOKEN (consumed-and-removed on its side, so it can't be
+    // inlined into client modules) and requires it on every request; this
+    // process reads the same env var to attach X-Pledge-Token on the dev
+    // proxy, WS upgrade, and server-side transform fetches. Browsers never
+    // see it — all bundler traffic goes through the Node proxy.
+    const devToken = randomBytes(16).toString('hex');
+    process.env.PLEDGEPACK_DEV_TOKEN = devToken;
     // PledgePack is an internal backend of `pledge dev`: its INFO tracing and
     // its own "server running at :3001" banner duplicated PledgeStack's output
     // and advertised the wrong URL. Keep warnings/errors, drop the rest —
@@ -141,7 +267,12 @@ export const pledgepackAdapter: BundlerAdapter = {
     const spawnOpts = {
       stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'],
       cwd: config.rootDir,
-      env: { ...process.env, RUST_LOG: process.env.RUST_LOG ?? 'warn' },
+      env: {
+        ...process.env,
+        ...securityPresetEnv(config),
+        PLEDGEPACK_DEV_TOKEN: devToken,
+        RUST_LOG: process.env.RUST_LOG ?? 'warn',
+      },
     };
     const spawnQuiet = () => {
       const child = spawn(binary, spawnArgs, spawnOpts);
@@ -249,16 +380,13 @@ export const pledgepackAdapter: BundlerAdapter = {
     sourcePath: string,
     options: TransformOptions,
   ): Promise<TransformResult> {
-    // Delegate to the server's full-featured transformFile — this ensures
-    // .psx/.ps files get source-map error mapping (#210), println! bridge
-    // (#211), HMR notification (#208), and incremental compilation state
-    // (#214) that the previous local duplicate lacked.
+    // Delegate to the server's transformFile — one code path with the
+    // no-adapter fallback.
     const { transformFile: serverTransformFile } = await import('pledgestack-server');
     const fileUrl = await serverTransformFile(
       sourcePath,
       options.isDev,
       options.devServerPort,
-      options.cargoConfig,
       options.rootDir,
       options.hostname,
     );
@@ -275,13 +403,25 @@ export const pledgepackAdapter: BundlerAdapter = {
     // The manifest is loaded once and cached — avoids sync I/O on every request.
     const manifestPath = join(config.rootDir, config.outDir, '__pledge_ps_manifest.json');
     const manifest = loadManifest(manifestPath);
+    // Strategy 0 (CONTRACT-V3 §4): the module pledgepack built for this file.
+    const serverEntries = cachedManifest?.manifestPath === manifestPath ? cachedManifest.serverEntries : undefined;
+    if (manifest && serverEntries) {
+      const projectRel = relative(config.rootDir, sourcePath).split(/[\\/]/).join('/');
+      const file = serverEntries[serverEntryId(projectRel)];
+      if (file) {
+        const out = resolveContained(join(config.rootDir, config.outDir), file);
+        if (out && existsSync(out)) return out;
+      }
+    }
     if (manifest) {
       const allRoutes = manifest;
       const relSource = sourcePath.replace(join(config.rootDir, config.appDir), '').replace(/^[\\/]+/, '');
       const match = allRoutes.find((r: { file?: string }) => r.file?.replace(/\\/g, '/') === relSource);
-      if (match) {
-        const manifestOutPath = join(serverOutDir, match.file!.replace(/\.[^.]+$/, '.js'));
-        if (existsSync(manifestOutPath)) return manifestOutPath;
+      if (match && typeof match.file === 'string') {
+        // resolveContained keeps a tampered manifest's `file` from escaping
+        // serverOutDir (manifest files are attacker-writable build output).
+        const manifestOutPath = resolveContained(serverOutDir, match.file.replace(/\.[^.]+$/, '.js'));
+        if (manifestOutPath && existsSync(manifestOutPath)) return manifestOutPath;
       }
     }
 
@@ -312,10 +452,35 @@ export const pledgepackAdapter: BundlerAdapter = {
 // ── Helpers ──────────────────────────────────────────────────────────
 
 /**
- * Recursively collects route source files under the app directory — same
- * convention as the other adapters' collectRouteFiles.
+ * Basenames that are server build entries: the route conventions
+ * (`FILE_CONVENTIONS` — page/layout/route/middleware/…) plus the
+ * non-convention modules the server loads directly by path
+ * (`instrumentation.ts`, `feed.ts`).
  */
-async function collectRouteFiles(dir: string): Promise<string[]> {
+const SERVER_ENTRY_NAMES = new Set<string>([
+  ...Object.keys(FILE_CONVENTIONS),
+  'instrumentation',
+  'feed',
+]);
+
+/** Extensions that can carry a server entry module. */
+const SERVER_ENTRY_EXTS = new Set([
+  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.mdx',
+]);
+
+/**
+ * Recursively collects server build entries under the app directory — route
+ * convention files ONLY, a real entry graph. Non-convention files
+ * (co-located components, utils, `*.test.*`, `*.d.ts`) are deliberately not
+ * entries: pledgepack pulls them into each entry's bundle through the import
+ * graph, and the module loader never resolves a helper file to a standalone
+ * output. Previously every source file under app/ was compiled as its own
+ * entry — a wasted bundling pass per helper that also emitted orphaned
+ * `server/*.js` artifacts nothing routes to. (`page.d.ts` → base `page.d`,
+ * `error.test.ts` → `error.test`, so declarations and tests are excluded
+ * for free by the convention check.)
+ */
+export async function collectServerEntryFiles(dir: string): Promise<string[]> {
   const files: string[] = [];
   if (!existsSync(dir)) return files;
 
@@ -326,97 +491,18 @@ async function collectRouteFiles(dir: string): Promise<string[]> {
       if (entry.isDirectory()) {
         if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
         await walk(fullPath);
-      } else if (
-        entry.name.endsWith('.ts') ||
-        entry.name.endsWith('.tsx') ||
-        entry.name.endsWith('.jsx') ||
-        entry.name.endsWith('.psx') ||
-        entry.name.endsWith('.ps') ||
-        entry.name.endsWith('.vue') ||
-        entry.name.endsWith('.svelte') ||
-        entry.name.endsWith('.mdx')
-      ) {
-        files.push(fullPath);
+      } else {
+        const ext = extname(entry.name);
+        if (!SERVER_ENTRY_EXTS.has(ext)) continue;
+        if (SERVER_ENTRY_NAMES.has(entry.name.slice(0, -ext.length))) {
+          files.push(fullPath);
+        }
       }
     }
   }
 
   await walk(dir);
   return files;
-}
-
-/**
- * Bundles each app route module into `.pledge/server/<rel>.js` (ESM) so
- * `resolveProductionPath` can find production modules for SSG and the Node
- * production server. PledgePack's own build output is client-only — this
- * mirrors the server build every other adapter does on top of its client
- * bundle.
- */
-async function buildServerModules(config: PledgeConfig): Promise<void> {
-  const appDir = join(config.rootDir, config.appDir);
-  const routeFiles = await collectRouteFiles(appDir);
-  if (routeFiles.length === 0) return;
-
-  const serverOutDir = join(config.rootDir, config.outDir, 'server');
-  await mkdir(serverOutDir, { recursive: true });
-
-  const { build: esbuild } = await import('esbuild');
-  const external = [
-    'react',
-    'react-dom',
-    'react/jsx-runtime',
-    'react-dom/server',
-    // Non-React frameworks resolve their runtime from the app's node_modules
-    // at request time — keep them external like react/react-dom.
-    'vue',
-    'vue/server-renderer',
-    'solid-js',
-    'solid-js/web',
-    'svelte',
-    'pledgestack-core',
-    'pledgestack-shared',
-    'pledgestack-server',
-  ];
-
-  for (const routeFile of routeFiles) {
-    const ext = extname(routeFile);
-    const relPath = relative(appDir, routeFile);
-    const outName = relPath.slice(0, -ext.length) + '.js';
-
-    let input = routeFile;
-    // esbuild can't parse .psx/.ps/.vue/.svelte/.mdx — run them through the
-    // shared transform pipeline first and bundle the transformed JS instead.
-    if (TRANSFORM_FIRST_EXTS.has(ext)) {
-      const { fileUrl } = await pledgepackAdapter.transformFile(routeFile, {
-        isDev: false,
-        rootDir: config.rootDir,
-      });
-      input = fileURLToPath(fileUrl);
-    }
-
-    await esbuild({
-      entryPoints: [input],
-      bundle: true,
-      format: 'esm',
-      platform: 'node',
-      jsx: 'automatic',
-      target: 'es2022',
-      external,
-      alias: buildPledgepackAliasMap(config),
-      // Server modules render markup, not styles — stub stylesheet imports so
-      // esbuild never parses them (a `@import "tailwindcss"` would otherwise
-      // fail to resolve: the package's `.` export only maps under the `style`
-      // condition, and PledgePack already expands it for the client bundle).
-      loader: {
-        '.css': 'empty',
-        '.scss': 'empty',
-        '.sass': 'empty',
-        '.less': 'empty',
-      },
-      outfile: join(serverOutDir, outName),
-      logLevel: 'warning',
-    });
-  }
 }
 
 /** Conventions whose default export hydrates client-side (route handlers,
@@ -432,214 +518,112 @@ const CLIENT_ROUTE_CONVENTIONS = new Set([
   'not-found',
 ]);
 
+/** Extensions pledgejs compiles itself before bundling (MDX → plain JS). */
+const TRANSFORM_FIRST_EXTS = new Set(['.mdx']);
+
+/** Where generated server entries live (CONTRACT-V3 §2 allows generated `server.entries` files). */
+export const GEN_SERVER_DIR = '.pledge/gen/server';
+
 /**
- * Extra component extensions scanned for the client bundle per framework —
- * Vue/Svelte SFCs are component files and must be part of the client route
- * map (they go through transformFile → .pledge-cache JS before bundling).
- * React/Solid pages are already covered by the tsx/ts/jsx/js filter.
+ * Compiles an `.mdx` route module (project-relative path) to plain JS under
+ * `.pledge/gen/server/` and returns the generated file's project-relative
+ * path — the `server.entries` file pledgepack builds (goal 109).
  */
-const FRAMEWORK_CLIENT_EXTS: Record<string, RegExp> = {
-  vue: /\.(tsx|ts|jsx|js|vue)$/,
-  svelte: /\.(tsx|ts|jsx|js|svelte)$/,
-};
-
-/** Extensions the local transform pipeline can compile to plain JS/JSX for
- * esbuild (everything else esbuild loads directly). */
-const TRANSFORM_FIRST_EXTS = new Set(['.vue', '.svelte', '.psx', '.ps', '.mdx']);
-
-/** Mirrors pledgestack-client's routeMapKey / server's virtual-modules. */
-function clientRouteMapKey(convention: string, pattern: string): string {
-  return convention === 'page' || convention === 'route' ? pattern : `${convention}:${pattern}`;
-}
-
-interface ClientRouteFile {
-  relativePath: string;
-  convention: string;
-  routePattern: string;
+export async function writeGeneratedServerModule(rootDir: string, projectRelFile: string): Promise<string> {
+  const source = await readFile(join(rootDir, projectRelFile), 'utf-8');
+  const name = projectRelFile.split('/').pop()!.replace(/\.mdx$/, '');
+  const rel = `${GEN_SERVER_DIR}/${projectRelFile}.js`;
+  const abs = join(rootDir, rel);
+  await mkdir(dirname(abs), { recursive: true });
+  await writeFile(abs, compileMDX(source, name));
+  return rel;
 }
 
 /**
- * Scans the app dir for component conventions — mirrors scanRouteFiles in
- * pledgestack-server's virtual-modules.ts (route groups / parallel slots
- * contribute no URL segment).
+ * Server entry id for a project-relative module (CONTRACT-V3 §2 `server`).
+ * Component conventions are `server:route:` (route hydration imports them,
+ * which PP-BND-002 allows); route handlers are `server:api:`; anything else
+ * (head, metadata images, instrumentation) is `server:module:`.
  */
-function scanClientRouteFiles(appDir: string, framework?: string): ClientRouteFile[] {
-  const results: ClientRouteFile[] = [];
-  const fileRe = FRAMEWORK_CLIENT_EXTS[framework ?? 'react'] ?? /\.(tsx|ts|jsx|js)$/;
-
-  function walk(dir: string, prefix: string) {
-    let entries;
-    try {
-      entries = readdirSync(dir);
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      const fullPath = join(dir, entry);
-      let stat;
-      try {
-        stat = statSync(fullPath);
-      } catch {
-        continue;
-      }
-      if (stat.isDirectory()) {
-        if (entry.startsWith('.') || entry === 'node_modules') continue;
-        let segment = entry;
-        if (/^\([^)]+\)$/.test(segment)) segment = '';
-        if (segment.startsWith('@')) segment = '';
-        walk(fullPath, prefix + '/' + segment);
-      } else if (stat.isFile() && fileRe.test(entry)) {
-        const base = entry.replace(fileRe, '');
-        if (!CLIENT_ROUTE_CONVENTIONS.has(base)) continue;
-        const relPath = relative(appDir, fullPath).split(/[\\/]/).join('/');
-        let pattern = prefix || '/';
-        pattern = pattern.replace(/\/+/g, '/') || '/';
-        if (pattern.endsWith('/') && pattern !== '/') pattern = pattern.slice(0, -1);
-        results.push({ relativePath: relPath, convention: base, routePattern: pattern });
-      }
-    }
-  }
-
-  walk(appDir, '');
-  return results;
+export function serverEntryId(projectRelFile: string): string {
+  const base = projectRelFile.split('/').pop()!.replace(/\.[^.]+$/, '');
+  if (base === 'route') return `server:api:${projectRelFile}`;
+  if (CLIENT_ROUTE_CONVENTIONS.has(base)) return `server:route:${projectRelFile}`;
+  return `server:module:${projectRelFile}`;
 }
 
-/**
- * Bundles the hydration entry — route map + client runtime + react — into
- * `outDir/__pledge__/client.js`. The SSR shells reference that URL for
- * hydration; in dev the virtual module intercepts it first, in production
- * the static server serves this bundle instead.
- */
-async function buildClientBundle(config: PledgeConfig): Promise<void> {
-  const appDir = join(config.rootDir, config.appDir);
-  const framework = config.framework ?? 'react';
-  const files = scanClientRouteFiles(appDir, framework);
-  if (files.length === 0) return;
-
-  // Component files esbuild can't load natively (.vue/.svelte/.mdx/.psx/.ps)
-  // go through the shared transform pipeline first; their imports then point
-  // at the generated .pledge-cache JS so the client bundle is framework-real.
-  const routeImports: string[] = [];
-  const routeEntries: string[] = [];
-  for (const file of files) {
-    const abs = join(appDir, file.relativePath);
-    let spec = `./${file.relativePath}`;
-    if (TRANSFORM_FIRST_EXTS.has(extname(abs))) {
-      const { fileUrl } = await pledgepackAdapter.transformFile(abs, {
-        isDev: false,
-        rootDir: config.rootDir,
-      });
-      spec = `./${relative(appDir, fileURLToPath(fileUrl)).split(/[\\/]/).join('/')}`;
-    }
-    const varName = `mod_${routeEntries.length}`;
-    routeImports.push(`import ${varName} from ${JSON.stringify(spec)};`);
-    const key = clientRouteMapKey(file.convention, file.routePattern);
-    routeEntries.push(`  ${JSON.stringify(key)}: { type: ${JSON.stringify(file.convention)}, component: ${varName} }`);
-  }
-
-  // React keeps the dedicated entry; every other renderer emits its own
-  // bootstrap (the same one dev serves), with its `await import('/__pledge_router')`
-  // satisfied by an esbuild-plugin module carrying the route map.
-  let entrySource: string;
-  let routerPlugin: EsbuildPlugin | undefined;
-
-  const { initRenderer } = await import('pledgestack-core');
-  const renderer = await initRenderer(config);
-
-  if (renderer.framework === 'react') {
-    // Same bootstrap as the dev virtual client script: rebuild the server's
-    // element tree from window.__PLEDGE_ROUTE__ and hydrate #__pledge_root__.
-    entrySource = `import { hydrateRoot } from 'react-dom/client';
-import { createElement } from 'react';
-import { RouterProvider, resolveRouteElement, initPledgeHydration } from 'pledgestack-client';
-${routeImports.join('\n')}
-
-const routes = {
-${routeEntries.join(',\n')}
-};
-
-const root = document.getElementById('__pledge_root__');
-if (root) {
-  const routeData = window.__PLEDGE_ROUTE__ || { pattern: window.location.pathname, params: {}, searchParams: {} };
-  const tree = resolveRouteElement(routes, routeData);
-  const app = createElement(RouterProvider, { children: tree });
+/** Packages a pledgepack server bundle must import at run time instead of bundling. */
+export function serverExternals(rootDir: string): string[] {
+  let deps: string[] = [];
   try {
-    hydrateRoot(root, app, {
-      onRecoverableError(error) {
-        console.error('[pledgestack] React hydration recoverable error:', error);
-      },
-    });
-  } catch (e) {
-    console.error('[pledgestack] Hydration failed, falling back to client render:', e);
-    const { createRoot } = await import('react-dom/client');
-    createRoot(root).render(app);
+    const pkg = JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf-8')) as { dependencies?: Record<string, string> };
+    deps = Object.keys(pkg.dependencies ?? {});
+  } catch {
+    // no package.json — framework externals only
   }
-  try { initPledgeHydration(); } catch (e) { console.error('[pledgestack] pledge hydration failed:', e); }
+  // One React and one copy of the framework's request context: the server
+  // renderer and the route modules must share them.
+  const framework = ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/server', 'react-dom/client', 'pledgestack'];
+  return [...new Set([...framework, ...deps])].sort();
 }
-`;
-  } else {
-    entrySource = renderer.generateClientScript({ isDev: false, rscEnabled: false });
-    const routerModuleSource = `${routeImports.join('\n')}
-export const routes = {
-${routeEntries.join(',\n')}
-};
-export { resolveRouteChain, installSpaNavigation, navigate } from 'pledgestack-client';
-`;
-    routerPlugin = {
-      name: 'pledge-router-module',
-      setup(build: PluginBuild) {
-        build.onResolve({ filter: /^\/__pledge_router$/ }, () => ({ path: '/__pledge_router', namespace: 'pledge-router' }));
-        build.onLoad({ filter: /.*/, namespace: 'pledge-router' }, () => ({
-          contents: routerModuleSource,
-          loader: 'js',
-          resolveDir: appDir,
-        }));
-      },
-    };
-  }
 
-  const { build: esbuild } = await import('esbuild');
-  const outDir = join(config.rootDir, config.outDir, '__pledge__');
-  await mkdir(outDir, { recursive: true });
-  // dist/client.js retains a few Node-context references (env checks,
-  // process.cwd/process.emit guards) — inject a browser shim for `process`
-  // rather than weakening with defines (esbuild define can't map callables).
-  const shimPath = join(outDir, '.process-shim.mjs');
-  await writeFile(
-    shimPath,
-    'export const process = { env: { NODE_ENV: "production" }, cwd: () => "/", emit: () => undefined, browser: true };\n',
-    'utf-8',
+/**
+ * CONTRACT-V3 build (ROADMAP-2 goals 101–108): pledgejs generates one entry
+ * per route / island plus the runtime, writes policy v2, pledgepack builds
+ * the single client build, and the manifest v3 becomes the per-page asset
+ * table the server injects into HTML. The esbuild `client.js` is not built.
+ */
+export async function buildContractV3(config: PledgeConfig, start = Date.now()): Promise<BuildResult> {
+  const root = config.rootDir;
+  const outAbs = join(root, config.outDir);
+  const plan = planClientEntries(root, config.appDir, {
+    defaultHydration: config.hydration,
+  });
+  writeClientEntries(root, plan);
+  const appAbs = join(root, config.appDir);
+  const serverFiles = (await collectServerEntryFiles(appAbs)).map((f) => relative(root, f).split(/[\\/]/).join('/'));
+  // Goal 109: every server module goes through pledgepack. An `.mdx` route
+  // is compiled to plain JS by pledgejs's MDX compiler first (pledgepack does
+  // not parse MDX) and that generated module is the entry; its id stays the
+  // `.mdx` file's, so the server resolves it like any other route module.
+  const serverEntries = await Promise.all(
+    serverFiles.map(async (f) => ({ id: serverEntryId(f), file: TRANSFORM_FIRST_EXTS.has(extname(f)) ? await writeGeneratedServerModule(root, f) : f })),
   );
-  try {
-    await esbuild({
-      stdin: { contents: entrySource, resolveDir: appDir, loader: 'js' },
-      bundle: true,
-      format: 'esm',
-      platform: 'browser',
-      jsx: 'automatic',
-      target: 'es2022',
-      // Non-React entries import the generated '/__pledge_router' virtual
-      // module — the plugin supplies it in-bundle (route map + client runtime
-      // re-exports), so the dev/prod client scripts are byte-identical.
-      plugins: routerPlugin ? [routerPlugin] : [],
-      // The client runtime is the framework's bundled dist — the same module
-      // the dev import map points at (/node_modules/pledgestack/dist/client.js).
-      alias: { 'pledgestack-client': 'pledgestack/client' },
-      inject: [shimPath],
-      // Styles ship via /__pledge__/client.css — stub imports so esbuild
-      // never tries to resolve the tailwind package's style-only export.
-      loader: {
-        '.css': 'empty',
-        '.scss': 'empty',
-        '.sass': 'empty',
-        '.less': 'empty',
-      },
-      outfile: join(outDir, 'client.js'),
-      logLevel: 'warning',
-    });
-  } finally {
-    await rm(shimPath, { force: true });
+  const policy = createBuildPolicyV2(config, {
+    entries: plan.entries,
+    ...(serverEntries.length
+      ? {
+          server: {
+            entries: serverEntries,
+            target: 'node20',
+            externals: { auto: true, always: serverExternals(root) },
+          },
+        }
+      : {}),
+  });
+  const policyPath = writeBuildPolicyV2(root, policy);
+  const aliasArgs = await pledgepackAliasArgs(config);
+  await runPledgepack([...contractArgs(policyPath), ...aliasArgs, 'build', '--out-dir', config.outDir], {
+    env: securityPresetEnv(config),
+    cwd: root,
+  });
+  const warnings = readDiagnostics(root);
+  const checked = validateManifestFile(join(outAbs, '__pledge_ps_manifest.json'), { strict: true });
+  if (!checked.ok || !checked.manifest) throw new Error(`pledgepack manifest rejected: ${checked.errors.join('; ')}`);
+  if (checked.manifest.schema_version !== 3) {
+    throw new Error(`pledgepack wrote manifest v${String(checked.manifest.schema_version)}; CONTRACT-V3 requires v3 (pledgepack >= 0.6.0)`);
   }
+  writeRouteAssets(outAbs, routeAssetsFromManifest(checked.manifest as unknown as ManifestV3, plan));
+  // A stale esbuild bundle from an earlier v2 build must not be served.
+  await rm(join(outAbs, '__pledge__', 'client.js'), { force: true });
+  return {
+    outDir: outAbs,
+    success: true,
+    durationMs: Date.now() - start,
+    ...(warnings && warnings.diagnostics.length
+      ? { diagnostics: { rendered: formatDiagnostics(warnings, { color: process.stdout.isTTY }), items: warnings.diagnostics } }
+      : {}),
+  };
 }
 
 /**
@@ -651,7 +635,7 @@ export { resolveRouteChain, installSpaNavigation, navigate } from 'pledgestack-c
  * in sync (see goal 87) — bump this by hand when that constant bumps.
  * PRODUCTION-READINESS-100.md goal 81.
  */
-const EXPECTED_MANIFEST_SCHEMA_VERSION = 1;
+// EXPECTED_MANIFEST_SCHEMA_VERSION lives in ./manifest (imported above).
 
 /**
  * Loads and caches the route manifest. The manifest is read from disk once
@@ -709,10 +693,10 @@ function loadManifest(manifestPath: string): Array<{ file?: string }> | null {
           `generated by a PledgePack version older than the one this document's goal 81 shipped in. ` +
           `Proceeding, but consider upgrading PledgePack.`,
       );
-    } else if (schemaVersion > EXPECTED_MANIFEST_SCHEMA_VERSION) {
+    } else if (schemaVersion > LATEST_MANIFEST_SCHEMA_VERSION) {
       console.warn(
         `[pledgepack] Route manifest at ${manifestPath} has schema_version ${schemaVersion}, newer than ` +
-          `this adapter understands (${EXPECTED_MANIFEST_SCHEMA_VERSION}) — proceeding anyway (unknown fields ` +
+          `this adapter understands (${LATEST_MANIFEST_SCHEMA_VERSION}) — proceeding anyway (unknown fields ` +
           `are ignored below), but you should upgrade bundler-pledgepack to match your PledgePack version.`,
       );
     } else if (schemaVersion < EXPECTED_MANIFEST_SCHEMA_VERSION) {
@@ -731,9 +715,21 @@ function loadManifest(manifestPath: string): Array<{ file?: string }> | null {
           `frontend/api/backend array fields — treating missing fields as empty rather than failing outright.`,
       );
     }
-    const routes: Array<{ file?: string }> = [...frontend, ...api, ...backend];
+    // Entries with unsafe `file` paths are dropped before they can reach a
+    // join() — a tampered manifest is attacker-writable build output.
+    const routes: Array<{ file?: string }> = [...frontend, ...api, ...backend].filter(
+      (r): r is { file?: string } => typeof r === 'object' && r !== null && (!('file' in r) || isSafeManifestFile((r as { file?: unknown }).file)),
+    );
 
-    cachedManifest = { routes, manifestPath, mtime: stat.mtimeMs };
+    // CONTRACT-V3 §4 server bundles: id → file under <out>/ (safe paths only).
+    const serverEntries: Record<string, string> = {};
+    const se = (m.server as { entries?: Record<string, { file?: unknown }> } | undefined)?.entries;
+    if (se && typeof se === 'object') {
+      for (const [id, e] of Object.entries(se)) {
+        if (e && isSafeManifestFile(e.file) && String(e.file).startsWith('server/')) serverEntries[id] = String(e.file);
+      }
+    }
+    cachedManifest = { routes, serverEntries, manifestPath, mtime: stat.mtimeMs };
     return routes;
   } catch (err) {
     console.warn(`[pledgepack] Unexpected error loading route manifest at ${manifestPath}: ${err instanceof Error ? err.message : String(err)}`);
@@ -778,7 +774,7 @@ function checkPortAvailable(hostname: string, port: number): Promise<void> {
  * `getStartupFailure` lets the caller inject "the process already died" as
  * an immediate failure instead of retrying uselessly until the timeout.
  */
-function waitForServer(
+export function waitForServer(
   hostname: string,
   port: number,
   timeoutMs: number,
@@ -823,9 +819,10 @@ function waitForServer(
       });
       req.on('error', (err: NodeJS.ErrnoException) => {
         lastErrorCode = err.code;
-        setTimeout(attempt, 200);
+        // Short interval: this wait is on the `pledge dev` startup path (goal 117).
+        setTimeout(attempt, 25);
       });
-      req.on('timeout', () => { req.destroy(); setTimeout(attempt, 200); });
+      req.on('timeout', () => { req.destroy(); setTimeout(attempt, 25); });
       req.end();
     }
     attempt();
@@ -901,9 +898,11 @@ export async function pledgepackAliasArgs(config: PledgeConfig): Promise<string[
     resolve: { ...resolve, alias: { ...((resolve.alias as Record<string, string>) ?? {}), ...alias } },
   };
 
-  const outDir = join(config.rootDir, config.outDir);
-  await mkdir(outDir, { recursive: true });
-  const configPath = join(outDir, 'pledgepack.alias.config.json');
+  // Outside the out dir: the file holds absolute paths, and build output
+  // must not (reproducible builds, CONTRACT §6–§7).
+  const cacheDir = join(config.rootDir, '.pledge-cache');
+  await mkdir(cacheDir, { recursive: true });
+  const configPath = join(cacheDir, 'pledgepack.alias.config.json');
   await writeFile(configPath, JSON.stringify(merged, null, 2), 'utf-8');
   return ['--root', config.rootDir, '--config', configPath];
 }

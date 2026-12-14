@@ -40,3 +40,13 @@ describe('draftMode', () => {
     expect(c?.__pledge_draft).toContain('__pledge_draft=');
   });
 });
+
+describe('request storage shared across module copies (ROADMAP-2 goal 167)', () => {
+  it('a second copy of server-utils (the app bundle\'s pledgestack/server) sees the request the server set', async () => {
+    setRequestContext(req({ theme: 'dark' }));
+    // @ts-expect-error -- the query makes Vite load a second, separate module instance
+    const copy = await import('./server-utils?copy');
+    expect(copy).not.toBe(await import('./server-utils'));
+    expect(copy.cookies().theme).toBe('dark');
+  });
+});

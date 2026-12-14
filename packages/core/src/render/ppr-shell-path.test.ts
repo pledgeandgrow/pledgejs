@@ -7,7 +7,7 @@ import { generateStaticExport } from './static-export';
 import { pprShellFileName } from './ppr-shell-path';
 
 describe('pprShellFileName', () => {
-  it('produces names safe on Windows (no : / \ * ? " < > |) and is collision-free', () => {
+  it('produces names safe on Windows (no : / \\ * ? " < > |) and is collision-free', () => {
     const names = [
       pprShellFileName('/'),
       pprShellFileName('/blog/:slug'),

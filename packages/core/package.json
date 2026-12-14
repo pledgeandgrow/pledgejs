@@ -71,15 +71,14 @@
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-    "react-server-dom-webpack": "^19.2.8"
+    "react": "~19.2.9",
+    "react-dom": "~19.2.9",
+    "react-server-dom-webpack": "~19.2.9"
   },
   "engines": {
     "node": ">=20.0.0"
   },
   "publishConfig": {
     "access": "public"
-  },
-  "comment:optionalRuntimeDeps": "The PSX integration JS fallbacks use optional runtime packages (pg, mysql2, redis, ioredis, argon2, bcryptjs, jsonwebtoken, sharp, puppeteer, nodemailer, xlsx). They are intentionally NOT declared as peerDependencies or optionalDependencies — pnpm auto-installs optional peers and npm/pnpm would install ~200MB of heavy native modules (puppeteer's Chromium, argon2's compiled addon, sharp's platform binaries) that most users never use. Install only the ones you use; each integration imports its package dynamically and throws a clear error with the exact install command if it is missing."
+  }
 }

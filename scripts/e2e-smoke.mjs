@@ -19,25 +19,101 @@ import { tmpdir, platform, arch } from 'node:os';
 import { join, resolve, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { prepareDevFixture, runDevChecks } from './dev-e2e-checks.mjs';
+import { normalizeForParity, parityDiff } from './html-parity.mjs';
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
 const keep = process.argv.includes('--keep');
 const APP_NAME = 'smoke-app';
+/**
+ * Load each page in headless Chromium and return every page error, console
+ * error and failed request. Set PLEDGE_E2E_NO_BROWSER=1 to skip (it says so).
+ */
+async function checkPagesInBrowser(origin, paths) {
+  if (process.env.PLEDGE_E2E_NO_BROWSER === '1') {
+    console.log('  ⚠ browser check skipped (PLEDGE_E2E_NO_BROWSER=1)');
+    return [];
+  }
+  const { chromium } = await import('@playwright/test');
+  // Playwright's own Chromium if installed, else an installed Chrome or Edge.
+  let browser;
+  const launchErrors = [];
+  for (const opts of [{}, { channel: 'chrome' }, { channel: 'msedge' }]) {
+    try {
+      browser = await chromium.launch(opts);
+      break;
+    } catch (err) {
+      launchErrors.push(String(err.message).split('\n')[0]);
+    }
+  }
+  if (!browser) {
+    throw new Error(`no browser to run the page check (run \`npx playwright install chromium\`, or set PLEDGE_E2E_NO_BROWSER=1):\n  ${launchErrors.join('\n  ')}`);
+  }
+  const problems = [];
+  try {
+    for (const path of paths) {
+      const page = await browser.newPage();
+      page.on('pageerror', (err) => problems.push(`${path}: ${err.message}`));
+      page.on('console', (msg) => {
+        // HTTP errors are reported with their URL by the response handler.
+        if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource')) {
+          problems.push(`${path}: console error: ${msg.text()}`);
+        }
+      });
+      page.on('requestfailed', (req) => problems.push(`${path}: request failed: ${req.url()}`));
+      page.on('response', (res) => {
+        // The browser asks for /favicon.ico on its own; the template has none.
+        if (res.status() >= 400 && new URL(res.url()).pathname !== '/favicon.ico') {
+          problems.push(`${path}: HTTP ${res.status()} for ${res.url()}`);
+        }
+      });
+      const res = await page.goto(origin + path, { waitUntil: 'networkidle' });
+      if (!res?.ok()) problems.push(`${path}: HTTP ${res?.status() ?? 'no response'}`);
+      // Hydration runs after load; give deferred islands a moment.
+      await page.waitForTimeout(500);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+  if (!problems.length) console.log(`  ✓ ${paths.length} page(s) load in Chromium with no page or console errors`);
+  return problems;
+}
+
 const START_PORT = 4130;
 const DEV_PORT = 4131;
 
+/**
+ * ROADMAP goal 11: a build that "passes" while logging resolve errors is a
+ * failure. Lines matching this are fatal when `opts.failOnErrorLines` is set.
+ */
+export const BUILD_ERROR_LINE = /(^|\s)(Error:|✖|✗)|Can't resolve|Cannot resolve|Could not resolve/;
+
 function run(cmd, args, cwd, opts = {}) {
   console.log(`\n\x1b[36m$\x1b[0m ${cmd} ${args.join(' ')}  \x1b[90m(cwd: ${cwd})\x1b[0m`);
+  const scan = opts.failOnErrorLines === true;
   const result = spawn(cmd, args, {
     cwd,
-    stdio: opts.quiet ? 'pipe' : 'inherit',
+    stdio: opts.quiet ? 'pipe' : scan ? ['inherit', 'pipe', 'pipe'] : 'inherit',
     shell: process.platform === 'win32',
     env: { ...process.env, ...opts.env },
   });
+  let log = '';
+  if (scan) {
+    result.stdout.on('data', (d) => { process.stdout.write(d); log += d; });
+    result.stderr.on('data', (d) => { process.stderr.write(d); log += d; });
+  }
   return new Promise((res, rej) => {
-    result.on('close', (code) =>
-      code === 0 ? res() : rej(new Error(`${cmd} ${args.join(' ')} exited ${code}`)),
-    );
+    result.on('close', (code) => {
+      if (code !== 0) return rej(new Error(`${cmd} ${args.join(' ')} exited ${code}`));
+      if (scan) {
+        // eslint-disable-next-line no-control-regex -- strip ANSI colours before matching
+        const bad = log.replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/).filter((l) => BUILD_ERROR_LINE.test(l));
+        if (bad.length) return rej(new Error(`${cmd} ${args.join(' ')} logged error lines:\n  ${bad.join('\n  ')}`));
+      }
+      res();
+    });
     result.on('error', rej);
   });
 }
@@ -50,6 +126,11 @@ async function waitForServer(cmd, args, cwd, url, { timeoutMs = 120_000, env = {
     stdio: 'pipe',
     shell: process.platform === 'win32',
     env: { ...process.env, ...env },
+    // Own process group off Windows, so killTree's process.kill(-pid) reaches
+    // the pledgepack server `pledge dev` spawns. Without it the group kill
+    // failed, only the CLI died, and the orphan held the stdout pipe open:
+    // the script never exited after "E2E smoke passed".
+    detached: process.platform !== 'win32',
   });
   let stderrTail = '';
   child.stderr?.on('data', (d) => {
@@ -69,6 +150,7 @@ async function waitForServer(cmd, args, cwd, url, { timeoutMs = 120_000, env = {
       );
     }
     try {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
       const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
       return { child, res };
     } catch (e) {
@@ -76,7 +158,7 @@ async function waitForServer(cmd, args, cwd, url, { timeoutMs = 120_000, env = {
       await new Promise((r) => setTimeout(r, 1500));
     }
   }
-  child.kill('SIGKILL');
+  await killTree(child);
   throw new Error(
     `Timed out waiting for ${url} (${lastErr}).\nstdout:\n${stdoutTail}\nstderr:\n${stderrTail}`,
   );
@@ -188,7 +270,7 @@ async function main() {
 
     // ── 4. Build ──────────────────────────────────────────────────────────
     console.log('\n\x1b[1m[4/6] pledge build\x1b[0m');
-    await run('node', [appBin, 'build'], appDir, { env: { NODE_ENV: 'production' } });
+    await run('node', [appBin, 'build'], appDir, { env: { NODE_ENV: 'production' }, failOnErrorLines: true });
 
     // ── 5. pledge start → curl ────────────────────────────────────────────
     console.log('\n\x1b[1m[5/6] pledge start → curl\x1b[0m');
@@ -199,8 +281,51 @@ async function main() {
       { env: { NODE_ENV: 'production' } },
     );
     const homeHtml = await start.res.text();
+    // ROADMAP-2 goal 116: keep the start HTML of each page to diff against dev.
+    const PARITY_PATHS = ['/', '/features', '/blog'];
+    const startPages = {};
+    for (const p of PARITY_PATHS) {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
+      const r = await fetch(`http://127.0.0.1:${START_PORT}${p}`).catch(() => null);
+      startPages[p] = r?.ok ? await r.text() : null;
+    }
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
     const health = await fetch(`http://127.0.0.1:${START_PORT}/api/health`).catch(() => null);
+    // CONTRACT-V3 (pledgepack >= 0.6.0): the page loads its own entries from
+    // pledgepack's chunks, each with SRI, and the chunks are served.
+    const v3 = existsSync(join(appDir, '.pledge', '__pledge__', 'route-assets.json'));
+    const v3Problems = [];
+    if (v3) {
+      const tags = [...homeHtml.matchAll(/<(script|link)\b([^>]*)>/gi)]
+        .map((m) => ({ attrs: m[2], src: /\b(?:src|href)="(\/__pledge__\/client\/[^"]+)"/.exec(m[2])?.[1] }))
+        .filter((t) => t.src);
+      if (homeHtml.includes('/__pledge__/client.js')) v3Problems.push('GET / still references the esbuild /__pledge__/client.js');
+      // goal 101: the page loads only files listed in the manifest.
+      for (const m of homeHtml.matchAll(/\b(?:src|href)="(\/__pledge__\/[^"]+\.(?:m?js|css))"/g)) {
+        if (!m[1].startsWith('/__pledge__/client/')) v3Problems.push(`GET / loads ${m[1]}, which is not a manifest chunk`);
+      }
+      if (!tags.some((t) => /type="module"/.test(t.attrs))) v3Problems.push('GET / has no module script from /__pledge__/client/');
+      for (const t of tags) {
+        if (!/integrity="sha384-/.test(t.attrs)) v3Problems.push(`${t.src} has no integrity`);
+        // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
+        const r = await fetch(`http://127.0.0.1:${START_PORT}${t.src}`, { headers: { 'accept-encoding': 'br' } }).catch(() => null);
+        if (!r?.ok) v3Problems.push(`${t.src} → ${r?.status ?? 'no response'}`);
+      }
+      if (!v3Problems.length) console.log(`  ✓ GET / loads ${tags.length} pledgepack chunk(s) with SRI, all served (CONTRACT-V3)`);
+    }
+    // Serving the chunks is not running them: load the pages in a real
+    // browser. A missing module (react/jsx-runtime) or a Node global used at
+    // load time (process) only fails there, after the HTML looked fine.
+    let browserProblems = [];
+    try {
+      browserProblems = await checkPagesInBrowser(`http://127.0.0.1:${START_PORT}`, ['/', '/features', '/blog']);
+    } catch (err) {
+      await killTree(start.child);
+      throw err;
+    }
     await killTree(start.child);
+    if (browserProblems.length) throw new Error(`Browser errors on the built app:\n  ${browserProblems.join('\n  ')}`);
+    if (v3Problems.length) throw new Error(`CONTRACT-V3 page assets:\n  ${v3Problems.join('\n  ')}`);
     assertContains(homeHtml, 'Build faster with PledgeStack', 'GET / (start)');
     console.log('  ✓ GET / → 200 HTML');
     if (!health?.ok) {
@@ -210,6 +335,10 @@ async function main() {
 
     // ── 6. pledge dev → curl ──────────────────────────────────────────────
     console.log('\n\x1b[1m[6/6] pledge dev → curl\x1b[0m');
+    // CONTRACT-V3 §6 (ROADMAP-2 goals 113, 114, 118, 119): a component, a
+    // server-only module and a page that throws, for the browser checks below.
+    const browserChecks = process.env.PLEDGE_E2E_NO_BROWSER !== '1';
+    if (browserChecks) prepareDevFixture(appDir);
     const dev = await waitForServer(
       'node', [appBin, 'dev', '--port', String(DEV_PORT), '--hostname', '127.0.0.1'],
       appDir,
@@ -217,9 +346,34 @@ async function main() {
       { timeoutMs: 180_000 },
     );
     const devHtml = await dev.res.text();
-    await killTree(dev.child);
-    assertContains(devHtml, 'Build faster with PledgeStack', 'GET / (dev)');
-    console.log('  ✓ GET / → 200 HTML (dev server)');
+    let devResults = [];
+    try {
+      assertContains(devHtml, 'Build faster with PledgeStack', 'GET / (dev)');
+      console.log('  ✓ GET / → 200 HTML (dev server)');
+      // Dev/prod parity (goal 116), before the dev checks edit the fixture.
+      const parityProblems = [];
+      for (const p of PARITY_PATHS) {
+        // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
+        const r = await fetch(`http://127.0.0.1:${DEV_PORT}${p}`).catch(() => null);
+        const devPage = r?.ok ? await r.text() : null;
+        if (devPage === null || startPages[p] === null) {
+          parityProblems.push(`${p}: dev ${r?.status ?? 'no response'}, start ${startPages[p] === null ? 'failed' : 'ok'}`);
+          continue;
+        }
+        // The dev fixture (prepared before dev starts) adds its Counter to the home page; nothing else differs.
+        const devComparable = browserChecks ? devPage.replace(/<button id="pledge-e2e-counter"[^>]*>[\s\S]*?<\/button>/, '') : devPage;
+        const d = parityDiff(normalizeForParity(devComparable), normalizeForParity(startPages[p]));
+        if (d) parityProblems.push(`${p} differs at ${d.at}:\n      dev:   …${d.dev}…\n      start: …${d.start}…`);
+      }
+      if (parityProblems.length) throw new Error(`dev and start render different HTML (goal 116):\n    ${parityProblems.join('\n    ')}`);
+      console.log(`  ✓ dev and start render the same HTML for ${PARITY_PATHS.join(', ')} (scripts, styles, nonces aside)`);
+      if (browserChecks) devResults = await runDevChecks(appDir, `http://127.0.0.1:${DEV_PORT}`);
+      else console.log('  ⚠ dev browser checks skipped (PLEDGE_E2E_NO_BROWSER=1)');
+    } finally {
+      await killTree(dev.child);
+    }
+    const devFailed = devResults.filter((r) => !r.ok);
+    if (devFailed.length) throw new Error(`pledge dev checks failed:\n  ${devFailed.map((r) => `${r.name}${r.detail ? ` (${r.detail})` : ''}`).join('\n  ')}`);
 
     console.log('\n\x1b[32m✓ E2E smoke passed\x1b[0m — scaffold → install → build → start → dev all serve real responses\n');
   } finally {

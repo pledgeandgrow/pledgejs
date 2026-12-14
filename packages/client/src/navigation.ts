@@ -4,12 +4,12 @@
  * PledgeStack client navigation is an HTML-fetch model: navigate() fetches the
  * target page from the server, extracts the `#__pledge_root__` content and the
  * `window.__PLEDGE_ROUTE__` payload it carries, and hands both to the
- * framework's `onRoute` hook (React swaps + re-binds islands; Vue/Solid/Svelte
- * unmount, swap, and re-hydrate). All four renderers share the history,
- * prefetch, scroll-restoration, and race-handling logic implemented here.
+ * `onRoute` hook (React swaps + re-binds islands). The history, prefetch,
+ * scroll-restoration, and race-handling logic is implemented here.
  */
 
 import type { RouteChainData } from './route-chain';
+import { trustedHtml } from './trusted-types';
 
 /** Route data emitted by SSR into `window.__PLEDGE_ROUTE__`. */
 export type NavigationRouteData = RouteChainData;
@@ -83,8 +83,104 @@ export function prefetchPage(href: string, priority: 'high' | 'low' | 'auto' = '
     .then((res) => res.text())
     .then((html) => {
       rememberPrefetch(path, html);
+      prefetchRouteChunks(html);
     })
     .catch(() => {});
+}
+
+// ── Route chunk prefetch (ROADMAP-2 goal 111) ──────────────────────────────
+
+export interface PrefetchBudget {
+  /** Most chunks preloaded for one prefetched page (default 8). */
+  perPage: number;
+  /** Most chunks preloaded over the page's lifetime (default 48). */
+  total: number;
+}
+
+const prefetchBudget: PrefetchBudget = { perPage: 8, total: 48 };
+const preloadedChunks = new Set<string>();
+
+/** Adjusts the chunk prefetch budget (e.g. from `pledge.config` `prefetch`). */
+export function setPrefetchBudget(budget: Partial<PrefetchBudget>): void {
+  if (budget.perPage !== undefined) prefetchBudget.perPage = Math.max(0, Math.floor(budget.perPage));
+  if (budget.total !== undefined) prefetchBudget.total = Math.max(0, Math.floor(budget.total));
+}
+
+/** For tests: forget which chunks were preloaded. */
+export function resetPrefetchedChunks(): void {
+  preloadedChunks.clear();
+}
+
+/** The data-saver / slow-network signals that switch chunk prefetch off. */
+function constrainedNetwork(): boolean {
+  const c = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  return !!c && (c.saveData === true || /(^|-)2g$/.test(c.effectiveType ?? ''));
+}
+
+/**
+ * The same-origin module chunks a page loads (its `modulepreload` links and
+ * module scripts, as the server emitted them), in document order.
+ */
+export function routeChunksOf(html: string, origin: string): string[] {
+  const out: string[] = [];
+  const tagRe = /<(link|script)\b([^>]*)>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = tagRe.exec(html)) !== null) {
+    const attrs = m[2];
+    const attr = (name: string) => new RegExp(`\\s${name}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(attrs);
+    const val = (name: string) => {
+      const a = attr(name);
+      return a ? (a[2] ?? a[3] ?? a[4] ?? '') : null;
+    };
+    const isLink = m[1].toLowerCase() === 'link';
+    const url = isLink ? (val('rel')?.toLowerCase() === 'modulepreload' ? val('href') : null) : val('type') === 'module' ? val('src') : null;
+    if (!url) continue;
+    try {
+      const u = new URL(url.replace(/&amp;/g, '&'), origin);
+      if (u.origin !== origin || !/^https?:$/.test(u.protocol)) continue;
+      const path = u.pathname + u.search;
+      if (!out.includes(path)) out.push(path);
+    } catch {
+      /* not a URL */
+    }
+  }
+  return out;
+}
+
+/**
+ * Preloads the target route's chunks (goal 111) so the navigation that
+ * follows doesn't wait on them. Bounded by the prefetch budget, skipped on
+ * data-saver / 2g, never re-requests a chunk, and only same-origin URLs.
+ */
+export function prefetchRouteChunks(html: string): string[] {
+  if (typeof document === 'undefined' || constrainedNetwork()) return [];
+  const origin = window.location.origin;
+  for (const el of Array.from(document.querySelectorAll('link[rel="modulepreload"][href], script[type="module"][src]'))) {
+    const raw = el.getAttribute('href') ?? el.getAttribute('src');
+    if (raw) {
+      try {
+        const u = new URL(raw, origin);
+        preloadedChunks.add(u.pathname + u.search);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  const nonce = (document.querySelector('script[nonce]') as HTMLScriptElement | null)?.nonce;
+  const added: string[] = [];
+  for (const chunk of routeChunksOf(html, origin)) {
+    if (added.length >= prefetchBudget.perPage || preloadedChunks.size >= prefetchBudget.total) break;
+    if (preloadedChunks.has(chunk)) continue;
+    preloadedChunks.add(chunk);
+    const link = document.createElement('link');
+    link.rel = 'modulepreload';
+    link.href = chunk;
+    if (nonce) link.nonce = nonce;
+    link.setAttribute('data-pledge-prefetch', '');
+    document.head.appendChild(link);
+    added.push(chunk);
+  }
+  return added;
 }
 
 export interface FetchedPage {
@@ -108,15 +204,91 @@ export async function fetchPage(path: string, signal?: AbortSignal): Promise<Fet
   }
 }
 
+/**
+ * Elements that must never enter the live DOM via a navigation swap — either
+ * code-execution primitives or document-level hijack points. SSR never emits
+ * these inside `#__pledge_root__` (framework scripts live outside the root).
+ */
+// `template` is forbidden too: its children live in a DocumentFragment that
+// querySelectorAll can't reach — an audited-out <script> inside a template
+// would survive sanitization and could execute if later cloned into the DOM.
+const FORBIDDEN_NAV_ELEMENTS = new Set(['script', 'iframe', 'object', 'embed', 'base', 'meta', 'link', 'template']);
+
+/** Attributes whose values are URLs and therefore carry a scheme risk. */
+const URL_ATTRIBUTES = new Set([
+  'href',
+  'src',
+  'action',
+  'formaction',
+  'poster',
+  'background',
+  'data', // <object data=…>
+  'xlink:href', // legacy SVG
+]);
+
+/** src-like attributes where data: media URIs are legitimate SSR output. */
+const DATA_MEDIA_ATTRS = new Set(['src', 'srcset', 'poster', 'background']);
+
+/**
+ * Normalizes a URL attribute value for scheme checks: strips everything
+ * outside printable ASCII — browsers ignore whitespace and control
+ * characters inside schemes (`java\tscript:` parses as javascript:).
+ */
+function isDangerousUrlAttr(name: string, value: string): boolean {
+  const v = value.replace(/[^!-~]+/g, '').toLowerCase();
+  if (v.startsWith('javascript:') || v.startsWith('vbscript:')) return true;
+  if (v.startsWith('data:')) {
+    // data:media is legitimate in image/audio/video contexts only.
+    if (DATA_MEDIA_ATTRS.has(name) && /^data:(image|audio|video|font)\//.test(v)) return false;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Sanitization seam for SPA page swaps (PJ-3). Parses fetched documents with
+ * DOMParser — scripts in the parsed document are flagged non-executable by
+ * the platform — then scrubs the residue that innerHTML *would* still run:
+ * `on*` handler attributes, javascript:/vbscript:/hostile data: URLs, srcdoc,
+ * and the element blocklist above. Returns the root's inner markup, or null
+ * when the document has no `#__pledge_root__` (caller falls back to a hard
+ * navigation, which is the safe outcome for malformed output).
+ */
+export function sanitizeNavigationMarkup(root: Element): string {
+  for (const el of Array.from(root.querySelectorAll('*'))) {
+    if (FORBIDDEN_NAV_ELEMENTS.has(el.tagName.toLowerCase())) {
+      el.remove();
+      continue;
+    }
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith('on') || name === 'srcdoc') {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+      // srcset is image-fetch context only — strip it if any candidate URL
+      // carries a dangerous scheme rather than discarding it outright.
+      if (name === 'srcset') {
+        if (attr.value.split(',').some((c) => isDangerousUrlAttr('srcset', c.trim().split(/\s+/)[0] ?? ''))) {
+          el.removeAttribute(attr.name);
+        }
+        continue;
+      }
+      if (URL_ATTRIBUTES.has(name) && isDangerousUrlAttr(name, attr.value)) {
+        el.removeAttribute(attr.name);
+      }
+    }
+  }
+  return root.innerHTML;
+}
+
 function extractRootContent(html: string): string | null {
-  const marker = '<div id="__pledge_root__">';
-  const startIdx = html.indexOf(marker);
-  if (startIdx === -1) return null;
-  const contentStart = startIdx + marker.length;
-  const endMarker = '</div>\n  <script';
-  const endIdx = html.indexOf(endMarker, contentStart);
-  if (endIdx === -1) return null;
-  return html.slice(contentStart, endIdx);
+  if (typeof DOMParser === 'undefined') return null;
+  // DOMParser is a Trusted Types sink; its output document is inert.
+  const doc = new DOMParser().parseFromString(trustedHtml(html), 'text/html');
+  const root = doc.getElementById('__pledge_root__');
+  if (!root) return null;
+  return sanitizeNavigationMarkup(root);
 }
 
 /**
@@ -146,10 +318,16 @@ function extractTitle(html: string): string | null {
   return m ? m[1] : null;
 }
 
+/**
+ * Swaps `#__pledge_root__`'s inner markup. `content` must come from
+ * `fetchPage`/`extractRootContent`, which sanitizes through
+ * `sanitizeNavigationMarkup` — do not pass raw server responses here.
+ */
 function swapRootContent(content: string): void {
   const root = document.getElementById('__pledge_root__');
   if (!root) return;
-  root.innerHTML = content;
+  // `content` was scrubbed by sanitizeNavigationMarkup (see fetchPage).
+  root.innerHTML = trustedHtml(content);
 }
 
 export interface RouteSwapContext {
@@ -189,7 +367,7 @@ export interface SpaNavigation {
 
 /**
  * The currently installed navigation implementation — registered by
- * `installSpaNavigation` (Vue/Solid/Svelte client scripts) or by React's
+ * `installSpaNavigation` (plain client scripts) or by React's
  * RouterProvider, so `navigate()`/`prefetch()` below work identically in app
  * code regardless of framework.
  */

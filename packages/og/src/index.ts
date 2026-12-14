@@ -5,7 +5,7 @@ import { escapeHtml } from 'pledgestack-shared';
  * OpenGraph image generation for PledgeStack.
  *
  * Converts a JSX tree to SVG with a built-in flexbox layout (server side), then rasterizes to PNG.
- * Rasterization uses the native rust-og-renderer addon or the optional `sharp` package.
+ * Rasterization uses the optional `sharp` package.
  *
  * Usage in an API route:
  * ```typescript
@@ -56,8 +56,7 @@ export interface OGFont {
  * `X-Pledge-OG-Rendered: false`. The PledgeStack server (`maybeRenderOgResponse`
  * in pledgestack-server) intercepts such responses, lays the tree out
  * (a flexbox subset: see the README for supported CSS), and rasterizes it to a
- * real PNG with the native rust-og-renderer addon or the optional `sharp`
- * package. If neither is installed the server answers 501 with an actionable
+ * real PNG with the optional `sharp` package. If it is not installed the server answers 501 with an actionable
  * message instead of returning fake image bytes. If you consume an
  * ImageResponse outside the PledgeStack server (e.g. a unit test), check
  * `X-Pledge-OG-Rendered` rather than assuming PNG bytes.

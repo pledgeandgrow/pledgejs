@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { checkRateLimit } from 'pledgestack-core';
 
 describe('Rate Limiter (#44)', () => {

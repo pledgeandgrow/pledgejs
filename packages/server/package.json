@@ -38,6 +38,14 @@
       "types": "./dist/edge.d.ts",
       "import": "./dist/edge.js"
     },
+    "./route-assets": {
+      "types": "./dist/route-assets.d.ts",
+      "import": "./dist/route-assets.js"
+    },
+    "./server-only": {
+      "types": "./dist/server-only.d.ts",
+      "import": "./dist/server-only.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -65,7 +73,7 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "rimraf": "^6.0.0",
-    "sharp": "^0.35.4",
+    "sharp": "^0.35.5",
     "typescript": "^5.7.0",
     "ws": "8.21.3"
   },

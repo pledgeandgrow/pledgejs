@@ -7,3 +7,10 @@ export * from './encryption';
 export * from './transport';
 export * from './config';
 export * from './compliance-docs';
+export * from './personal-data';
+// ROADMAP-2 goals 159–165.
+export * from './retention-policies';
+export * from './consent-records';
+export * from './dsar';
+export * from './analytics';
+export * from './residency';

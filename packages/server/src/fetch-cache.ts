@@ -28,7 +28,7 @@ export {
 
 import { createHash } from 'node:crypto';
 import { clearCache as clearCoreCache, revalidateTag as coreRevalidateTag, revalidatePath as coreRevalidatePath } from 'pledgestack-core';
-import { kvOpen, kvSet, kvGet, kvKeys, isNativeKvStoreAvailable } from 'pledgestack-core';
+import { kvOpen, kvSet, kvGet, kvKeys } from 'pledgestack-core';
 
 // --- Server-specific extensions ---
 
@@ -98,6 +98,17 @@ export async function serverCachedFetch(url: string | URL, options: FetchOptions
   }
 
   if (cacheMode === 'no-store') {
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: url passed isSafeUrl() above (private/internal addresses are blocked)
+    return fetch(url, stripPledgeOptions(options));
+  }
+
+  // Credential-bearing requests are personalized — under 'default' they must
+  // not hit a shared cache at all (the 'default' mode caches for 300s below).
+  // 'force-cache'/'isr' is an explicit opt-in; the credential digest in the
+  // cache key still isolates entries per credential.
+  const carriesCredentials = hasCredentialHeaders(options.headers);
+  if (carriesCredentials && cacheMode === 'default') {
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: url passed isSafeUrl() above (private/internal addresses are blocked)
     return fetch(url, stripPledgeOptions(options));
   }
 
@@ -126,7 +137,15 @@ export async function serverCachedFetch(url: string | URL, options: FetchOptions
     }
   }
 
+  // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: url passed isSafeUrl() above (private/internal addresses are blocked)
   const response = await fetch(url, stripPledgeOptions(options));
+
+  // Never serve stale errors or replay personalized/session-establishing
+  // responses from the shared cache.
+  if (!response.ok || response.headers.has('set-cookie') || isPrivateCacheControl(response.headers.get('cache-control'))) {
+    return response;
+  }
+
   const entry: ServerCacheEntry = {
     response: response.clone(),
     timestamp: Date.now(),
@@ -191,6 +210,21 @@ function stripPledgeOptions(options: FetchOptions): RequestInit {
   return init;
 }
 
+const CREDENTIAL_HEADERS = ['authorization', 'cookie', 'proxy-authorization'];
+
+function hasCredentialHeaders(headers: FetchOptions['headers']): boolean {
+  if (!headers) return false;
+  const h = new Headers(headers);
+  return CREDENTIAL_HEADERS.some((name) => h.has(name));
+}
+
+/** Responses marked private/no-store belong to one client — not the shared cache. */
+function isPrivateCacheControl(value: string | null): boolean {
+  if (!value) return false;
+  const directives = value.toLowerCase();
+  return directives.includes('private') || directives.includes('no-store');
+}
+
 function computeCacheKey(url: string, options: FetchOptions): string {
   const data = `${url}:${options.method ?? 'GET'}:${JSON.stringify(options.headers ?? {})}`;
   return createHash('sha256').update(data).digest('hex');
@@ -204,7 +238,11 @@ async function revalidateInBackground(
   tags: string[],
 ): Promise<void> {
   try {
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: only called from serverCachedFetch with a url that passed isSafeUrl()
     const response = await fetch(url, stripPledgeOptions(options));
+    if (!response.ok || response.headers.has('set-cookie') || isPrivateCacheControl(response.headers.get('cache-control'))) {
+      return;
+    }
     serverCache.set(cacheKey, {
       response: response.clone(),
       timestamp: Date.now(),
@@ -313,11 +351,4 @@ export async function restoreFromKV(): Promise<void> {
   } catch {
     // KV store not available or read failed — continue with empty cache
   }
-}
-
-/**
- * Whether the native KV store is being used for cache persistence.
- */
-export function isUsingNativeKvCache(): boolean {
-  return kvInitialized && isNativeKvStoreAvailable();
 }

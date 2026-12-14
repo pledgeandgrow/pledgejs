@@ -97,11 +97,32 @@ export function isRemoteTrusted(remoteAddress: string | undefined, trustedProxie
  * directly — there is no attacker-reachable way to bypass the platform's
  * own header handling.
  */
+// SECURITY-100 D-32: an explicit trustedProxies list that never matches the
+// direct peer means the proxy config is wrong — XFF is then ignored (fail-
+// safe) but ALSO every request arrives "untrusted", which often means the
+// real proxy address was forgotten. Silent misconfig = silent IP-spoofing
+// diagnostics; warn once per process.
+let warnedProxyMisconfig = false;
+function warnProxyMisconfig(remoteAddress: string | undefined, trustedProxies: string[]): void {
+  if (warnedProxyMisconfig || trustedProxies.length === 0) return;
+  if (isTrustedProxyAddress(remoteAddress, trustedProxies)) return;
+  warnedProxyMisconfig = true;
+  console.warn(
+    `[pledgestack] trustedProxies is configured (${trustedProxies.length} entries) but the ` +
+      `direct peer "${remoteAddress ?? 'unknown'}" matches none — forwarded headers are ` +
+      'being ignored. If you are behind a reverse proxy, add its egress address to ' +
+      'trustedProxies; if not, remove the config. This warning appears once per process.',
+  );
+}
+
 export function resolveClientIdentifier(
   headers: Record<string, string>,
   remoteAddress?: string,
   trustedProxies?: string[],
 ): string {
+  if (remoteAddress !== undefined && trustedProxies && trustedProxies.length > 0) {
+    warnProxyMisconfig(remoteAddress, trustedProxies);
+  }
   // Right-to-left: the leftmost XFF entry is client-controlled (a proxy that
   // appends leaves any spoofed prefix intact), so take the first entry from
   // the right that is not itself a trusted proxy hop.

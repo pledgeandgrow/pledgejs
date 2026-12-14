@@ -1,0 +1,5 @@
+data/
+backups/
+test-results/
+playwright-report/
+.env

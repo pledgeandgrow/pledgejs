@@ -1,0 +1,7 @@
+{
+  "description": "the brotli budget counts every chunk a route loads",
+  "exitCode": 3,
+  "codes": ["PP-BUD-001"],
+  "config": { "jsBudgets": { "default": 10 } },
+  "message": "brotli"
+}

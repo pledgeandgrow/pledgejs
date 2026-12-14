@@ -1,12 +1,13 @@
-import type { PledgeRequest, PledgeResponse } from 'pledgestack-shared';
+import type { PledgeRequest, PledgeResponse, RedirectTarget } from 'pledgestack-shared';
+import { toLocation } from 'pledgestack-shared';
 
 export type RouteGuard = (
   req: PledgeRequest,
 ) => Promise<PledgeResponse | null> | PledgeResponse | null;
 
 export interface GuardOptions {
-  /** Redirect URL if guard fails */
-  redirectTo?: string;
+  /** Redirect target if guard fails: a `SafeUrl` or same-origin path (ROADMAP goal 35). */
+  redirectTo?: RedirectTarget;
   /** Error status code (default: 403) */
   status?: number;
   /** Error message */
@@ -17,7 +18,9 @@ export function defineRouteGuard(
   guard: RouteGuard,
   options: GuardOptions = {},
 ): RouteGuard {
-  const { redirectTo, status = 403, message = 'Forbidden' } = options;
+  const { status = 403, message = 'Forbidden' } = options;
+  // Validated once, at definition time: a bad target fails fast.
+  const redirectTo = options.redirectTo === undefined ? undefined : toLocation(options.redirectTo);
 
   return async (req: PledgeRequest) => {
     const result = await guard(req);

@@ -4,19 +4,20 @@ Guidance for agentic coding tools working in this repo.
 
 ## Repo layout
 
-`pledgestack` is a pnpm monorepo for a React full-stack framework (file-based
-routing, SSR/SSG/ISR, RSC, API routes, server actions, plus a `.psx` native-Rust
-extension surface).
+`pledgestack` is a pnpm monorepo for a React-only full-stack framework
+(file-based routing, SSR/SSG/ISR, RSC, API routes, server actions). The
+runtime is plain TypeScript; the only native piece is the external PledgePack
+bundler binary.
 
 - `packages/cli` — the published `pledgestack` package (the `pledge` binary).
   Everything it needs is bundled into it via esbuild, so it works on its own.
 - `packages/*` — the library packages (server, core, client, shared, bundlers,
-  renderers, integrations, eslint plugin, `create-pledge-app`). 30 packages are
-  public and released together at one version; only the two VS Code extensions
-  (`vscode-extension`, `vscode-psx`) are `private: true`. Each library's `build`
+  renderer-react, integrations, eslint plugin, `create-pledge-app`). Every
+  package is public; the core ones
+  are released together at one version (see "Versioning & releasing"). Each library's `build`
   is `tsc --build` (declarations only) + `scripts/bundle-package.mjs` (esbuild ESM).
-- `packages/create-pledge-app/templates/` — the 11 scaffolded app templates
-  (8 base + vue/solid/svelte starters); there is currently no top-level
+- `packages/create-pledge-app/templates/` — the 7 scaffolded React app
+  templates; there is currently no top-level
   `apps/` directory (the `apps/*` pnpm-workspace glob exists for when one is
   added).
 - `scripts/` — repo tooling (e.g. `typecheck-workspace.mjs`).
@@ -32,9 +33,9 @@ Run from the repo root. Requires Node >= 20 and pnpm 11.13.1 (Corepack:
 | --- | --- |
 | `pnpm install` | Install the workspace. |
 | `pnpm typecheck` | Typecheck all packages (via `scripts/typecheck-workspace.mjs`). Requires `pnpm build:packages` first — composite project references resolve cross-package imports to `dist/*.d.ts` (TS6305 on a clean checkout). Should report "No type errors". |
-| `pnpm test` | Run the Vitest suite via the CLI (`node packages/cli/dist/bin.js test`). Requires the CLI built first. |
+| `pnpm test` | Run the Vitest suite except the slow files in `test/slow-tests.json` (`scripts/test-loop.mjs`; fails when an unlisted file takes over 5 s). |
+| `pnpm test:slow` | Run only the slow test files. `pnpm test:coverage` runs everything. |
 | `pnpm lint` | Build the local ESLint plugin, then run ESLint on the repo. |
-| `pnpm lint:psx` | Run the `.psx`/`.ps` (Rust) linter via the CLI. |
 | `pnpm build:packages` | Build `packages/cli` (bundles internal packages). |
 | `pnpm build` | Run `pledge build` for the app in the cwd. |
 
@@ -48,8 +49,8 @@ pnpm lint
 pnpm test
 ```
 
-`pnpm test`/`pnpm lint:psx`/`pnpm build` shell out to `packages/cli/dist/bin.js`,
-so they need `pnpm build:packages` (or a prior `pnpm install` that built it via a
+`pnpm build` shells out to `packages/cli/dist/bin.js`,
+so it needs `pnpm build:packages` (or a prior `pnpm install` that built it via a
 prepare step) to have run first.
 
 ## Linting
@@ -60,7 +61,7 @@ ESLint uses `eslint.config.mjs` (flat config). It registers the local plugin
 
 The plugin enforces framework conventions (default export in `page.tsx`/
 `layout.tsx`, no `use client` in server files, no `eval`/secret leaks in client
-components, SSRF hints). Warnings do not fail CI; errors do. If you hit a
+components, SSRF hints). Warnings fail CI too (`pnpm lint` passes `--max-warnings 0`). If you hit a
 legitimate rule violation (e.g. a deliberate `\x00` sentinel regex), add a
 targeted `// eslint-disable-next-line <rule> -- reason` comment rather than
 weakening the config.
@@ -70,9 +71,9 @@ weakening the config.
 Versioning uses [Changesets](https://github.com/changesets/changesets)
 (`@changesets/cli` is a root devDep, config in `.changeset/config.json`).
 
-**Policy:** 29 of the 30 public packages share one version (a Changesets `fixed`
+**Policy:** the core public packages share one version (a Changesets `fixed`
 group in `.changeset/config.json`) — never hand-bump versions, never add a public
-package to `ignore`, and add any new public package to the `fixed` group.
+package to `ignore`, and add any new core package to the `fixed` group.
 `create-pledge-app` is the exception: it versions independently on its own
 npm line (currently `0.1.x`) since scaffolds release on their own cadence —
 it must stay out of the `fixed` group and is exempted in
@@ -92,33 +93,23 @@ Release flow:
 
 ## Optional runtime dependencies
 
-`packages/core` has JS fallbacks for the PSX integrations (SQL via `pg`/`mysql2`,
-cache via `redis`/`ioredis`, hashing via `argon2`/`bcryptjs`, JWT via
-`jsonwebtoken`, image via `sharp`, PDF via `puppeteer`, email via `nodemailer`,
-Excel via `xlsx`).
-
-**These packages are intentionally NOT declared** as dependencies/peer deps in
-`packages/core/package.json` — declaring them (even as `peerDependenciesMeta
-optional`) causes pnpm to auto-install heavy natives (Puppeteer downloads a
-~150MB browser, argon2/sharp compile native code). Instead:
-
-- They are dynamically `import()`ed only when the feature is used.
-- `types/optional-deps.d.ts` provides ambient `declare module` declarations so
-  `pnpm typecheck` passes without them installed.
-- `importOptional()` in `packages/core/src/psx/integrations-fallback.ts` throws a
-  clear `npm install <pkg>` hint when a package is missing. Preserve the fallback
-  chains (e.g. argon2 → bcryptjs → PBKDF2) — don't replace a graceful chain with
-  a hard throw.
+Some features use optional packages (`sharp` for OG/image rasterization, DB
+drivers, `redis`/`ioredis` for shared session stores). They are intentionally
+NOT declared as dependencies/peer deps — declaring them (even as
+`peerDependenciesMeta optional`) makes pnpm auto-install heavy natives.
+Instead they are dynamically `import()`ed only when the feature is used, and
+`types/optional-deps.d.ts` provides ambient `declare module` declarations so
+`pnpm typecheck` passes without them installed.
 
 ## PledgePack integration
 
-`pledgestack-bundler-pledgepack` adapts the external Rust `pledgepack` bundler.
+`pledgestack-bundler-pledgepack` adapts the external `pledgepack` bundler binary.
 Contract: `pledgepack/docs/CONNECTION.md` (in the sibling pledgepack repo).
 
 - The dev-server transform fetch uses the configured host
   (`config.pledgepack.devServer.host`), not hardcoded `localhost` — this is what
   makes `--host 0.0.0.0` / LAN dev work.
-- PSX→TSX transformation lives in `packages/server/src/transform.ts`
+- Single-file transforms (TS/TSX/MDX) live in `packages/server/src/transform.ts`
   (`transformFile`); the pledgepack adapter delegates to it rather than
   duplicating the logic.
 - The transform result cache is a bounded `BoundedLRUMap` (from
@@ -133,9 +124,17 @@ Contract: `pledgepack/docs/CONNECTION.md` (in the sibling pledgepack repo).
   needed on Windows to test a locally-built pledgepack binary — published
   builds through 0.3.3 mishandled verbatim `\\?\` paths and failed `pledge build`
   with `Cannot resolve module: ./__pledge_router`.
-- `pledge start` prefers the Rust `pledge serve` static server, but falls back
+- `pledge start` prefers PledgePack's `pledge serve` static server, but falls back
   to the Node.js server automatically when the app has API routes (`route.ts`)
-  — the Rust server cannot execute route handlers.
+  — the PledgePack server cannot execute route handlers.
+- Bundler policy (1.0): PledgePack is the only supported production bundler.
+  `pledge build` refuses `bundler: 'vite'` unless `PLEDGE_ALLOW_VITE_BUILD=1`
+  (unsupported escape hatch). The Vite adapter stays supported for
+  `pledge dev` and single-file transforms until 2027-06-30 (dev-only; `pledge
+  dev` prints a one-time warning). Server build entries are route
+  conventions only (`collectServerEntryFiles`) — helpers reach bundles via
+  the import graph. Dev-proxy/HMR + watcher contract is pinned by
+  `packages/server/src/dev-proxy.test.ts` and `hmr.test.ts`.
 
 ## Docker
 

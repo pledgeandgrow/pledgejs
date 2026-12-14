@@ -8,8 +8,6 @@
  * This adapter also integrates:
  * - Real RSC via react-server-dom-webpack/server (flight payload generation)
  * - PPR (Partial Prerendering) — static shell + dynamic holes
- * - Rust acceleration (optional — falls back to React if addons not compiled)
- * - JIT template profiling
  * - Proper client hydration with actual hydrateRoot() call
  */
 
@@ -23,12 +21,10 @@ import type {
   HeadMetadata,
   ClientScriptOptions,
 } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest, escapeHtml, applyScriptSecurity, escapeJsonForScript, scriptSecurityAttrs, splitDocumentMarkup, pledgeAssetUrl } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, type PledgeManifest, applyScriptSecurity, escapeJsonForScript, scriptSafeStringLiteral, scriptSecurityAttrs, splitDocumentMarkup, progressiveDocument, pledgeAssetUrl } from 'pledgestack-shared';
 import type { RouteTree } from 'pledgestack-shared';
 import { getLayoutChain } from './layout-chain';
 import { renderHeadTags, renderViewportTags, mergeMetadata } from './head-tags';
-import { recordRender, getCompiledTemplate, storeCompiledTemplate } from './jit-templates';
-import { isRustSSRAvailable, renderRustSSR } from './rust-accel';
 
 // --- Module type cast helpers ---
 
@@ -112,34 +108,6 @@ class ErrorBoundary extends Component<
 
 // --- Helpers ---
 
-function simpleHash(str: string): number {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = ((hash << 5) - hash + str.charCodeAt(i)) | 0;
-  }
-  return Math.abs(hash);
-}
-
-/**
- * Fills a compiled HTML template with route-specific data.
- * Compiled templates contain {{placeholder}} markers replaced with context values.
- */
-function fillCompiledTemplate(
-  template: string,
-  data: { params: Record<string, string>; searchParams: Record<string, string>; metadata: HeadMetadata },
-): string {
-  let result = template;
-  for (const [key, value] of Object.entries(data.params)) {
-    result = result.replaceAll(`{{param.${key}}}`, escapeHtml(value));
-  }
-  for (const [key, value] of Object.entries(data.searchParams)) {
-    result = result.replaceAll(`{{searchParam.${key}}}`, escapeHtml(value));
-  }
-  if (data.metadata.title) result = result.replaceAll(`{{title}}`, escapeHtml(data.metadata.title));
-  if (data.metadata.description) result = result.replaceAll(`{{description}}`, escapeHtml(data.metadata.description));
-  return result;
-}
-
 async function resolveMetadata(pageModule: ReactPageModule, params: Record<string, string>): Promise<HeadMetadata> {
   if (pageModule.generateMetadata) {
     try { return await pageModule.generateMetadata(params); } catch { /* fall through */ }
@@ -182,6 +150,39 @@ async function resolveHead(
     }
   }
   return renderHeadTags(metadata, route);
+}
+
+/** An `async function` component (server component or typed page with a loader). */
+function isAsyncComponent(component: unknown): boolean {
+  return typeof component === 'function' && component.constructor?.name === 'AsyncFunction';
+}
+
+/**
+ * Renders a tree that may contain async components to a complete HTML string
+ * (waits for everything, like renderToString would for a synchronous tree).
+ * Any render error rejects, as renderToString would throw.
+ */
+function renderToStringAsync(node: ReactNode, nonce?: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let html = '';
+    let failed = false;
+    const { pipe } = renderToPipeableStream(node, {
+      nonce,
+      onAllReady() {
+        if (failed) return;
+        const sink = new Writable({
+          write(chunk, _encoding, callback) {
+            html += chunk.toString();
+            callback();
+          },
+        });
+        sink.on('finish', () => resolve(html));
+        pipe(sink);
+      },
+      onShellError(error) { failed = true; reject(error); },
+      onError(error) { failed = true; reject(error); },
+    });
+  });
 }
 
 // --- Element tree builder ---
@@ -272,7 +273,7 @@ function wrapHtml(
   const headTags = headHtml ?? renderHeadTags(metadata, route);
   const viewportTags = renderViewportTags(viewport);
   const manifest: PledgeManifest = { pledges: [] };
-  const manifestScript = `<script id="${MANIFEST_SCRIPT_ID}" type="application/json">${JSON.stringify(manifest)}</script>`;
+  const manifestScript = `<script id="${MANIFEST_SCRIPT_ID}" type="application/json">${escapeJsonForScript(JSON.stringify(manifest))}</script>`;
 
   // Emit the server's resolved route (params, searchParams, matched pattern) so
   // the client script can rebuild and hydrate the exact same tree. `<` is
@@ -349,62 +350,18 @@ export class ReactRendererAdapter implements RendererAdapter {
     const viewport = await resolveViewport(pageModule);
     const headHtml = await resolveHead(match.route, modules, metadata);
 
-    // JIT template check — use compiled template if available (bypasses React
-    // reconciliation). The cache stores fully-rendered HTML keyed only by the
-    // route pattern, so it is only safe for routes with no per-request
-    // variation. A dynamic route like /blog/:slug would serve one request's
-    // HTML to every other request — a cross-request content leak.
-    const isCacheable =
-      Object.keys(match.params).length === 0 &&
-      Object.keys(ctx.searchParams ?? {}).length === 0;
-
-    if (isCacheable) {
-      const compiledTemplate = getCompiledTemplate(match.route.pattern);
-      if (compiledTemplate) {
-        const filled = fillCompiledTemplate(compiledTemplate, {
-          params: match.params,
-          searchParams: ctx.searchParams ?? {},
-          metadata,
-        });
-        recordRender(match.route.pattern, simpleHash(filled));
-        return filled;
-      }
-    }
-
-    // Try Rust SSR acceleration first
-    if (isRustSSRAvailable()) {
-      try {
-        const rustHtml = await renderRustSSR(ctx);
-        if (rustHtml) {
-          const fullHtml = wrapHtml(rustHtml, match.route, metadata, headHtml, viewport, '', {
-            params: match.params,
-            searchParams: ctx.searchParams ?? {},
-            pattern: match.route.pattern,
-          });
-          recordRender(match.route.pattern, simpleHash(fullHtml));
-          return fullHtml;
-        }
-      } catch {
-        // Fall back to React
-      }
-    }
-
     const element = buildElementTree(ctx);
-    const html = renderToString(createElement(() => element));
+    // An async page (a server component, or a definePage() with a loader)
+    // cannot be awaited by the synchronous renderToString — it suspended and
+    // the request failed. Render it to completion with the streaming renderer.
+    const html = isAsyncComponent(pageModule.default)
+      ? await renderToStringAsync(createElement(() => element), ctx.security?.cspNonce)
+      : renderToString(createElement(() => element));
     const fullHtml = wrapHtml(html, match.route, metadata, headHtml, viewport, '', {
       params: match.params,
       searchParams: ctx.searchParams ?? {},
       pattern: match.route.pattern,
     });
-
-    // Record render for JIT profiling — store template if threshold reached.
-    // Only for cacheable (param/query-free) renders; see isCacheable above.
-    if (isCacheable) {
-      const profileResult = recordRender(match.route.pattern, simpleHash(fullHtml));
-      if (profileResult.shouldCompile) {
-        void storeCompiledTemplate(match.route.pattern, fullHtml);
-      }
-    }
 
     return fullHtml;
   }
@@ -500,24 +457,22 @@ export class ReactRendererAdapter implements RendererAdapter {
 
     return new Promise<ReadableStream<Uint8Array>>((resolve, reject) => {
       let shellReady = false;
-      let resolved = false;
-      const chunks: Buffer[] = [];
-      let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
-      let pendingData: Buffer[] = [];
-      let streamClosed = false;
-
+      // ROADMAP-2 goal 130: the shell goes out at onShellReady and each
+      // Suspense boundary follows as it resolves; the envelope closes when
+      // React ends its output (onAllReady fires before the last flush).
+      const doc = progressiveDocument({
+        before: (head) => (head ? shellBefore.replace('</head>', `${head}\n</head>`) : shellBefore),
+        after: shellAfter,
+      });
       const writable = new Writable({
+        // No backpressure pauses: the ReadableStream queues for the client.
+        highWaterMark: 1 << 30,
         write(chunk: Buffer, _encoding, callback) {
-          if (streamController && !streamClosed) {
-            const desired = streamController.desiredSize;
-            if (desired !== null && desired <= 0) {
-              pendingData.push(chunk);
-            } else {
-              streamController.enqueue(new Uint8Array(chunk));
-            }
-          } else {
-            chunks.push(chunk);
-          }
+          doc.write(new Uint8Array(chunk));
+          callback();
+        },
+        final(callback) {
+          doc.end();
           callback();
         },
       });
@@ -527,34 +482,10 @@ export class ReactRendererAdapter implements RendererAdapter {
         nonce: ctx.security?.cspNonce,
         onShellReady() {
           shellReady = true;
+          // pipe() flushes the shell synchronously; then hand out the stream.
           pipe(writable);
-        },
-        onAllReady() {
-          if (resolved) return;
-          resolved = true;
-
-          const encoder = new TextEncoder();
-          const stream = new ReadableStream<Uint8Array>({
-            start(controller) {
-              streamController = controller;
-              const content = Buffer.concat(chunks).toString('utf-8');
-              // Root layouts that render a full <html> document — hoist the
-              // head children into the shell head, mount only the body.
-              const doc = splitDocumentMarkup(content);
-              controller.enqueue(encoder.encode(
-                doc ? shellBefore.replace('</head>', `${doc.head}\n</head>`) : shellBefore,
-              ));
-              controller.enqueue(encoder.encode(doc ? doc.body : content));
-              for (const chunk of pendingData) {
-                controller.enqueue(new Uint8Array(chunk));
-              }
-              pendingData = [];
-              controller.enqueue(encoder.encode(shellAfter));
-              controller.close();
-              streamClosed = true;
-            },
-          });
-          resolve(stream);
+          doc.start();
+          resolve(doc.stream);
         },
         onShellError(error) { reject(error); },
         onError(error) { if (!shellReady) reject(error); },
@@ -637,10 +568,10 @@ export class ReactRendererAdapter implements RendererAdapter {
         // (the previous approach) corrupted the payload — script bodies are raw
         // text, so the client saw `&quot;` instead of `"`. `<` is emitted as
         // \u003c so data can never close the tag or open `<!--`.
-        const flightLiteral = JSON.stringify(flightData).replace(/</g, '\\u003c');
+        const flightLiteral = scriptSafeStringLiteral(flightData);
         const rscScripts = `<script${scriptSecurityAttrs(ctx.security)}>(self.__pledge_rsc_chunks__=self.__pledge_rsc_chunks__||[]).push(${flightLiteral});</script>
-  <script id="__pledge_manifest__" type="application/json">${escapeJsonForScript(serializedManifest)}</script>
-  <script id="__pledge_client_refs__" type="application/json">${escapeJsonForScript(clientRefs)}</script>
+  <script id="__pledge_manifest__" type="application/json">${serializedManifest}</script>
+  <script id="__pledge_client_refs__" type="application/json">${clientRefs}</script>
   <script type="module"${scriptSecurityAttrs(ctx.security, pledgeAssetUrl('/__pledge__/rsc-client.js'))} src="${pledgeAssetUrl('/__pledge__/rsc-client.js')}"></script>`;
 
         return wrapHtml(htmlContent, match.route, metadata, headHtml, viewport, rscScripts, {
@@ -729,7 +660,7 @@ export class ReactRendererAdapter implements RendererAdapter {
             const chunkText = flightDecoder.decode(value, { stream: true });
             // Escape "</script" so a flight chunk can never prematurely close
             // the inline <script> tag it's embedded in.
-            const escapedChunk = JSON.stringify(chunkText).replace(/</g, '\\u003c');
+            const escapedChunk = scriptSafeStringLiteral(chunkText);
             // These per-chunk inline scripts execute — they need the request's
             // CSP nonce to run under the strict script-src policy.
             controller.enqueue(
@@ -774,7 +705,7 @@ export class ReactRendererAdapter implements RendererAdapter {
         onShellReady() { pipe(writable); },
         onAllReady() {
           const manifest: PledgeManifest = { pledges: [] };
-          const manifestScript = `<script id="${MANIFEST_SCRIPT_ID}" type="application/json">${JSON.stringify(manifest)}</script>`;
+          const manifestScript = `<script id="${MANIFEST_SCRIPT_ID}" type="application/json">${escapeJsonForScript(JSON.stringify(manifest))}</script>`;
           const headTags = headHtml ?? renderHeadTags(metadata, match.route);
 
           resolve(`<!DOCTYPE html>

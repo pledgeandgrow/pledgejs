@@ -1,20 +1,53 @@
-import type { PledgeRequest, PledgeResponse } from 'pledgestack-shared';
+import {
+  requestInput,
+  safeValidate,
+  type InputSchema,
+  type ParseSchema,
+  type PledgeRequest,
+  type PledgeResponse,
+  type SafeParseSchema,
+  type UntrustedRequest,
+} from 'pledgestack-shared';
 
 export type ApiRouteHandler = (
   req: PledgeRequest,
 ) => Promise<PledgeResponse> | PledgeResponse;
 
-export interface ApiRouteOptions {
+/** The request inputs a route can declare a schema for (ROADMAP goal 40). */
+export type ValidatedInputName = 'params' | 'query' | 'body' | 'headers' | 'cookies';
+
+/** Per-input schemas: zod-like (`safeParse`/`parse`) or type-guard predicates. */
+export type ApiValidateSpec = Partial<Record<ValidatedInputName, InputSchema<unknown>>>;
+
+/** The value type a schema produces. */
+export type SchemaOutput<S> =
+  S extends SafeParseSchema<infer T> ? T
+    : S extends ParseSchema<infer T> ? T
+      : S extends (input: unknown) => input is infer T ? T
+        : unknown;
+
+/** Validated, typed inputs handed to a handler declared with `validate`. */
+export type ValidatedInput<V extends ApiValidateSpec> = { readonly [K in keyof V]: SchemaOutput<V[K]> };
+
+/**
+ * A handler declared with `validate`. Its request is an `UntrustedRequest`
+ * (ROADMAP-2 goal 139): the raw inputs are not on it, so the handler reads
+ * the validated values from `input` (or validates more of `req.input`).
+ */
+export type ValidatedApiRouteHandler<V extends ApiValidateSpec> = (
+  req: UntrustedRequest,
+  input: ValidatedInput<V>,
+) => Promise<PledgeResponse> | PledgeResponse;
+
+export interface ApiRouteOptions<V extends ApiValidateSpec = ApiValidateSpec> {
   /**
-   * Reserved for request validation. Not applied yet — there is no schema
-   * runtime wired in, so express validation via `middleware` (a function that
-   * returns a 4xx response) instead of relying on this field.
+   * Schemas for the untrusted request inputs (ROADMAP goal 40). Each declared
+   * input is validated before the handler runs; the handler receives the
+   * parsed, typed values as its second argument. A mismatch answers 400 with
+   * `{ error: 'Invalid request', invalid: ['body'] }` — schema issues and
+   * the offending values are never echoed back.
    */
-  validate?: {
-    body?: unknown;
-    query?: unknown;
-    params?: unknown;
-  };
+  validate?: V;
   /** Rate limit configuration */
   rateLimit?: {
     windowMs: number;
@@ -24,6 +57,44 @@ export interface ApiRouteOptions {
   middleware?: Array<(req: PledgeRequest) => Promise<PledgeResponse | null>>;
 }
 
+const INPUT_ORDER: readonly ValidatedInputName[] = ['params', 'query', 'headers', 'cookies', 'body'];
+
+function invalidRequest(invalid: string[]): PledgeResponse {
+  return {
+    status: 400,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+    body: JSON.stringify({ error: 'Invalid request', invalid }),
+  };
+}
+
+/**
+ * Validates the declared inputs of `req`. Returns the typed values, or a
+ * non-leaking 400 response naming only which inputs failed.
+ */
+export function validateRequestInput<V extends ApiValidateSpec>(
+  req: PledgeRequest,
+  spec: V,
+): { ok: true; input: ValidatedInput<V> } | { ok: false; response: PledgeResponse } {
+  const source = req.input ?? requestInput(req);
+  const out: Record<string, unknown> = {};
+  const invalid: string[] = [];
+  for (const name of INPUT_ORDER) {
+    const schema = spec[name];
+    if (schema === undefined) continue;
+    let r;
+    try {
+      r = safeValidate(schema, source[name]);
+    } catch {
+      // A throwing predicate is a failed validation, not a 500.
+      r = { ok: false as const };
+    }
+    if (r.ok) out[name] = r.value;
+    else invalid.push(name);
+  }
+  if (invalid.length) return { ok: false, response: invalidRequest(invalid) };
+  return { ok: true, input: Object.freeze(out) as ValidatedInput<V> };
+}
+
 /** Sweep expired rate-limit buckets once the map reaches this size. */
 const PRUNE_THRESHOLD = 1000;
 /** Absolute upper bound on tracked rate-limit keys per route. */
@@ -31,12 +102,27 @@ const MAX_BUCKETS = 10_000;
 /** Minimum gap between full expiry sweeps (keeps per-request cost O(1) amortized). */
 const SWEEP_INTERVAL_MS = 1000;
 
+export function defineApiRoute<V extends ApiValidateSpec>(
+  handler: ValidatedApiRouteHandler<V>,
+  options: ApiRouteOptions<V> & { validate: V },
+): ApiRouteHandler;
+export function defineApiRoute(handler: ApiRouteHandler, options?: ApiRouteOptions): ApiRouteHandler;
 export function defineApiRoute(
-  handler: ApiRouteHandler,
+  handler: ApiRouteHandler | ValidatedApiRouteHandler<ApiValidateSpec>,
   options?: ApiRouteOptions,
 ): ApiRouteHandler {
+  const spec = options?.validate;
+  const run = (req: PledgeRequest): Promise<PledgeResponse> | PledgeResponse => {
+    if (!spec) return (handler as ApiRouteHandler)(req);
+    const v = validateRequestInput(req, spec);
+    if (!v.ok) return v.response;
+    // The raw fields stay on the runtime object for compatibility; the type
+    // hides them. `input` is always present for the handler.
+    if (!req.input) req.input = requestInput(req);
+    return (handler as ValidatedApiRouteHandler<ApiValidateSpec>)(req as UntrustedRequest, v.input);
+  };
   if (!options || (!options.middleware && !options.rateLimit)) {
-    return handler;
+    return spec ? run : (handler as ApiRouteHandler);
   }
 
   // Fixed-window rate-limit state, keyed by client identifier.
@@ -96,6 +182,6 @@ export function defineApiRoute(
       }
     }
 
-    return handler(req);
+    return run(req);
   };
 }

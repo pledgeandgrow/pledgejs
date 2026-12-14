@@ -1,0 +1,10 @@
+{
+  "$comment": "ROADMAP-2 goal 124: test files isolated from `pnpm test` (run them with `pnpm test:slow`; `pnpm test:coverage` and CI run everything). Each takes over 5 s on its own; scripts/test-loop.mjs fails the fast run when an unlisted file does.",
+  "files": [
+    { "file": "packages/create-pledge-app/src/starters.test.ts", "reason": "typechecks every starter with the TypeScript compiler (~40 s)" },
+    { "file": "packages/kit/src/table-export.test.ts", "reason": "streams 100k-row CSV and XLSX exports (~19 s)" },
+    { "file": "packages/cli/src/commands/add.test.ts", "reason": "typechecks each generated feature with the TypeScript compiler (~18 s)" },
+    { "file": "packages/eslint-plugin-pledge/src/auth-boundary-lint.test.ts", "reason": "loads the repo's real ESLint config and lints packages/auth/src (~14 s)" },
+    { "file": "packages/cli/src/commands/dev-route-types.test.ts", "reason": "watches app/ and typechecks route types after each change (~9 s)" }
+  ]
+}

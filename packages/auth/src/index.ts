@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual, scrypt as scryptCb } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, scryptSync, timingSafeEqual, scrypt as scryptCb } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { PledgeRequest } from 'pledgestack-shared';
 import { InMemorySecurityStore, type SecurityKeyValueStore } from './security-store';
@@ -22,11 +22,50 @@ export interface SessionData {
   userId?: string;
   role?: string;
   expiresAt?: number;
+  /** Session id — set automatically when a `store` is configured (revocation). */
+  jti?: string;
+  /** Issued-at (epoch ms) — compared with the user's permission epoch (goal 142). */
+  iat?: number;
 }
 
 export interface AuthConfig {
-  /** Secret key for signing session tokens */
-  secret: string;
+  /**
+   * Secret key for signing session tokens. When `previousSecrets` is set this
+   * is the only key used to mint new tokens — the previous ones are accepted
+   * for verification only, which is how you rotate the signing key without
+   * logging every user out. Optional only when `keyring` is set.
+   */
+  secret?: string;
+  /**
+   * ROADMAP-2 goal 148: a live key ring (e.g. `RotatingSecret#keyring()`
+   * from `@pledgestack/secret`). When set it overrides `secret` and
+   * `previousSecrets` on every sign/verify, so a rotated key takes effect
+   * without a restart while old sessions verify through the overlap.
+   */
+  keyring?: { current(): string; previous(): readonly string[] };
+  /**
+   * Retired signing secrets still accepted for verification. Order doesn't
+   * matter; drop an entry once every token signed with it has expired
+   * (i.e. after `ttl`).
+   */
+  previousSecrets?: string[];
+  /**
+   * Encrypt the session payload with AES-256-GCM (key derived from `secret`
+   * via scrypt). Default: false — tokens are integrity-protected but the
+   * payload is readable by anyone holding the cookie. Set true when session
+   * data itself is sensitive (PII, internal roles) or policy requires
+   * confidentiality at rest in the cookie.
+   */
+  encrypt?: boolean;
+  /**
+   * Server-side session record store. When set, issued sessions carry a `jti`
+   * recorded in the store and `verifySessionAsync`/`getSessionAsync` require
+   * the record to be present — `revokeSession`/`revokeAllForUser` then
+   * genuinely invalidate tokens, which stateless HMAC cookies cannot do.
+   * Use a shared store (Redis/KV) for multi-instance deployments; without a
+   * store the session stays stateless and revocation is a no-op.
+   */
+  store?: SecurityKeyValueStore;
   /** Cookie name (default: '__pledge_session') */
   cookieName?: string;
   /** Session TTL in seconds (default: 7 days) */
@@ -44,14 +83,57 @@ export interface AuthConfig {
 const DEFAULT_COOKIE_NAME = '__pledge_session';
 const DEFAULT_TTL = 7 * 24 * 60 * 60;
 
+const ENCRYPTED_PREFIX = 'e1';
+const ENC_KEY_SALT = 'pledge-session-enc-v1';
+// Pinned scrypt parameters (N/r/p) for session-payload key derivation —
+// explicit so a future Node default change can't silently weaken or inflate
+// the KDF. N=2^14, r=8, p=1 ≈ 16 MiB / ~50ms per derivation on commodity hw.
+const SCRYPT_PARAMS = { N: 1 << 14, r: 8, p: 1 } as const;
+/**
+ * Minimum secret length when `encrypt: true`. AES-GCM keys are derived from
+ * the session secret by scrypt — a short/weak secret makes the whole
+ * encryption layer brute-forceable, so boot refuses rather than warn.
+ * (HMAC-only sessions are unaffected; signing tolerates shorter secrets
+ * since the cookie only carries a MAC, not ciphertext.)
+ */
+const MIN_ENCRYPT_SECRET_LENGTH = 32;
+const SESSION_STORE_PREFIX = 'pledge:session:';
+const USER_SESSIONS_PREFIX = 'pledge:user-sessions:';
+const USER_EPOCH_PREFIX = 'pledge:user-epoch:';
+/** ROADMAP-2 goal 190: sessions issued at or before this time (ms) are dead (`pledge sessions revoke --all`). */
+export const GLOBAL_SESSION_EPOCH_KEY = 'pledge:sessions:epoch';
+
+/**
+ * Incident response (ROADMAP-2 goal 190): revoke every session in a shared
+ * store at once. Each instance's `verifySessionAsync` rejects sessions
+ * issued at or before the stored epoch. The epoch expires with the longest
+ * session lifetime (`ttlSeconds`), after which every older session has
+ * expired anyway. Returns the epoch.
+ */
+export async function revokeAllSessions(store: SecurityKeyValueStore, ttlSeconds = 7 * 24 * 60 * 60, now = Date.now()): Promise<number> {
+  await store.set(GLOBAL_SESSION_EPOCH_KEY, String(now), Math.max(1, ttlSeconds) * 1000);
+  return now;
+}
+
 export class SessionManager {
-  private secret: string;
+  private staticSecret: string;
+  private staticPrevious: string[];
+  private keyring: AuthConfig['keyring'] | null;
+  private encKeysFor = '';
+  private encrypt: boolean;
+  private store: SecurityKeyValueStore | null;
   private cookieName: string;
   private ttl: number;
   private cookieOpts: NonNullable<AuthConfig['cookie']>;
+  private encKeys: Buffer[] | null = null;
 
   constructor(config: AuthConfig) {
-    this.secret = config.secret;
+    if (!config.secret && !config.keyring) throw new Error('SessionManager: a secret or a keyring is required');
+    this.staticSecret = config.secret ?? '';
+    this.staticPrevious = config.previousSecrets ?? [];
+    this.keyring = config.keyring ?? null;
+    this.encrypt = config.encrypt ?? false;
+    this.store = config.store ?? null;
     this.cookieName = config.cookieName ?? DEFAULT_COOKIE_NAME;
     this.ttl = config.ttl ?? DEFAULT_TTL;
     this.cookieOpts = {
@@ -61,52 +143,244 @@ export class SessionManager {
       path: '/',
       ...config.cookie,
     };
-  }
-
-  /** Create a signed session token from session data */
-  createSession(data: SessionData): string {
-    const expiresAt = Date.now() + this.ttl * 1000;
-    const payload: SessionData = { ...data, expiresAt };
-    const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
-    const signature = this.sign(encoded);
-    return `${encoded}.${signature}`;
-  }
-
-  /** Verify and decode a session token */
-  verifySession(token: string): SessionData | null {
-    const parts = token.split('.');
-    if (parts.length !== 2) return null;
-    const [encoded, signature] = parts;
-    const expected = this.sign(encoded);
-    const sigBuf = Buffer.from(signature);
-    const expBuf = Buffer.from(expected);
-    if (sigBuf.length !== expBuf.length) return null;
-    if (!timingSafeEqual(sigBuf, expBuf)) return null;
-    try {
-      const data: SessionData = JSON.parse(Buffer.from(encoded, 'base64url').toString());
-      if (data.expiresAt && data.expiresAt < Date.now()) return null;
-      return data;
-    } catch {
-      return null;
+    // `__Host-` pinning: when the emitted cookie can satisfy the browser's
+    // __Host- rules (Secure + Path=/ + no Domain), the name is prefixed —
+    // the strongest available cookie pinning, since a __Host- cookie can't
+    // be set by a subdomain or over plain HTTP. Apps that opt out of Secure
+    // (plain-HTTP dev) or set a Domain keep the plain name.
+    const baseName = this.cookieName;
+    if (
+      this.cookieOpts.secure === true &&
+      (this.cookieOpts.path ?? '/') === '/' &&
+      !this.cookieOpts.domain &&
+      !baseName.startsWith('__Host-')
+    ) {
+      this.cookieName = `__Host-${baseName.replace(/^__/, '')}`;
+    }
+    if (this.encrypt && this.secret.length < MIN_ENCRYPT_SECRET_LENGTH) {
+      throw new Error(
+        `SessionManager: encrypt:true requires a session secret of at least ${MIN_ENCRYPT_SECRET_LENGTH} characters ` +
+          '(the AES-256-GCM key is derived from it by scrypt — a short secret makes ciphertext brute-forceable).',
+      );
     }
   }
 
-  /** Read session from request cookies */
+  private get secret(): string {
+    return this.keyring ? this.keyring.current() : this.staticSecret;
+  }
+
+  private get previousSecrets(): readonly string[] {
+    return this.keyring ? this.keyring.previous() : this.staticPrevious;
+  }
+
+  /**
+   * Zeroize derived key material. `encryptionKeys` are cached scrypt outputs;
+   * call on shutdown / secret rotation so they don't linger in the heap.
+   * The manager is unusable for `encrypt:true` sessions afterwards.
+   */
+  destroy(): void {
+    if (this.encKeys) {
+      for (const k of this.encKeys) k.fill(0);
+      this.encKeys = null;
+    }
+  }
+
+  /** Create a session token from session data.
+   *
+   * When a `store` is configured the token gets a `jti` but its record is
+   * NOT written here — use `issueSession` (async) so the store write
+   * completes before the cookie is sent. A token created with this method
+   * will fail `verifySessionAsync` until issued.
+   */
+  createSession(data: SessionData): string {
+    const iat = Date.now();
+    const expiresAt = iat + this.ttl * 1000;
+    const payload: SessionData = { ...data, iat, expiresAt };
+    if (this.store && !payload.jti) payload.jti = generateToken(16);
+    return this.encodeToken(payload);
+  }
+
+  /** Create a session token and record it server-side (when `store` is set). */
+  async issueSession(data: SessionData): Promise<string> {
+    const token = this.createSession(data);
+    if (this.store) {
+      const session = this.verifySession(token);
+      if (session?.jti) {
+        await this.store.set(SESSION_STORE_PREFIX + session.jti, '1', this.ttl * 1000);
+        if (session.userId) await this.addUserSession(session.userId, session.jti);
+      }
+    }
+    return token;
+  }
+
+  /** Verify and decode a session token (signature/decryption + expiry only).
+   *
+   * With a `store` configured this does NOT check the server-side record —
+   * a revoked session still passes. Use `verifySessionAsync` on the request
+   * path so revocation is honored.
+   */
+  verifySession(token: string): SessionData | null {
+    const data = this.decodeToken(token);
+    if (!data) return null;
+    if (data.expiresAt && data.expiresAt < Date.now()) return null;
+    return data;
+  }
+
+  /** Verify a token and, when a `store` is configured, its server-side record. */
+  async verifySessionAsync(token: string): Promise<SessionData | null> {
+    const data = this.verifySession(token);
+    if (!data) return null;
+    if (this.store) {
+      if (!data.jti) return null;
+      const record = await this.store.get(SESSION_STORE_PREFIX + data.jti);
+      if (record === null) return null;
+      // A global revocation (incident) kills everything issued before it.
+      const globalEpoch = Number(await this.store.get(GLOBAL_SESSION_EPOCH_KEY));
+      if (globalEpoch && (typeof data.iat !== 'number' || data.iat <= globalEpoch)) return null;
+      if (data.userId) {
+        // Sessions issued before the user's last permission change are dead,
+        // even one whose record survived (e.g. issued by another instance).
+        const epoch = Number(await this.store.get(USER_EPOCH_PREFIX + data.userId));
+        // <=: a session issued in the same millisecond as the change predates it.
+        if (epoch && (typeof data.iat !== 'number' || data.iat <= epoch)) return null;
+      }
+    }
+    return data;
+  }
+
+  /**
+   * ROADMAP-2 goal 142: call whenever a user's roles or permissions change
+   * (demotion, removal from a tenant, account lock). Every session the user
+   * holds stops verifying at once; they sign in again and get a session that
+   * carries the new permissions. Needs a `store` — stateless cookies cannot
+   * be revoked, so this throws without one instead of silently doing nothing.
+   */
+  async onPermissionsChanged(userId: string): Promise<void> {
+    if (!this.store) {
+      throw new Error('onPermissionsChanged: session revocation needs a server-side session store (AuthConfig.store)');
+    }
+    await this.store.set(USER_EPOCH_PREFIX + userId, String(Date.now()), this.ttl * 1000);
+    await this.revokeAllForUser(userId);
+  }
+
+  /** The session cookie's name: `__Host-pledge_session` whenever it is Secure, Path=/ and has no Domain. */
+  get sessionCookieName(): string {
+    return this.cookieName;
+  }
+
+  /**
+   * The session token from a raw `Cookie` header (web `Request` handlers:
+   * `sessions.sessionToken(request.headers.get('cookie'))`), under the name
+   * this manager issues — so a handler does not hard-code `__pledge_session`
+   * and miss the `__Host-` cookie.
+   */
+  sessionToken(cookieHeader: string | null | undefined): string | null {
+    for (const part of (cookieHeader ?? '').split(';')) {
+      const eq = part.indexOf('=');
+      if (eq > 0 && part.slice(0, eq).trim() === this.cookieName) {
+        const value = part.slice(eq + 1).trim();
+        return value || null;
+      }
+    }
+    return null;
+  }
+
+  /** Read session from request cookies (see `verifySession`). */
   getSession(req: PledgeRequest): SessionData | null {
     const token = req.cookies[this.cookieName];
     if (!token) return null;
     return this.verifySession(token);
   }
 
-  /** Generate Set-Cookie header for a new session */
+  /** Read session from request cookies, honoring server-side revocation. */
+  async getSessionAsync(req: PledgeRequest): Promise<SessionData | null> {
+    const token = req.cookies[this.cookieName];
+    if (!token) return null;
+    return this.verifySessionAsync(token);
+  }
+
+  /**
+   * Revoke a single session by its token (or jti). No-op without a `store` —
+   * stateless tokens cannot be individually revoked. Returns whether a
+   * session record existed.
+   */
+  async revokeSession(tokenOrJti: string): Promise<boolean> {
+    if (!this.store) return false;
+    const jti = tokenOrJti.includes('.')
+      ? this.verifySession(tokenOrJti)?.jti
+      : tokenOrJti;
+    if (!jti) return false;
+    const key = SESSION_STORE_PREFIX + jti;
+    const existed = (await this.store.get(key)) !== null;
+    await this.store.delete(key);
+    return existed;
+  }
+
+  /**
+   * Revoke every recorded session for a user (logout-all-devices, credential
+   * compromise). No-op without a `store`.
+   */
+  async revokeAllForUser(userId: string): Promise<void> {
+    if (!this.store) return;
+    const indexKey = USER_SESSIONS_PREFIX + userId;
+    const raw = await this.store.get(indexKey);
+    if (raw) {
+      try {
+        const jtis = JSON.parse(raw) as string[];
+        await Promise.all(jtis.map((j) => this.store!.delete(SESSION_STORE_PREFIX + j)));
+      } catch {
+        /* corrupted index — drop it below */
+      }
+    }
+    await this.store.delete(indexKey);
+  }
+
+  private async addUserSession(userId: string, jti: string): Promise<void> {
+    if (!this.store) return;
+    const indexKey = USER_SESSIONS_PREFIX + userId;
+    let jtis: string[] = [];
+    const raw = await this.store.get(indexKey);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) jtis = parsed.filter((j): j is string => typeof j === 'string');
+      } catch {
+        jtis = [];
+      }
+    }
+    jtis.push(jti);
+    await this.store.set(indexKey, JSON.stringify(jtis), this.ttl * 1000);
+  }
+
+  /** Generate Set-Cookie header for a new session.
+   *
+   * With a `store` configured, prefer `issueSessionCookie` — tokens created
+   * here have no server-side record and fail `verifySessionAsync`.
+   */
   sessionCookie(data: SessionData): string {
     const token = this.createSession(data);
+    return this.buildCookie(token, this.ttl);
+  }
+
+  /** Create a session, record it server-side, and return the Set-Cookie header. */
+  async issueSessionCookie(data: SessionData): Promise<string> {
+    const token = await this.issueSession(data);
     return this.buildCookie(token, this.ttl);
   }
 
   /** Generate Set-Cookie header to destroy session */
   destroyCookie(): string {
     return this.buildCookie('', 0);
+  }
+
+  /**
+   * Destroy the session server-side AND return the clearing Set-Cookie
+   * header — real logout when a `store` is configured. Pass the raw cookie
+   * token (or null); without a `store` only the cookie is cleared.
+   */
+  async destroySession(oldToken: string | null): Promise<string> {
+    if (oldToken) await this.revokeSession(oldToken);
+    return this.destroyCookie();
   }
 
   /**
@@ -121,6 +395,17 @@ export class SessionManager {
     // Discard the old token entirely — we mint a new one with fresh expiresAt.
     void oldToken;
     return this.sessionCookie(data);
+  }
+
+  /**
+   * Regenerate with real revocation: the old token's server-side record is
+   * deleted (when a `store` is configured) before the new one is issued, so
+   * a captured pre-auth token stops working immediately — not just when it
+   * expires. Prefer this over `regenerateSession` on login/privilege change.
+   */
+  async regenerateSessionAsync(oldToken: string | null, data: SessionData): Promise<string> {
+    if (oldToken) await this.revokeSession(oldToken);
+    return this.issueSessionCookie(data);
   }
 
   private buildCookie(value: string, maxAge: number): string {
@@ -138,6 +423,78 @@ export class SessionManager {
 
   private sign(data: string): string {
     return createHmac('sha256', this.secret).update(data).digest('base64url');
+  }
+
+  private signWith(secret: string, data: string): string {
+    return createHmac('sha256', secret).update(data).digest('base64url');
+  }
+
+  // AES-256-GCM keys derived from each accepted secret. Derived lazily so
+  // non-encrypting deployments never pay the scrypt cost.
+  private encryptionKeys(): Buffer[] {
+    const ring = [this.secret, ...this.previousSecrets];
+    const id = createHmac('sha256', 'pledge-keyring-id').update(ring.join('\u0000')).digest('hex');
+    if (this.encKeys && this.encKeysFor !== id) {
+      for (const k of this.encKeys) k.fill(0);
+      this.encKeys = null;
+    }
+    if (!this.encKeys) {
+      this.encKeysFor = id;
+      this.encKeys = ring.map((s) =>
+        scryptSync(s, ENC_KEY_SALT, 32, SCRYPT_PARAMS),
+      );
+    }
+    return this.encKeys;
+  }
+
+  private encodeToken(payload: SessionData): string {
+    if (!this.encrypt) {
+      const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+      return `${encoded}.${this.sign(encoded)}`;
+    }
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', this.encryptionKeys()[0], iv);
+    const ct = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]);
+    return [
+      ENCRYPTED_PREFIX,
+      iv.toString('base64url'),
+      cipher.getAuthTag().toString('base64url'),
+      ct.toString('base64url'),
+    ].join('.');
+  }
+
+  private decodeToken(token: string): SessionData | null {
+    const parts = token.split('.');
+    if (parts[0] === ENCRYPTED_PREFIX) {
+      // e1.<iv>.<tag>.<ct>
+      if (parts.length !== 4 || !this.encrypt) return null;
+      const [, ivB64, tagB64, ctB64] = parts;
+      for (const key of this.encryptionKeys()) {
+        try {
+          const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64url'));
+          decipher.setAuthTag(Buffer.from(tagB64, 'base64url'));
+          const pt = Buffer.concat([decipher.update(Buffer.from(ctB64, 'base64url')), decipher.final()]);
+          return JSON.parse(pt.toString('utf8')) as SessionData;
+        } catch {
+          /* wrong key or tampered — try the next accepted secret */
+        }
+      }
+      return null;
+    }
+    if (parts.length !== 2) return null;
+    const [encoded, signature] = parts;
+    const sigBuf = Buffer.from(signature);
+    for (const secret of [this.secret, ...this.previousSecrets]) {
+      const expBuf = Buffer.from(this.signWith(secret, encoded));
+      if (sigBuf.length === expBuf.length && timingSafeEqual(sigBuf, expBuf)) {
+        try {
+          return JSON.parse(Buffer.from(encoded, 'base64url').toString()) as SessionData;
+        } catch {
+          return null;
+        }
+      }
+    }
+    return null;
   }
 }
 
@@ -210,8 +567,8 @@ export interface PasswordStrengthResult {
 /**
  * Validate password strength before hashing.
  * Enforces minimum length, character-class requirements, and rejects common
- * passwords. This is a baseline policy — callers may layer on breach-dictionary
- * checks (e.g. HIBP k-anonymity) for higher assurance.
+ * passwords. `validateNewPassword` adds the k-anonymity breached-password
+ * check on top (on by default).
  */
 export function validatePasswordStrength(password: string): PasswordStrengthResult {
   const issues: string[] = [];
@@ -456,7 +813,7 @@ export { validateEnv, getPublicEnv, isPublicEnvKey, createEnvGuard, type EnvSche
 export { generateSecurityHeaders, securityHeadersMiddleware, clickjackingHeaders, DEFAULT_SECURITY_HEADERS, DEFAULT_PERMISSIONS_POLICY, type SecurityHeadersOptions } from './security-headers';
 export { generateCsrfToken, csrfCookie, validateCsrfToken, validateOrigin, isSameSiteRequest, csrfProtection, createCsrfMiddleware, type CsrfOptions } from './csrf';
 export { containsTraversal, safeResolve, isPathSafe, sanitizeRoutePath, createFileSandbox } from './path-traversal';
-export { validateRedirect, safeRedirect, type RedirectValidationOptions } from './open-redirect';
+export { validateRedirect, safeRedirect, toSafeRedirectUrl, type RedirectValidationOptions } from './open-redirect';
 export { deepSanitize, safeParse, safeMerge, sanitizeQueryParams, createSafeObject } from './proto-pollution';
 export { ApiKeyRotationManager, generateApiKey, hashApiKey, verifyApiKey, type ApiKeyPair, type ApiKeyRecord, type ApiKeyRotationConfig } from './api-key';
 export { analyzeRegex, isSafeRegex, safeRegexExec, safeReplace, safeRegexTest, validateWithSafePattern, createSafeRegex, scanForReDoS, type ReDoSAnalysisResult, type ReDoSFinding } from './redos';
@@ -464,7 +821,7 @@ export { generateTrustedTypesCSP, generateTrustedTypesCSPHeader, createTrustedTy
 export { generateCrossOriginHeaders, generateCORPHeader, generateRouteCrossOriginHeaders, crossOriginMiddleware, corpMiddleware, isCrossOriginIsolated, enableSharedArrayBuffer, type CrossOriginConfig } from './cross-origin';
 export { generateReferrerPolicy, generateReferrerPolicyHeaders, referrerPolicyMiddleware, getDefaultReferrerPolicy, type ReferrerPolicyValue, type ReferrerPolicyConfig } from './referrer-policy';
 export { generatePermissionPolicy, generatePermissionPolicyHeaders, generatePermissionPolicyValue, permissionPolicyMiddleware, getRestrictedFeatures, getDefaultDisabledPermissions, allowPermission, type PermissionPolicyConfig, type PermissionPolicyDirective } from './permissions-policy';
-export { generatePKCE, createOAuthStateParam, verifyOAuthStateParam, buildAuthorizeUrl, exchangeCodeForTokens, refreshAccessToken, fetchUserInfo, needsRefresh, ensureValidTokens, OAuthManager, OAUTH_BINDING_COOKIE, type OAuthProviderConfig, type OAuthTokens, type OAuthUserInfo, type PKCEChallenge } from './oauth';
+export { generatePKCE, createOAuthStateParam, verifyOAuthStateParam, buildAuthorizeUrl, exchangeCodeForTokens, refreshAccessToken, fetchUserInfo, needsRefresh, ensureValidTokens, OAuthManager, OAUTH_BINDING_COOKIE, type OAuthManagerOptions, type OAuthProviderConfig, type OAuthTokens, type OAuthUserInfo, type PKCEChallenge } from './oauth';
 export { signJWT, verifyJWT, decodeJWT, generateKeyPair, generateECKeyPair, JWKSManager, createTokenPair, type JWTAlgorithm, type JWTPayload, type JWTSignOptions, type JWTVerifyOptions, type KeyPair } from './jwt';
 export { generateTOTPSecret, generateTOTPCode, verifyTOTP, generateTOTPURI, enrollTOTP, generateBackupCodes, verifyBackupCode, consumeBackupCode, TotpReplayGuard, type TOTPConfig, type TOTPEnrollment } from './totp';
 export { generateChallenge, generateRegistrationOptions, generateAuthenticationOptions, verifyRegistrationResponse, verifyAuthenticationResponse, getConditionalUIOptions, isWebAuthnSupported, isConditionalUISupported, type WebAuthnConfig, type WebAuthnCredential } from './webauthn';
@@ -472,4 +829,9 @@ export { RBACManager, createUsePermissions, COMMON_ROLES, type RoleDefinition, t
 export { ABACEvaluator, conditions, createPolicy, allowRule, denyRule, type ABACContext, type ABACCondition, type ABACRule, type ABACPolicy } from './abac';
 export { ApiKeyManager, type ApiKeyScope, type ApiKeyRateLimit, type ManagedApiKeyRecord, type CreateApiKeyOptions, type ApiKeyValidationResult } from './api-key-management';
 export { generateSPMetadata, generateAuthnRequest, parseSAMLResponse, verifySAMLSignature, generateLogoutRequest, type SAMLConfig, type SAMLAuthnRequest, type SAMLUserInfo } from './saml';
+export { createXmlCryptoVerifier } from './saml-xmlcrypto';
 export { InMemorySecurityStore, createSecurityStore, type SecurityKeyValueStore } from './security-store';
+export { createSessionManager, resolveSessionStore, type SessionManagerOptions, type SessionStoreConfig } from './session-factory';
+export { checkStepUp, requireStepUp, markStepUp, StepUpRequiredError, STRONG_AUTH_METHODS, type StepUpPolicy, type StepUpResult, type StepUpSession } from './step-up';
+export { defineAuth, passwordResetTokens, OAUTH_PRESETS, type AuthPresetConfig, type AuthProviderConfig, type OAuthPresetName, type ResolvedAuth, type PasswordResetTokens } from './presets';
+export { CredentialStuffingDetector, checkBreachedPassword, NewDeviceNotifier, truncateIp, validateNewPassword, type CredentialStuffingOptions, type StuffingVerdict, type BreachedPasswordOptions, type BreachedPasswordResult, type LoginDevice, type NewDeviceNotice, type NewDeviceNotifierOptions, type NewPasswordOptions, type NewPasswordResult } from './account-takeover';

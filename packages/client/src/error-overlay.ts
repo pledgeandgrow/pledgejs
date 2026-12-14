@@ -1,3 +1,4 @@
+import { clearChildren } from './trusted-types';
 /**
  * Dev-only error overlay for PledgeStack.
  * Listens for unhandled errors and unhandled promise rejections,
@@ -41,7 +42,7 @@ function renderError(info: ErrorInfo): void {
     document.body.appendChild(overlayEl);
   }
 
-  overlayEl.innerHTML = '';
+  clearChildren(overlayEl);
 
   const header = document.createElement('div');
   header.style.cssText = `
@@ -113,9 +114,12 @@ function hideOverlay(): void {
 
 /**
  * Initializes the error overlay.
- * Call this only in development mode.
+ * Call this only in development mode — it is a hard no-op in production
+ * (F-58): the overlay renders raw stack traces and file positions, which
+ * must never be reachable from a shipped build.
  */
 export function initErrorOverlay(): void {
+  if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') return;
   if (typeof window === 'undefined') return;
 
   window.addEventListener('error', (event) => {

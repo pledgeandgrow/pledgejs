@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "mode": "strict",
+  "framework": "pledgestack",
+  "client_entries": ["app/**/*.client.tsx", ".pledge/client-entry.tsx"],
+  "server_only": {
+    "markers": ["server-only", "@pledgestack/server", "@pledgestack/auth", "@pledgestack/secret"],
+    "patterns": ["**/*.server.ts", "**/*.server.tsx", "app/**/actions.ts"]
+  },
+  "secrets": {
+    "markers": ["@pledgestack/secret"],
+    "public_env_prefix": "PUBLIC_"
+  },
+  "capabilities": {
+    "modules": {
+      "app/orders/**": ["db", "net:api.stripe.com"],
+      "app/uploads/**": ["fs:read:./uploads", "fs:write:./uploads"]
+    },
+    "packages": { "sharp": ["fs:read"] },
+    "default_app": [],
+    "default_package": []
+  },
+  "js_budgets": { "default": 150000, "routes": { "/orders": 220000 } },
+  "csp": { "inline_scripts": "forbid", "trusted_types_policies": ["pledge", "pledge#hmr"] },
+  "sri": "sha384",
+  "reproducible": true
+}

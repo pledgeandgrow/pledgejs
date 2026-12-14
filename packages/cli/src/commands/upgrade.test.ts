@@ -31,7 +31,7 @@ describe('pledge upgrade — getLatestVersion', () => {
   it('returns null (not "0.0.0") when the registry is unreachable', async () => {
     vi.resetModules();
     vi.doMock('node:child_process', () => ({
-      execSync: () => {
+      execFileSync: () => {
         throw new Error('ENOTFOUND registry.npmjs.org');
       },
     }));
@@ -42,7 +42,7 @@ describe('pledge upgrade — getLatestVersion', () => {
 
   it('returns the trimmed version from npm', async () => {
     vi.resetModules();
-    vi.doMock('node:child_process', () => ({ execSync: () => '1.2.3\n' }));
+    vi.doMock('node:child_process', () => ({ execFileSync: () => '1.2.3\n' }));
     const { getLatestVersion } = await import('./upgrade');
     expect(getLatestVersion()).toBe('1.2.3');
     vi.doUnmock('node:child_process');

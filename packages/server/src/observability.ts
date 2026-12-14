@@ -3,14 +3,15 @@
  * OpenTelemetry-compatible output, error tracking, slow request detection,
  * cache hit/miss logging, and dev profiler.
  *
- * Items 93, 157, 160, 164, 165, 166 of the PledgeStack roadmap.
+ * Privacy defaults for logging: ROADMAP.md goal 58.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { performance } from 'node:perf_hooks';
+import { isPii, PII_REDACTED, scrubError, scrubSensitiveText, truncateIp, type PledgeConfig, type ScrubOptions } from 'pledgestack-shared';
 
 // ---------------------------------------------------------------------------
-// 157. Structured JSON logging — OTel-compatible output
+// Structured JSON logging — OTel-compatible output
 // ---------------------------------------------------------------------------
 
 export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
@@ -40,6 +41,25 @@ export interface LoggerConfig {
   redactFields: string[];
   otelCompatible: boolean;
   prettyPrint: boolean;
+  /**
+   * ROADMAP goal 58: client IP addresses in log context (keys such as `ip`,
+   * `clientIp`, `remoteAddress`, `x-forwarded-for`, `client.address`) are
+   * truncated (IPv4 /24, IPv6 /48) by default, or dropped with `'omit'`.
+   */
+  ip: 'truncate' | 'omit';
+  /** Log full IP addresses — the explicit, reported opt-out (`unsafe.fullIpLogging`). */
+  unsafeFullIp: boolean;
+  /**
+   * ROADMAP goal 58: user identifiers (`userId`, `email`, `username`,
+   * `enduser.id`, …) are redacted — correlate with the request ID instead.
+   */
+  redactUserIdentifiers: boolean;
+  /**
+   * ROADMAP-2 goal 163: free text (log messages, string values, error
+   * messages and stacks) is scrubbed — emails become `[email]`, tokens,
+   * keys and passwords `[token]`, IP addresses are truncated.
+   */
+  scrubText: boolean;
 }
 
 const defaultConfig: LoggerConfig = {
@@ -48,9 +68,47 @@ const defaultConfig: LoggerConfig = {
   redactFields: ['password', 'token', 'secret', 'apiKey', 'authorization', 'cookie'],
   otelCompatible: true,
   prettyPrint: process.env.NODE_ENV !== 'production',
+  ip: 'truncate',
+  unsafeFullIp: false,
+  redactUserIdentifiers: true,
+  scrubText: true,
 };
 
+/** Log-context keys that carry a client address (compared lowercased). */
+const IP_KEYS = new Set([
+  'ip', 'clientip', 'client_ip', 'remoteaddress', 'remote_addr', 'remoteip', 'x-forwarded-for', 'x-real-ip',
+  'forwarded', 'http.client_ip', 'client.address', 'net.peer.ip', 'net.sock.peer.addr', 'clientidentifier',
+]);
+/** Log-context keys that identify a user (compared lowercased). */
+const USER_ID_KEYS = new Set([
+  'userid', 'user_id', 'user.id', 'enduser.id', 'email', 'user.email', 'username', 'user_name', 'user.name',
+  'phone', 'customerid', 'customer_id', 'accountid', 'account_id',
+]);
+
+function logIp(value: unknown): unknown {
+  if (loggerConfig.unsafeFullIp) return value;
+  if (loggerConfig.ip === 'omit') return undefined;
+  if (typeof value === 'string') return value.split(',').map((part) => truncateIp(part)).join(', ');
+  if (Array.isArray(value)) return value.map(logIp);
+  return '[redacted]';
+}
+
 let loggerConfig: LoggerConfig = { ...defaultConfig };
+
+/** How free text is scrubbed under the current logging privacy settings. */
+export function logScrubOptions(): ScrubOptions {
+  return { ip: loggerConfig.unsafeFullIp ? 'full' : loggerConfig.ip === 'omit' ? 'omit' : 'truncate' };
+}
+
+/** Scrubs free text for a log line, error report or span (goal 163). */
+export function scrubForLog(text: string): string {
+  return loggerConfig.scrubText ? scrubSensitiveText(text, logScrubOptions()) : text;
+}
+
+/** A scrubbed copy of an error for `console.error` and error reports (goal 163). */
+export function scrubErrorForLog<E>(error: E): E | Error {
+  return loggerConfig.scrubText && error instanceof Error ? scrubError(error, logScrubOptions()) : error;
+}
 
 const logStorage = new AsyncLocalStorage<LogContext>();
 
@@ -59,6 +117,24 @@ const logStorage = new AsyncLocalStorage<LogContext>();
  */
 export function configureLogger(config: Partial<LoggerConfig>): void {
   loggerConfig = { ...defaultConfig, ...config };
+}
+
+/**
+ * Applies the app config's logging privacy (`logging.ip`,
+ * `unsafe.fullIpLogging`) to the logger without resetting its other
+ * settings. Called by the Node server and edge handler at startup.
+ */
+export function applyLoggingPrivacy(config: Pick<PledgeConfig, 'logging' | 'unsafe'>): void {
+  loggerConfig = {
+    ...loggerConfig,
+    ip: config.logging?.ip ?? 'truncate',
+    unsafeFullIp: config.unsafe?.fullIpLogging === true,
+  };
+}
+
+/** Current logger settings (read-only copy). */
+export function getLoggerConfig(): Readonly<LoggerConfig> {
+  return { ...loggerConfig };
 }
 
 /** Entry fields owned by the logger — context keys with these names are kept under a `ctx_` prefix. */
@@ -79,14 +155,25 @@ function redact(ctx: LogContext, ancestors: Set<object> = new Set()): LogContext
   ancestors.add(ctx);
   const redacted: LogContext = {};
   for (const [key, value] of Object.entries(ctx)) {
-    redacted[key] = isRedactedKey(key) ? '[REDACTED]' : redactValue(value, ancestors);
+    const lower = key.toLowerCase();
+    if (isPii(value)) redacted[key] = PII_REDACTED;
+    else if (isRedactedKey(key)) redacted[key] = '[REDACTED]';
+    else if (IP_KEYS.has(lower)) {
+      const v = logIp(value);
+      if (v !== undefined) redacted[key] = v;
+    } else if (loggerConfig.redactUserIdentifiers && USER_ID_KEYS.has(lower) && value !== undefined && value !== null) {
+      redacted[key] = '[REDACTED]';
+    } else redacted[key] = redactValue(value, ancestors);
   }
   ancestors.delete(ctx);
   return redacted;
 }
 
 function redactValue(value: unknown, ancestors: Set<object>): unknown {
+  if (typeof value === 'string') return scrubForLog(value);
   if (value === null || typeof value !== 'object') return value;
+  // ROADMAP goal 60: values marked pii() never reach a log line.
+  if (isPii(value)) return PII_REDACTED;
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
   if (ancestors.has(value)) return '[Circular]';
 
@@ -95,8 +182,8 @@ function redactValue(value: unknown, ancestors: Set<object>): unknown {
     const out: LogContext = {
       ...redact({ ...(value as unknown as LogContext) }, ancestors),
       name: value.name,
-      message: value.message,
-      stack: value.stack,
+      message: scrubForLog(value.message),
+      stack: value.stack === undefined ? undefined : scrubForLog(value.stack),
     };
     if ('cause' in value && value.cause !== undefined) out.cause = redactValue(value.cause, ancestors);
     ancestors.delete(value);
@@ -154,7 +241,7 @@ function log(level: LogLevel, message: string, context?: LogContext): void {
   const entry: LogEntry = {
     timestamp: new Date().toISOString(),
     level,
-    message,
+    message: scrubForLog(message),
     service: loggerConfig.serviceName,
   };
   // Context must never overwrite the entry's own timestamp/level/message
@@ -223,7 +310,7 @@ export function createRequestLogger(requestContext: {
 }
 
 // ---------------------------------------------------------------------------
-// 160. Error tracking — Sentry/Bugsnag adapter
+// Error tracking — Sentry/Bugsnag adapter
 // ---------------------------------------------------------------------------
 
 export type ErrorTrackerType = 'sentry' | 'bugsnag' | 'custom' | 'none';
@@ -237,6 +324,142 @@ export interface ErrorTrackerConfig {
   sampleRate?: number;
   /** Custom error reporter function (for 'custom' type) */
   reportFn?: (error: Error, context?: LogContext) => Promise<void>;
+  /**
+   * ROADMAP-2 goal 166: request data an error report may carry. By default a
+   * report has the method, path, and non-sensitive headers only — no body,
+   * no cookies, no query values, no credentials. List what you need.
+   */
+  allow?: ErrorReportAllowlist;
+}
+
+export interface ErrorReportAllowlist {
+  /** Top-level body fields kept (JSON or form bodies). */
+  body?: readonly string[];
+  /** Cookie names kept. */
+  cookies?: readonly string[];
+  /** Header names kept even when sensitive (e.g. `authorization` — rarely a good idea). */
+  headers?: readonly string[];
+  /** Query parameter names whose values are kept. */
+  query?: readonly string[];
+}
+
+/** The request as a caller hands it to `reportError(err, { request })`. */
+export interface ErrorReportRequestInput {
+  method?: string;
+  url?: string | URL;
+  headers?: Record<string, string | string[] | undefined> | Headers;
+  cookies?: Record<string, string>;
+  body?: unknown;
+}
+
+/** Headers never sent in an error report unless allowlisted. */
+const SENSITIVE_REPORT_HEADERS = new Set([
+  'cookie', 'set-cookie', 'authorization', 'proxy-authorization', 'x-api-key', 'x-auth-token', 'x-csrf-token', 'x-xsrf-token',
+  'x-pledge-token', 'x-amz-security-token', 'x-forwarded-client-cert',
+]);
+/** Context keys that carry request bodies or cookies; dropped unless allowlisted. */
+const BODY_OR_COOKIE_KEYS = new Set(['body', 'requestbody', 'request_body', 'rawbody', 'payload', 'formdata', 'form', 'cookies', 'cookie', 'set-cookie']);
+
+function lowerSet(list: readonly string[] | undefined): Set<string> {
+  return new Set((list ?? []).map((x) => x.toLowerCase()));
+}
+
+function pickFields(body: unknown, allowed: Set<string>): Record<string, unknown> | undefined {
+  let obj: unknown = body;
+  if (typeof body === 'string' || body instanceof Uint8Array) {
+    const text = typeof body === 'string' ? body : new TextDecoder().decode(body);
+    try {
+      obj = JSON.parse(text);
+    } catch {
+      obj = Object.fromEntries(new URLSearchParams(text));
+    }
+  } else if (body instanceof URLSearchParams) {
+    obj = Object.fromEntries(body);
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) if (allowed.has(k.toLowerCase())) out[k] = v;
+  return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * ROADMAP-2 goal 166: the request as it may appear in an error report —
+ * method, path, query names (values only when allowlisted), headers minus
+ * credentials and cookies, and no body or cookies unless allowlisted.
+ */
+export function requestForErrorReport(req: ErrorReportRequestInput, allow: ErrorReportAllowlist = {}): LogContext {
+  const out: LogContext = {};
+  if (req.method) out.method = String(req.method).toUpperCase().slice(0, 16);
+  if (req.url !== undefined) {
+    const u = new URL(String(req.url), 'http://localhost');
+    const keepQuery = lowerSet(allow.query);
+    const params = [...u.searchParams.keys()];
+    out.path = u.pathname;
+    if (params.length) {
+      out.query = Object.fromEntries([...new Set(params)].map((k) => [k, keepQuery.has(k.toLowerCase()) ? u.searchParams.get(k) : '[filtered]']));
+    }
+  }
+  if (req.headers) {
+    const keepHeaders = lowerSet(allow.headers);
+    const entries: Array<[string, unknown]> = req.headers instanceof Headers ? [...req.headers.entries()] : Object.entries(req.headers);
+    const headers: Record<string, unknown> = {};
+    for (const [name, value] of entries) {
+      const lower = name.toLowerCase();
+      if (value === undefined) continue;
+      if (SENSITIVE_REPORT_HEADERS.has(lower) && !keepHeaders.has(lower)) continue;
+      headers[lower] = value;
+    }
+    out.headers = headers;
+  }
+  const keepCookies = lowerSet(allow.cookies);
+  if (req.cookies && keepCookies.size) {
+    const kept = Object.fromEntries(Object.entries(req.cookies).filter(([k]) => keepCookies.has(k.toLowerCase())));
+    if (Object.keys(kept).length) out.cookies = kept;
+  }
+  const keepBody = lowerSet(allow.body);
+  if (req.body !== undefined && req.body !== null && keepBody.size) {
+    const kept = pickFields(req.body, keepBody);
+    if (kept) out.body = kept;
+  }
+  return out;
+}
+
+/**
+ * Logger redaction for a sanitized report context. Allowlisted cookies are
+ * kept by name (the logger would blank any key containing "cookie"); their
+ * values are still scrubbed.
+ */
+function redactReportContext(context: LogContext): LogContext {
+  const { request, ...rest } = context;
+  const out = redact(rest);
+  if (request && typeof request === 'object') {
+    const { cookies, ...req } = request as LogContext;
+    const r = redact(req);
+    if (cookies && typeof cookies === 'object') {
+      r.cookies = Object.fromEntries(Object.entries(cookies as Record<string, unknown>).map(([k, v]) => [k, typeof v === 'string' ? scrubForLog(v) : '[filtered]']));
+    }
+    out.request = r;
+  }
+  return out;
+}
+
+/** Applies goal 166 to a report context: `request` is reduced, body and cookie keys are dropped. */
+function sanitizeReportContext(context: LogContext, allow: ErrorReportAllowlist = {}): LogContext {
+  const out: LogContext = {};
+  for (const [key, value] of Object.entries(context)) {
+    const lower = key.toLowerCase();
+    if (lower === 'request' || lower === 'req') {
+      if (value && typeof value === 'object') out[key] = requestForErrorReport(value as ErrorReportRequestInput, allow);
+      continue;
+    }
+    if (lower === 'headers' && value && typeof value === 'object') {
+      out[key] = requestForErrorReport({ headers: value as Record<string, string> }, allow).headers;
+      continue;
+    }
+    if (BODY_OR_COOKIE_KEYS.has(lower)) continue;
+    out[key] = value;
+  }
+  return out;
 }
 
 export interface ErrorReport {
@@ -273,9 +496,12 @@ export async function reportError(
 
   if (Math.random() > (errorTrackerConfig.sampleRate ?? 1.0)) return;
 
+  // Goal 163/166: the tracker gets a scrubbed copy of the error, and the
+  // request minus bodies, cookies and credentials.
+  const scrubbed = scrubErrorForLog(error) as Error;
   const report: ErrorReport = {
-    error,
-    context: redact(context ?? {}),
+    error: scrubbed,
+    context: redactReportContext(sanitizeReportContext(context ?? {}, errorTrackerConfig.allow)),
     timestamp: new Date().toISOString(),
     level,
   };
@@ -289,13 +515,26 @@ export async function reportError(
       break;
     case 'custom':
       if (errorTrackerConfig.reportFn) {
-        await errorTrackerConfig.reportFn(error, report.context);
+        await errorTrackerConfig.reportFn(scrubbed, report.context);
       }
       break;
   }
 
   errorBuffer.push(report);
   if (errorBuffer.length > 100) errorBuffer.shift();
+}
+
+/**
+ * Reports an unhandled request error with the request reduced per goal 166
+ * (the request handler calls this; a no-op until `initErrorTracking`).
+ */
+export async function reportRequestError(error: unknown, request: ErrorReportRequestInput): Promise<void> {
+  if (errorTrackerConfig.type === 'none') return;
+  try {
+    await reportError(error instanceof Error ? error : new Error(String(error)), { request });
+  } catch {
+    // Reporting must never break the response.
+  }
 }
 
 /**
@@ -349,6 +588,7 @@ async function reportToSentry(report: ErrorReport): Promise<void> {
       JSON.stringify(event),
     ].join('\n');
 
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: dsn.url is derived from the developer-configured Sentry DSN, never request input
     await fetch(dsn.url, {
       method: 'POST',
       headers: {
@@ -410,7 +650,7 @@ export function getErrorBuffer(): ErrorReport[] {
 }
 
 // ---------------------------------------------------------------------------
-// 164. Slow request detection — threshold logging
+// Slow request detection — threshold logging
 // ---------------------------------------------------------------------------
 
 export interface SlowRequestConfig {
@@ -467,7 +707,7 @@ export function recordRequestDuration(
 }
 
 // ---------------------------------------------------------------------------
-// 165. Cache hit/miss logging — debug-level
+// Cache hit/miss logging — debug-level
 // ---------------------------------------------------------------------------
 
 export interface CacheLogEntry {

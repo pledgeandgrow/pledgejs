@@ -1,6 +1,6 @@
 /**
- * Rate limiter middleware — uses native Rust shared-memory rate limiter
- * when available, falls back to per-process JS token bucket.
+ * Rate limiter middleware — per-process token bucket (see pledgestack-core
+ * runtime/rate-limiter.ts; limits are not shared across workers).
  *
  * Usage in pledge.config.ts:
  *   import { rateLimitMiddleware } from 'pledgestack';
@@ -13,7 +13,7 @@
  */
 
 import { checkRateLimit } from 'pledgestack-core';
-import type { PledgePlugin } from 'pledgestack-shared';
+import type { PledgePlugin, PluginRouteContext, RateLimitStoreLike } from 'pledgestack-shared';
 
 export interface RateLimitOptions {
   /** Maximum tokens (burst capacity). Default: 100 */
@@ -24,6 +24,8 @@ export interface RateLimitOptions {
   keyFn?: (req: { headers: Record<string, string>; ip?: string }) => string;
   /** Paths to exclude from rate limiting. Default: ['/api/health'] */
   excludePaths?: string[];
+  /** Shared store (e.g. `redisRateLimitStore`) — limits then hold across instances (goal 77). */
+  store?: RateLimitStoreLike;
 }
 
 /**
@@ -68,22 +70,23 @@ export function rateLimitMiddleware(options: RateLimitOptions = {}): PledgePlugi
       // called with a hardcoded empty request, so every client resolved to
       // 'unknown' and shared a single global bucket.
       const key = keyFn({ headers: ctx.headers ?? {}, ip: ctx.ip });
-      const result = checkRateLimit(key, maxTokens, refillRate);
-
-      if (!result.allowed) {
-        return {
-          ...ctx,
-          response: {
-            status: 429,
-            body: JSON.stringify({
-              error: 'Too Many Requests',
-              retryAfterMs: result.retryAfterMs,
-            }),
-          },
-        };
+      if (options.store) {
+        return Promise.resolve(options.store.hit(key, maxTokens, refillRate)).then((r) => (r.allowed ? undefined : limited(ctx, r.retryAfterMs)));
       }
+      const result = checkRateLimit(key, maxTokens, refillRate);
+      if (!result.allowed) return limited(ctx, result.retryAfterMs);
     },
   };
 }
 
-export { checkRateLimit, isNativeRateLimiterAvailable } from 'pledgestack-core';
+function limited(ctx: PluginRouteContext, retryAfterMs: number): PluginRouteContext {
+  return {
+    ...ctx,
+    response: {
+      status: 429,
+      body: JSON.stringify({ error: 'Too Many Requests', retryAfterMs }),
+    },
+  };
+}
+
+export { checkRateLimit } from 'pledgestack-core';

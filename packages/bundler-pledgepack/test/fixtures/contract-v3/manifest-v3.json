@@ -1,0 +1,121 @@
+{
+  "schema_version": 3,
+  "pledgepack_version": "0.6.0",
+  "frontend": [
+    {
+      "path": "/orders",
+      "file": "app/orders/page.tsx",
+      "params": [],
+      "ssr": true,
+      "static_gen": false,
+      "layout": "app/layout.tsx",
+      "template": null,
+      "loading": null,
+      "error_boundary": null,
+      "head": null,
+      "route_type": "Page"
+    }
+  ],
+  "api": [
+    {
+      "path": "/api/orders",
+      "file": "app/api/orders/route.ts",
+      "params": [],
+      "methods": ["GET", "POST"]
+    }
+  ],
+  "backend": [],
+  "middleware": [],
+  "server_entry": null,
+  "root_layout": "app/layout.tsx",
+  "not_found": null,
+  "global_error": null,
+  "entries": {
+    "island:OrdersTable": {
+      "kind": "island",
+      "file": "client/island-OrdersTable.9d8e7f.js",
+      "integrity": "sha384-Wl8n0mJ5h0cK4Gs1J0b2l0b3x1p8Gq4Zk2vY9u7aB6cD5eF4gH3iJ2kL1mN0oP9q",
+      "bytes": 21000,
+      "gzip": 6900,
+      "brotli": 6100,
+      "imports": ["client/vendor.a1b2c3.js"],
+      "css": []
+    },
+    "route:/orders": {
+      "kind": "route",
+      "file": "client/route-orders.3f9a1c.js",
+      "integrity": "sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC",
+      "bytes": 48213,
+      "gzip": 15102,
+      "brotli": 13377,
+      "imports": ["client/vendor.a1b2c3.js"],
+      "css": ["client/route-orders.77aa11.css"]
+    },
+    "runtime": {
+      "kind": "runtime",
+      "file": "client/runtime.d4e5f6.js",
+      "integrity": "sha384-k7Pq9Rs2Tu4Vw6Xy8Za0Bc2De4Fg6Hi8Jk0Lm2No4Pq6Rs8Tu0Vw2Xy4Za6Bc8De",
+      "bytes": 9000,
+      "gzip": 3400,
+      "brotli": 3000,
+      "imports": ["client/vendor.a1b2c3.js"],
+      "css": []
+    }
+  },
+  "routes": [
+    {
+      "path": "/api/orders",
+      "file": "app/api/orders/route.ts",
+      "client_assets": [],
+      "js_bytes": 0,
+      "capabilities": ["db", "net:api.stripe.com"],
+      "entries": [],
+      "preload": [],
+      "js_transfer": { "raw": 0, "gzip": 0, "brotli": 0 }
+    },
+    {
+      "path": "/orders",
+      "file": "app/orders/page.tsx",
+      "client_assets": [
+        { "file": "client/vendor.a1b2c3.js", "integrity": "sha384-Y2s4b6d8f0h2j4l6n8p0r2t4v6x8z0B2D4F6H8J0L2N4P6R8T0V2X4Z6b8d0f2h4", "bytes": 20000, "kind": "script" },
+        { "file": "client/runtime.d4e5f6.js", "integrity": "sha384-k7Pq9Rs2Tu4Vw6Xy8Za0Bc2De4Fg6Hi8Jk0Lm2No4Pq6Rs8Tu0Vw2Xy4Za6Bc8De", "bytes": 9000, "kind": "script" },
+        { "file": "client/route-orders.3f9a1c.js", "integrity": "sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC", "bytes": 48213, "kind": "script" },
+        { "file": "client/island-OrdersTable.9d8e7f.js", "integrity": "sha384-Wl8n0mJ5h0cK4Gs1J0b2l0b3x1p8Gq4Zk2vY9u7aB6cD5eF4gH3iJ2kL1mN0oP9q", "bytes": 21000, "kind": "script" },
+        { "file": "client/route-orders.77aa11.css", "integrity": "sha384-Pq2Rs4Tu6Vw8Xy0Za2Bc4De6Fg8Hi0Jk2Lm4No6Pq8Rs0Tu2Vw4Xy6Za8Bc0De2F", "bytes": 1200, "kind": "style" }
+      ],
+      "js_bytes": 98213,
+      "capabilities": ["db", "net:api.stripe.com"],
+      "entries": ["runtime", "route:/orders", "island:OrdersTable"],
+      "preload": ["client/vendor.a1b2c3.js", "client/runtime.d4e5f6.js", "client/route-orders.3f9a1c.js", "client/island-OrdersTable.9d8e7f.js"],
+      "js_transfer": { "raw": 98213, "gzip": 31002, "brotli": 27310 }
+    }
+  ],
+  "csp": {
+    "script_hashes": [],
+    "style_hashes": []
+  },
+  "build": {
+    "inputs_hash": "sha256-n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg=",
+    "reproducible": true,
+    "policy_hash": "sha256-LCa0a2j/xo/5m0U8HTBBNBNCLXBkg7+g+YpeiGJm564="
+  },
+  "capabilities_report": {
+    "app/orders/page.tsx": ["db", "net"],
+    "sharp": ["fs"]
+  },
+  "server": {
+    "entries": {
+      "server:api:/api/orders": { "file": "server/api-orders.js", "capabilities": ["db"] },
+      "server:main": { "file": "server/main.js", "capabilities": ["env", "net"] },
+      "server:route:/orders": { "file": "server/route-orders.js", "capabilities": ["db", "net:api.stripe.com"] }
+    },
+    "externals": ["sharp"]
+  },
+  "assets": [
+    { "file": "client/logo.9c8b7a.png", "integrity": "sha384-Za1Bc3De5Fg7Hi9Jk1Lm3No5Pq7Rs9Tu1Vw3Xy5Za7Bc9De1Fg3Hi5Jk7Lm9No1P", "bytes": 4120, "routes": ["/"] }
+  ],
+  "lazy": {
+    "client/chart.5e6f.js": "sha384-Lm9No1Pq3Rs5Tu7Vw9Xy1Za3Bc5De7Fg9Hi1Jk3Lm5No7Pq9Rs1Tu3Vw5Xy7Za9B"
+  },
+  "licenses_file": "client/LICENSES.txt"
+}

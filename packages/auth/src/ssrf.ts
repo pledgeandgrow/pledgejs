@@ -85,6 +85,12 @@ export async function isSafeUrl(
     return { safe: false, reason: 'Invalid URL' };
   }
 
+  // Protocol first: a file:/data: URL has no host to resolve.
+  const protocol = parsed.protocol;
+  if (protocol !== 'http:' && protocol !== 'https:') {
+    return { safe: false, reason: `Protocol ${protocol} not allowed` };
+  }
+
   const hostname = parsed.hostname;
 
   if (allowlist && !allowlist.includes(hostname)) {
@@ -108,11 +114,6 @@ export async function isSafeUrl(
     } catch {
       return { safe: false, reason: 'DNS resolution failed' };
     }
-  }
-
-  const protocol = parsed.protocol;
-  if (protocol !== 'http:' && protocol !== 'https:') {
-    return { safe: false, reason: `Protocol ${protocol} not allowed` };
   }
 
   return { safe: true };
@@ -315,6 +316,19 @@ async function safeRequest(
     );
 
     req.on('error', reject);
+    // Honour AbortSignal like fetch does.
+    const signal = init?.signal;
+    if (signal) {
+      if (signal.aborted) {
+        req.destroy();
+        reject(signal.reason ?? new Error('The operation was aborted'));
+        return;
+      }
+      signal.addEventListener('abort', () => {
+        req.destroy();
+        reject(signal.reason ?? new Error('The operation was aborted'));
+      }, { once: true });
+    }
 
     const writeBody = async () => {
       const body = init?.body;

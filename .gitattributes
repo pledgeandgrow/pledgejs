@@ -1,0 +1,16 @@
+# Templates are hashed into templates/.integrity.json; keep text files LF on
+# every platform so a Windows checkout (core.autocrlf=true) still verifies.
+packages/create-pledge-app/templates/** text=auto eol=lf
+*.png binary
+*.ico binary
+*.jpg binary
+*.woff2 binary
+# Golden PDFs are compared byte for byte (ROADMAP-2 goal 177).
+*.pdf binary
+*.sh text eol=lf
+# Scripts with a shebang are imported by tests; Vitest fails to parse a
+# CRLF shebang line, so keep them LF on a Windows checkout too.
+scripts/*.mjs text eol=lf
+# Vendored benchmark results stay byte-identical to the pledgepack commit they
+# came from (docs/benchmarks.md links both).
+docs/benchmarks/*.json -text

@@ -11,6 +11,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { PledgeConfig, PledgeResponse } from 'pledgestack-shared';
+import { trySafePath } from 'pledgestack-shared';
 import type { RouteTree, RouteTreeNode } from 'pledgestack-core';
 import { generateRobotsTxt, generateSitemapXML, routesToSitemapEntries } from 'pledgestack-sitemap';
 import { generateRSSFeed, generateAtomFeed, generateJSONFeed, type FeedItem } from 'pledgestack-rss';
@@ -20,7 +21,9 @@ import { generateRSSFeed, generateAtomFeed, generateJSONFeed, type FeedItem } fr
  */
 async function tryReadPublicFile(config: PledgeConfig, filename: string): Promise<string | null> {
   const publicDir = join(config.rootDir, config.publicDir ?? 'public');
-  const filePath = join(publicDir, filename);
+  // ROADMAP goal 37: contained in public/ or not read at all.
+  const filePath = trySafePath(publicDir, filename);
+  if (!filePath) return null;
   try {
     const content = await readFile(filePath, 'utf-8');
     return content;

@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode, type ComponentType } from 'react';
 import { createElement, isValidElement, Children, Fragment, Suspense, Component } from 'react';
 import { routeMapKey } from './route-chain';
+import type { ValidHref } from 'pledgestack-shared';
 import {
   classifyNavigation,
   fetchPage,
@@ -20,7 +21,7 @@ export interface PledgeRouteData {
   searchParams: Record<string, string>;
 }
 
-interface RouteMapEntry {
+export interface RouteMapEntry {
   type: string;
   component?: ComponentType<Record<string, unknown>>;
 }
@@ -164,7 +165,12 @@ export interface ClientRouterContextValue {
   pathname: string;
   params: Record<string, string>;
   query: Record<string, string>;
-  navigate: (to: string, options?: NavigateOptions) => void;
+  /**
+   * Client-side navigation. With the generated route types in the program,
+   * `to` must be a real route (a literal path, an external URL, or an
+   * `href()` / `route()` result), like `<Link href>`.
+   */
+  navigate: <const H extends string>(to: H & ValidHref<H>, options?: NavigateOptions) => void;
   refresh: () => void;
   back: () => void;
   forward: () => void;
@@ -417,7 +423,13 @@ export function RouterProvider({ children }: { children: ReactNode }) {
   return createElement(RouterContext.Provider, { value }, children);
 }
 
-export function Link({
+/**
+ * Client-side navigation link. With the app's generated route types in the
+ * program (`.pledge/__pledge_route_types.d.ts`), `href` must match a real
+ * route with every param present (ROADMAP-2 goal 125); build dynamic hrefs
+ * with `route('/blog/:slug', { slug })`.
+ */
+export function Link<const H extends string>({
   href,
   children,
   prefetch = 'intent',
@@ -426,7 +438,7 @@ export function Link({
   priority = 'auto',
   ...props
 }: {
-  href: string;
+  href: H & ValidHref<H>;
   children: ReactNode;
   prefetch?: boolean | 'intent' | 'render' | 'none' | 'visible';
   scroll?: boolean;

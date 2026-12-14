@@ -2,14 +2,16 @@
  * Supply chain security — SBOM, license compliance, pinned deps,
  * provenance attestation, Sigstore signing, dependency allowlist, secret scanning.
  *
- * Items 140-146 of the PledgeStack roadmap.
+ * SECURITY-100 Section J (supply chain); SBOM signing is ROADMAP.md goal 55.
  */
 
 import { readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
+import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 
 // ---------------------------------------------------------------------------
-// 140. SBOM — Software Bill of Materials (CycloneDX / SPDX)
+// SBOM — Software Bill of Materials (CycloneDX / SPDX)
 // ---------------------------------------------------------------------------
 
 export type SBOMFormat = 'cyclonedx' | 'spdx';
@@ -165,15 +167,31 @@ function extractDependencies(rootDir: string): SBOMComponent[] {
   return components;
 }
 
+/**
+ * Build timestamp honouring `SOURCE_DATE_EPOCH` (reproducible builds,
+ * CONTRACT §7 / ROADMAP goal 96).
+ */
+export function buildTimestamp(env: Record<string, string | undefined> = process.env): string {
+  const epoch = env.SOURCE_DATE_EPOCH;
+  if (epoch && /^\d+$/.test(epoch)) return new Date(Number(epoch) * 1000).toISOString();
+  return new Date().toISOString();
+}
+
 export function generateSBOM(rootDir: string, format: SBOMFormat = 'cyclonedx'): SBOMDocument {
-  const components = extractDependencies(rootDir);
+  // Sorted and content-addressed so the same lockfile gives the same SBOM
+  // bytes (reproducible builds); no absolute paths in build output.
+  const components = extractDependencies(rootDir).sort((a, b) =>
+    a.name === b.name ? a.version.localeCompare(b.version) : a.name.localeCompare(b.name),
+  );
+  const digest = createHash('sha256').update(JSON.stringify(components)).digest('hex');
+  const uuid = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-5${digest.slice(13, 16)}-${((parseInt(digest[16], 16) & 0x3) | 0x8).toString(16)}${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
   const base = {
-    serialNumber: `urn:uuid:${crypto.randomUUID()}`,
+    serialNumber: `urn:uuid:${uuid}`,
     components,
     metadata: {
-      timestamp: new Date().toISOString(),
+      timestamp: buildTimestamp(),
       tool: { name: 'pledgestack', version: '0.0.1' },
-      properties: { rootDir },
+      properties: {},
     },
   };
 
@@ -193,7 +211,7 @@ export function writeSBOM(rootDir: string, outDir: string, format: SBOMFormat = 
 }
 
 // ---------------------------------------------------------------------------
-// 141. License compliance check
+// License compliance check
 // ---------------------------------------------------------------------------
 
 export type LicenseCategory = 'permissive' | 'copyleft' | 'restricted' | 'unknown';
@@ -285,7 +303,7 @@ export function checkLicenseCompliance(
 }
 
 // ---------------------------------------------------------------------------
-// 142. Pinned dependency versions enforcement
+// Pinned dependency versions enforcement
 // ---------------------------------------------------------------------------
 
 export interface PinnedDepsResult {
@@ -335,7 +353,7 @@ export function checkPinnedVersions(rootDir: string): PinnedDepsResult {
 }
 
 // ---------------------------------------------------------------------------
-// 143. Provenance attestation — SLSA Level 3
+// Provenance attestation — SLSA Level 3
 // ---------------------------------------------------------------------------
 
 export interface ProvenanceAttestation {
@@ -424,7 +442,7 @@ export function verifyProvenance(attestation: ProvenanceAttestation): { valid: b
 }
 
 // ---------------------------------------------------------------------------
-// 144. Sigstore signing
+// Sigstore signing
 // ---------------------------------------------------------------------------
 
 export interface SigstoreSigningResult {
@@ -484,7 +502,7 @@ export function verifySigstoreSignature(packageName: string, version: string): S
 }
 
 // ---------------------------------------------------------------------------
-// 145. Dependency allowlist
+// Dependency allowlist
 // ---------------------------------------------------------------------------
 
 export interface AllowlistConfig {
@@ -557,7 +575,7 @@ export function checkDependencyAllowlist(
 }
 
 // ---------------------------------------------------------------------------
-// 146. Secret scanning in CI
+// Secret scanning in CI
 // ---------------------------------------------------------------------------
 
 export interface SecretScanFinding {
@@ -671,4 +689,98 @@ export function scanForSecrets(rootDir: string, options: { extensions?: string[]
     scannedFiles,
     checkedAt: new Date().toISOString(),
   };
+}
+
+// ---------------------------------------------------------------------------
+// SECURITY-100 G-67: SBOM sigstore signing (opt-in)
+// ---------------------------------------------------------------------------
+
+/**
+ * Signs an SBOM artifact with `cosign sign-blob` (keyless sigstore by
+ * default — the workflow OIDC identity lands in the certificate).
+ * Opt-in via `PLEDGE_SBOM_SIGN=1`; requires `cosign` on PATH. Returns the
+ * signature/certificate sidecar paths, or null when signing is disabled
+ * or cosign is unavailable (the caller warns — a missing tool must never
+ * fail the build).
+ */
+/**
+ * ROADMAP goal 55 / SECURITY-100 #67: Ed25519 signature for the SBOM,
+ * without external tooling. The key is derived from the
+ * `PLEDGE_SBOM_SIGN_KEY` seed (sha256 of the seed string → 32-byte Ed25519
+ * private key). Writes `<sbom>.sig` (hex signature) and `<sbom>.pub` (hex
+ * public key); returns null when no seed is configured.
+ */
+export function signSbomEd25519(sbomPath: string, seed = process.env.PLEDGE_SBOM_SIGN_KEY): { signaturePath: string; publicKey: string } | null {
+  if (!seed) return null;
+  const raw = createHash('sha256').update(seed).digest();
+  // PKCS#8 DER prefix for an Ed25519 private key + the 32-byte seed.
+  const der = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), raw]);
+  const key = createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
+  const signature = edSign(null, readFileSync(sbomPath), key).toString('hex');
+  const jwk = createPublicKey(key).export({ format: 'jwk' }) as { x: string };
+  const publicKey = Buffer.from(jwk.x, 'base64url').toString('hex');
+  writeFileSync(`${sbomPath}.sig`, signature + '\n');
+  writeFileSync(`${sbomPath}.pub`, publicKey + '\n');
+  return { signaturePath: `${sbomPath}.sig`, publicKey };
+}
+
+/** Verifies `<sbom>.sig` against a trusted hex Ed25519 public key. */
+export function verifySbomEd25519(sbomPath: string, trustedPublicKeyHex: string): boolean {
+  try {
+    const sig = Buffer.from(readFileSync(`${sbomPath}.sig`, 'utf-8').trim(), 'hex');
+    const key = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(trustedPublicKeyHex.trim(), 'hex').toString('base64url') }, format: 'jwk' });
+    return edVerify(null, readFileSync(sbomPath), key, sig);
+  } catch {
+    return false;
+  }
+}
+
+export function signSbom(
+  sbomPath: string,
+  opts?: { identity?: string; issuer?: string },
+): { signaturePath: string; certificatePath: string } | null {
+  if (process.env.PLEDGE_SBOM_SIGN !== '1') return null;
+  const signaturePath = `${sbomPath}.sig`;
+  const certificatePath = `${sbomPath}.pem`;
+  try {
+    const args = [
+      'sign-blob',
+      '--yes',
+      '--output-signature', signaturePath,
+      '--output-certificate', certificatePath,
+      sbomPath,
+    ];
+    if (opts?.identity && opts?.issuer) {
+      args.push('--certificate-identity', opts.identity, '--certificate-oidc-issuer', opts.issuer);
+    }
+    execFileSync('cosign', args, { stdio: 'pipe' });
+    return { signaturePath, certificatePath };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Verifies an SBOM's sigstore signature via `cosign verify-blob`. Returns
+ * true only when the signature verifies; false when the sidecars are
+ * absent, cosign is unavailable, or verification fails. The strict deploy
+ * path treats `false` as "cannot prove provenance" and warns.
+ */
+export function verifySbomSignature(sbomPath: string): boolean {
+  const signaturePath = `${sbomPath}.sig`;
+  const certificatePath = `${sbomPath}.pem`;
+  if (!existsSync(signaturePath) || !existsSync(certificatePath)) return false;
+  try {
+    execFileSync('cosign', [
+      'verify-blob',
+      '--signature', signaturePath,
+      '--certificate', certificatePath,
+      '--certificate-identity-regexp', '.*',
+      '--certificate-oidc-issuer-regexp', '.*',
+      sbomPath,
+    ], { stdio: 'pipe' });
+    return true;
+  } catch {
+    return false;
+  }
 }

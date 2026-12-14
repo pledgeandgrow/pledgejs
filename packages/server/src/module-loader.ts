@@ -5,6 +5,9 @@ import type { PledgeConfig, BundlerAdapter } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, RouteHandlerModule, MiddlewareModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule } from 'pledgestack-core';
 import type { ResolvedRoute } from 'pledgestack-shared';
 import { transformFile } from './transform';
+import { bumpDevSsrGeneration, devSsrModuleUrl, installDevSsrLoader } from './dev-ssr-loader';
+
+const DEV_HOOK_EXTS = new Set(['.ts', '.tsx', '.jsx', '.mts', '.js', '.mjs']);
 
 export type LoadedModule = PageModule | LayoutModule | RouteHandlerModule | MiddlewareModule | LoadingModule | ErrorModule | NotFoundModule | HeadModule;
 
@@ -19,6 +22,8 @@ export interface ModuleLoader {
   invalidateAll(): void;
   /** Load middleware from the app directory */
   loadMiddleware(): Promise<MiddlewareModule | null>;
+  /** Why `loadAll` could not load this module, if it failed (dev overlay). */
+  loadError?(filePath: string): unknown;
 }
 
 /**
@@ -41,22 +46,28 @@ export function createModuleLoader(
 ): ModuleLoader {
   const cache = new Map<string, LoadedModule>();
   const middlewareCache = new Map<string, MiddlewareModule>();
+  const loadErrors = new Map<string, unknown>();
+
+  // ROADMAP-2 goals 113/116: in dev, a module hook transforms the whole
+  // local import graph (not just the route module), one identity per
+  // generation. Falls back to the per-module transform below.
+  const devHooks = isDev && process.env.PLEDGE_DEV_SSR_LOADER !== '0' && installDevSsrLoader(config.rootDir);
 
   async function resolveImportUrl(resolvedPath: string): Promise<string> {
     const ext = extname(resolvedPath);
+    if (devHooks && DEV_HOOK_EXTS.has(ext)) return devSsrModuleUrl(resolvedPath);
 
-    if (isDev && (ext === '.ts' || ext === '.tsx' || ext === '.jsx' || ext === '.psx' || ext === '.ps' || ext === '.vue' || ext === '.svelte')) {
+    if (isDev && (ext === '.ts' || ext === '.tsx' || ext === '.jsx')) {
       if (adapter) {
         const result = await adapter.transformFile(resolvedPath, {
           isDev: true,
           devServerPort: pledgepackPort,
-          cargoConfig: config.cargo,
           rootDir: config.rootDir,
           hostname: config.pledgepack?.devServer?.host,
         });
         return result.fileUrl;
       }
-      return transformFile(resolvedPath, true, pledgepackPort, config.cargo, config.rootDir, config.pledgepack?.devServer?.host);
+      return transformFile(resolvedPath, true, pledgepackPort, config.rootDir, config.pledgepack?.devServer?.host);
     }
 
     return pathToFileURL(resolvedPath).href;
@@ -78,10 +89,17 @@ export function createModuleLoader(
       throw new Error(`Module not found: ${resolvedPath}`);
     }
 
-    const importUrl = await resolveImportUrl(resolvedPath);
-    const mod = await import(importUrl);
+    let mod: unknown;
+    try {
+      const importUrl = await resolveImportUrl(resolvedPath);
+      mod = await import(importUrl);
+    } catch (err) {
+      loadErrors.set(filePath, err);
+      throw err;
+    }
 
     const loaded = mod as LoadedModule;
+    loadErrors.delete(filePath);
     cache.set(filePath, loaded);
     return loaded;
   }
@@ -93,7 +111,9 @@ export function createModuleLoader(
       try {
         const mod = await load(route.filePath);
         modules.set(route.filePath, mod);
+        loadErrors.delete(route.filePath);
       } catch (err) {
+        loadErrors.set(route.filePath, err);
         console.error(`[pledgestack] Failed to load module ${route.filePath}:`, err);
       }
     });
@@ -103,13 +123,20 @@ export function createModuleLoader(
   }
 
   function invalidate(filePath: string): void {
+    // One file's change can affect any module importing it.
+    if (devHooks) {
+      invalidateAll();
+      return;
+    }
     cache.delete(filePath);
     // Also invalidate middleware if it matches
     middlewareCache.delete(filePath);
   }
 
   function invalidateAll(): void {
+    if (devHooks) bumpDevSsrGeneration();
     cache.clear();
+    loadErrors.clear();
     middlewareCache.clear();
   }
 
@@ -117,12 +144,8 @@ export function createModuleLoader(
     const middlewarePaths = [
       join(config.rootDir, config.appDir, 'middleware.ts'),
       join(config.rootDir, config.appDir, 'middleware.js'),
-      join(config.rootDir, config.appDir, 'middleware.psx'),
-      join(config.rootDir, config.appDir, 'middleware.ps'),
       join(config.rootDir, 'middleware.ts'),
       join(config.rootDir, 'middleware.js'),
-      join(config.rootDir, 'middleware.psx'),
-      join(config.rootDir, 'middleware.ps'),
     ];
 
     for (const middlewarePath of middlewarePaths) {
@@ -131,7 +154,7 @@ export function createModuleLoader(
       const cached = middlewareCache.get(middlewarePath);
       if (cached) return cached;
 
-      // Production never imports TypeScript/PSX source: it loads the built
+      // Production never imports TypeScript source: it loads the built
       // artifact, or fails loudly. Silently serving without auth middleware
       // is the dangerous direction.
       let importUrl: string;
@@ -166,7 +189,7 @@ export function createModuleLoader(
    * Production resolution for a middleware source file. Prefers the bundler's
    * built output (.pledge/server/middleware.js — the bundlers compile every
    * module under the app dir). Plain JS sources may be imported as-is. Anything
-   * else (TS/PSX with no build output) throws: Node cannot import it, and the
+   * else (TS with no build output) throws: Node cannot import it, and the
    * app must not silently run without its middleware.
    */
   function resolveProductionMiddlewarePath(sourcePath: string): string {
@@ -197,7 +220,7 @@ export function createModuleLoader(
     );
   }
 
-  return { load, loadAll, invalidate, invalidateAll, loadMiddleware };
+  return { load, loadAll, invalidate, invalidateAll, loadMiddleware, loadError: (filePath: string) => loadErrors.get(filePath) };
 }
 
 /**

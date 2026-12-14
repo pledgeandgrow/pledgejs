@@ -23,7 +23,7 @@ startNodeServer({ config, port: 3000, hostname: '0.0.0.0', isDev: false });
 ## API
 
 - `startNodeServer(options)`, `createEdgeHandler(options)`, `createRequestHandler(options)`.
-- `maybeRenderOgResponse` / `tryServeOgImage` — turn `ImageResponse` bodies and `opengraph-image` routes into PNG (native addon or optional `sharp`; otherwise a clear `501`).
+- `maybeRenderOgResponse` / `tryServeOgImage` — turn `ImageResponse` bodies and `opengraph-image` routes into PNG (optional `sharp`; otherwise a clear `501`).
 - `createMetricsCollector()` — Prometheus exposition (escaped labels) + JSON.
 - Security: `security-headers`, `cors`, `rate-limiter`, `trusted-proxy`, DNS-rebinding guard, supply-chain SBOM.
 

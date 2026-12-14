@@ -17,6 +17,32 @@ export interface MatcherConfig {
 }
 
 /**
+ * SECURITY-100 D-34: matcher patterns are user config, but a pathological
+ * regex still costs every request its evaluation. Cap source length and
+ * reject nested-quantifier constructs (`(x+)+`, `(x*)*`, `(x+)*`…) — the
+ * classic catastrophic-backtracking shape — plus overlapping alternation
+ * under a quantifier (`(a|a)+`). Bounded pathnames keep even a linear regex
+ * from burning time on megabyte URLs.
+ */
+const MAX_PATTERN_SOURCE = 512;
+const MAX_MATCH_PATHNAME = 2048;
+const NESTED_QUANTIFIER = /\([^)]*[+*][^)]*\)[+*{]/;
+const OVERLAP_ALT_QUANTIFIER = /\(([^|)]*)\|[^)]*\)\s*[+*{]/;
+
+function assertSafeRegexSource(source: string): void {
+  if (source.length > MAX_PATTERN_SOURCE) {
+    throw new Error(`Middleware matcher pattern exceeds ${MAX_PATTERN_SOURCE} chars — keep patterns simple`);
+  }
+  if (NESTED_QUANTIFIER.test(source) || OVERLAP_ALT_QUANTIFIER.test(source)) {
+    throw new Error(
+      `Middleware matcher pattern "${source.slice(0, 80)}…" rejected: nested/overlapping ` +
+        'quantifier constructs can backtrack catastrophically (ReDoS). Rewrite the pattern ' +
+        'without quantified groups containing quantifiers or alternation.',
+    );
+  }
+}
+
+/**
  * Compiles a matcher pattern into a RegExp.
  *
  * Supported syntax:
@@ -27,6 +53,7 @@ export interface MatcherConfig {
  */
 function compilePattern(pattern: MatcherPattern): RegExp {
   if (typeof pattern !== 'string') {
+    assertSafeRegexSource(pattern.regex);
     try {
       return new RegExp(pattern.regex);
     } catch (err) {
@@ -44,6 +71,7 @@ function compilePattern(pattern: MatcherPattern): RegExp {
       // Only treat as regex literal if flags are valid regex flags
       if (lastSlash > 0 && /^[gimsuyd]*$/.test(flags)) {
         const source = body.slice(0, lastSlash);
+        assertSafeRegexSource(source);
         try {
           return new RegExp(source, flags);
         } catch (err) {
@@ -56,6 +84,7 @@ function compilePattern(pattern: MatcherPattern): RegExp {
   // Check for regex-specific syntax that indicates a raw regex (not a glob/path pattern)
   // Patterns like ((?!api).*) or (^/api) should be treated as raw regex
   if (/\(\?!|\(\?=|\(\?:|\(\?<=|\(\?<!|\[\^|\|/.test(pattern)) {
+    assertSafeRegexSource(pattern);
     try {
       return new RegExp(pattern);
     } catch (err) {
@@ -91,7 +120,8 @@ export function createMatcher(matcher: MatcherPattern[]): (pathname: string) => 
   const regexes = matcher.map(compilePattern);
 
   return function shouldRunMiddleware(pathname: string): boolean {
-    return regexes.some((regex) => regex.test(pathname));
+    const bounded = pathname.length > MAX_MATCH_PATHNAME ? pathname.slice(0, MAX_MATCH_PATHNAME) : pathname;
+    return regexes.some((regex) => regex.test(bounded));
   };
 }
 

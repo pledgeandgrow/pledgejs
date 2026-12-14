@@ -8,17 +8,18 @@ export default defineConfig({
     include: ['packages/*/src/**/*.test.ts', 'packages/*/src/**/*.test.tsx'],
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'json', 'html'],
+      reporter: ['text', 'json', 'json-summary', 'html'],
       include: ['packages/*/src/**/*.ts'],
       exclude: ['packages/*/src/**/*.test.ts', 'packages/*/src/**/*.test.tsx', 'packages/*/src/**/*.d.ts', 'packages/pledgepack/**'],
-      // Ratchet: set just below the level currently measured by `pnpm test:coverage`
-      // (statements 29.20 / branches 27.68 / functions 30.87 / lines 29.91 at 0.2.0).
+      // Ratchet: one point below the level measured by `npx vitest run --coverage`
+      // on 2026-12-11 (statements 51.36 / branches 48.43 / functions 49.51 /
+      // lines 52.78). Per-package floors: scripts/check-coverage-floors.mjs.
       // Raise these as coverage improves; never lower them to make a change pass.
       thresholds: {
-        statements: 28,
-        branches: 26,
-        functions: 29,
-        lines: 29,
+        statements: 50,
+        branches: 47,
+        functions: 48,
+        lines: 51,
       },
     },
     testTimeout: 15000,
@@ -31,6 +32,8 @@ export default defineConfig({
       'pledgestack-client': resolve(__dirname, 'packages/client/src/index.ts'),
       'pledgestack-auth': resolve(__dirname, 'packages/auth/src/index.ts'),
       'pledgestack-state': resolve(__dirname, 'packages/state/src/index.ts'),
+      // Before 'pledgestack-api': kit schedules import the cron subpath (goal 170).
+      'pledgestack-api/cron': resolve(__dirname, 'packages/api/src/cron.ts'),
       'pledgestack-api': resolve(__dirname, 'packages/api/src/index.ts'),
       'pledgestack-a11y': resolve(__dirname, 'packages/a11y/src/index.ts'),
       'pledgestack-overlay': resolve(__dirname, 'packages/overlay/src/index.ts'),
@@ -45,12 +48,13 @@ export default defineConfig({
       'pledgestack-ws': resolve(__dirname, 'packages/ws/src/index.ts'),
       'pledgestack-adapters': resolve(__dirname, 'packages/adapters/src/index.ts'),
       'pledgestack-renderer-react': resolve(__dirname, 'packages/renderer-react/src/index.ts'),
-      'pledgestack-renderer-vue': resolve(__dirname, 'packages/renderer-vue/src/index.ts'),
-      'pledgestack-renderer-solid': resolve(__dirname, 'packages/renderer-solid/src/index.ts'),
-      'pledgestack-renderer-svelte': resolve(__dirname, 'packages/renderer-svelte/src/index.ts'),
       'pledgestack-bundler-pledgepack': resolve(__dirname, 'packages/bundler-pledgepack/src/index.ts'),
       'pledgestack-bundler-vite': resolve(__dirname, 'packages/bundler-vite/src/index.ts'),
       'pledgestack-eslint-plugin': resolve(__dirname, 'packages/eslint-plugin-pledge/src/index.ts'),
+      '@pledgestack/secret': resolve(__dirname, 'packages/secret/src/index.ts'),
+      '@pledgestack/kit/react': resolve(__dirname, 'packages/kit/src/react.tsx'),
+      '@pledgestack/kit/chart': resolve(__dirname, 'packages/kit/src/chart.tsx'),
+      '@pledgestack/kit': resolve(__dirname, 'packages/kit/src/index.ts'),
     },
   },
 });

@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import type { PledgeConfig, UserConfig } from 'pledgestack-shared';
 import { resolveConfig, validateConfig } from 'pledgestack-shared';
 
@@ -38,7 +39,8 @@ export async function loadConfig(rootDir?: string): Promise<PledgeConfig> {
         const mod = await jiti.import(configPath);
         baseConfig = (mod as { default?: UserConfig }).default ?? (mod as UserConfig);
       } else {
-        const mod = await import(configPath);
+        // A bare `C:\` path is not a valid ESM specifier on Windows.
+        const mod = await import(pathToFileURL(configPath).href);
         baseConfig = mod.default ?? mod;
       }
       break;
@@ -103,7 +105,7 @@ async function loadEnvConfig(
         const mod = await jiti.import(envPath);
         return (mod as { default?: UserConfig }).default ?? (mod as UserConfig);
       } else {
-        const mod = await import(envPath);
+        const mod = await import(pathToFileURL(envPath).href);
         return mod.default ?? mod;
       }
     } catch (err) {

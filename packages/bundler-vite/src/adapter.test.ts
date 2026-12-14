@@ -3,34 +3,9 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { request } from 'node:http';
-import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { PledgeConfig } from 'pledgestack-shared';
 import { viteAdapter } from './index';
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = createServer();
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as { port: number };
-      srv.close(() => resolve(port));
-    });
-    srv.on('error', reject);
-  });
-}
-
-function get(port: number, path: string): Promise<{ status: number; body: string }> {
-  return new Promise((resolve, reject) => {
-    const req = request({ host: '127.0.0.1', port, path, method: 'GET' }, (res) => {
-      let body = '';
-      res.on('data', (c) => (body += c));
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
-    });
-    req.on('error', reject);
-    req.end();
-  });
-}
 
 const SOURCE = 'const answer: number = 42;\nexport default function Page() { return answer; }\n';
 
@@ -94,9 +69,11 @@ describe('vite adapter', () => {
       await mkdir(join(proj, 'app', 'users'), { recursive: true });
       await writeFile(join(proj, 'app', 'page.ts'), SOURCE);
       await writeFile(join(proj, 'app', 'users', 'page.ts'), SOURCE);
-      // Not routes: must not become build entries (a test file would drag in vitest).
+      // Not routes: must not become build entries (a test file would drag
+      // in vitest; a helper is pulled into the route bundle via imports).
       await writeFile(join(proj, 'app', 'page.test.ts'), "import 'vitest';\n");
       await writeFile(join(proj, 'app', 'types.d.ts'), 'export {};\n');
+      await writeFile(join(proj, 'app', 'helper.ts'), 'export const helper = 1;\n');
       const config = { rootDir: proj, appDir: 'app', outDir: '.pledge', output: 'server' } as PledgeConfig;
       const result = await viteAdapter.build(config);
       expect(result.error).toBeUndefined();
@@ -104,10 +81,48 @@ describe('vite adapter', () => {
       // resolveProductionPath looks for <outDir>/server/<route>.js
       expect(existsSync(join(proj, '.pledge', 'server', 'page.js'))).toBe(true);
       expect(existsSync(join(proj, '.pledge', 'server', 'users', 'page.js'))).toBe(true);
+      // Non-convention files are not entries — helpers reach the bundle via
+      // the import graph, not their own server/*.js output.
+      expect(existsSync(join(proj, '.pledge', 'server', 'helper.js'))).toBe(false);
       expect(viteAdapter.resolveProductionPath?.(join(proj, 'app', 'users', 'page.ts'), config)).toBe(
         join(proj, '.pledge', 'server', 'users', 'page.js'),
       );
       expect(existsSync(join(proj, '.pledge', 'client', 'assets'))).toBe(true);
+    } finally {
+      await rm(proj, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+    }
+  }, 60000);
+
+  it('client bundles cannot import server-only modules silently — the marker survives bundling and throws on eval', async () => {
+    // SECURITY-100 B-16: the server-only contract is enforced at eval time —
+    // a client chunk that reaches the marker must throw, not silently drop it.
+    const proj = await mkdtemp(join(tmpdir(), 'pledge-server-only-'));
+    try {
+      await mkdir(join(proj, 'app'), { recursive: true });
+      // A client entry (page.ts is a client convention) importing the marker.
+      await writeFile(
+        join(proj, 'app', 'server-only.ts'),
+        `throw new Error("This module cannot be imported from a Client Component module.");\n`,
+      );
+      await writeFile(
+        join(proj, 'app', 'page.ts'),
+        `import './server-only';\nexport default function Page() { return null; }\n`,
+      );
+      const config = { rootDir: proj, appDir: 'app', outDir: '.pledge', output: 'server' } as PledgeConfig;
+      const result = await viteAdapter.build(config);
+      expect(result.error).toBeUndefined();
+      expect(result.success).toBe(true);
+
+      // Find the emitted client entry chunk and evaluate it — importing it
+      // must run the marker's throw, proving the boundary survived bundling.
+      const { readdir } = await import('node:fs/promises');
+      const { pathToFileURL } = await import('node:url');
+      const assets = join(proj, '.pledge', 'client', 'assets');
+      const pageChunk = (await readdir(assets)).find((f) => f.startsWith('page.') && f.endsWith('.js'));
+      expect(pageChunk).toBeDefined();
+      await expect(import(pathToFileURL(join(assets, pageChunk!)).href)).rejects.toThrow(
+        /Client Component module/,
+      );
     } finally {
       await rm(proj, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
     }

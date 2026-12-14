@@ -64,6 +64,30 @@ describe('extractRootContent / fetchPage', () => {
     expect(await fetchPage('/x')).toBeNull();
     vi.unstubAllGlobals();
   });
+
+  it('strips scripts and executable surface from swapped content (PJ-3)', () => {
+    const dirty = doc(
+      '<p>ok</p><script>alert(1)</script><img src="/i.png" onerror="alert(2)">' +
+        '<a href="javascript:alert(3)">x</a><iframe srcdoc="<script>alert(4)</script>"></iframe>' +
+        '<svg><a xlink:href="javascript:alert(5)">y</a></svg>',
+    );
+    const content = extractRootContent(dirty)!;
+    expect(content).toContain('<p>ok</p>');
+    expect(content).not.toMatch(/<script|onerror|javascript:|srcdoc|iframe/i);
+  });
+
+  it('keeps legitimate SSR markup: forms, svg, data: images, srcset', () => {
+    const clean = doc(
+      '<form action="/submit" method="post"><input name="q"></form>' +
+        '<svg viewBox="0 0 1 1"><path d="M0 0"/></svg>' +
+        '<img src="data:image/png;base64,AAAA" srcset="/a.png 1x, /b.png 2x">',
+    );
+    const content = extractRootContent(clean)!;
+    expect(content).toContain('<form action="/submit"');
+    expect(content).toContain('<svg');
+    expect(content).toContain('src="data:image/png;base64,AAAA"');
+    expect(content).toContain('srcset="/a.png 1x, /b.png 2x"');
+  });
 });
 
 describe('installSpaNavigation', () => {

@@ -16,7 +16,7 @@
 import type { PledgeConfig, PledgeResponse, ResolvedRoute } from 'pledgestack-shared';
 import type { PageModule } from 'pledgestack-core';
 import { renderOgImage, compilePattern } from 'pledgestack-core';
-import { renderSvgToImage, isNativeOgRendererAvailable } from 'pledgestack-core';
+import { rasterizeSvgToPng } from './og-response';
 import type { ModuleLoader } from './module-loader';
 
 /**
@@ -65,17 +65,17 @@ export async function tryServeOgImage(
 
     const svg = renderOgImage(mod, params);
 
-    // Use native SVG-to-PNG renderer when available (resvg + tiny-skia)
-    // Falls back to raw SVG when native addon is not compiled
-    const { buffer, contentType } = renderSvgToImage(svg);
-    const isNative = isNativeOgRendererAvailable();
+    // Rasterize with the optional `sharp` package when installed; otherwise
+    // serve the SVG itself.
+    const png = await rasterizeSvgToPng(svg, 1200, 630);
+    const buffer = png ?? Buffer.from(svg, 'utf-8');
+    const contentType = png ? 'image/png' : 'image/svg+xml';
 
     return {
       status: 200,
       headers: {
         'Content-Type': contentType,
         'Cache-Control': 'public, max-age=3600',
-        'X-PledgeStack-OG-Renderer': isNative ? 'native-png' : 'fallback-svg',
       },
       body: buffer.toString('base64'),
       isBase64: true,

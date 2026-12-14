@@ -1,0 +1,116 @@
+# Security overview
+
+PledgeStack is a framework for apps that handle money, people and private
+data, so its security claims have to hold up. This page is the short
+version: what is protected by default, what you turn on, the threat model,
+the exploit classes with the test behind each one, what is still missing,
+and how to report a vulnerability.
+
+The rule we hold ourselves to, from the [vision](../VISION.md#honesty-rule):
+
+<!-- include: ../VISION.md#honesty-rule -->
+No framework eliminates every attack vector. PledgeStack eliminates exploit
+classes one at a time, by construction, and proves each with a test that
+must fail if the protection regresses. Every claim below links that test.
+
+## On by default
+
+<!-- include: ../README.md#secure-by-default -->
+The table of default protections, each with the test that fails if it
+regresses, is in the [README](../README.md#secure-by-default).
+
+Turning one of these off takes an explicit `unsafe` key in
+`pledge.config.ts`, is logged at startup, and is listed by `pledge audit`.
+Under `security: 'strict'`, switching off a protection is a configuration
+error instead.
+
+## What you turn on
+
+These protections exist and are tested, but your app has to ask for them.
+
+| Protection | How | Proof |
+|---|---|---|
+| High-security profile: config errors instead of warnings, strict supply-chain scan, rate limits on every mutation, COEP | `security: 'strict'` in `pledge.config.ts` (the admin starter uses it) | [`config.test.ts`](../packages/shared/src/config.test.ts), [`isolation-headers.test.ts`](../packages/server/src/isolation-headers.test.ts) |
+| Sessions that can be revoked before they expire | `session: { store: 'redis' }` (or any store) | [`session-factory.test.ts`](../packages/auth/src/session-factory.test.ts) |
+| Encrypted session payload (AES-256-GCM) | `session: { encrypt: true }` | [`session-factory.test.ts`](../packages/auth/src/session-factory.test.ts) |
+| Rate limits shared across instances | `rateLimit: { store: redisRateLimitStore({ client }) }` | [`rate-limit-store.test.ts`](../packages/server/src/rate-limit-store.test.ts) |
+| Field encryption at rest | `.encrypted()` on a schema field | [`field-encryption.test.ts`](../packages/kit/src/field-encryption.test.ts) |
+| Recent re-authentication for sensitive actions | `stepUp` on an `action()` | [`step-up.test.ts`](../packages/auth/src/step-up.test.ts) |
+| One-time submission tokens (no replayed posts) | `replay` on an `action()` | [`replay.test.ts`](../packages/kit/src/replay.test.ts) |
+| A typed confirmation phrase, refused from framed pages (clickjacking) | `confirm` on an `action()` | [`confirm-action.test.ts`](../packages/kit/src/confirm-action.test.ts) |
+| Refuse to serve a build that differs from its integrity record | `pledge start --verify` | [`start-verify.test.ts`](../packages/cli/src/commands/start-verify.test.ts) |
+| Linux Landlock sandbox (partial, see below) | `pledge start --sandbox` | [`os-sandbox.test.ts`](../packages/server/src/os-sandbox.test.ts), [`start-sandbox.test.ts`](../packages/cli/src/commands/start-sandbox.test.ts) |
+
+## Threat model
+
+<!-- include: security.md#3-threat-model -->
+What the framework defends against, and what stays the application's job,
+is in [security.md, section 3](security.md#3-threat-model).
+
+## Exploit classes
+
+<!-- include: security.md#8-exploit-class-table -->
+The exploit-class table (exploit class, mechanism, the test that must fail,
+status) is in [security.md, section 8](security.md#8-exploit-class-table).
+
+## Known gaps
+
+What is not done yet, without softening:
+
+- **No external security review.** The scope is written
+  ([security-review-scope.md](security-review-scope.md)); no reviewer has
+  been engaged and no findings are published (ROADMAP goal 100). Until
+  then, treat every claim here as tested by us, not audited by anyone else.
+- **Tenant isolation is `open`.** The kit's repository scopes every query it
+  builds to the caller's tenant
+  ([`tenancy.test.ts`](../packages/kit/src/tenancy.test.ts),
+  [`tenancy.property.test.ts`](../packages/kit/src/tenancy.property.test.ts)),
+  but nothing yet proves that every query path in an app goes through it.
+- **Four classes are `partial`:** CSRF, unvalidated input, DNS rebinding
+  and brute force. The mechanism exists but does not yet reach every sink
+  or input.
+- **The Linux sandbox profile is partial** (ROADMAP goal 48). The Landlock
+  profile and the `landrun`/bubblewrap commands are tested, but no CI job
+  runs a server under them yet, and the seccomp syscall list is recorded,
+  not compiled or enforced.
+- **Node's permission model does not cover `node:sqlite`.** While writing
+  the [tutorial](tutorial/admin-dashboard.md) we saw, on Node 24.10, a
+  SQLite database file written without a write grant. This was a manual
+  check; no test covers it yet.
+- **The CSRF cookie has no `__Host-` prefix.** Session and action-token
+  cookies do over HTTPS; `__pledge_csrf` keeps its plain name because
+  renaming it touches every package that reads it (ROADMAP goal 53).
+- **SAML** still verifies with a built-in subset of exclusive C14N by
+  default. A verifier that delegates to `@node-saml/xml-crypto` exists and
+  is fail-closed, but is not the default yet (ROADMAP goal 54).
+- **Rate limits in production** may still use the per-process store under
+  the standard profile (`pledge start` warns); only `security: 'strict'`
+  refuses it (ROADMAP goal 77).
+- **Release signing and npm provenance** are configured but have only run
+  in rehearsal; nothing has been published from them yet (ROADMAP goal 97).
+
+The full list of unfinished goals, generated from the roadmap, is in
+[STATUS.md](status/STATUS.md#known-limitations). The build engine has its
+own register: pledgepack's
+[SECURITY-100](https://github.com/pledgeandgrow/pledgepack/blob/main/docs/SECURITY-100.md).
+
+## Reporting a vulnerability
+
+<!-- include: ../SECURITY.md#reporting-a-vulnerability -->
+How to report a vulnerability privately is in
+[SECURITY.md](../SECURITY.md#reporting-a-vulnerability).
+
+<!-- include: ../SECURITY.md#supported-versions -->
+Supported versions are listed in
+[SECURITY.md](../SECURITY.md#supported-versions).
+
+## Read more
+
+- [Security model, threat model and cryptographic policy](security.md)
+- [Security register (SECURITY-100)](SECURITY-100.md): 100 hardening goals,
+  each `[x]` naming its regression test
+- [Security regression corpus](../SECURITY.md#security-regression-corpus):
+  every fixed security bug and the test that keeps it fixed
+- [Ops hardening checklist](ops-hardening.md) for self-hosting
+- [Tutorial](tutorial/admin-dashboard.md): what is secured at each step of
+  building an admin app

@@ -9,6 +9,14 @@ export interface GracefulShutdownOptions {
   logger?: (msg: string) => void;
   /** Server instances to close */
   servers?: Server[];
+  /**
+   * ROADMAP-2 goal 182: ms to keep serving after the signal while readiness
+   * already answers 503, so a load balancer stops routing here before the
+   * listener closes (default 0).
+   */
+  drainDelayMs?: number;
+  /** Process exit (default `process.exit`); injectable for tests and embedding. */
+  exit?: (code: number) => void;
 }
 
 /**
@@ -49,12 +57,33 @@ class RequestTracker {
   }
 }
 
+const SHUTDOWN_HOOKS = Symbol.for('pledgestack.shutdownHooks');
+
+/**
+ * Registers a process-wide shutdown hook (ROADMAP-2 goal 182), run by every
+ * graceful shutdown after in-flight requests finish â€” e.g.
+ * `onShutdown(() => queue.shutdown())` in app code so running jobs complete.
+ * Returns an unregister function.
+ */
+export function onShutdown(fn: () => Promise<void> | void): () => void {
+  const g = globalThis as { [SHUTDOWN_HOOKS]?: Set<() => Promise<void> | void> };
+  const hooks = (g[SHUTDOWN_HOOKS] ??= new Set());
+  hooks.add(fn);
+  return () => { hooks.delete(fn); };
+}
+
+function registeredShutdownHooks(): Array<() => Promise<void> | void> {
+  return [...((globalThis as { [SHUTDOWN_HOOKS]?: Set<() => Promise<void> | void> })[SHUTDOWN_HOOKS] ?? [])];
+}
+
 export function setupGracefulShutdown(options: GracefulShutdownOptions = {}) {
   const {
     timeout = 10000,
     onShutdown = [],
     logger = (msg) => console.log(`[pledgestack] ${msg}`),
     servers = [],
+    drainDelayMs = 0,
+    exit = (code: number) => process.exit(code),
   } = options;
 
   let shuttingDown = false;
@@ -63,6 +92,9 @@ export function setupGracefulShutdown(options: GracefulShutdownOptions = {}) {
   /** Middleware to track in-flight requests. Call this for each request. */
   function trackRequest(req: IncomingMessage, res: ServerResponse): void {
     tracker.track(req, res);
+    // A keep-alive client must not keep sending to an instance that is
+    // going away: close the connection after this response.
+    if (shuttingDown && !res.headersSent) res.setHeader('Connection', 'close');
   }
 
   async function shutdown(signal: string) {
@@ -73,12 +105,18 @@ export function setupGracefulShutdown(options: GracefulShutdownOptions = {}) {
 
     const forceTimer = setTimeout(() => {
       logger('Graceful shutdown timed out, forcing exit');
-      process.exit(1);
+      exit(1);
     }, timeout);
+    forceTimer.unref?.();
 
-    // Stop accepting new connections
+    // Readiness already answers 503; give the load balancer time to notice.
+    if (drainDelayMs > 0) await new Promise((r) => setTimeout(r, drainDelayMs));
+
+    // Stop accepting new connections; idle keep-alive sockets are closed
+    // now, busy ones after their response (Connection: close).
     for (const server of servers) {
       server.close();
+      server.closeIdleConnections?.();
     }
 
     // Wait for in-flight requests to complete
@@ -88,7 +126,7 @@ export function setupGracefulShutdown(options: GracefulShutdownOptions = {}) {
     }
 
     // Run shutdown hooks
-    for (const fn of onShutdown) {
+    for (const fn of [...onShutdown, ...registeredShutdownHooks()]) {
       try {
         await fn();
       } catch (err) {
@@ -98,7 +136,7 @@ export function setupGracefulShutdown(options: GracefulShutdownOptions = {}) {
 
     clearTimeout(forceTimer);
     logger('Graceful shutdown complete');
-    process.exit(0);
+    exit(0);
   }
 
   // Register named handlers so they can be removed if setupGracefulShutdown is

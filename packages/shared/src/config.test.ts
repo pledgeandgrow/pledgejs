@@ -44,10 +44,28 @@ describe('validateConfig', () => {
     expect(errors.some((e) => e.includes('framework'))).toBe(true);
   });
 
-  it('accepts the "pledge" full-stack framework (React UI + Rust backend)', () => {
-    const config = { ...DEFAULT_CONFIG, framework: 'pledge' as const };
-    const errors = validateConfig(config);
+  it('accepts framework: react', () => {
+    const errors = validateConfig({ ...DEFAULT_CONFIG, framework: 'react' });
     expect(errors.some((e) => e.includes('framework'))).toBe(false);
+  });
+
+  it.each(['vue', 'solid', 'svelte'])('rejects removed framework %s with a migration message', (fw) => {
+    const errors = validateConfig({ ...DEFAULT_CONFIG, framework: fw as any });
+    const msg = errors.find((e) => e.includes('framework'));
+    expect(msg).toMatch(/React only/);
+    expect(msg).toMatch(/0\.2\.x/);
+  });
+
+  it('rejects the removed PSX "pledge" framework with a migration message', () => {
+    const errors = validateConfig({ ...DEFAULT_CONFIG, framework: 'pledge' as any });
+    const msg = errors.find((e) => e.includes('framework'));
+    expect(msg).toMatch(/PSX|\.psx/);
+    expect(msg).toMatch(/HTTP service or WASM/);
+  });
+
+  it('rejects the removed cargo config key', () => {
+    const errors = validateConfig({ ...DEFAULT_CONFIG, cargo: {} } as any);
+    expect(errors.some((e) => e.startsWith('config.cargo was removed'))).toBe(true);
   });
 
   it('detects invalid bundler', () => {
@@ -107,5 +125,65 @@ describe('validateConfig', () => {
     };
     const errors = validateConfig(config);
     expect(errors.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('rejects an unknown security profile', () => {
+    const config = { ...DEFAULT_CONFIG, security: 'paranoid' as any };
+    const errors = validateConfig(config);
+    expect(errors.some((e) => e.includes('security'))).toBe(true);
+  });
+});
+
+describe("security: 'strict' profile", () => {
+  it('applies strict defaults', () => {
+    const config = resolveConfig({ security: 'strict' });
+    expect(config.securityHeaders).toBe(true);
+    expect(config.csrf).toBe(true);
+    expect(config.bruteForceProtection).toBe(true);
+    expect(config.cspReportOnly).toBe(false);
+    expect(config.supplyChain).toBe('strict');
+    expect(config.rateLimit).toEqual({
+      maxTokens: 60,
+      refillRate: 5,
+      methods: ['POST', 'PUT', 'PATCH', 'DELETE'],
+    });
+  });
+
+  it('keeps a user-provided rateLimit object', () => {
+    const config = resolveConfig({ security: 'strict', rateLimit: { maxTokens: 5 } });
+    expect(config.rateLimit).toEqual({ maxTokens: 5 });
+  });
+
+  it('throws when the user explicitly disables a protection', () => {
+    expect(() => resolveConfig({ security: 'strict', csrf: false })).toThrow(/csrf/);
+    expect(() => resolveConfig({ security: 'strict', securityHeaders: false })).toThrow(/securityHeaders/);
+    expect(() => resolveConfig({ security: 'strict', cspReportOnly: true })).toThrow(/cspReportOnly/);
+    expect(() => resolveConfig({ security: 'strict', supplyChain: 'off' })).toThrow(/supplyChain/);
+    expect(() => resolveConfig({ security: 'strict', rateLimit: false })).toThrow(/rateLimit/);
+    expect(() => resolveConfig({ security: 'strict', bruteForceProtection: false })).toThrow(/bruteForceProtection/);
+  });
+
+  it('strict + configured session requires a revocation-capable store (C-21)', () => {
+    const session = { secret: 'x'.repeat(40) };
+    expect(() => resolveConfig({ security: 'strict', session })).toThrow(/session without a revocation-capable store/);
+    expect(() => resolveConfig({ security: 'strict', session: { ...session, store: 'memory' } })).toThrow(
+      /revocation-capable store/,
+    );
+    // A real store satisfies strict.
+    expect(() =>
+      resolveConfig({ security: 'strict', session: { ...session, store: 'redis' } }),
+    ).not.toThrow();
+    const kv = { get: async () => null, set: async () => {}, delete: async () => {} };
+    expect(() =>
+      resolveConfig({ security: 'strict', session: { ...session, store: kv } }),
+    ).not.toThrow();
+    // Apps that never configure sessions are unaffected.
+    expect(() => resolveConfig({ security: 'strict' })).not.toThrow();
+  });
+
+  it('leaves standard profile untouched', () => {
+    const config = resolveConfig({ csrf: false });
+    expect(config.csrf).toBe(false);
+    expect(config.supplyChain).toBeUndefined();
   });
 });

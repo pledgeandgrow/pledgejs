@@ -1,0 +1,131 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { issueCsrfToken, stripeSignatureHeader } from '@pledgestack/kit';
+
+// The starters read cookies through pledgestack/server; a mutable jar stands in.
+const jar: Record<string, string> = {};
+vi.mock('pledgestack/server', () => ({
+  cookies: (setter?: (j: { set(n: string, v: string): void }) => void) => {
+    if (setter) setter({ set: (n, v) => { jar[n] = v; } });
+    return Promise.resolve(jar);
+  },
+}));
+afterEach(() => { for (const k of Object.keys(jar)) delete jar[k]; vi.unstubAllEnvs(); });
+
+function post(url: string, fields: Record<string, string | Blob>, csrf: string, cookie = csrf): Request {
+  const body = new FormData();
+  body.set('_csrf', csrf);
+  for (const [k, v] of Object.entries(fields)) body.set(k, v);
+  return new Request(`http://localhost${url}`, { method: 'POST', body, headers: { cookie: `__pledge_csrf=${cookie}`, accept: 'application/json', 'x-pledge-form': '1' } });
+}
+
+describe('e-commerce starter (ROADMAP goal 84)', () => {
+  it('prices the cart on the server, creates a pending order and marks it paid from a signed webhook once', async () => {
+    const { token } = issueCsrfToken();
+    jar.__pledge_csrf = token;
+    const cartRoute = await import('../templates/ecommerce/app/api/cart/route');
+    const checkoutRoute = await import('../templates/ecommerce/app/api/checkout/route');
+    const webhookRoute = await import('../templates/ecommerce/app/api/webhooks/payments/route');
+    const { orders, STORE } = await import('../templates/ecommerce/app/lib/app');
+
+    // A tampered cart cookie cannot set prices; unknown slugs are ignored.
+    expect((await cartRoute.POST(post('/api/cart', { slug: 'coffee-maker', quantity: '2' }, token))).status).toBe(200);
+    jar.cart += ',ghost:5,coffee-maker:abc';
+    expect((await cartRoute.POST(post('/api/cart', { slug: 'desk-lamp', quantity: '1' }, 'f'.repeat(64), token))).status).toBe(403);
+    expect((await cartRoute.POST(post('/api/cart', { slug: 'ghost', quantity: '1' }, token))).status).toBe(404);
+
+    const res = await checkoutRoute.POST(post('/api/checkout', { email: 'buyer@example.com' }, token));
+    expect(res.status).toBe(303);
+    const { rows } = await (await orders()).list(STORE, {});
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: 'pending' });
+    expect(rows[0].total.toDecimal()).toBe('159.98');
+
+    vi.stubEnv('PAYMENTS_WEBHOOK_SECRET', 'whsec_test_only_0123456789abcdef');
+    const body = JSON.stringify({ id: 'evt_1', type: 'checkout.session.completed', data: { object: { client_reference_id: rows[0].id } } });
+    const signed = () => new Request('http://localhost/api/webhooks/payments', {
+      method: 'POST', body, headers: { 'stripe-signature': stripeSignatureHeader(body, 'whsec_test_only_0123456789abcdef', Math.floor(Date.now() / 1000)) },
+    });
+    expect((await webhookRoute.POST(signed())).status).toBe(200);
+    expect(await (await webhookRoute.POST(signed())).json()).toMatchObject({ duplicate: true });
+    const forged = new Request('http://localhost/api/webhooks/payments', { method: 'POST', body, headers: { 'stripe-signature': 't=1,v1=00' } });
+    expect((await webhookRoute.POST(forged)).status).toBeGreaterThanOrEqual(400);
+    expect((await (await orders()).get(STORE, rows[0].id))?.status).toBe('paid');
+  });
+});
+
+describe('shop starter: hosted checkout in test mode, orders and refunds (ROADMAP-2 goal 180)', () => {
+  it('pays on the hosted test page, confirms through the signed webhook, refunds as admin', async () => {
+    vi.stubEnv('PAYMENTS_WEBHOOK_SECRET', 'whsec_test_only_0123456789abcdef');
+    const { token } = issueCsrfToken();
+    jar.__pledge_csrf = token;
+    const cartRoute = await import('../templates/ecommerce/app/api/cart/route');
+    const checkoutRoute = await import('../templates/ecommerce/app/api/checkout/route');
+    const payRoute = await import('../templates/ecommerce/app/api/checkout/test/route');
+    const refundRoute = await import('../templates/ecommerce/app/api/orders/refund/route');
+    const { orders, STORE } = await import('../templates/ecommerce/app/lib/app');
+
+    expect((await cartRoute.POST(post('/api/cart', { slug: 'desk-lamp', quantity: '3' }, token))).status).toBe(200);
+    const res = await checkoutRoute.POST(post('/api/checkout', { email: 'shopper@example.com' }, token));
+    const hosted = new URL(res.headers.get('location')!, 'http://localhost');
+    expect(hosted.pathname).toBe('/checkout/test');
+    const session = hosted.searchParams.get('session')!;
+    const orderId = jar.orders.split(',')[0];
+    expect((await (await orders()).get(STORE, orderId))?.status).toBe('pending');
+
+    // Customers cannot refund; the test page's Pay button confirms through the signed webhook.
+    expect((await refundRoute.POST(post('/api/orders/refund', { id: orderId }, token))).status).toBe(403);
+    const paid = await payRoute.POST(post('/api/checkout/test', { session, outcome: 'paid' }, token));
+    expect(paid.headers.get('location')).toBe(`/orders/${orderId}`);
+    expect((await (await orders()).get(STORE, orderId))?.status).toBe('paid');
+    expect((await payRoute.POST(post('/api/checkout/test', { session, outcome: 'paid' }, token))).status).toBe(409);
+
+    jar.demo_role = 'admin';
+    expect((await refundRoute.POST(post('/api/orders/refund', { id: orderId }, token))).status).toBe(200);
+    expect((await (await orders()).get(STORE, orderId))?.status).toBe('refunded');
+    expect((await refundRoute.POST(post('/api/orders/refund', { id: orderId }, token))).status).toBe(409);
+  });
+});
+
+describe('client portal starter (ROADMAP goal 85)', () => {
+  it('isolates tenants, sniffs uploads and serves files only via signed URLs', async () => {
+    const { token } = issueCsrfToken();
+    jar.__pledge_csrf = token;
+    const uploadRoute = await import('../templates/portal/app/api/projects/[id]/files/route');
+    const fileRoute = await import('../templates/portal/app/files/[...key]/route');
+    const invites = await import('../templates/portal/app/api/invites/route');
+    const { repos, inbox, requireContext, downloadSecret } = await import('../templates/portal/app/lib/app');
+    const { signDownloadUrl } = await import('@pledgestack/kit');
+
+    const acme = await requireContext();
+    const { projects, files } = await repos();
+    const [project] = (await projects.list(acme.tenant, { sort: 'name' })).rows;
+    jar.demo_tenant = 'globex';
+    const globex = await requireContext();
+    expect(await projects.get(globex.tenant, project.id)).toBeNull();
+    // Another tenant cannot upload into acme's project.
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const upload = (name: string, bytes: Uint8Array, type: string) =>
+      uploadRoute.POST(post(`/api/projects/${project.id}/files`, { file: new File([bytes], name, { type }) }, token));
+    expect((await upload('a.png', png, 'image/png')).status).toBe(404);
+    delete jar.demo_tenant;
+
+    expect((await upload('evil.png', new TextEncoder().encode('<script>alert(1)</script>'), 'image/png')).status).toBe(422);
+    expect((await upload('logo.png', png, 'image/png')).status).toBe(303);
+    const [stored] = (await files.list(acme.tenant, { filters: { project_id: project.id } })).rows;
+    expect(stored.name).toBe('logo.png');
+    expect(stored.storage_key).toMatch(/^acme\/[a-z0-9]+\.png$/);
+
+    const url = signDownloadUrl(stored.storage_key, { secret: downloadSecret(), expiresInSeconds: 60 });
+    const ok = await fileRoute.GET(new Request(`http://localhost${url}`));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('x-content-type-options')).toBe('nosniff');
+    expect((await fileRoute.GET(new Request(`http://localhost/files/${stored.storage_key}`))).status).toBe(403);
+
+    // Invites: member role cannot invite; admin can, and the mail lands in the dev inbox.
+    jar.demo_role = 'member';
+    expect((await invites.POST(post('/api/invites', { email: 'new@example.com', role: 'member' }, token))).status).toBe(403);
+    delete jar.demo_role;
+    expect((await invites.POST(post('/api/invites', { email: 'new@example.com', role: 'member' }, token))).status).toBe(200);
+    expect(inbox.messages.at(-1)).toMatchObject({ to: ['new@example.com'] });
+  });
+});

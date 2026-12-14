@@ -1,0 +1,39 @@
+name: Restore drill
+
+# ROADMAP-2 goal 187: back up a live database, lose it, restore it and
+# smoke-test the restore (docs/deploy/backups.md), every week and on demand.
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  restore-drill:
+    name: Backup + restore drill
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build:packages
+
+      - name: Restore drill (SQLite)
+        env:
+          PLEDGE_BACKUP_KEY: ${{ secrets.PLEDGE_BACKUP_DRILL_KEY }}
+        run: node scripts/restore-drill.mjs

@@ -139,7 +139,7 @@ NODE_VERSION = "20"
         cwd: config.rootDir,
         stdio: 'pipe',
         encoding: 'utf-8',
-        env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: process.env.CLOUDFLARE_ACCOUNT_ID ?? '' },
+        env: deployEnv(['CLOUDFLARE', 'CF_'], { CLOUDFLARE_ACCOUNT_ID: process.env.CLOUDFLARE_ACCOUNT_ID ?? '' }),
       });
 
       // Extract the deployment URL from wrangler output
@@ -166,6 +166,27 @@ NODE_VERSION = "20"
     }
   },
 };
+
+/**
+ * SECURITY-100 G-65: deploy children get a filtered environment — never the
+ * full `process.env`, which would hand every app secret (DATABASE_URL,
+ * session keys, third-party tokens) to the provider CLI and anything it
+ * logs or spawns. Only base PATH/HOME plumbing plus the named prefixes.
+ */
+export function deployEnv(prefixes: string[], extra: Record<string, string | undefined> = {}): Record<string, string> {
+  const BASE = ['PATH', 'PATHEXT', 'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'HOME', 'USERPROFILE', 'TMP', 'TEMP', 'TMPDIR', 'SHELL', 'TERM', 'LANG', 'LC_ALL', 'NPM_CONFIG_USERCONFIG', 'NPM_CONFIG_CACHE'];
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) continue;
+    if (BASE.includes(key.toUpperCase()) || prefixes.some((p) => key.toUpperCase().startsWith(p))) {
+      out[key] = value;
+    }
+  }
+  for (const [key, value] of Object.entries(extra)) {
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
+}
 
 // ---------------------------------------------------------------------------
 // Vercel Adapter
@@ -214,6 +235,7 @@ export const vercelAdapter: DeployAdapter = {
         cwd: config.rootDir,
         stdio: 'pipe',
         encoding: 'utf-8',
+        env: deployEnv(['VERCEL']),
       });
 
       const urlMatch = output.match(/https:\/\/[^\s]+\.vercel\.app/);
@@ -292,6 +314,7 @@ status = 200
         cwd: config.rootDir,
         stdio: 'pipe',
         encoding: 'utf-8',
+        env: deployEnv(['NETLIFY']),
       });
 
       const urlMatch = output.match(/https:\/\/[^\s]+\.netlify\.app/);

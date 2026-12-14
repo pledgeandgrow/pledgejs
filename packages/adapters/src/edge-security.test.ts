@@ -84,3 +84,37 @@ describe('verifyEdgeJwt algorithm handling', () => {
     expect(result.valid).toBe(false);
   });
 });
+
+describe('SECURITY-100 #85: edge JWT algorithm allowlist defaults fail closed', () => {
+  const tok = (alg: string) =>
+    `${Buffer.from(JSON.stringify({ alg, kid: 'k1' })).toString('base64url')}.${Buffer.from(JSON.stringify({ sub: 'x' })).toString('base64url')}.c2ln`;
+
+  it.each(['none', 'HS256', 'HS512', 'RS384', 'PS256'])(
+    'rejects alg=%s under the default allowlist before any key fetch',
+    async (alg) => {
+      const realFetch = globalThis.fetch;
+      let fetched = false;
+      globalThis.fetch = (async () => {
+        fetched = true;
+        return new Response('{"keys":[]}');
+      }) as typeof fetch;
+      try {
+        const result = await verifyEdgeJwt(tok(alg), { jwksUri: 'https://idp.example/jwks-default' });
+        expect(result.valid).toBe(false);
+        expect(result.error).toBe(`Algorithm ${alg} not allowed`);
+        expect(fetched).toBe(false);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    },
+  );
+
+  it('even a caller-widened allowlist cannot enable HS* or none (no WebCrypto params)', async () => {
+    const result = await verifyEdgeJwt(tok('HS256'), {
+      jwksUri: 'https://idp.example/jwks-widened',
+      algorithms: ['HS256' as never],
+    });
+    expect(result.valid).toBe(false);
+    expect(result.error).toBe('Unsupported algorithm');
+  });
+});

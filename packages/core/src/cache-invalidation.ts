@@ -171,6 +171,7 @@ function createHttpBus(config: InvalidationBusConfig, instanceId: string): Inval
       // Broadcast to all peers
       const promises = peers.map(async (peer) => {
         try {
+          // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: peers are deployment config (sibling instance base URLs), never request input
           await fetch(`${peer}/__pledge__/cache/invalidate`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

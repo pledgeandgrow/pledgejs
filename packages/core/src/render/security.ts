@@ -11,6 +11,7 @@ export {
   scriptSecurityAttrs,
   applyScriptSecurity,
   escapeJsonForScript,
+  scriptSafeStringLiteral,
   findExternalAssetsWithoutIntegrity,
   pledgeAssetUrl,
 } from 'pledgestack-shared';

@@ -4,6 +4,7 @@ export * from './handler';
 export * from './og-response';
 export * from './module-loader';
 export * from './hmr';
+export { loadOrCreateDevCertificate, createSelfSignedCertificate, devCertHosts, type DevCertificate } from './dev-cert';
 export * from './server-utils';
 export * from './thenable';
 export * from './fetch-cache';
@@ -14,6 +15,7 @@ export * from './server-fn';
 export * from './response';
 export * from './health';
 export * from './graceful-shutdown';
+export * from './maintenance';
 export * from './metrics';
 export * from './cdn-purge';
 export * from './tracing';
@@ -30,7 +32,28 @@ export * from './safety-net';
 export * from './seo-routes';
 export * from './og-image';
 export * from './rate-limiter';
+export * from './rate-limit-store';
 export * from './security-headers';
+export * from './csp-reports';
 export * from './cors';
 export * from './virtual-modules';
 export * from './trusted-proxy';
+export * from './runtime-security';
+export * from './ssrf-guard';
+// ROADMAP goals 34-37 and 40: typed sinks (SafeHtml, SafeUrl, sql, SafePath)
+// and Untrusted<T> request inputs. Defined in pledgestack-shared so client
+// and server code share one brand; re-exported here for server code.
+export {
+  html, unsafeHtml, isSafeHtml, assertSafeHtml, escapeToSafeHtml, type SafeHtml, type HtmlInterpolation,
+  safeUrl, trySafeUrl, unsafeUrl, isSafeUrlValue, toLocation, UnsafeUrlError,
+  type SafeUrl, type SafeUrlOptions, type SameOriginPath, type RedirectTarget,
+  route, type RouteHref, type RouteParams, type ValidHref,
+  sql, unsafeSql, isSqlQuery, assertSqlQuery, type SqlQuery, type SqlDialect, type CompiledSql,
+  safePath, trySafePath, unsafePath, PathEscapeError, type SafePath,
+  untrusted, validate, safeValidate, unsafeUnwrap, isUntrusted, requestInput, InputValidationError,
+  type Untrusted, type RequestInput, type UntrustedRequest, type InputSchema, type ValidationOutcome,
+} from 'pledgestack-shared';
+export * from './os-sandbox';
+export * from './route-assets';
+export * from './build-integrity';
+export * from './route-assets-fs';

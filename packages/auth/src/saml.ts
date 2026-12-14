@@ -296,6 +296,26 @@ export interface SAMLConfig {
    * a legacy IdP you cannot upgrade, and treat it as temporary.
    */
   allowSha1?: boolean;
+  /**
+   * Delegate signature verification to an external, audited XML-DSig
+   * implementation (e.g. `xml-crypto`, `@node-saml/passport-saml`).
+   *
+   * Called with the raw base64 SAML response; return the verified
+   * `<Assertion>` element's XML, or `null`/`false` to reject. When set, the
+   * built-in C14N-subset verifier is bypassed ENTIRELY (fail-closed: a
+   * `null` return rejects the response — there is no silent fallback to
+   * the built-in path). Recommended for highest-assurance production SSO.
+   *
+   * ```ts
+   * import { SignedXml } from 'xml-crypto';
+   * signatureVerifier: (response, cfg) => {
+   *   const xml = Buffer.from(response, 'base64').toString('utf8');
+   *   const sig = new SignedXml({ publicCert: cfg.idpCertificate });
+   *   // ...load signature, checkSignature(xml); return assertionXml or null
+   * }
+   * ```
+   */
+  signatureVerifier?: (samlResponse: string, config: SAMLConfig) => string | false | null;
 }
 
 export interface SAMLAuthnRequest {
@@ -496,6 +516,13 @@ function sigAlgFromUri(uri: string | null): string {
 *   SignatureValue covers the canonicalized SignedInfo.
 */
 function getVerifiedAssertion(samlResponse: string, config: SAMLConfig): string | null {
+  // Delegation hook: an external XML-DSig verifier owns the verdict.
+  // Fail-closed — its `null` means reject, never "try the built-in anyway".
+  if (config.signatureVerifier) {
+    const result = config.signatureVerifier(samlResponse, config);
+    return typeof result === 'string' && result.length > 0 ? result : null;
+  }
+
   let xml: string;
   try {
     xml = Buffer.from(samlResponse, 'base64').toString('utf8');

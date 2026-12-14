@@ -1,0 +1,13 @@
+import { defineConfig } from 'pledgestack';
+
+export default defineConfig({
+  rsc: true,
+  // The high-security profile: strict build policy, strict CSP and headers.
+  security: 'strict',
+  // App code may use the database and env. Outbound fetch is off until you
+  // grant hosts, e.g. defaultApp: ['db', 'env', 'net:hooks.example.com'].
+  capabilities: { defaultApp: ['db', 'env'] },
+  // Production rate limiting needs a shared store with more than one
+  // instance: rateLimit: { store: redisRateLimitStore({ client }) }.
+  rateLimit: { maxTokens: 60, refillRate: 5, methods: ['POST', 'PUT', 'PATCH', 'DELETE'], allowPerProcessStore: true },
+});

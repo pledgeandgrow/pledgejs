@@ -1,0 +1,43 @@
+name: Set up Zig for a pledgepack build
+description: >
+  Prepares a pledgepack checkout for `cargo build`: installs the Zig toolchain
+  pinned by that checkout (toolchain/zig.sha256, sha256-verified by its
+  scripts/install-zig.sh) and builds the native library (pledgepack-native-sys
+  links it; build.rs only falls back to a debug `zig build`).
+
+inputs:
+  path:
+    description: Directory of the pledgepack checkout (relative to the workspace)
+    required: false
+    default: pledgepack
+
+runs:
+  using: composite
+  steps:
+    - name: Install Zig (pinned by pledgepack)
+      shell: bash
+      working-directory: ${{ inputs.path }}
+      # Works with pledgepack main's script as well as later ones: run it
+      # through bash (its executable bit may be missing), give it a
+      # forward-slash destination on Windows (Git Bash's sha256sum escapes a
+      # path holding a backslash, which breaks the pin check), and supply
+      # `unzip` there (Git Bash has none; 7-Zip is preinstalled) for a script
+      # that calls `unzip -q -o FILE -d DEST`.
+      run: |
+        dest="${RUNNER_TEMP}/zig"
+        if command -v cygpath >/dev/null 2>&1; then dest="$(cygpath -m "$RUNNER_TEMP")/zig"; fi
+        if ! command -v unzip >/dev/null 2>&1 && command -v 7z >/dev/null 2>&1; then
+          shim="${RUNNER_TEMP}/unzip-shim"
+          mkdir -p "$shim"
+          printf '%s\n' '#!/usr/bin/env bash' 'set -eu' 'file=; out=.' \
+            'while [ $# -gt 0 ]; do case "$1" in -q|-o) ;; -d) out="$2"; shift ;; *) file="$1" ;; esac; shift; done' \
+            '7z x -y -bd -o"$out" "$file" >/dev/null' > "$shim/unzip"
+          chmod +x "$shim/unzip"
+          PATH="$shim:$PATH"
+        fi
+        bash scripts/install-zig.sh "$dest"
+
+    - name: Build native library (Zig)
+      shell: bash
+      working-directory: ${{ inputs.path }}
+      run: zig build -Doptimize=ReleaseFast

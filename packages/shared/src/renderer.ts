@@ -1,11 +1,9 @@
 /**
- * Renderer abstraction layer — makes PledgeStack framework-agnostic.
+ * Renderer abstraction layer.
  *
- * Each renderer adapter implements SSR, streaming, hydration, and error boundary
- * support for a specific UI framework (React, Vue, Solid, Svelte).
- *
- * The core routing/caching/server-utils are framework-agnostic. Only the
- * rendering layer is pluggable via this interface.
+ * PledgeStack renders with React only (VISION.md). The adapter interface
+ * stays as the seam between core routing/caching and the React renderer
+ * (pledgestack-renderer-react); it is not a multi-framework plugin point.
  */
 
 import type { ResolvedRoute, Viewport, RouteMatch, MiddlewareResult } from './types';
@@ -18,9 +16,10 @@ import type { ResolvedRoute, Viewport, RouteMatch, MiddlewareResult } from './ty
 // interface fail to type-check against it.
 
 /**
- * Framework types supported by PledgeStack.
+ * The UI framework. React is the only one: Vue/Solid/Svelte adapters and the
+ * PSX `'pledge'` (React + Rust backend) mode were removed in 0.3.
  */
-export type Framework = 'react' | 'vue' | 'solid' | 'svelte' | 'pledge';
+export type Framework = 'react';
 
 /**
  * Generic module types — framework-agnostic representations of route modules.
@@ -200,7 +199,7 @@ export interface RendererAdapter {
   /** Generate the RSC client script (React only) */
   generateRSCClientScript?(options: ClientScriptOptions): string;
 
-  /** File extension for page/layout files (e.g. 'tsx' for React, 'vue' for Vue) */
+  /** File extension for page/layout files ('tsx') */
   readonly fileExtension: string;
 
   /** File extensions that this renderer can handle */
@@ -401,4 +400,111 @@ function stripDocumentMarkers(content: string): { head: string; body: string } |
   if (!marker) return null;
   const body = (marker[1] + marker[3]).replace(/<!--\/?(?:html|head|body)-->/gi, '');
   return { head: marker[2].trim(), body };
+}
+
+/**
+ * A streamed HTML response around React's progressive output (ROADMAP-2
+ * goal 130): the framework envelope and the shell go out as soon as the
+ * shell is ready, each Suspense boundary follows as it resolves, and the
+ * closing envelope is written when React ends its output — not at
+ * `onAllReady`, which fires before React flushes the last boundaries.
+ *
+ * Usage: pipe React into a sink that calls `write()`; call `start()` right
+ * after `pipe()` in `onShellReady` (the shell has been written by then) and
+ * `end()` when React ends the destination.
+ */
+export interface ProgressiveDocument {
+  readonly stream: ReadableStream<Uint8Array>;
+  write(chunk: Uint8Array | string): void;
+  start(): void;
+  end(): void;
+}
+
+const REAL_DOC_START = /^\s*(?:<!doctype[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<html[^>]*>/i;
+const DOC_TAIL_HOLD = 64;
+
+export function progressiveDocument(envelope: { before: (extraHead: string) => string; after: string }): ProgressiveDocument {
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+  let shell = '';
+  let started = false;
+  let ended = false;
+  // A root layout that renders <html>: React ends with </body></html>, which
+  // the envelope already writes, so the last bytes are held back and trimmed.
+  let stripTail = false;
+  let tail = '';
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c;
+    },
+  });
+  const emit = (s: string) => {
+    if (s && controller) controller.enqueue(encoder.encode(s));
+  };
+  const text = (chunk: Uint8Array | string) => (typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true }));
+  return {
+    stream,
+    write(chunk) {
+      if (ended) return;
+      const s = text(chunk);
+      if (!started) {
+        shell += s;
+        return;
+      }
+      if (!stripTail) {
+        emit(s);
+        return;
+      }
+      tail += s;
+      if (tail.length > DOC_TAIL_HOLD) {
+        emit(tail.slice(0, tail.length - DOC_TAIL_HOLD));
+        tail = tail.slice(tail.length - DOC_TAIL_HOLD);
+      }
+    },
+    start() {
+      if (started) return;
+      started = true;
+      let head = '';
+      let body = shell;
+      const real = REAL_DOC_START.exec(shell);
+      if (real) {
+        stripTail = true;
+        const rest = shell.slice(real[0].length);
+        head = rest.match(/<head[^>]*>([\s\S]*?)<\/head>/i)?.[1] ?? '';
+        const open = /<body[^>]*>/i.exec(rest);
+        body = open ? rest.slice(open.index + open[0].length) : rest.replace(/<head[^>]*>[\s\S]*?<\/head>/i, '');
+        const demoted = stripDocumentMarkers(body);
+        if (demoted) {
+          head = `${head}\n${demoted.head}`.trim();
+          body = demoted.body;
+        }
+      } else {
+        const doc = splitDocumentMarkup(shell);
+        if (doc) {
+          head = doc.head;
+          body = doc.body;
+        }
+      }
+      shell = '';
+      emit(envelope.before(head));
+      if (stripTail) {
+        tail = body;
+        if (tail.length > DOC_TAIL_HOLD) {
+          emit(tail.slice(0, tail.length - DOC_TAIL_HOLD));
+          tail = tail.slice(tail.length - DOC_TAIL_HOLD);
+        }
+      } else {
+        emit(body);
+      }
+    },
+    end() {
+      if (ended) return;
+      if (!started) this.start();
+      ended = true;
+      if (stripTail) emit(tail.replace(/<\/body>\s*<\/html>\s*$/i, ''));
+      emit(envelope.after);
+      controller?.close();
+    },
+  };
 }

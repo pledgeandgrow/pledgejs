@@ -6,8 +6,9 @@
  * Goal #224: Type-safe navigation with compile-time route param validation.
  */
 
-import { writeFile, mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { writeFile, mkdir, readFile } from 'node:fs/promises';
+import { watch, type FSWatcher } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { scanAppDir } from '../fs/scanner';
 import { resolveRoutes } from '../fs/resolver';
 import type { PledgeConfig, ResolvedRoute } from 'pledgestack-shared';
@@ -93,12 +94,32 @@ function sortRoutesBySpecificity(routes: ResolvedRoute[]): ResolvedRoute[] {
   });
 }
 
+/** The registry key of a page pattern: the URL pattern with route groups removed. */
+function registryKey(pattern: string): string {
+  return '/' + pattern
+    .split('/')
+    .filter((seg) => seg && !ROUTE_GROUP_PATTERN.test(seg))
+    .join('/');
+}
+
+/** What the generator knows from the page sources (typed routes). */
+export interface RouteTypesPageInfo {
+  /**
+   * Registry key → module specifier of a page that exports `search` (a
+   * `defineSearchParams()` schema), relative to the generated file
+   * (`'../app/orders/page'`). Registers the page's search params for
+   * `href()` / `route()`.
+   */
+  search?: Record<string, string>;
+}
+
 /**
  * Generates the full TypeScript declaration file content.
  */
 export function generateRouteTypes(
   routes: ResolvedRoute[],
   _config: PledgeConfig,
+  pages: RouteTypesPageInfo = {},
 ): string {
   const pageRoutes = sortRoutesBySpecificity(
     routes.filter((r) => !r.isLayout && !r.isNotFound && !r.isLoading && !r.isErrorBoundary),
@@ -163,11 +184,12 @@ export function generateRouteTypes(
   lines.push('}');
 
   lines.push('');
-  lines.push('/** Map of route pattern → route metadata */');
+  lines.push('/** Map of route pattern (as written, e.g. "/blog/:slug") → route metadata */');
   lines.push('export interface RouteMap {');
   for (const route of pageRoutes) {
-    const literal = patternToTypeLiteral(route.pattern);
-    lines.push(`  ${literal}: RouteMeta & { params: ${generateParamsType(route.pattern)} };`);
+    // Keys are plain string literals: a template literal type is not a valid
+    // property name, and used to make the whole generated file a syntax error.
+    lines.push(`  ${JSON.stringify(route.pattern)}: RouteMeta & { params: ${generateParamsType(route.pattern)} };`);
   }
   lines.push('}');
 
@@ -298,6 +320,34 @@ export function generateRouteTypes(
   lines.push('}');
 
   lines.push('');
+  lines.push('// ─── Typed links (ROADMAP-2 goal 125) ───────────────────────────────');
+  lines.push('');
+  lines.push('/** The search params a link may carry to a page whose `search` schema is `D` (every key optional). */');
+  lines.push('export type SearchInputOf<D> = D extends { parse(input: never): infer T } ? { [K in keyof T]?: T[K] } : Record<string, never>;');
+  lines.push('');
+  lines.push('/** Registers the routes (and page search params) with <Link href>, redirect(), route() and href() from pledgestack. */');
+  lines.push('declare global {');
+  lines.push('  interface PledgeStackRoutes {');
+  const registered = new Set<string>();
+  for (const route of pageRoutes) {
+    if (route.mode === 'api') continue;
+    const pattern = registryKey(route.pattern);
+    if (registered.has(pattern)) continue;
+    registered.add(pattern);
+    lines.push(`    ${JSON.stringify(pattern)}: ${generateParamsType(route.pattern)};`);
+  }
+  lines.push('  }');
+  // Typed search params: each page exporting `search` registers its schema.
+  // Only the `search` export is referenced (never the page's default export
+  // or loader), so a page linking to itself does not make a type cycle.
+  lines.push('  interface PledgeStackRouteSearch {');
+  for (const [pattern, specifier] of Object.entries(pages.search ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+    if (!registered.has(pattern)) continue;
+    lines.push(`    ${JSON.stringify(pattern)}: SearchInputOf<typeof import(${JSON.stringify(specifier)}).search>;`);
+  }
+  lines.push('  }');
+  lines.push('}');
+  lines.push('');
   return lines.join('\n');
 }
 
@@ -315,11 +365,122 @@ export async function writeRouteTypes(
   const appDir = join(config.rootDir, config.appDir);
   const files = await scanAppDir(appDir);
   const routes = resolveRoutes(files, config);
-  const content = generateRouteTypes(routes, config);
-
   const outPath = outputPath ?? join(config.rootDir, config.outDir, '__pledge_route_types.d.ts');
+  const pages = await readPageInfo(routes, outPath);
+  const content = generateRouteTypes(routes, config, pages);
+
   await mkdir(join(outPath, '..'), { recursive: true });
   await writeFile(outPath, content, 'utf-8');
+  if (pages.problems.length) throw new RouteTypesError(pages.problems);
 
   return outPath;
+}
+
+/** A page whose `definePage()` pattern does not match its place under `app/`. */
+export class RouteTypesError extends Error {
+  constructor(readonly problems: string[]) {
+    super(`Typed routes:\n  ${problems.join('\n  ')}`);
+    this.name = 'RouteTypesError';
+  }
+}
+
+const SEARCH_EXPORT = /\bexport\s+(?:const|let|var)\s+search\b|\bexport\s*\{[^}]*(?:\bas\s+search|(?:^|[{,\s])search)\s*(?:,|\})/;
+const DEFINE_PAGE = /\bdefinePage\s*(?:<[^>]*>)?\s*\(\s*(['"`])([^'"`]*)\1/;
+
+/**
+ * Reads the page sources for typed routes: which pages export a `search`
+ * schema (registered for typed links) and whether each `definePage()`
+ * pattern matches the page's route. Never throws for an unreadable file.
+ */
+export async function readPageInfo(
+  routes: ResolvedRoute[],
+  outPath: string,
+): Promise<RouteTypesPageInfo & { problems: string[] }> {
+  const search: Record<string, string> = {};
+  const problems: string[] = [];
+  for (const route of routes) {
+    if (route.isLayout || route.isNotFound || route.isLoading || route.isErrorBoundary || route.mode === 'api') continue;
+    if (!/\.(tsx?|jsx?)$/.test(route.filePath)) continue;
+    const source = await readFile(route.filePath, 'utf-8').catch(() => null);
+    if (source === null) continue;
+    const key = registryKey(route.pattern);
+    const declared = DEFINE_PAGE.exec(source);
+    if (declared && declared[2] !== key) {
+      problems.push(`${route.filePath}: definePage(${JSON.stringify(declared[2])}) does not match its route ${JSON.stringify(key)}`);
+    }
+    if (/\.tsx?$/.test(route.filePath) && SEARCH_EXPORT.test(source) && !search[key]) {
+      let specifier = relative(dirname(outPath), route.filePath).replace(/\\/g, '/').replace(/\.(tsx?)$/, '');
+      if (!specifier.startsWith('.')) specifier = `./${specifier}`;
+      search[key] = specifier;
+    }
+  }
+  return { search, problems };
+}
+
+/**
+ * Keeps the route types current while `pledge dev` runs (ROADMAP-2 goal
+ * 120): adding, renaming or removing a page or route under `app/`
+ * regenerates `__pledge_route_types.d.ts`, so the editor sees new routes
+ * in typed `<Link>`s without a restart. Writes only when the content
+ * changes (no needless editor/tsserver churn). Returns `close()`.
+ */
+export function watchRouteTypes(
+  config: PledgeConfig,
+  options: { debounceMs?: number; outputPath?: string; onWrite?: (path: string) => void; onError?: (err: unknown) => void } = {},
+): { close(): void; ready: Promise<void> } {
+  const appDir = join(config.rootDir, config.appDir);
+  const outPath = options.outputPath ?? join(config.rootDir, config.outDir, '__pledge_route_types.d.ts');
+  const debounceMs = options.debounceMs ?? 100;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let running: Promise<void> = Promise.resolve();
+  let closed = false;
+
+  const regenerate = async () => {
+    try {
+      const files = await scanAppDir(appDir);
+      const routes = resolveRoutes(files, config);
+      const pages = await readPageInfo(routes, outPath);
+      const content = generateRouteTypes(routes, config, pages);
+      const current = await readFile(outPath, 'utf-8').catch(() => null);
+      if (current !== content && !closed) {
+        await mkdir(join(outPath, '..'), { recursive: true });
+        await writeFile(outPath, content, 'utf-8');
+        options.onWrite?.(outPath);
+      }
+      if (pages.problems.length && !closed) options.onError?.(new RouteTypesError(pages.problems));
+    } catch (err) {
+      options.onError?.(err);
+    }
+  };
+  const schedule = () => {
+    if (closed) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      running = running.then(regenerate);
+    }, debounceMs);
+  };
+
+  let watcher: FSWatcher | null = null;
+  try {
+    watcher = watch(appDir, { recursive: true }, (_event, filename) => {
+      // Any file or directory change under app/ can add, move or remove a
+      // route segment; scanning is cheap and the write is skipped when equal.
+      if (filename && /(^|[\\/])(node_modules|\.git)([\\/]|$)/.test(String(filename))) return;
+      schedule();
+    });
+    watcher.on('error', (err) => options.onError?.(err));
+  } catch (err) {
+    options.onError?.(err);
+  }
+  const ready = regenerate();
+  running = ready;
+  return {
+    ready,
+    close() {
+      closed = true;
+      if (timer) clearTimeout(timer);
+      watcher?.close();
+    },
+  };
 }

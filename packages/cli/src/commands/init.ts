@@ -26,6 +26,15 @@ export interface InitOptions {
 export type PackageManager = 'pnpm' | 'yarn' | 'bun' | 'npm';
 
 /**
+ * Binary name to spawn for a package manager — no shell involved.
+ * On Windows pnpm/yarn/npm resolve via their .cmd shim; bun ships a real .exe.
+ */
+export function pmCommand(pm: PackageManager): string {
+  if (process.platform !== 'win32' || pm === 'bun') return pm;
+  return `${pm}.cmd`;
+}
+
+/**
  * Detects the project's package manager from its lockfile, falling back to the
  * `packageManager` field of package.json and finally npm.
  */
@@ -46,8 +55,8 @@ export async function detectPackageManager(rootDir: string): Promise<PackageMana
 
 function runInstall(pm: PackageManager, cwd: string): Promise<number> {
   return new Promise((resolve) => {
-    // shell:true so pnpm.cmd / npm.cmd resolve on Windows; the command is a fixed literal.
-    const child = spawn(`${pm} install`, { cwd, stdio: 'inherit', shell: true });
+    // Fixed executable + argv — no shell, so no command-line reinterpretation.
+    const child = spawn(pmCommand(pm), ['install'], { cwd, stdio: 'inherit' });
     child.on('error', () => resolve(1));
     child.on('close', (code) => resolve(code ?? 1));
   });
@@ -55,7 +64,8 @@ function runInstall(pm: PackageManager, cwd: string): Promise<number> {
 
 async function fetchLatestVersion(pkgName: string): Promise<string> {
   try {
-    const res = await fetch(`https://registry.npmjs.org/${pkgName}/latest`);
+    // Origin pinned by the URL base; the name is one encoded path segment.
+    const res = await fetch(new URL(`${encodeURIComponent(pkgName)}/latest`, 'https://registry.npmjs.org/'));
     if (!res.ok) return 'latest';
     const data = (await res.json()) as { version?: string };
     return data.version ? `^${data.version}` : 'latest';

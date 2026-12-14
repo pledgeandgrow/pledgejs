@@ -22,6 +22,7 @@ export function dedupFetch(url: string, options?: RequestInit): Promise<Response
   if (requestCache.has(key)) {
     return requestCache.get(key)!;
   }
+  // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: browser-side fetch of an app-supplied URL; not a server-side SSRF vector
   const promise = fetch(url, options);
   requestCache.set(key, promise);
   promise.finally(() => requestCache.delete(key));
@@ -239,6 +240,7 @@ export function useMutation<TData = unknown, TVariables = unknown>(
     }
 
     try {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: browser-side mutation to an app-supplied URL; not a server-side SSRF vector
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

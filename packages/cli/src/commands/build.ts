@@ -1,12 +1,12 @@
-import { mkdir, writeFile, copyFile, readdir } from 'node:fs/promises';
+import { mkdir, writeFile, copyFile, readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PledgeConfig } from 'pledgestack-shared';
 import { PluginRunner } from 'pledgestack-shared';
 import { resolveBundlerAdapter } from '../bundler-resolver';
-import { scanAppDir, resolveRoutes, generateStaticPages, generateStaticExport, renderSSR, buildAllTargets, writeRouteTypes, detectRouteConflicts, formatRouteConflicts } from 'pledgestack-core';
+import { scanAppDir, resolveRoutes, generateStaticPages, generateStaticExport, renderSSR, writeRouteTypes, detectRouteConflicts, formatRouteConflicts } from 'pledgestack-core';
 import { createModuleLoader, loadEnv, reportProductionPosture, computeAssetIntegrity, fingerprintPledgeAssets } from 'pledgestack-server';
-import { processTailwind, ensureTailwindConfig } from '../tailwind';
-import { assertEnv, setPledgeAssetManifest } from 'pledgestack-shared';
+import { processTailwind, ensureTailwindConfig, isTailwindInstalled } from '../tailwind';
+import { assertEnv, setPledgeAssetManifest, externalOriginKind, findExternalOrigins, type ExternalOriginRef } from 'pledgestack-shared';
 
 /**
  * Builds the project for production.
@@ -17,7 +17,7 @@ import { assertEnv, setPledgeAssetManifest } from 'pledgestack-shared';
  * 3. Generates static pages (SSG) using the pre-bundled modules.
  * 4. Copies public assets.
  */
-export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<void> {
+export async function buildCommand(): Promise<void> {
   const { loadConfig } = await import('../config-loader');
   let config: PledgeConfig;
   try {
@@ -29,6 +29,11 @@ export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<v
   }
 
   loadEnv(config.rootDir, 'production');
+
+  // CONTRACT §7: reproducible output. Timestamps come from SOURCE_DATE_EPOCH;
+  // default it to the last commit time so two builds of one commit match.
+  const { ensureSourceDateEpoch } = await import('./verify');
+  ensureSourceDateEpoch(config.rootDir);
 
   // Fail-loud on production-unsafe config (disabled CSRF/headers, wildcard
   // CORS with credentials, …). Warnings only — never blocks the build.
@@ -67,19 +72,26 @@ export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<v
 
   console.log('\n  PledgeStack — Building for production...\n');
 
+  // Bundler policy (1.0 contract): PledgePack is the production bundler.
+  // Enforced before plugin hooks so a rejected build never runs user code.
+  const bundlerName = config.bundler ?? 'pledgepack';
+  assertProductionBundler(bundlerName, process.env, config.security);
+
   // Run plugin buildStart hooks
   const pluginRunner = new PluginRunner(config.plugins ?? []);
   await pluginRunner.runBuildStart(config);
 
   // 1. Run the configured bundler
-  const bundlerName = config.bundler ?? 'pledgepack';
   console.log(`  → Running ${bundlerName} bundler...`);
   const adapter = await resolveBundlerAdapter(bundlerName);
   const result = await adapter.build(config);
   if (!result.success) {
     console.error(`  ✗ ${bundlerName} build failed: ${result.error}`);
-    process.exit(1);
+    if (result.diagnostics) console.error(`\n${result.diagnostics.rendered}\n`);
+    // CONTRACT §4: policy violations keep pledgepack's exit code 3.
+    process.exit(result.diagnostics?.exitCode ?? 1);
   }
+  if (result.diagnostics?.items.length) console.warn(`\n${result.diagnostics.rendered}\n`);
   console.log(`  ✓ Bundle complete (${result.durationMs}ms)\n`);
 
   // 2. Scan routes
@@ -104,7 +116,7 @@ export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<v
   await mkdir(outDir, { recursive: true });
 
   // 4. Process Tailwind CSS
-  if (config.tailwind) {
+  if (config.tailwind && isTailwindInstalled(config.rootDir)) {
     await ensureTailwindConfig(config.rootDir);
     await processTailwind({ config });
   }
@@ -150,8 +162,19 @@ export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<v
     for (const url of findExternalAssetsWithoutIntegrity(html)) {
       unprotectedExternalAssets.add(url);
     }
-    return applyScriptSecurity(html, { assetIntegrity });
+    return applyScriptSecurity(html, { assetIntegrity, strict: config.security === 'strict' });
   };
+  // CONTRACT-V3 §5: static pages get their own entries from pledgepack's
+  // manifest (or no script at all) instead of the generic client.js tag.
+  const { loadRouteAssets, pageAssetsFor, injectRouteAssets } = await import('pledgestack-server');
+  const routeAssets = loadRouteAssets(config);
+  const withRouteAssets = (html: string, filePath: string | undefined) => {
+    if (!routeAssets || !filePath) return html;
+    const page = pageAssetsFor(routeAssets, config.rootDir, filePath);
+    return page ? injectRouteAssets(html, page) : html;
+  };
+  const { createRouter: createStaticRouter } = await import('pledgestack-core');
+  const staticRouter = createStaticRouter(routes, config);
 
   if (config.output === 'export') {
     console.log('  → Generating static export...');
@@ -174,7 +197,7 @@ export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<v
           tree: router.tree,
           modules: modules as Map<string, import('pledgestack-core').PageModule>,
         });
-        return stampSri(html);
+        return stampSri(withRouteAssets(html, route.filePath));
       },
     });
 
@@ -200,7 +223,7 @@ export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<v
     for (const [path, html] of staticPages) {
       const filePath = join(outDir, path === '/' ? 'index.html' : `${path}.html`);
       await mkdir(join(filePath, '..'), { recursive: true });
-      await writeFile(filePath, stampSri(html));
+      await writeFile(filePath, stampSri(withRouteAssets(html, staticRouter.match(path)?.route.filePath)));
       console.log(`  ✓ Generated: ${path}`);
     }
   }
@@ -219,30 +242,39 @@ export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<v
     console.warn('    Add integrity="sha384-…" or self-host — a compromised CDN would execute with full page privilege.');
   }
 
-  // 8. Cross-compile Rust addons for all platforms (#218)
-  if (opts?.crossCompile) {
-    console.log('\n  → Cross-compiling Rust addons for all targets...');
-    const cargoDir = join(config.rootDir, '.pledge', 'cargo');
-    const distDir = join(config.rootDir, config.outDir, 'dist');
-    const { results } = await buildAllTargets(config.rootDir, cargoDir, distDir);
-
-    const succeeded = results.filter((r) => r.success).length;
-    const failed = results.filter((r) => !r.success).length;
-    console.log(`  ✓ ${succeeded} target(s) built successfully`);
-    if (failed > 0) {
-      console.error(`  ✗ ${failed} target(s) failed`);
-    }
-    console.log(`  ✓ Manifest written to ${join(distDir, 'manifest.json')}`);
+  // ROADMAP goal 56: no third-party requests by default — warn for every
+  // external origin the built HTML/CSS/JS would make the browser contact.
+  try {
+    const external = await scanBuildForExternalOrigins(outDir, { allow: config.egress?.allow?.map((h) => `https://${h}`) });
+    for (const line of formatExternalOriginWarnings(external)) console.warn(line);
+  } catch (err) {
+    console.warn(`  ⚠ External-origin scan skipped: ${err instanceof Error ? err.message : err}`);
   }
 
   // Run plugin buildEnd hooks
   await pluginRunner.runBuildEnd(config);
 
-  // Generate SBOM for supply chain security
+  // Generate SBOM for supply chain security (+ sha256 sidecar so deploy
+  // pipelines can pin the artifact — SECURITY-100 G-67; full sigstore
+  // signing rides the ⇄ PP-84 contract).
   try {
     const { writeSBOM } = await import('pledgestack-server');
     const sbomPath = writeSBOM(config.rootDir, join(config.rootDir, config.outDir));
-    console.log(`  ✓ SBOM written to ${sbomPath}`);
+    const { createHash } = await import('node:crypto');
+    const { readFileSync, writeFileSync } = await import('node:fs');
+    const sha = createHash('sha256').update(readFileSync(sbomPath)).digest('hex');
+    writeFileSync(`${sbomPath}.sha256`, `${sha}  ${sbomPath.split(/[\\/]/).pop()}\n`);
+    console.log(`  ✓ SBOM written to ${sbomPath} (+ .sha256)`);
+    // ROADMAP goal 55: Ed25519 signature when PLEDGE_SBOM_SIGN_KEY is set.
+    const { signSbom, signSbomEd25519 } = await import('pledgestack-server');
+    const edSigned = signSbomEd25519(sbomPath);
+    if (edSigned) console.log(`  ✓ SBOM signed (ed25519 ${edSigned.publicKey.slice(0, 16)}…) → ${edSigned.signaturePath}`);
+    // G-67: opt-in sigstore signing (PLEDGE_SBOM_SIGN=1, cosign on PATH).
+    if (process.env.PLEDGE_SBOM_SIGN === '1') {
+      const signed = signSbom(sbomPath);
+      if (signed) console.log(`  ✓ SBOM signed → ${signed.signaturePath}`);
+      else console.warn('  ⚠ PLEDGE_SBOM_SIGN=1 but cosign signing failed — is cosign installed?');
+    }
   } catch (err) {
     console.warn(`  ⚠ SBOM generation failed: ${err}`);
   }
@@ -328,7 +360,61 @@ export async function buildCommand(opts?: { crossCompile?: boolean }): Promise<v
     process.exit(1);
   }
 
+  // ROADMAP goal 79: measured client JS per page against its budget.
+  try {
+    const { jsBudgetReportFromManifest, formatJsBudgetReport } = await import('pledgestack-bundler-pledgepack');
+    const report = jsBudgetReportFromManifest(join(config.rootDir, config.outDir, '__pledge_ps_manifest.json'), config.jsBudgets);
+    if (report && report.routes.length) console.log(`\n${formatJsBudgetReport(report, { strict: config.security === 'strict' })}`);
+  } catch (err) {
+    console.warn(`  ⚠ JS budget report skipped: ${err}`);
+  }
+
+  // ROADMAP-2 goal 153: record every output file for `pledge start --verify`.
+  try {
+    const { writeBuildIntegrity } = await import('pledgestack-server');
+    const rec = writeBuildIntegrity(join(config.rootDir, config.outDir));
+    console.log(`  ✓ Build integrity record: ${Object.keys(rec.files).length} files${rec.signature ? ', signed' : ''}`);
+  } catch (err) {
+    console.error(`\n  ✗ Could not write the build integrity record: ${err instanceof Error ? err.message : String(err)}\n`);
+    process.exit(1);
+  }
+
   console.log('\n  Build complete!\n');
+}
+
+/**
+ * Bundler policy: PledgePack is the only supported production bundler.
+ * The Vite adapter remains supported for `pledge dev` (JS-only
+ * environments where the native PledgePack binary can't run) and for
+ * single-file transforms, but `pledge build` output must come from
+ * PledgePack — the route manifest (__pledge_ps_manifest.json), the
+ * server-module layout, and the client asset pipeline are only emitted by
+ * the PledgePack path; a Vite build has no manifest coverage to verify
+ * against. Set PLEDGE_ALLOW_VITE_BUILD=1 to force an unsupported Vite
+ * build (CI / debugging only). Under `security: 'strict'` the escape hatch
+ * is closed — an env var alone must not weaken a high-security deployment.
+ */
+export function assertProductionBundler(
+  bundler: string,
+  env: NodeJS.ProcessEnv = process.env,
+  security?: 'standard' | 'strict',
+): void {
+  if (bundler !== 'vite') return;
+  if (env.PLEDGE_ALLOW_VITE_BUILD === '1' && security !== 'strict') return;
+  if (env.PLEDGE_ALLOW_VITE_BUILD === '1' && security === 'strict') {
+    console.error('\n  ✖ security: "strict" forbids the PLEDGE_ALLOW_VITE_BUILD escape hatch.');
+    console.error('    A Vite production build cannot be forced — remove security: "strict"');
+    console.error('    or build with the PledgePack bundler.\n');
+    process.exit(1);
+  }
+  console.error('\n  ✖ bundler: "vite" is not a supported production bundler.');
+  console.error('    PledgePack is the production bundler for PledgeStack — the route');
+  console.error('    manifest, server-module layout, and asset pipeline depend on it.');
+  console.error('    Options:');
+  console.error('      • Remove bundler: "vite" from pledge.config.ts (pledgepack is the default)');
+  console.error('      • Keep bundler: "vite" for `pledge dev` only');
+  console.error('      • Force an unsupported build: PLEDGE_ALLOW_VITE_BUILD=1 pledge build\n');
+  process.exit(1);
 }
 
 async function copyPublicDir(config: PledgeConfig): Promise<void> {
@@ -360,4 +446,63 @@ async function copyPublicDir(config: PledgeConfig): Promise<void> {
     // copy) would silently ship a site without its assets.
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
   }
+}
+
+/** One built file's third-party references (ROADMAP goal 56). */
+export interface ExternalOriginFinding extends ExternalOriginRef {
+  /** Path relative to the output directory, `/`-separated. */
+  file: string;
+}
+
+/** Skipped while walking the output: server bundles never run in the browser. */
+const SCAN_SKIP_DIRS = new Set(['server', 'node_modules', 'cache', '.cache']);
+const SCAN_MAX_FILE_BYTES = 5 * 1024 * 1024;
+
+/**
+ * ROADMAP goal 56: walks the build output and lists every external origin
+ * referenced by client-facing HTML, CSS and JS (server bundles are skipped).
+ * `allow` lists origins the app opted into.
+ */
+export async function scanBuildForExternalOrigins(
+  outDir: string,
+  options: { allow?: readonly string[] } = {},
+): Promise<ExternalOriginFinding[]> {
+  const findings: ExternalOriginFinding[] = [];
+  const walk = async (dir: string, rel: string): Promise<void> => {
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const relPath = rel ? `${rel}/${e.name}` : e.name;
+      const abs = join(dir, e.name);
+      if (e.isDirectory()) {
+        if (!SCAN_SKIP_DIRS.has(e.name)) await walk(abs, relPath);
+        continue;
+      }
+      const kind = externalOriginKind(e.name);
+      if (!kind || !e.isFile()) continue;
+      if ((await stat(abs)).size > SCAN_MAX_FILE_BYTES) continue;
+      const text = await readFile(abs, 'utf-8');
+      for (const ref of findExternalOrigins(text, kind, options)) findings.push({ ...ref, file: relPath });
+    }
+  };
+  await walk(outDir, '');
+  return findings.sort((a, b) => a.origin.localeCompare(b.origin) || a.file.localeCompare(b.file));
+}
+
+/** Warning lines for `pledge build` (empty when the output is self-contained). */
+export function formatExternalOriginWarnings(findings: readonly ExternalOriginFinding[]): string[] {
+  if (findings.length === 0) return [];
+  const byOrigin = new Map<string, ExternalOriginFinding[]>();
+  for (const f of findings) byOrigin.set(f.origin, [...(byOrigin.get(f.origin) ?? []), f]);
+  const lines = [`\n  ⚠ Third-party requests: the build output contacts ${byOrigin.size} external origin(s):`];
+  for (const [origin, refs] of byOrigin) {
+    const first = refs[0];
+    lines.push(`    ${origin} — ${first.via} in ${first.file}${refs.length > 1 ? ` (+${refs.length - 1} more)` : ''}`);
+  }
+  lines.push('    Self-host these (pledgestack-font, pledgestack-image) — the default CSP (default-src \'self\') blocks them, and each one leaks visitor IPs to a third party.');
+  return lines;
 }

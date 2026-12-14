@@ -27,13 +27,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <nav className="nav">
           <a href="/" className="nav-brand">ShopWave</a>
-          <input className="nav-search" placeholder="Search products..." readOnly />
           <div className="nav-links">
-            <a href="/">Home</a>
             <a href="/">Shop</a>
-            <a href="/">About</a>
+            <a href="/cart">Cart</a>
+            <a href="/admin/products">Admin</a>
+            <a href="/admin/orders">Orders</a>
           </div>
-          <button className="nav-cart">🛒<span className="count">3</span></button>
         </nav>
         {children}
         <footer className="footer">
