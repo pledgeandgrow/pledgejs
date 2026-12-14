@@ -80,6 +80,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Some suites run the built CLI (starters-doctor loads each starter's
+      # config through node_modules/pledgestack/dist; dev-route-types
+      # typechecks against the packages' dist/*.d.ts).
+      - name: Build packages
+        run: pnpm build:packages
+
       - name: Run tests
         run: npx vitest run --coverage --maxWorkers=4
 
@@ -129,6 +135,8 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: pledgeandgrow/pledgepack
+          # PLEDGEPACK_REF (repository variable) pins another ref; default main.
+          ref: ${{ vars.PLEDGEPACK_REF || 'main' }}
           path: pledgepack
 
       - name: Setup pnpm
@@ -143,9 +151,8 @@ jobs:
           cache: pnpm
           cache-dependency-path: pledgestack/pnpm-lock.yaml
 
-      - name: Build pledgepack release binary
-        working-directory: pledgepack
-        run: cargo build --release --bin pledge
+      - name: Build pledgepack release binary (Zig + cargo)
+        uses: ./pledgestack/.github/actions/build-pledgepack
 
       - name: Install dependencies
         working-directory: pledgestack
@@ -183,6 +190,10 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # Built before the timed loop: suites that need dist/ (see the test job).
+      - name: Build packages
+        run: pnpm build:packages
 
       - name: Fast test loop (budget 60 s)
         run: node scripts/test-loop.mjs --budget 60000
@@ -309,6 +320,8 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: pledgeandgrow/pledgepack
+          # PLEDGEPACK_REF (repository variable) pins another ref; default main.
+          ref: ${{ vars.PLEDGEPACK_REF || 'main' }}
           path: pledgepack
 
       - name: Setup pnpm
@@ -323,9 +336,8 @@ jobs:
           cache: pnpm
           cache-dependency-path: pledgestack/pnpm-lock.yaml
 
-      - name: Build pledgepack release binary
-        working-directory: pledgepack
-        run: cargo build --release --bin pledge
+      - name: Build pledgepack release binary (Zig + cargo)
+        uses: ./pledgestack/.github/actions/build-pledgepack
 
       - name: Install dependencies
         working-directory: pledgestack

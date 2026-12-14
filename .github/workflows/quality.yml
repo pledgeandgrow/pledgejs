@@ -106,6 +106,8 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: pledgeandgrow/pledgepack
+          # PLEDGEPACK_REF (repository variable) pins another ref; default main.
+          ref: ${{ vars.PLEDGEPACK_REF || 'main' }}
           path: pledgepack
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
@@ -117,9 +119,8 @@ jobs:
           node-version: "22"
           cache: pnpm
           cache-dependency-path: pledgestack/pnpm-lock.yaml
-      - name: Build pledgepack release binary
-        working-directory: pledgepack
-        run: cargo build --release --bin pledge
+      - name: Build pledgepack release binary (Zig + cargo)
+        uses: ./pledgestack/.github/actions/build-pledgepack
       - name: Install dependencies
         working-directory: pledgestack
         run: pnpm install --frozen-lockfile
