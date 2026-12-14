@@ -8,10 +8,10 @@
  * Runs in the default node environment so `pledge()` takes its SSR branch
  * (`typeof window === 'undefined'`).
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { applyScriptSecurity } from 'pledgestack-shared';
+import { applyScriptSecurity, installRequestScope } from 'pledgestack-shared';
 import { pledge } from './pledge';
 import { DehydrateState, prefetchQuery } from './advanced-hooks';
 
@@ -56,6 +56,16 @@ describe('data-pledge-props attribute escaping (SSR)', () => {
 });
 
 describe('DehydrateState', () => {
+  // prefetchQuery stores into the current request's scope on the server;
+  // each test runs as one request with fresh slots.
+  beforeEach(() => {
+    const slots = new Map<string, unknown>();
+    installRequestScope(<T,>(key: string, init: () => T): T => {
+      if (!slots.has(key)) slots.set(key, init());
+      return slots.get(key) as T;
+    });
+  });
+
   it('emits a string literal that cannot close its <script> tag', async () => {
     const hostile = '</script><script>alert(1)</script>';
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ v: hostile }))));
