@@ -1457,6 +1457,7 @@ function createPrismaAdapter(options?: PrismaAdapterOptions): Promise<DatabaseAd
 function createRequestHandler(options: RequestHandlerOptions): {
     handler: (req: TransportRequest) => Promise<PledgeResponse>;
     invalidate: () => void;
+    resolveWsRoute: (pathname: string) => Promise<WsRouteHandler | undefined>;
 };
 
 // createRequestLogger
@@ -2044,6 +2045,9 @@ function runInSpanContext<T>(fn: () => T): T;
 // runInstrumentation
 function runInstrumentation(context: InstrumentationContext): Promise<void>;
 
+// runWithRequestContext
+function runWithRequestContext<T>(req: PledgeRequest, fn: () => T): T;
+
 // safePath
 function safePath(root: string, userPath: string): SafePath;
 
@@ -2245,6 +2249,9 @@ function untrusted<T>(value: T): Untrusted<T>;
 
 // untrustedInput
 function untrustedInput(): RequestInput;
+
+// usedRequestData
+function usedRequestData(req: PledgeRequest): boolean;
 
 // validate
 function validate<T>(schema: InputSchema<T>, input: Untrusted<unknown>): T;

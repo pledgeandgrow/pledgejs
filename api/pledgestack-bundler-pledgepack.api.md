@@ -121,7 +121,7 @@ const CAPABILITY_NAMES: readonly [
 ];
 
 // CONTRACT_V3_PLEDGEPACK_VERSION
-const CONTRACT_V3_PLEDGEPACK_VERSION = "0.6.0";
+const CONTRACT_V3_PLEDGEPACK_VERSION = "0.5.0";
 
 // CapabilityName
 type CapabilityName = (typeof CAPABILITY_NAMES)[number];
@@ -243,7 +243,7 @@ const LATEST_MANIFEST_SCHEMA_VERSION = 3;
 const MANIFEST_TRUSTED_KEYS_ENV = "PLEDGE_DIST_TRUSTED_KEYS";
 
 // MIN_PLEDGEPACK_VERSION
-const MIN_PLEDGEPACK_VERSION = "0.6.0";
+const MIN_PLEDGEPACK_VERSION = "0.5.0";
 
 // ManifestClientAsset
 interface ManifestClientAsset {

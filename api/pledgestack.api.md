@@ -653,6 +653,9 @@ const PII_REDACTED = "[PII]";
 // PLEDGEPACK_DEFAULT_PORT
 const PLEDGEPACK_DEFAULT_PORT = 3001;
 
+// PLEDGE_API_ROUTE
+const PLEDGE_API_ROUTE: unique symbol;
+
 // PLEDGE_ID
 const PLEDGE_ID = "data-pledge-id";
 
@@ -2104,6 +2107,9 @@ function initRenderer(config: PledgeConfig): Promise<RendererAdapter>;
 // inlineScriptHashes
 function inlineScriptHashes(html: string): Promise<string[]>;
 
+// installRequestScope
+function installRequestScope(hook: RequestScopeHook): void;
+
 // invalidateIsr
 function invalidateIsr(key?: string): void;
 
@@ -2344,6 +2350,9 @@ function renderViewportTags(viewport: Viewport | undefined): string;
 
 // requestInput
 function requestInput(req: Pick<PledgeRequest, 'params' | 'query' | 'headers' | 'cookies' | 'body'>): RequestInput;
+
+// requestScoped
+function requestScoped<T>(key: string, init: () => T): T | null;
 
 // requireAuthGuard
 function requireAuthGuard(getSession: (req: PledgeRequest) => Promise<{
@@ -4048,6 +4057,7 @@ function createPrismaAdapter(options?: PrismaAdapterOptions): Promise<DatabaseAd
 function createRequestHandler(options: RequestHandlerOptions): {
     handler: (req: TransportRequest) => Promise<PledgeResponse>;
     invalidate: () => void;
+    resolveWsRoute: (pathname: string) => Promise<WsRouteHandler | undefined>;
 };
 
 // createRequestLogger
@@ -4635,6 +4645,9 @@ function runInSpanContext<T>(fn: () => T): T;
 // runInstrumentation
 function runInstrumentation(context: InstrumentationContext): Promise<void>;
 
+// runWithRequestContext
+function runWithRequestContext<T>(req: PledgeRequest, fn: () => T): T;
+
 // safePath
 function safePath(root: string, userPath: string): SafePath;
 
@@ -4836,6 +4849,9 @@ function untrusted<T>(value: T): Untrusted<T>;
 
 // untrustedInput
 function untrustedInput(): RequestInput;
+
+// usedRequestData
+function usedRequestData(req: PledgeRequest): boolean;
 
 // validate
 function validate<T>(schema: InputSchema<T>, input: Untrusted<unknown>): T;
@@ -6395,6 +6411,9 @@ interface LoginDevice {
     ip?: string;
 }
 
+// MIN_SESSION_SECRET_LENGTH
+const MIN_SESSION_SECRET_LENGTH = 32;
+
 // ManagedApiKeyRecord
 interface ManagedApiKeyRecord {
     id: string;
@@ -7235,7 +7254,9 @@ function isSafeUrl(url: string, options?: SsrfCheckOptions): Promise<{
 }>;
 
 // isSameSiteRequest
-function isSameSiteRequest(headers: Record<string, string>): boolean;
+function isSameSiteRequest(headers: Record<string, string>, options?: {
+    allowSameSite?: boolean;
+}): boolean;
 
 // isWebAuthnSupported
 function isWebAuthnSupported(): boolean;

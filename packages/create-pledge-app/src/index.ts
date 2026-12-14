@@ -2,7 +2,8 @@ import { writeFileSync, existsSync, cpSync, readFileSync, readdirSync, statSync 
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, join, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync, type ExecFileSyncOptions } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import type { ExecFileSyncOptions } from 'node:child_process';
 import prompts from 'prompts';
 
 /** The subset of an npm registry version manifest we read. */

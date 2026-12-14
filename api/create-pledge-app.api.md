@@ -5,12 +5,26 @@
 ## `create-pledge-app`
 
 ```ts
+// CliOptions
+interface CliOptions extends Partial<CreateOptions> {
+    help?: boolean;
+    version?: boolean;
+    yes?: boolean;
+}
+
+// CreateAppError
+class CreateAppError extends Error {
+    name: string;
+}
+
 // CreateOptions
 interface CreateOptions {
     name: string;
     template: Template;
     framework?: Framework;
     installDeps: boolean;
+    packageManager?: PackageManager;
+    initGit?: boolean;
 }
 
 // FRAMEWORKS
@@ -21,8 +35,22 @@ const FRAMEWORKS: readonly [
 // Framework
 type Framework = (typeof FRAMEWORKS)[number];
 
+// HELP_TEXT
+const HELP_TEXT: string;
+
 // HTML_RENDER_TEMPLATES
 const HTML_RENDER_TEMPLATES: ReadonlySet<string>;
+
+// PACKAGE_MANAGERS
+const PACKAGE_MANAGERS: readonly [
+    "pnpm",
+    "npm",
+    "yarn",
+    "bun"
+];
+
+// PackageManager
+type PackageManager = (typeof PACKAGE_MANAGERS)[number];
 
 // TEMPLATES
 const TEMPLATES: readonly [
@@ -37,11 +65,32 @@ const TEMPLATES: readonly [
     "admin"
 ];
 
+// TEMPLATE_ENV
+const TEMPLATE_ENV: Record<Template, EnvVar[]>;
+
+// TEMPLATE_INFO
+const TEMPLATE_INFO: Record<Template, {
+    title: string;
+    description: string;
+}>;
+
 // Template
 type Template = (typeof TEMPLATES)[number];
 
+// conflictingEntries
+function conflictingEntries(dir: string): string[];
+
 // createApp
-function createApp(): Promise<void>;
+function createApp(argv?: string[]): Promise<void>;
+
+// detectPackageManager
+function detectPackageManager(userAgent?: string): PackageManager;
+
+// generateDevEnv
+function generateDevEnv(template: Template, random?: () => string): string | null;
+
+// generateEnvExample
+function generateEnvExample(template: Template): string | null;
 
 // generateGitignore
 function generateGitignore(): string;
@@ -50,7 +99,11 @@ function generateGitignore(): string;
 function generatePackageJson(name: string, versions: {
     pledgestack: string;
     pledgepack: string;
-}, template?: string): {
+}, template?: string, packageManager?: PackageManager): {
+    engines: {
+        node: string;
+    };
+    trustedDependencies?: string[] | undefined;
     name: string;
     version: string;
     private: boolean;
@@ -73,10 +126,10 @@ function generatePackageJson(name: string, versions: {
         '@types/react': string;
         '@types/react-dom': string;
     };
-    engines: {
-        node: string;
-    };
 };
+
+// generateReadme
+function generateReadme(name: string, template: Template, pm: PackageManager): string;
 
 // generateTsConfig
 function generateTsConfig(template?: string): {
@@ -97,11 +150,26 @@ function generateTsConfig(template?: string): {
     include: string[];
 };
 
+// nodeSupportsSqlite
+function nodeSupportsSqlite(version?: string): boolean;
+
 // parseArgs
-function parseArgs(argv: string[]): Partial<CreateOptions>;
+function parseArgs(argv: string[]): CliOptions;
+
+// registryBase
+function registryBase(env?: NodeJS.ProcessEnv): string;
 
 // removedOptionMessage
 function removedOptionMessage(kind: 'framework' | 'template', value: string): string;
+
+// resolveLatestVersions
+function resolveLatestVersions(): Promise<{
+    pledgestack: string;
+    pledgepack: string;
+}>;
+
+// runScript
+function runScript(pm: PackageManager, script: string): string;
 
 // sanitizeTerminal
 function sanitizeTerminal(value: string): string;

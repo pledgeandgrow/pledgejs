@@ -408,6 +408,9 @@ const PII_REDACTED = "[PII]";
 // PLEDGEPACK_DEFAULT_PORT
 const PLEDGEPACK_DEFAULT_PORT = 3001;
 
+// PLEDGE_API_ROUTE
+const PLEDGE_API_ROUTE: unique symbol;
+
 // PLEDGE_ID
 const PLEDGE_ID = "data-pledge-id";
 
@@ -1225,6 +1228,9 @@ function html(strings: TemplateStringsArray, ...values: HtmlInterpolation[]): Sa
 // inlineScriptHashes
 function inlineScriptHashes(html: string): Promise<string[]>;
 
+// installRequestScope
+function installRequestScope(hook: RequestScopeHook): void;
+
 // ipForLog
 function ipForLog(ip: string | undefined, config?: {
     logging?: {
@@ -1304,6 +1310,9 @@ function renderViewportMetaTags(viewport: Viewport | undefined): string;
 
 // requestInput
 function requestInput(req: Pick<PledgeRequest, 'params' | 'query' | 'headers' | 'cookies' | 'body'>): RequestInput;
+
+// requestScoped
+function requestScoped<T>(key: string, init: () => T): T | null;
 
 // resetPledgeAssetManifest
 function resetPledgeAssetManifest(): void;

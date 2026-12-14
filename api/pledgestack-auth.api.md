@@ -440,6 +440,9 @@ interface LoginDevice {
     ip?: string;
 }
 
+// MIN_SESSION_SECRET_LENGTH
+const MIN_SESSION_SECRET_LENGTH = 32;
+
 // ManagedApiKeyRecord
 interface ManagedApiKeyRecord {
     id: string;
@@ -1280,7 +1283,9 @@ function isSafeUrl(url: string, options?: SsrfCheckOptions): Promise<{
 }>;
 
 // isSameSiteRequest
-function isSameSiteRequest(headers: Record<string, string>): boolean;
+function isSameSiteRequest(headers: Record<string, string>, options?: {
+    allowSameSite?: boolean;
+}): boolean;
 
 // isWebAuthnSupported
 function isWebAuthnSupported(): boolean;
