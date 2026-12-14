@@ -414,7 +414,7 @@ export function createBuildPolicyV2(config: PolicyConfig, opts: PolicyV2Options)
   const budgets = config.jsBudgets ?? {};
   const routes: Record<string, number> = {};
   for (const [k, v] of Object.entries(budgets.routes ?? {})) routes[toPledgepackPath(k)] = v;
-  // pledgepack 0.6.0 (handoff 2) puts React's NODE_ENV-dead development
+  // pledgepack 0.5.0 (handoff 2) puts React's NODE_ENV-dead development
   // build in the policy graph of client entries, and it uses `new Function`.
   // Only the production build is emitted (checked in contract-e2e), so the
   // grant covers a module that never ships. CONTRACT-NOTES 2026-12-12

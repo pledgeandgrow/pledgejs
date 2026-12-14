@@ -522,11 +522,15 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     so a document that somehow passed through both composes without
     double-injection.
     Test: `shared/src/render-security.test.ts`.
-79. [ ] **`.psx` validation parity.** pledgepack's `.psx` codegen rules
-    (PP-75) and pledgestack's `vscode-psx`/runtime must enforce the same
-    method/param contract. **Blocked on PP-75**: neither side implements a
-    method/param allowlist yet — pledgepack's codegen owns the emit path
-    and its contract is still open; lands together with PP-75.
+79. [x] **`.psx` validation parity.** Moot: `.psx` was removed on both
+    sides, so there is no shared codegen contract left to keep in step.
+    2026-12-12: pledgejs dropped PSX in 0.3 (ROADMAP goals 24–27);
+    pledgepack no longer discovers `.psx` route files (`core/src/router.rs`,
+    test `psx_files_are_not_routes`) or the `server/*.rs` Rust backend
+    (`adapter-pledgestack`). Native handlers return as `route.rs` /
+    `route.zig` (CONTRACT-V3 §9); their method/param contract gets its own
+    item when that design is accepted.
+    Test: `repo-invariants.test.ts` (the PSX paths stay deleted).
 80. [x] **Native binary trust chain.** `MIN_PLEDGEPACK_VERSION = '0.4.2'`
     in `binary-resolver.ts` — the npm-resolved package's version is read
     from its package.json and versions below the floor refuse to execute
@@ -675,7 +679,7 @@ The two files share the boundary this way:
 | Dev-server socket/origin/token | pledgepack | PP-C |
 | Framework dev proxy → bundler | **shared** — `PLEDGEPACK_DEV_TOKEN` env → `X-Pledge-Token` header | 71 |
 | Env public/private contract | **shared** | 74 |
-| `.psx` handling | **shared** | 79 ⇄ PP-75 |
+| `.psx` handling | removed on both sides | 79 (closed) |
 | Signed manifest produce→consume | pledgepack emits, pledgejs verifies | 73 ⇄ PP-10 |
 | Plugin/signature trust | pledgepack | PP-D, PP-E |
 | Supply-chain attestation | mirrored | 94 ⇄ PP-81–84 |

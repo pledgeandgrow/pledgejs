@@ -1,8 +1,8 @@
 export default function BlogPage() {
   const posts = [
-    { slug: 'hello-pledgestack', title: 'Hello PledgeStack', date: '2026-07-17', excerpt: 'Why we built PledgePack — a Rust+Zig bundler for React.' },
-    { slug: 'rust-dev-server', title: 'Inside the PledgePack Dev Server', date: '2026-07-16', excerpt: 'How PledgePack uses Axum, Oxc, and WebSocket HMR for sub-ms transforms.' },
-    { slug: 'auto-shell-generation', title: 'Auto HTML Shell from JSX', date: '2026-07-15', excerpt: 'PledgePack generates index.html from layout.tsx — no static files needed.' },
+    { slug: 'hello-pledgestack', title: 'Hello PledgeStack', date: '2026-07-17', excerpt: 'Why we built a React framework where the safe way is the default way.' },
+    { slug: 'safe-by-type', title: 'Safe by Type', date: '2026-07-16', excerpt: 'How SafeHtml, SafeUrl, sql`…` and SafePath turn whole bug classes into type errors.' },
+    { slug: 'how-builds-work', title: 'How a Build Works', date: '2026-07-15', excerpt: 'From pledge build to a manifest the server checks before it serves a single page.' },
   ];
 
   return (

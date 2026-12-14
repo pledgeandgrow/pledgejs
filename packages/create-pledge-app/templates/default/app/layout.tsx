@@ -3,11 +3,11 @@ import './globals.css';
 
 export const metadata = {
   title: 'PledgeStack',
-  description: 'A PledgeStack app — Rust-powered React framework',
+  description: 'A PledgeStack app — the secure React framework for apps with a login',
   themeColor: '#6c63ff',
   openGraph: {
     title: 'PledgeStack',
-    description: 'A PledgeStack app — Rust-powered React framework',
+    description: 'A PledgeStack app — the secure React framework for apps with a login',
     type: 'website',
   },
 };
@@ -35,7 +35,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </nav>
         {children}
         <footer className="footer">
-          Built with <a href="https://pledgestack.dev">PledgeStack</a> — powered by PledgePack (Rust+Zig)
+          Built with <a href="https://pledgestack.dev">PledgeStack</a> — secure by default
         </footer>
       </body>
     </html>

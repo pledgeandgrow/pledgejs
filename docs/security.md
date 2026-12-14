@@ -36,9 +36,11 @@ Strict mode is for regulated / high-threat deployments. It changes config
 
 - **Hard error** if the config explicitly disables a protection:
   `securityHeaders: false`, `csrf: false`, `bruteForceProtection: false`,
-  `cspReportOnly: true`, `supplyChain: 'off'`, `rateLimit: false`.
+  `cspReportOnly: true`, `supplyChain: 'off'`, `rateLimit: false`, or any
+  `unsafe.*` key.
 - **Hard error** if a `session` block is configured without a resolvable
-  secret (`session.secret` or `PLEDGE_SESSION_SECRET`).
+  secret (`session.secret` or `PLEDGE_SESSION_SECRET`), or without a
+  revocation-capable store (`session.store` unset or `'memory'`).
 - Forces `supplyChain: 'strict'` — the build-time secret-pattern + license
   scan fails the build on findings.
 - Enables rate limiting scoped to mutations when not configured:
@@ -74,7 +76,7 @@ warning to scroll past.
   request timeouts, ReDoS guards (`redos.ts`).
 - **Supply chain (framework itself)** — checksum-verified binary install
   (fail-closed), cosign keyless signing on release artifacts, npm
-  `--provenance`, SBOM generation, `deny.toml` on the Rust side.
+  `--provenance`, SBOM generation, `deny.toml` in the `pledgepack` repo.
 - **Observability for security** — `AuditLogger`, request IDs, metrics
   (Prometheus labels escaped).
 
@@ -82,14 +84,17 @@ warning to scroll past.
 
 - **Authorization logic** — RBAC/ABAC primitives exist; correct policy is
   the app's.
-- **OAuth claim enforcement** — `email_verified` is surfaced, not enforced
-  (see `docs/status/STATUS.md` (known limitations)).
+- **OAuth claim enforcement** — `OAuthManager` rejects a login when the IdP
+  returns `email_verified: false` (`requireEmailVerified`, default `true`).
+  Providers that omit the claim (GitHub) pass through; checking those, and
+  any other claim, is the app's job.
 - **Secrets management** — `envSchema` validates presence at boot; storage,
   rotation cadence and KMS integration are operational concerns.
 - **Denial of service at L3/L4** — use a CDN/edge; framework rate limits
   are L7 application limits.
 - **Compromised dependencies** — `supplyChain` scans patterns/licenses;
-  it is not a vuln DB. Run `pnpm audit` / `cargo audit` in CI.
+  it is not a vuln DB. Run `pnpm audit` (or your package manager's
+  equivalent) in CI.
 
 ## 4. Cryptographic policy
 
@@ -121,8 +126,9 @@ primitives. The rules:
    it cannot positively verify (SAML, JWT `typ`, TOTP replay, geo).
 3. **Constant-time compares** everywhere a secret-derived value is checked.
 4. **Prefer audited libraries at the highest assurance level** — for SAML
-   specifically, `@node-saml/passport-saml`/`xml-crypto` is recommended in
-   production (the built-in implements a C14N subset).
+   specifically, use `createXmlCryptoVerifier()` (delegates to
+   `@node-saml/xml-crypto`) in production; the built-in verifier implements
+   a C14N subset.
 5. **External audit** — the `pledgestack-auth` surface is a roadmap item
    for an independent review before 1.0; treat that as the bar for
    "cybersecurity-grade" claims in marketing.
@@ -234,10 +240,11 @@ compatibility but do NOT touch the store. With a store configured, use the
 
 ## 7. Known residual risks
 
-See `docs/status/STATUS.md` (known limitations) — currently: SAML C14N is a subset (use a
-dedicated library at highest assurance), `email_verified` not enforced,
-release signing exercised in rehearsal only, and the PSX Rust integrations
-run JS fallbacks (no compiled crates shipped yet).
+See [`docs/status/STATUS.md`](status/STATUS.md#known-limitations) (known
+limitations). Among them: the built-in SAML C14N is a subset (use the
+`@node-saml/xml-crypto` verifier at highest assurance), the Linux seccomp
+profile is recorded but not enforced, and npm provenance has not yet been
+exercised by an actual publish run.
 
 ## 8. Exploit-class table
 

@@ -48,7 +48,7 @@ export interface JWTVerifyOptions {
   audience?: string | string[];
   subject?: string;
   clockTolerance?: number;
-  /** Expected token type (`typ` claim). If set, tokens whose `typ` does not match are rejected. Prevents refresh/access token confusion. */
+  /** Expected token type (`typ` claim). If set, tokens whose `typ` does not match are rejected. If unset, refresh tokens (`typ: 'refresh'`) are rejected: pass `'refresh'` to verify one. Prevents refresh/access token confusion. */
   tokenType?: string;
 }
 
@@ -205,8 +205,14 @@ export function verifyJWT(
   // Enforce token type to prevent refresh/access token confusion.
   // A refresh token (typ: 'refresh', 7-day expiry) must not be accepted where
   // an access token (typ: 'access', 15-min expiry) is expected.
+  // A refresh token is refused unless the caller asks for one explicitly, so
+  // a verifier that never heard of token types cannot be handed a 7-day
+  // refresh token in place of a 15-minute access token.
+  const typ = (payload as { typ?: string }).typ;
   if (options.tokenType !== undefined) {
-    if ((payload as { typ?: string }).typ !== options.tokenType) return null;
+    if (typ !== options.tokenType) return null;
+  } else if (typ === 'refresh') {
+    return null;
   }
 
   return payload;
@@ -321,7 +327,7 @@ export function createTokenPair(
   privateKey: string,
   options: JWTSignOptions & { refreshExpiresIn?: number } = {},
 ): { accessToken: string; refreshToken: string } {
-  const accessToken = signJWT(payload, privateKey, {
+  const accessToken = signJWT({ ...payload, typ: 'access' }, privateKey, {
     ...options,
     expiresIn: options.expiresIn ?? 900,
   });

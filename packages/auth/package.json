@@ -1,7 +1,7 @@
 {
   "name": "pledgestack-auth",
   "version": "0.2.0",
-  "description": "Authentication helpers for PledgeStack — cookie sessions, JWT, OAuth providers",
+  "description": "Authentication for PledgeStack — revocable sessions, JWT, OAuth, WebAuthn, TOTP, SAML, RBAC/ABAC",
   "keywords": [
     "pledgestack",
     "react",

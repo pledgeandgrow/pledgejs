@@ -9,13 +9,13 @@ const require = createRequire(import.meta.url);
 
 /**
  * SECURITY-100 H-80 / ROADMAP goal 19 / CONTRACT-V3 §1: minimum pledgepack
- * package version the npm-resolved binary may come from. 0.6.0 is the first
+ * package version the npm-resolved binary may come from. 0.5.0 is the first
  * release that speaks CONTRACT-V3 (policy v2, manifest v3, per-route and
  * island entries, server bundles). Older releases are refused rather than
- * silently run. 0.6.0 is not on npm yet: point `PLEDGEPACK_BINARY` at a
+ * silently run. 0.5.0 is not on npm yet: point `PLEDGEPACK_BINARY` at a
  * local `pledgepack/target/release/pledge[.exe]` (or the handoff binary).
  */
-export const MIN_PLEDGEPACK_VERSION = '0.6.0';
+export const MIN_PLEDGEPACK_VERSION = '0.5.0';
 
 function versionBelow(version: string, floor: string): boolean {
   const a = version.split('.').map((n) => parseInt(n, 10) || 0);
@@ -170,11 +170,11 @@ export function runPledgepack(
 }
 
 /** First pledgepack version that speaks CONTRACT-V3 (policy v2 → manifest v3). */
-export const CONTRACT_V3_PLEDGEPACK_VERSION = '0.6.0';
+export const CONTRACT_V3_PLEDGEPACK_VERSION = '0.5.0';
 
 const versionCache = new Map<string, string | null>();
 
-/** `pledge --version` of the resolved binary (`0.6.0`), or null when unknown. */
+/** `pledge --version` of the resolved binary (`0.5.0`), or null when unknown. */
 export function pledgepackBinaryVersion(binary: string | null = resolveBinary()): string | null {
   if (!binary) return null;
   if (versionCache.has(binary)) return versionCache.get(binary)!;
@@ -191,7 +191,7 @@ export function pledgepackBinaryVersion(binary: string | null = resolveBinary())
 
 /**
  * Whether the binary speaks CONTRACT-V3. An unknown version (no
- * `--version` output) is assumed to: the npm floor already enforces 0.6.0.
+ * `--version` output) is assumed to: the npm floor already enforces 0.5.0.
  */
 export function usesContractV3(binary: string | null = resolveBinary()): boolean {
   const v = pledgepackBinaryVersion(binary);

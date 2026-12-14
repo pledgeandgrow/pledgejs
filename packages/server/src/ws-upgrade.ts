@@ -36,6 +36,11 @@ export interface WsRouteHandler {
 export interface WsUpgradeOptions {
   /** Routes keyed by exact pathname, e.g. `/ws/chat`. */
   routes: Record<string, WsRouteHandler>;
+  /**
+   * Looks up a route not in `routes`, e.g. from `app/ws/<name>/route.ts`.
+   * Called per upgrade, so dev picks up edited route files.
+   */
+  resolveRoute?: (pathname: string) => WsRouteHandler | undefined | Promise<WsRouteHandler | undefined>;
   /** Origins allowed in addition to same-host (config.cors.origins). */
   allowedOrigins?: string[];
   /**
@@ -133,10 +138,19 @@ export function createWsUpgradeHandler(options: WsUpgradeOptions) {
       if (!checkOrigin(req, socket, allowedOrigins)) return;
 
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
-      const route = routes[url.pathname];
+      let route: WsRouteHandler | undefined = Object.prototype.hasOwnProperty.call(routes, url.pathname)
+        ? routes[url.pathname]
+        : undefined;
+      if (!route && options.resolveRoute) {
+        try {
+          route = await options.resolveRoute(url.pathname);
+        } catch (err) {
+          console.error(`[pledgestack] Failed to resolve WebSocket route ${url.pathname}:`, err);
+        }
+      }
       if (!route) {
-        reject(socket, Object.keys(routes).length === 0 ? 501 : 404,
-          Object.keys(routes).length === 0 ? 'Not Implemented' : 'Not Found');
+        const none = Object.keys(routes).length === 0 && !options.resolveRoute;
+        reject(socket, none ? 501 : 404, none ? 'Not Implemented' : 'Not Found');
         return;
       }
 

@@ -1,28 +1,18 @@
 # @pledgestack/kit
 
-The PledgeStack app toolkit: the pieces every dashboard, client portal and
-shop needs, built secure by default.
+The PledgeStack app toolkit: schema, permissions, actions, forms, tables, audit log, uploads, webhooks, jobs, email, multi-tenancy and a data layer for dashboards, client portals and shops.
 
-| Module | What it gives you |
-| --- | --- |
-| `defineSchema` / `f` | One schema → DB table, row/input types, API + form validation, form fields, URL filter params |
-| `Money` | Exact decimal money (bigint minor units + ISO currency); floats rejected |
-| `definePermissions` | `can('orders.refund')`, `guard()` for load/action (403), grants for the client |
-| `action()` | Server action: CSRF, double-submit guard, permission, validation, audit, `revalidate` tags |
-| `createAuditLog` | Who changed what, PII redacted, pluggable sinks |
-| `defineSearchParams` / `sp` | Typed, validated URL state (invalid → default) |
-| `createUploader` | Size limit, magic-byte sniffing, storage drivers, signed download URLs |
-| `webhook()` | Stripe/generic HMAC signatures, replay window, idempotency store |
-| `createQueue` / `job()` | Retries with exponential backoff, durable backend interface |
-| `createMailer` | Typed templates, queueing, dev inbox, SMTP transport interface |
-| `tenantScope` / `createRepository` | Tenant-scoped queries — no query without a scope |
-| `postgresAdapter` / `sqliteAdapter` / `runMigrations` | Parameterised data layer and checksummed migrations |
-| `createQueryClient` | Query cache with staleTime and action-driven invalidation |
+> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs).
 
-React components (`<Form>`, `<DataTable>`, `<Can>`, `useQuery`) live in
-`@pledgestack/kit/react`. Database drivers (`pg`, `better-sqlite3`) are
-optional and never installed by this package; SQLite uses Node's built-in
-`node:sqlite` when available.
+## Install
+
+```bash
+pnpm add @pledgestack/kit
+```
+
+Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations. `react` is an optional peer dependency, needed only for `@pledgestack/kit/react`.
+
+## Usage
 
 ```ts
 import { defineSchema, f, definePermissions, action } from '@pledgestack/kit';
@@ -44,3 +34,38 @@ export const refundOrder = action(
   async (input, ctx) => { /* … */ },
 );
 ```
+
+## API
+
+| Module | What it gives you |
+| --- | --- |
+| `defineSchema` / `f` | One schema → DB table, row/input types, API + form validation, form fields, URL filter params |
+| `Money` | Exact decimal money (bigint minor units + ISO currency); floats rejected |
+| `definePermissions` | `can('orders.refund')`, `guard()` for load/action (403), grants for the client |
+| `action()` | Server action: CSRF, double-submit guard, permission, validation, audit, `revalidate` tags |
+| `createAuditLog` | Who changed what, PII redacted, pluggable sinks |
+| `defineSearchParams` / `sp` | Typed, validated URL state (invalid → default) |
+| `createUploader` | Size limit, magic-byte sniffing, storage drivers, signed download URLs |
+| `webhook()` | Stripe/generic HMAC signatures, replay window, idempotency store |
+| `createQueue` / `job()` | Retries with exponential backoff, durable backend interface |
+| `createMailer` | Typed templates, queueing, dev inbox, SMTP transport interface |
+| `tenantScope` / `createRepository` | Tenant-scoped queries — no query without a scope |
+| `postgresAdapter` / `sqliteAdapter` / `runMigrations` | Parameterised data layer and checksummed migrations |
+| `createQueryClient` | Query cache with staleTime and action-driven invalidation |
+| `tableParams` / `loadTable` / `exportRows` | Server-side table state, CSV export and streamed CSV/XLSX export |
+| `paginate` / `pageParams` / `cursorParams` | Offset and cursor pagination |
+| `apiRoute` / `createApiClient` / `openApiDocument` | Typed API routes with a matching client and OpenAPI document |
+| `createRealtime` / `connectRealtime` | Permission-checked realtime channels |
+| `createResumableUploads` / `uploadFile` | Chunked, resumable uploads and a client with progress |
+| `encryptField` / `kmsFieldKeyring` / `awsKms` / `gcpKms` / `azureKeyVault` | Field-level encryption with static or KMS-wrapped keys |
+| `schemaDataCollector` | Collects a user's records across schemas for data-subject requests |
+
+React components and hooks live in `@pledgestack/kit/react`: `Form`, `DataTable`, `VirtualList`, `ConfirmAction`, `DropZone`, `Can`, `PermissionsProvider`, `QueryClientProvider`, `useQuery`, `defineLoader`, `useLoader`, `useOptimisticMutation`, `useSearchParams`, `useUpload`, `useFieldArray`.
+
+## Notes
+
+Database drivers (`pg`, `better-sqlite3`) are optional and never installed by this package. SQLite uses Node's built-in `node:sqlite` when it is available.
+
+## License
+
+MIT

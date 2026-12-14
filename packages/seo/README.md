@@ -23,13 +23,15 @@ const head = generateMetaTags({
   canonical: 'https://example.com/page',
   ogImage: 'https://example.com/og.png',
 });
+
+const jsonLd = generateJsonLd({ '@type': 'WebSite', name: 'Example', url: 'https://example.com' });
 ```
 
 ## API
 
-- `generateMetaTags(input)` — title, description, canonical, robots, Open Graph and Twitter tags (all values HTML-escaped).
-- `generateSocialCards(input)` — social card tags.
-- `generateJsonLd(schema)` — JSON-LD for Organization, BreadcrumbList, Article, Product, FAQPage, WebSite, Person (script-safe serialization).
+- `generateMetaTags(input)` — title, description, keywords, canonical, robots, author, Open Graph and Twitter tags as an HTML string (all values HTML-escaped).
+- `generateSocialCards({ title, description, image?, url?, siteName?, twitterHandle?, cardType? })` — Open Graph and Twitter card tags.
+- `generateJsonLd(schema)` — a JSON-LD `<script>` string for any `{ '@type', ... }` object, with `@context` set to schema.org and script-safe escaping. Types are provided for Organization, BreadcrumbList, Article, Product, FAQPage, WebSite and Person.
 
 ## License
 

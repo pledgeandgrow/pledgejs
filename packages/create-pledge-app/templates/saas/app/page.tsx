@@ -3,7 +3,7 @@ export default function HomePage() {
     <div>
       <section className="hero container">
         <h1>Launch your SaaS in <span className="gradient-text">days, not months</span></h1>
-        <p>ShipFaster is a production-ready SaaS starter with authentication, payments, dashboards, and landing pages — all powered by PledgeStack's Rust-core rendering engine.</p>
+        <p>ShipFaster is a production-ready SaaS starter with authentication, payments, dashboards, and landing pages — secure by default, built on PledgeStack.</p>
         <div className="hero-actions">
           <a href="#pricing" className="btn btn-primary">Get Started Free</a>
           <a href="#features" className="btn btn-secondary">View Features</a>
@@ -41,9 +41,9 @@ export default function HomePage() {
               <p>Deploy to Vercel, Railway, Fly.io, or your own VPS. Docker support with multi-stage builds.</p>
             </div>
             <div className="card">
-              <div className="icon">🦀</div>
-              <h3>Rust-Powered</h3>
-              <p>PledgePack's Rust+Zig bundler delivers sub-millisecond transforms. No webpack, no babel, just speed.</p>
+              <div className="icon">🛡️</div>
+              <h3>Secure by Default</h3>
+              <p>CSRF on every action, hash-based CSP, revocable sessions and typed HTML, URL and SQL sinks. No setup required.</p>
             </div>
           </div>
         </div>
@@ -101,7 +101,7 @@ export default function HomePage() {
           <p className="subtitle">Join thousands of builders shipping faster</p>
           <div className="testimonials">
             <div className="testimonial">
-              <p>"We launched our SaaS in 3 days instead of 3 months. PledgeStack's Rust core makes everything blazing fast."</p>
+              <p>"We launched our SaaS in 3 days instead of 3 months. Auth, CSRF and permissions were already done, so we spent our time on the product."</p>
               <div className="author">
                 <div className="avatar">SK</div>
                 <div>

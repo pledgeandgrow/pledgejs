@@ -12,7 +12,9 @@ starter is built on tenant scoping.
 
 `defineAuth` from `pledgestack-auth` turns configuration into the auth stack:
 OAuth providers from `OAUTH_PRESETS`, passkeys, MFA (TOTP) and password reset
-tokens. Sessions are stored server-side and revocable; over HTTPS the session cookie uses the `__Host-` prefix.
+tokens. Sessions become server-side and revocable once you set `session.store`
+(`'redis'` or your own store; `security: 'strict'` requires one). Over HTTPS
+the session cookie uses the `__Host-` prefix.
 
 ## Each customer sees only their data
 

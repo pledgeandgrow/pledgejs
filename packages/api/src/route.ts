@@ -1,4 +1,5 @@
 import {
+  PLEDGE_API_ROUTE,
   requestInput,
   safeValidate,
   type InputSchema,
@@ -108,6 +109,18 @@ export function defineApiRoute<V extends ApiValidateSpec>(
 ): ApiRouteHandler;
 export function defineApiRoute(handler: ApiRouteHandler, options?: ApiRouteOptions): ApiRouteHandler;
 export function defineApiRoute(
+  handler: ApiRouteHandler | ValidatedApiRouteHandler<ApiValidateSpec>,
+  options?: ApiRouteOptions,
+): ApiRouteHandler {
+  // Tag the returned handler so the route dispatcher hands it a
+  // PledgeRequest and converts the PledgeResponse it returns, instead of
+  // treating it as a Web Request → Response handler.
+  const fn = buildApiRoute(handler, options);
+  if (!Object.prototype.hasOwnProperty.call(fn, PLEDGE_API_ROUTE)) Object.defineProperty(fn, PLEDGE_API_ROUTE, { value: true });
+  return fn;
+}
+
+function buildApiRoute(
   handler: ApiRouteHandler | ValidatedApiRouteHandler<ApiValidateSpec>,
   options?: ApiRouteOptions,
 ): ApiRouteHandler {

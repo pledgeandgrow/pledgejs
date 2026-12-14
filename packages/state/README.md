@@ -30,7 +30,7 @@ function Counter() {
 
 - `createStore`, `useStore`, `applySelectorUpdate`.
 - `useUrlState`, `useCrossTabState`, `useFormState`, `useFormStatus`, `useOptimisticState`, `useDerived`.
-- `usePersistentState`, `useSessionState`, `GlobalErrorBoundary`, `useGlobalError`, `StateDevtools`.
+- `usePersistentState`, `useSessionState`, `GlobalErrorBoundary`, `useGlobalError`, `StateDevtools`, `useDevtools`.
 
 ## License
 

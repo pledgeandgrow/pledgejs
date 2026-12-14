@@ -1,36 +1,43 @@
 # pledgestack-bundler-pledgepack
 
-PledgePack bundler adapter for PledgeStack — the default bundler. Wraps the native `pledgepack` binary for builds and the dev server, adds server-module bundling, and delegates single-file transforms (including `.psx`) to `pledgestack-server`.
+PledgePack bundler adapter for PledgeStack: it runs the native `pledgepack` binary for production builds and the dev server.
 
 > Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+
+PledgePack is the default and the only production bundler. `pledge build` refuses `bundler: 'vite'`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-bundler-pledgepack pledgepack
+pnpm add pledgestack-bundler-pledgepack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations. It depends on the `pledgepack` package, whose postinstall script downloads the native binary. Allow that build script in pnpm (`allowBuilds`).
 
 ## Usage
 
 ```ts
 import { pledgepackAdapter, resolveBinary } from 'pledgestack-bundler-pledgepack';
 
-if (!resolveBinary()) throw new Error('pledgepack binary missing — run "pnpm rebuild pledgepack"');
+if (!resolveBinary()) throw new Error('pledgepack binary missing: run "pnpm rebuild pledgepack"');
 const result = await pledgepackAdapter.build(config);
+if (!result.success) console.error(result.error);
 ```
 
 ## API
 
-- `pledgepackAdapter` (default export) — `build`, `startDevServer`, `transformFile`, `resolveProductionPath` (route manifest first, then path heuristics).
-- `resolveBinary()`, `runPledgepack(args)` — locate and run the native binary.
+- `pledgepackAdapter` (also the default export): the `BundlerAdapter` from `pledgestack-shared`, with `build`, `startDevServer`, `transformFile` and `resolveProductionPath`. `transformFile` delegates `.ts`, `.tsx` and `.mdx` to `pledgestack-server`.
+- `resolveBinary()`, `runPledgepack(args)`, `pledgepackBinaryVersion()`, `MIN_PLEDGEPACK_VERSION`: find, check and run the native binary.
+- Manifest helpers: `validateManifestFile`, `validateRouteManifest`, `routeAssetsFromManifest`, `writeRouteAssets`, `manifestCapabilities`, `manifestCspSources`.
+- Reports: `jsBudgetReport`, `formatJsBudgetReport`, `securityPanelData`.
 
 ## Notes
 
-The native binary is downloaded by the `pledgepack` package postinstall; allow its build script in pnpm (`allowBuilds`).
+The binary from npm must be `pledgepack` >= `MIN_PLEDGEPACK_VERSION` (0.5.0, the first release that speaks contract v3). Older versions are refused.
 
-Set `PLEDGEPACK_BINARY=/path/to/pledge` to override binary resolution — useful for running a locally-built or newer binary when the published one has a platform-specific bug. A nonexistent path fails fast with a clear error.
+Set `PLEDGEPACK_BINARY=/path/to/pledge` to use a local or newer binary. A path that does not exist fails at once. Set `PLEDGEPACK_BINARY_SHA256` as well to have the adapter check the binary's digest before it runs it.
+
+`security: 'strict'` in `pledge.config` is passed to every PledgePack process as `PLEDGE_SECURITY_PRESET=strict`.
 
 ## License
 

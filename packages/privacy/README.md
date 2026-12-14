@@ -24,9 +24,15 @@ console.log(redactor.redactObject({ email: 'jane@example.com', password: 'hunter
 
 ## API
 
-- Consent: create/verify signed consent records.
-- GDPR / CCPA: export, erasure and opt-out request helpers.
-- PII: `PIIRedactor` (`redactString`, `redactObject`) and `defaultRedactor`. Retention: policy evaluation. Encryption: field-level AES-GCM helpers. Transport: HTTPS/HSTS helpers.
+- Consent: `ConsentManager` (HMAC-signed consent cookies), `DEFAULT_BANNER_TEXT`, and a consent ledger: `createConsentLedger`, `memoryConsentStore`, `sqlConsentStore`, `consentEventsTableSql`.
+- Data-subject requests: `GDPRManager`, `CCPAManager`, `createDsarWorkflow`, `dsarHandler`, `memoryDsarStore`.
+- PII: `PIIRedactor` (`redactString`, `redactObject`), `defaultRedactor`, `createThirdPartySender` (refuses to send personal data without consent).
+- Retention: `RetentionManager`, `defineRetention`, `parseRetentionDuration`, `retentionStatement`, `scheduleRetention`.
+- Data residency: `defineResidency`.
+- Analytics without personal data: `createAnonymousAnalytics`, `trackPageview`, `memoryAnalyticsStore`, `sqlAnalyticsStore`.
+- Encryption: `EncryptionManager` (field-level AES-GCM).
+- Transport: `createTransportSecurityMiddleware`, `getHSTSHeader`, `meetsTLSMinimum`.
+- Config: `resolvePrivacyConfig`, `DEFAULT_PRIVACY_CONFIG`, `isFeatureAllowed`, `getEnabledFeatures`.
 
 ## Notes
 

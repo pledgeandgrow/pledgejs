@@ -15,8 +15,8 @@ const state: { manifest: string; root: string } = { manifest: 'manifest-v3.json'
 vi.mock('./binary-resolver', () => ({
   resolveBinary: vi.fn(() => 'C:\\fake\\pledge.exe'),
   usesContractV3: vi.fn(() => true),
-  pledgepackBinaryVersion: vi.fn(() => '0.6.0'),
-  CONTRACT_V3_PLEDGEPACK_VERSION: '0.6.0',
+  pledgepackBinaryVersion: vi.fn(() => '0.5.0'),
+  CONTRACT_V3_PLEDGEPACK_VERSION: '0.5.0',
   runPledgepack: vi.fn(async (args: string[]) => {
     const out = args[args.indexOf('--out-dir') + 1];
     mkdirSync(join(state.root, out), { recursive: true });

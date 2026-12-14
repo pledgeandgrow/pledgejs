@@ -11,7 +11,7 @@ Status: scope written; no reviewer engaged yet. Findings will be published in
 | Request pipeline | `packages/server/src/handler.ts`, `node.ts`, `edge.ts`, `security-headers.ts`, `runtime-security.ts` | CSRF, action endpoint, CSP/Trusted Types, egress allowlist, permission sandbox |
 | Serialization | RSC/hydration payloads (`packages/core/src/render`, `packages/client/src`) | XSS through data |
 | Typed sinks | `packages/shared/src` (`SafeHtml`, `SafeUrl`, `sql`, `SafePath`, `Untrusted`) | the secure core's guarantees |
-| Build contract | `packages/bundler-pledgepack/src` (policy, diagnostics, manifest v2 + signature) and pledgepack's side of CONTRACT.md | capability and secret enforcement at build time |
+| Build contract | `packages/bundler-pledgepack/src` (build policy, diagnostics, manifests v2 and v3, signature) and pledgepack's side of CONTRACT.md | capability and secret enforcement at build time |
 | Toolkit | `packages/kit/src` (webhooks, uploads, tenancy, permissions, data layer) | money, files and tenant isolation |
 
 Ideally one engagement covers pledgepack too (its PP-100 register).

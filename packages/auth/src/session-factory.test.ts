@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createSessionManager } from './session-factory';
 import { InMemorySecurityStore } from './security-store';
 
-const ENV = { PLEDGE_SESSION_SECRET: 'env-secret-value' } as NodeJS.ProcessEnv;
+const ENV = { PLEDGE_SESSION_SECRET: 'env-secret-value-env-secret-value-env' } as NodeJS.ProcessEnv;
 
 describe('createSessionManager', () => {
   it('resolves the secret from PLEDGE_SESSION_SECRET', async () => {
@@ -16,7 +16,7 @@ describe('createSessionManager', () => {
   });
 
   it('config.secret takes precedence over the env var', async () => {
-    const m = await createSessionManager({ secret: 'explicit' }, ENV);
+    const m = await createSessionManager({ secret: 'explicit-secret-explicit-secret-explicit' }, ENV);
     const token = m.createSession({ userId: 'u1' });
     // A manager keyed only by the env secret must not verify it.
     const envOnly = await createSessionManager({}, ENV);
@@ -24,7 +24,7 @@ describe('createSessionManager', () => {
   });
 
   it("store: 'memory' enables revocation", async () => {
-    const m = await createSessionManager({ secret: 's', store: 'memory' }, ENV);
+    const m = await createSessionManager({ secret: 'store-secret-store-secret-store-secret', store: 'memory' }, ENV);
     const token = await m.issueSession({ userId: 'u1' });
     expect(await m.verifySessionAsync(token)).not.toBeNull();
     await m.revokeSession(token);
@@ -33,14 +33,14 @@ describe('createSessionManager', () => {
 
   it('accepts a custom SecurityKeyValueStore object', async () => {
     const store = new InMemorySecurityStore();
-    const m = await createSessionManager({ secret: 's', store }, ENV);
+    const m = await createSessionManager({ secret: 'store-secret-store-secret-store-secret', store }, ENV);
     const token = await m.issueSession({ userId: 'u1' });
     expect(await m.verifySessionAsync(token)).not.toBeNull();
   });
 
   it("store: 'redis' without a driver installed errors clearly", async () => {
     await expect(
-      createSessionManager({ secret: 's', store: 'redis' }, ENV),
+      createSessionManager({ secret: 'store-secret-store-secret-store-secret', store: 'redis' }, ENV),
     ).rejects.toThrow(/ioredis|redis/);
   });
 

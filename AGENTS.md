@@ -16,8 +16,8 @@ bundler binary.
   package is public; the core ones
   are released together at one version (see "Versioning & releasing"). Each library's `build`
   is `tsc --build` (declarations only) + `scripts/bundle-package.mjs` (esbuild ESM).
-- `packages/create-pledge-app/templates/` — the 7 scaffolded React app
-  templates; there is currently no top-level
+- `packages/create-pledge-app/templates/` — the 8 scaffolded React app
+  templates (`TEMPLATES` in `create-pledge-app/src/index.ts`); there is currently no top-level
   `apps/` directory (the `apps/*` pnpm-workspace glob exists for when one is
   added).
 - `scripts/` — repo tooling (e.g. `typecheck-workspace.mjs`).
@@ -114,19 +114,22 @@ Contract: `pledgepack/docs/CONNECTION.md` (in the sibling pledgepack repo).
   duplicating the logic.
 - The transform result cache is a bounded `BoundedLRUMap` (from
   `pledgestack-shared`) to avoid unbounded growth in dev.
-- Keep the `pledgepack` dependency at `^0.4.2` across `package.json`,
-  `packages/cli`, `packages/server`, and `packages/bundler-pledgepack` —
-  ranges drifted before and caused mismatches. Bump all four
-  package.jsons (plus the `minimumReleaseAgeExclude` pin in
-  `pnpm-workspace.yaml`) together whenever the pinned version changes.
+- Keep the `pledgepack` dependency range identical across `package.json`,
+  `packages/cli`, `packages/server`, and `packages/bundler-pledgepack`
+  (currently `^0.4.2`, the latest on npm) — ranges drifted before and
+  caused mismatches. Bump all four package.jsons (plus the
+  `minimumReleaseAgeExclude` pin in `pnpm-workspace.yaml`) together.
+  The runtime floor is separate: `MIN_PLEDGEPACK_VERSION` in
+  `binary-resolver.ts` is `0.5.0` (contract v3), which is not on npm yet,
+  so local builds use `PLEDGEPACK_BINARY` (e.g. `../.handoff/pledge.exe`).
+  Move the range to `^0.5.0` when 0.5.0 is published.
 - `PLEDGEPACK_BINARY` env var overrides binary resolution (validated as an
-  existing file in `packages/bundler-pledgepack/src/binary-resolver.ts`) —
-  needed on Windows to test a locally-built pledgepack binary — published
-  builds through 0.3.3 mishandled verbatim `\\?\` paths and failed `pledge build`
-  with `Cannot resolve module: ./__pledge_router`.
-- `pledge start` prefers PledgePack's `pledge serve` static server, but falls back
-  to the Node.js server automatically when the app has API routes (`route.ts`)
-  — the PledgePack server cannot execute route handlers.
+  existing file in `packages/bundler-pledgepack/src/binary-resolver.ts`).
+  Use it to test a locally built or handoff pledgepack binary.
+- `pledge start` runs the Node.js server. Only `pledge start --static`
+  serves through PledgePack's `pledge serve`, a static file server that
+  cannot execute route handlers. Either way the route manifest is validated
+  first and a corrupt one is refused (`packages/cli/src/commands/start.ts`).
 - Bundler policy (1.0): PledgePack is the only supported production bundler.
   `pledge build` refuses `bundler: 'vite'` unless `PLEDGE_ALLOW_VITE_BUILD=1`
   (unsupported escape hatch). The Vite adapter stays supported for
@@ -135,6 +138,44 @@ Contract: `pledgepack/docs/CONNECTION.md` (in the sibling pledgepack repo).
   conventions only (`collectServerEntryFiles`) — helpers reach bundles via
   the import graph. Dev-proxy/HMR + watcher contract is pinned by
   `packages/server/src/dev-proxy.test.ts` and `hmr.test.ts`.
+
+## Direction: where the framework is heading
+
+Read this before adding anything native, a new UI runtime, or a new bundler
+path. Full reasoning: `VISION.md`, `ROADMAP.md`, `../CONTRACT-V3.md`.
+
+**Done (do not bring back):**
+
+- **0.3: React only, plain TypeScript.** Vue/Solid/Svelte renderers, PSX
+  (`framework: 'pledge'`, `.psx`/`.ps`, `config.cargo`, `core/src/psx`,
+  `packages/core/native`, `vscode-psx`) are removed. The migration errors in
+  `shared/src/config.ts`, `create-pledge-app` and the `pledge codemod`
+  transforms are deliberate: keep them, do not "clean them up".
+- **2026-12-12: PSX leftovers removed in pledgepack.** It no longer discovers
+  `.psx` route files or the `server/*.rs` Rust backend. Manifest `backend`
+  is always `[]` and `server_entry` always `null`; `loadManifest` still
+  requires them as arrays/nullable, so leave that validation as is.
+  SECURITY-100 #79 is closed.
+
+**Fixed decisions:**
+
+- **PledgePack (Rust + Zig) stays the production bundler.** Vite is a
+  dev-only fallback until 2027-06-30 (see "PledgePack integration"). Do not
+  move policy, manifest or island work onto Vite.
+- **No native code inside Node.** No Node-API addons, no FFI, no Rust or
+  Zig loaded into the server process. The runtime stays plain TypeScript.
+
+**Next: native route handlers (proposed, `../CONTRACT-V3.md` §9).**
+
+- Next.js 16.5 `route.go` style: `app/**/route.rs` (later `route.zig`) next
+  to `route.ts`, compiled by pledgepack into one `pledge-native` executable.
+- It runs as a **separate process**. Node stays the front door: middleware,
+  CSRF, auth and route `PERMISSIONS` run first, then the request goes over a
+  local socket or pipe with a MAC'd `X-Pledge-Ctx` header. Credentials are
+  stripped.
+- Not in force until both repos accept it in `../CONTRACT-NOTES.md`. Until
+  then, do not implement parts of it ad hoc, and do not revive `server/`,
+  `#[route]` macros or `.psx` as a shortcut.
 
 ## Docker
 

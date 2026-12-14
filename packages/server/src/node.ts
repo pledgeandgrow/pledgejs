@@ -137,7 +137,7 @@ export function startNodeServer(options: NodeServerOptions) {
   if (isDev && bundlerReady) void prewarmDevSsr(config.rootDir, { jsxImportSource: config.render === 'html' ? 'pledgestack/html' : undefined });
   // Dev adds pledgepack's HMR policy (CONTRACT §6).
   const trustedTypesPolicies = runtimeCsp.trustedTypesPolicies ?? (isDev ? ['pledge', 'pledge#hmr'] : ['pledge']);
-  const { handler, invalidate } = createRequestHandler({ config, isDev, pledgepackPort, adapter });
+  const { handler, invalidate, resolveWsRoute } = createRequestHandler({ config, isDev, pledgepackPort, adapter });
   // ROADMAP goal 58: truncated (or omitted) client IPs in framework logs.
   applyLoggingPrivacy(config);
 
@@ -468,6 +468,8 @@ export function startNodeServer(options: NodeServerOptions) {
 
   const wsUpgrade = createWsUpgradeHandler({
     routes: wsRoutes,
+    // app/ws/<name>/route.ts default exports, for `pledge dev` and `pledge start`.
+    resolveRoute: resolveWsRoute,
     allowedOrigins: config.cors?.origins ?? [],
     authenticate: wsAuthenticate,
     loadWs: wsLoader,

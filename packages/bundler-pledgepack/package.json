@@ -1,7 +1,7 @@
 {
   "name": "pledgestack-bundler-pledgepack",
   "version": "0.2.0",
-  "description": "PledgePack bundler adapter for PledgeStack — wraps the Rust-based PledgePack binary",
+  "description": "PledgePack bundler adapter for PledgeStack — runs the native PledgePack build engine as a separate process",
   "keywords": [
     "pledgestack"
   ],

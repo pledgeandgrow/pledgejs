@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { PledgeConfig, PledgeResponse, MiddlewareResult, ResolvedRoute, PledgeRequest, PluginRenderContext, BundlerAdapter, RenderSecurity } from 'pledgestack-shared';
 import { scanAppDir, resolveRoutes, createRouter, renderSSR, renderNotFound } from 'pledgestack-core';
-import { getIsr, setIsr, isRevalidating, markRevalidating } from 'pledgestack-core';
+import { getIsr, setIsr, invalidateIsr, isRevalidating, markRevalidating } from 'pledgestack-core';
 import { maybeRenderOgResponse } from './og-response';
 import { renderRSCToHTML } from 'pledgestack-core';
 import { renderRSCStream } from 'pledgestack-core';
@@ -16,12 +16,13 @@ import { resolveClientIdentifier } from './trusted-proxy';
 import type { PageModule, LayoutModule, RouteHandlerModule, MiddlewareModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, TemplateModule } from 'pledgestack-core';
 import type { RouteTree } from 'pledgestack-core';
 import { createModuleLoader, type ModuleLoader } from './module-loader';
-import { setRequestContext, clearRequestContext, getSigningSecret, hasConfiguredSecret } from './server-utils';
+import { setRequestContext, clearRequestContext, getSigningSecret, hasConfiguredSecret, runWithRequestContext, usedRequestData } from './server-utils';
 import { createMatcher } from './middleware-matcher';
 import { getServerAction } from './actions';
 import { dispatchServerFn, hasServerFn } from './server-fn';
 import { ACTION_ENDPOINT, FORM_ACTION_FIELD, FORM_REDIRECT_FIELD, FORM_CSRF_FIELD, FORM_CSRF_COOKIE } from 'pledgestack-shared';
-import { PluginRunner } from 'pledgestack-shared';
+import { PluginRunner, PLEDGE_API_ROUTE } from 'pledgestack-shared';
+import type { WsRouteHandler } from './ws-upgrade';
 import { tryServeSeoRoute } from './seo-routes';
 import { tryServeOgImage } from './og-image';
 import { CspReportCollector, cspReportFile, parseCspReports } from './csp-reports';
@@ -66,6 +67,17 @@ function passesCsrf(headers: Record<string, string>, siteOrigin: string): boolea
   const origin = headers['origin'] ?? headers['Origin'];
   if (origin) return validateOrigin(origin, [siteOrigin]);
   return false;
+}
+
+const warnedPersonalIsr = new Set<string>();
+/** Once per route: a page exports `revalidate` but its render reads per-visitor input. */
+function warnPersonalIsr(routeFile: string): void {
+  if (warnedPersonalIsr.has(routeFile)) return;
+  warnedPersonalIsr.add(routeFile);
+  console.warn(
+    `[pledgestack] ${routeFile} exports revalidate but reads cookies, headers or other per-visitor input; ` +
+      'it is rendered per request and never cached (a cached copy would show one visitor\'s page to everyone).',
+  );
 }
 
 /** Read a page module's ISR revalidate interval (seconds), or 0 if none. */
@@ -306,6 +318,48 @@ async function parseActionForm(body: unknown, contentType: string): Promise<{ fo
   }
 }
 
+/**
+ * Parses an API route body for a `defineApiRoute` handler, which reads
+ * `req.body` / `req.input.body` instead of a Web Request. JSON and
+ * urlencoded bodies have prototype-pollution keys stripped; multipart
+ * becomes FormData; anything else stays text. `null` means unreadable.
+ */
+async function parseApiRouteBody(body: unknown, contentType: string): Promise<{ value: unknown } | null> {
+  if (body == null) return { value: undefined };
+  const bytes = typeof body === 'string' ? Buffer.from(body, 'utf-8') : Buffer.isBuffer(body) ? body : null;
+  if (!bytes) return { value: body };
+  if (bytes.length === 0) return { value: undefined };
+  const type = contentType.split(';')[0]!.trim().toLowerCase();
+  try {
+    if (type === 'application/json' || type.endsWith('+json')) {
+      return { value: deepSanitize(JSON.parse(bytes.toString('utf-8')) as unknown) };
+    }
+    if (type === 'application/x-www-form-urlencoded') {
+      return { value: deepSanitize(Object.fromEntries(new URLSearchParams(bytes.toString('utf-8')))) };
+    }
+    if (type === 'multipart/form-data') {
+      const form = await new Request('http://localhost/', { method: 'POST', headers: { 'content-type': contentType }, body: new Uint8Array(bytes) }).formData();
+      return { value: form };
+    }
+  } catch {
+    // Malformed JSON, or nesting deep enough to exhaust the stack.
+    return null;
+  }
+  return { value: bytes.toString('utf-8') };
+}
+
+/** Converts a `defineApiRoute` result into the Web Response the dispatcher post-processes. */
+function pledgeToWebResponse(res: PledgeResponse): Response {
+  const headers = new Headers(res.headers);
+  for (const c of res.cookies ?? []) headers.append('Set-Cookie', c);
+  const nullBody = res.status === 101 || res.status === 204 || res.status === 205 || res.status === 304;
+  let body: BodyInit | null = null;
+  if (!nullBody && res.body != null) {
+    body = res.isBase64 && typeof res.body === 'string' ? new Uint8Array(Buffer.from(res.body, 'base64')) : res.body;
+  }
+  return new Response(body, { status: res.status, headers });
+}
+
 /** Plain HTML error page for a no-JS form post (no request data echoed). */
 function formErrorResponse(status: number, message: string): PledgeResponse {
   return {
@@ -374,7 +428,7 @@ interface HandlerContext {
   assetIntegrity: Record<string, string>;
   /** Import map injected into dev HTML so bare specifiers in unbundled modules resolve */
   devImportMap?: string;
-  /** CONTRACT-V3 per-page client assets (null before the pledgepack 0.6 build) */
+  /** CONTRACT-V3 per-page client assets (null before the pledgepack 0.5 build) */
   routeAssets?: RouteAssets | null;
 }
 
@@ -1248,12 +1302,35 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           const allow = Object.keys(mod).filter((k) => httpMethods.includes(k)).join(', ');
           return { status: 405, headers: { Allow: allow }, body: 'Method Not Allowed' };
         }
-        const request = new Request(req.url, {
-          method: req.method,
-          headers: req.headers as HeadersInit,
-          body: req.body == null ? undefined : (req.body as unknown as BodyInit),
-        });
-        const response = await handlerFn(request);
+        let response: Response;
+        if ((handlerFn as unknown as Record<symbol, unknown>)[PLEDGE_API_ROUTE] === true) {
+          // A defineApiRoute export takes the framework request (validated
+          // input, trusted-proxy IP, route params) and returns a PledgeResponse.
+          const parsed = await parseApiRouteBody(req.body, req.headers['content-type'] ?? '');
+          if (!parsed) {
+            return {
+              status: 400,
+              headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+              body: JSON.stringify({ error: 'Invalid request body' }),
+            };
+          }
+          pledgeReq.body = parsed.value;
+          const result = await (handlerFn as unknown as (r: PledgeRequest) => Promise<PledgeResponse> | PledgeResponse)(pledgeReq);
+          response = pledgeToWebResponse(result);
+        } else {
+          const request = new Request(req.url, {
+            method: req.method,
+            headers: req.headers as HeadersInit,
+            body: req.body == null ? undefined : (req.body as unknown as BodyInit),
+          });
+          response = await handlerFn(request);
+          if (!(response instanceof Response)) {
+            throw new TypeError(
+              `${req.method} export of ${match.route.filePath} returned ${response === null ? 'null' : typeof response}, not a Response. ` +
+                'Return a Web Response (e.g. Response.json(...)), or wrap the handler with defineApiRoute().',
+            );
+          }
+        }
 
         // OG pipeline: rasterize ImageResponse bodies (X-Pledge-OG) that are
         // SVG-shaped; layout-based trees stay for PledgePack's build-time renderer.
@@ -1472,17 +1549,30 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           const cached = getIsr(isrKey);
           if (cached) {
             // Serve cached immediately; regenerate in the background if stale.
+            // The regeneration renders as an anonymous visitor (no cookies or
+            // headers), never as the visitor whose request triggered it.
             if (cached.stale && !isRevalidating(isrKey)) {
               markRevalidating(isrKey, true);
-              void doRenderSSR()
-                .then((fresh) => setIsr(isrKey, fresh, revalidate))
+              const anonymous: PledgeRequest = { ...pledgeReq, cookies: {}, headers: {}, input: undefined };
+              for (const k of ['_usedRequestData', '_responseCookies', '_responseHeaders', '_afterCallbacks', '_scoped'] as const) {
+                delete (anonymous as unknown as Record<string, unknown>)[k];
+              }
+              void runWithRequestContext(anonymous, doRenderSSR)
+                .then((fresh) => {
+                  if (usedRequestData(anonymous)) invalidateIsr(isrKey);
+                  else setIsr(isrKey, fresh, revalidate);
+                })
                 .catch((e) => console.error('[pledgestack] ISR revalidation failed:', e))
                 .finally(() => markRevalidating(isrKey, false));
             }
             html = cached.html;
           } else {
             html = await doRenderSSR();
-            setIsr(isrKey, html, revalidate);
+            // A render that read cookies, headers or other per-visitor input
+            // is personal: caching it would serve this visitor's page to
+            // everyone until it expires.
+            if (usedRequestData(pledgeReq)) warnPersonalIsr(match.route.filePath);
+            else setIsr(isrKey, html, revalidate);
           }
         } else {
           html = await doRenderSSR();
@@ -1725,7 +1815,28 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     }
   }
 
-  return { handler, invalidate };
+  /**
+   * Resolves a WebSocket route from the app directory: `app/ws/<name>/route.ts`
+   * whose default export is a ws route handler (`defineWebSocketRoute`,
+   * `createAuthenticatedWSRoute`, kit's `live.route`). The Node server calls
+   * this on upgrade for `/ws/*` paths, so dev and start serve the same files.
+   */
+  async function resolveWsRoute(pathname: string): Promise<WsRouteHandler | undefined> {
+    const context = await ensureContext();
+    const match = context.router.match(pathname);
+    if (!match || match.route.mode !== 'api') return undefined;
+    const mod = context.modules.get(match.route.filePath) as { default?: unknown } | undefined;
+    return isWsRouteHandler(mod?.default) ? mod.default : undefined;
+  }
+
+  return { handler, invalidate, resolveWsRoute };
+}
+
+/** A ws route handler is an object with at least one of the socket callbacks. */
+function isWsRouteHandler(value: unknown): value is WsRouteHandler {
+  if (value === null || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  return ['onOpen', 'onMessage', 'onClose', 'onError'].some((k) => typeof v[k] === 'function');
 }
 
 /**

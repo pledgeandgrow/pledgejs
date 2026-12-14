@@ -25,7 +25,7 @@ import {
   type ReactNode,
 } from 'react';
 import { responseCache, dedupFetch } from './data-hooks';
-import { scriptSafeStringLiteral } from 'pledgestack-shared';
+import { requestScoped, scriptSafeStringLiteral } from 'pledgestack-shared';
 
 // ─── #246: useInfiniteQuery ──────────────────────────────────────────────
 
@@ -508,11 +508,23 @@ export function useOptimisticMutation<TData = unknown, TVariables = unknown, TCo
 
 // ─── #249: Server-Side Query Prefetching ─────────────────────────────────
 
+type PrefetchStore = Map<string, { data: unknown; timestamp: number }>;
+
 /**
- * Prefetch cache — stores data fetched on the server for hydration.
- * This is a simple in-memory store that gets serialized and sent to the client.
+ * Prefetch cache — data fetched during SSR, serialized into the page for
+ * hydration.
+ *
+ * On the server it belongs to the current request (`requestScoped`): one
+ * Map for the whole process put every visitor's prefetched data into every
+ * later page and grew without bound. Outside a request nothing is stored.
+ * In the browser (one user) it is a plain module-level Map.
  */
-const prefetchStore = new Map<string, { data: unknown; timestamp: number }>();
+const browserPrefetchStore: PrefetchStore = new Map();
+
+function prefetchStore(): PrefetchStore | null {
+  if (typeof window !== 'undefined') return browserPrefetchStore;
+  return requestScoped<PrefetchStore>('client:prefetch', () => new Map());
+}
 
 /**
  * Prefetches a query on the server during SSR.
@@ -527,8 +539,8 @@ export async function prefetchQuery<T = unknown>(
   url: string,
   _options?: { revalidate?: number; tags?: string[] },
 ): Promise<T> {
-  // Check if already in prefetch store
-  const cached = prefetchStore.get(url);
+  const store = prefetchStore();
+  const cached = store?.get(url);
   if (cached) {
     return cached.data as T;
   }
@@ -539,11 +551,11 @@ export async function prefetchQuery<T = unknown>(
   if (!res.ok) throw new Error(`prefetchQuery failed: ${res.status}`);
   const data = (await res.json()) as T;
 
-  // Store in prefetch store
-  prefetchStore.set(url, { data, timestamp: Date.now() });
+  store?.set(url, { data, timestamp: Date.now() });
 
-  // Also store in the response cache for client-side use
-  responseCache.set(url, { data, timestamp: Date.now() });
+  // The response cache is module-level: shared by every request on the
+  // server, so only the browser writes to it.
+  if (typeof window !== 'undefined') responseCache.set(url, { data, timestamp: Date.now() });
 
   return data;
 }
@@ -558,7 +570,7 @@ export async function prefetchQuery<T = unknown>(
  */
 export function dehydrate(): string {
   const entries: Record<string, { data: unknown; timestamp: number }> = {};
-  for (const [key, value] of prefetchStore.entries()) {
+  for (const [key, value] of prefetchStore()?.entries() ?? []) {
     entries[key] = value;
   }
   return JSON.stringify(entries);
@@ -601,7 +613,7 @@ export function hydrateCache(dehydratedState: string): void {
  * stale data from leaking between requests.
  */
 export function clearPrefetchStore(): void {
-  prefetchStore.clear();
+  prefetchStore()?.clear();
 }
 
 /**

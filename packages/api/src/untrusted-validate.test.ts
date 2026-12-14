@@ -121,3 +121,19 @@ describe('goal 40: defineApiRoute({ validate })', () => {
     expect(validate(isPage, r.input!.query).page).toBe('2');
   });
 });
+
+describe('defineApiRoute dispatch marker', () => {
+  it('marks every returned handler so route.ts exports are called with a PledgeRequest', async () => {
+    const { PLEDGE_API_ROUTE } = await import('pledgestack-shared');
+    const { defineApiRoute } = await import('./route');
+    const plain = async () => ({ status: 200, headers: {}, body: null });
+    const variants = [
+      defineApiRoute(plain),
+      defineApiRoute(plain, { validate: { query: (q: unknown): q is object => typeof q === 'object' } }),
+      defineApiRoute(plain, { rateLimit: { windowMs: 1000, max: 1 } }),
+    ];
+    for (const fn of variants) expect((fn as unknown as Record<symbol, unknown>)[PLEDGE_API_ROUTE]).toBe(true);
+    // Wrapping the same function twice does not throw on the second mark.
+    expect(() => defineApiRoute(plain)).not.toThrow();
+  });
+});

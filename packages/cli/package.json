@@ -1,7 +1,7 @@
 {
   "name": "pledgestack",
   "version": "0.2.0",
-  "description": "A full-stack React framework with file-based routing, SSR, SSG, RSC, API routes, and edge runtime support.",
+  "description": "The secure React framework for apps with a login: file-based routing, SSR, server actions, auth, forms and permissions",
   "keywords": [
     "pledgestack",
     "react",

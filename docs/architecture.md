@@ -17,7 +17,7 @@ pledgejs/
 │   ├── privacy/         # GDPR, CCPA, PII redaction, retention, encryption
 │   ├── ws/              # WebSocket routes, rooms, compression
 │   ├── seo/             # JSON-LD, meta tags, social cards
-│   ├── og/              # OpenGraph image generation (JSX → PledgePack → PNG)
+│   ├── og/              # OpenGraph image generation (JSX → SVG → PNG via optional sharp)
 │   ├── rss/             # RSS 2.0, Atom 1.0, JSON Feed 1.1 (experimental)
 │   ├── sitemap/         # Build-time sitemap.xml + robots.txt
 │   ├── image/           # Responsive image optimization
@@ -26,7 +26,9 @@ pledgejs/
 │   ├── a11y/            # Accessibility (focus, keyboard, RTL, audit)
 │   ├── overlay/         # Dev overlay (error, devtools, inspectors)
 │   ├── content/         # Content collections (schema validation, markdown) (experimental)
-│   ├── adapters/        # Edge bundle config (Cloudflare/Vercel/Deno/Lambda)
+│   ├── kit/             # App toolkit (schema, permissions, Form, DataTable, audit log, uploads, jobs)
+│   ├── secret/          # Secret<T> (refuses serialization; fails the build in a client bundle)
+│   ├── adapters/        # Edge bundle config (Cloudflare/Vercel/Deno/Lambda/Netlify)
 │   ├── deploy/          # Optional managed-platform deploy (Cloudflare/Vercel/Netlify)
 │   ├── cli/             # CLI entrypoint (init, dev, build, start, verify, deploy, …)
 │   ├── renderer-react/  # React 19 renderer (SSR/RSC/streaming/PPR)
@@ -52,7 +54,7 @@ pledgejs/
     ↓    ↓    ↓    ↓   ↓   ↓
   auth  api  ws  state  renderer-react
   privacy  seo  og  rss  sitemap  image
-  font  mdx  a11y  overlay  content
+  font  mdx  a11y  overlay  content  kit  secret
   adapters  deploy
               ↑
               ↓
@@ -81,7 +83,7 @@ Request → handler.ts
               ↓              ↓
          RSC mode      SSR mode
               ↓              ↓
-        flight.ts     stream.ts / hybrid-ssr.ts
+        flight.ts     stream.ts
               ↓              ↓
         RSC payload    HTML stream
               ↓              ↓
@@ -105,7 +107,7 @@ Request → handler.ts
 
 The framework runtime is plain TypeScript on Node (and the edge adapters).
 There is no native addon layer: compression uses Node's zlib, rate limiting
-is an in-process token bucket, the ISR/fetch-cache persistence is a Map with
+is a token bucket (in-process, or shared through `redisRateLimitStore`), the ISR/fetch-cache persistence is a Map with
 an atomic JSON snapshot, and OG images are rasterized with the optional
 `sharp` package. The only native component in the toolchain is the
 PledgePack bundler binary used by `pledge dev`/`pledge build`.
@@ -151,7 +153,8 @@ beats `/blog/*rest` deterministically.
 
 ### Server Actions (legacy)
 - `serverAction()` decorator for RPC-style server functions
-- Stable FNV-1a action IDs (deterministic across restarts)
+- Stable action IDs from an explicit `id` or the function name; only anonymous
+  functions fall back to an FNV-1a hash of the source (`rpc-id.ts`)
 - Action registry with `getServerAction()` lookup
 - Error masking in production (generic message to client)
 
@@ -179,9 +182,10 @@ The CLI is built with esbuild (`packages/cli/scripts/build.mjs`), which bundles
 all workspace packages into a single distributable. Source maps are enabled
 for production debugging. The build:
 
-1. Runs `tsc --build` on all sub-packages (best-effort, for `.d.ts` files)
-2. Bundles JS with esbuild (using source aliases for workspace resolution)
-3. Generates type declarations via `tsc -p tsconfig.emit.json`
+1. Bundles JS with esbuild (using source aliases for workspace resolution, so
+   other packages' `dist` builds are not needed)
+2. Generates type declarations via `tsc -p tsconfig.emit.json` (best-effort)
+3. Rewrites the declarations so they resolve on their own (`packages/cli/scripts/finalize-types.mjs`)
 
 ### Typecheck
 
@@ -197,8 +201,8 @@ Two bundler adapters exist (`bundler` in `pledge.config.ts`):
 
 | Bundler | Build | Dev Server | Notes |
 |---------|-------|------------|-------|
-| PledgePack | ✅ | ✅ | Default (native binary) |
-| Vite | ❌ (`pledge build` refuses it) | ✅ | Dev-only fallback until 2027-06-30 |
+| PledgePack | Yes | Yes | Default; the only production bundler (native binary) |
+| Vite | No (`pledge build` refuses it) | Yes | Dev-only fallback until 2027-06-30; `pledge codemod retire-vite` removes it |
 
 ## CI/CD
 
@@ -207,8 +211,9 @@ Two bundler adapters exist (`bundler` in `pledge.config.ts`):
 | Workflow | Purpose |
 |----------|---------|
 | `ci.yml` | Lint, typecheck, build verification, tests, e2e smoke |
-| `release.yml` | On push to `main`: typecheck → lint → build → test → `pnpm check:release` → Changesets action (Version Packages PR, or publish to npm) |
-| `audit.yml` | Security audit |
+| `release.yml` | On push to `main`: build → typecheck → lint → test → `pnpm check:release` → Changesets action (Version Packages PR, or publish to npm) |
+| `audit.yml` | Dependency audit (`pnpm audit --audit-level=high`) |
+| `contract.yml` | Cross-repo contract check against the sibling `pledgepack` repo |
 
 ### Release Flow
 
@@ -221,7 +226,7 @@ Two bundler adapters exist (`bundler` in `pledge.config.ts`):
    while `create-pledge-app` versions independently on its own npm line;
    versions are `0.x.y`, published under the `latest` dist-tag. Library packages ship esbuild-bundled ESM
    (`scripts/bundle-package.mjs`) plus `tsc` declarations; the CLI bundles
-   everything it needs so it works on its own. The VS Code extensions are private.
+   everything it needs so it works on its own.
 
 ## Testing
 
@@ -229,4 +234,4 @@ Two bundler adapters exist (`bundler` in `pledge.config.ts`):
 - **Scope:** current counts in [status/STATUS.md](status/STATUS.md) (generated)
 - **Environment:** Node; DOM/React tests (a11y, overlay) opt into jsdom with a `// @vitest-environment jsdom` docblock
 - **Coverage:** v8 provider, includes all `packages/*/src/**/*.ts`; global thresholds are enforced in `vitest.config.ts`
-- **Timeout:** 15s default (30s for sccache test on Windows)
+- **Timeout:** 15s default (`testTimeout` in `vitest.config.ts`)

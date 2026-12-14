@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const DIAGNOSTICS_SCHEMA_VERSION = 1;
-/** CONTRACT-V3 §3: written by pledgepack >= 0.6.0 for a v2 policy (all v1 fields kept). */
+/** CONTRACT-V3 §3: written by pledgepack >= 0.5.0 for a v2 policy (all v1 fields kept). */
 export const DIAGNOSTICS_V2_SCHEMA_VERSION = 2;
 export const DIAGNOSTICS_EXIT_CODE = 3;
 export const DIAGNOSTICS_REL_PATH = '.pledge/build-diagnostics.json';

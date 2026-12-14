@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes, scryptSync, 
 import { promisify } from 'node:util';
 import type { PledgeRequest } from 'pledgestack-shared';
 import { InMemorySecurityStore, type SecurityKeyValueStore } from './security-store';
+import { purposeBound } from './token-purpose';
 
 const scrypt = promisify(scryptCb) as (
   password: string | Buffer,
@@ -90,13 +91,13 @@ const ENC_KEY_SALT = 'pledge-session-enc-v1';
 // the KDF. N=2^14, r=8, p=1 ≈ 16 MiB / ~50ms per derivation on commodity hw.
 const SCRYPT_PARAMS = { N: 1 << 14, r: 8, p: 1 } as const;
 /**
- * Minimum secret length when `encrypt: true`. AES-GCM keys are derived from
- * the session secret by scrypt — a short/weak secret makes the whole
- * encryption layer brute-forceable, so boot refuses rather than warn.
- * (HMAC-only sessions are unaffected; signing tolerates shorter secrets
- * since the cookie only carries a MAC, not ciphertext.)
+ * Minimum session secret length, signed or encrypted. A signed cookie carries
+ * its payload in clear next to the MAC, so anyone holding one cookie can
+ * brute-force a short secret offline and then forge sessions for any user;
+ * with `encrypt: true` the AES key is derived from the secret too. Boot
+ * refuses rather than warn. (`pledge auth rotate-secret` makes 64.)
  */
-const MIN_ENCRYPT_SECRET_LENGTH = 32;
+export const MIN_SESSION_SECRET_LENGTH = 32;
 const SESSION_STORE_PREFIX = 'pledge:session:';
 const USER_SESSIONS_PREFIX = 'pledge:user-sessions:';
 const USER_EPOCH_PREFIX = 'pledge:user-epoch:';
@@ -157,11 +158,14 @@ export class SessionManager {
     ) {
       this.cookieName = `__Host-${baseName.replace(/^__/, '')}`;
     }
-    if (this.encrypt && this.secret.length < MIN_ENCRYPT_SECRET_LENGTH) {
-      throw new Error(
-        `SessionManager: encrypt:true requires a session secret of at least ${MIN_ENCRYPT_SECRET_LENGTH} characters ` +
-          '(the AES-256-GCM key is derived from it by scrypt — a short secret makes ciphertext brute-forceable).',
-      );
+    for (const s of [this.secret, ...this.previousSecrets]) {
+      if (s.length < MIN_SESSION_SECRET_LENGTH) {
+        throw new Error(
+          `SessionManager: session secrets must be at least ${MIN_SESSION_SECRET_LENGTH} characters ` +
+            '(a signed cookie lets anyone brute-force a short secret offline and forge sessions). ' +
+            'Generate one with `pledge auth rotate-secret` or `openssl rand -base64 48`.',
+        );
+      }
     }
   }
 
@@ -222,7 +226,10 @@ export class SessionManager {
   verifySession(token: string): SessionData | null {
     const data = this.decodeToken(token);
     if (!data) return null;
-    if (data.expiresAt && data.expiresAt < Date.now()) return null;
+    // Every session this manager issues carries numeric iat/expiresAt; a
+    // payload without them was not minted by createSession.
+    if (typeof data.iat !== 'number' || typeof data.expiresAt !== 'number') return null;
+    if (data.expiresAt < Date.now()) return null;
     return data;
   }
 
@@ -450,7 +457,7 @@ export class SessionManager {
   private encodeToken(payload: SessionData): string {
     if (!this.encrypt) {
       const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
-      return `${encoded}.${this.sign(encoded)}`;
+      return `${encoded}.${this.sign(purposeBound('session', encoded))}`;
     }
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', this.encryptionKeys()[0], iv);
@@ -485,7 +492,7 @@ export class SessionManager {
     const [encoded, signature] = parts;
     const sigBuf = Buffer.from(signature);
     for (const secret of [this.secret, ...this.previousSecrets]) {
-      const expBuf = Buffer.from(this.signWith(secret, encoded));
+      const expBuf = Buffer.from(this.signWith(secret, purposeBound('session', encoded)));
       if (sigBuf.length === expBuf.length && timingSafeEqual(sigBuf, expBuf)) {
         try {
           return JSON.parse(Buffer.from(encoded, 'base64url').toString()) as SessionData;
@@ -607,7 +614,7 @@ const EMAIL_VERIFICATION_TTL = 24 * 60 * 60; // 24 hours
 export function generateVerificationToken(email: string, secret: string, ttlSeconds = EMAIL_VERIFICATION_TTL): string {
   const payload = { email, nonce: generateToken(16), ts: Date.now(), exp: Date.now() + ttlSeconds * 1000 };
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
-  const signature = createHmac('sha256', secret).update(encoded).digest('base64url');
+  const signature = createHmac('sha256', secret).update(purposeBound('email-verification', encoded)).digest('base64url');
   return `${encoded}.${signature}`;
 }
 
@@ -615,7 +622,7 @@ export function verifyEmailToken(token: string, secret: string): { email: string
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [encoded, signature] = parts;
-  const expected = createHmac('sha256', secret).update(encoded).digest('base64url');
+  const expected = createHmac('sha256', secret).update(purposeBound('email-verification', encoded)).digest('base64url');
   const sigBuf = Buffer.from(signature);
   const expBuf = Buffer.from(expected);
   if (sigBuf.length !== expBuf.length) return null;
@@ -754,7 +761,7 @@ export class AccountLockoutManager {
 export function createOAuthState(redirect: string, secret: string): string {
   const payload = { redirect, nonce: generateToken(16), ts: Date.now() };
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
-  const signature = createHmac('sha256', secret).update(encoded).digest('base64url');
+  const signature = createHmac('sha256', secret).update(purposeBound('oauth-state', encoded)).digest('base64url');
   return `${encoded}.${signature}`;
 }
 
@@ -762,7 +769,7 @@ export function verifyOAuthState(state: string, secret: string, maxAgeSeconds = 
   const parts = state.split('.');
   if (parts.length !== 2) return null;
   const [encoded, signature] = parts;
-  const expected = createHmac('sha256', secret).update(encoded).digest('base64url');
+  const expected = createHmac('sha256', secret).update(purposeBound('oauth-state', encoded)).digest('base64url');
   const sigBuf = Buffer.from(signature);
   const expBuf = Buffer.from(expected);
   if (sigBuf.length !== expBuf.length) return null;

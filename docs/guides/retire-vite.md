@@ -29,7 +29,7 @@ Other config is left alone. Running it again changes nothing.
 `pledge dev` then runs PledgePack's dev server. It loads the same
 generated client entries as `pledge build`, with Fast Refresh, the dev
 overlay and live diagnostics. You need the `pledgepack` package at
-0.6.0 or newer; `pledge doctor` checks this.
+0.5.0 or newer; `pledge doctor` checks this.
 
 Vite plugins have no PledgePack equivalent. If your project used one,
 move that step into a script that runs before `pledge dev` / `pledge build`.

@@ -1,7 +1,7 @@
 {
   "name": "pledgestack-og",
   "version": "0.2.0",
-  "description": "OpenGraph image generation for PledgeStack — dynamic OG images via Satori + resvg",
+  "description": "OpenGraph image generation for PledgeStack — JSX to SVG, rasterized to PNG with optional sharp",
   "keywords": [
     "pledgestack"
   ],

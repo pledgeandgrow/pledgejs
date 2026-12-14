@@ -133,6 +133,18 @@ describe('goal 63: server actions degrade to a plain POST', () => {
     expect(received).toEqual([]);
   });
 
+  it('a post from a sibling subdomain (Sec-Fetch-Site: same-site) is refused', async () => {
+    // same-site covers every subdomain of the site, including ones serving
+    // user content or taken over; only same-origin counts.
+    const { handler } = createRequestHandler({ config: makeApp(), isDev: false });
+    const f = actionForm(addTodo, { csrfToken: TOKEN });
+    const res = await handler(formPost(ACTION_ENDPOINT, { ...f.fields, title: 'x' }, {
+      cookie: `__pledge_csrf=${TOKEN}`, origin: 'http://uploads.localhost:3000', 'sec-fetch-site': 'same-site',
+    }));
+    expect(res.status).toBe(403);
+    expect(received).toEqual([]);
+  });
+
   it('end to end through the Node server (real socket, urlencoded body)', async () => {
     const server: Server = startNodeServer({ config: makeApp(), port: 0, hostname: '127.0.0.1' });
     const port = await new Promise<number>((resolve) => server.on('listening', () => resolve((server.address() as AddressInfo).port)));

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { PledgeRequest, RedirectTarget, RequestInput, SafeUrl, ValidHref } from 'pledgestack-shared';
-import { hmacSha256Hex, timingSafeEqualStr, toLocation, requestInput } from 'pledgestack-shared';
+import { hmacSha256Hex, timingSafeEqualStr, toLocation, requestInput, installRequestScope } from 'pledgestack-shared';
 import { createSafeFetch, type SsrfCheckOptions } from 'pledgestack-auth';
 import { makeThenable, type Thenable } from './thenable';
 
@@ -25,6 +25,14 @@ interface RequestContext extends PledgeRequest {
   /** Redirect destination if redirect() was called */
   _redirectDestination?: string;
   _redirectStatus?: number;
+  /**
+   * Set when the render read per-visitor input (cookies, headers, signed
+   * cookies, draft mode, the untrusted input bundle). Such output is
+   * personal and must never be written to a shared cache (ISR).
+   */
+  _usedRequestData?: boolean;
+  /** Per-request slots handed out through `requestScoped` (shared). */
+  _scoped?: Map<string, unknown>;
 }
 
 /**
@@ -38,6 +46,16 @@ const requestStorage: AsyncLocalStorage<RequestContext> =
   ((globalThis as Record<symbol, unknown>)[STORAGE_KEY] as AsyncLocalStorage<RequestContext> | undefined)
   ?? ((globalThis as Record<symbol, unknown>)[STORAGE_KEY] = new AsyncLocalStorage<RequestContext>()) as AsyncLocalStorage<RequestContext>;
 
+// Request-scoped caches in browser-safe packages (prefetchQuery, memoize)
+// get their per-request slot from here.
+installRequestScope(<T>(key: string, init: () => T): T | null => {
+  const ctx = requestStorage.getStore();
+  if (!ctx) return null;
+  ctx._scoped ??= new Map();
+  if (!ctx._scoped.has(key)) ctx._scoped.set(key, init());
+  return ctx._scoped.get(key) as T;
+});
+
 /**
  * Sets the current request context for server utilities.
  * Called by the request handler before rendering.
@@ -48,6 +66,24 @@ const requestStorage: AsyncLocalStorage<RequestContext> =
  */
 export function setRequestContext(req: PledgeRequest): void {
   requestStorage.enterWith(req as RequestContext);
+}
+
+/**
+ * Runs `fn` with `req` as the request context, without touching the caller's
+ * context (unlike `setRequestContext`). Used for ISR background regeneration,
+ * which must not render under the visitor whose request triggered it.
+ */
+export function runWithRequestContext<T>(req: PledgeRequest, fn: () => T): T {
+  return requestStorage.run(req as RequestContext, fn);
+}
+
+/**
+ * Whether rendering for `req` read per-visitor input or set response
+ * cookies. Such output is personal: the handler never caches it (ISR).
+ */
+export function usedRequestData(req: PledgeRequest): boolean {
+  const ctx = req as RequestContext;
+  return ctx._usedRequestData === true || Object.keys(ctx._responseCookies ?? {}).length > 0;
 }
 
 /**
@@ -82,6 +118,7 @@ function getRequest(): RequestContext {
  */
 export function cookies(setter?: (jar: CookieJar) => void): Thenable<Record<string, string>> {
   const ctx = getRequest();
+  ctx._usedRequestData = true;
   if (setter) {
     if (!ctx._responseCookies) ctx._responseCookies = {};
     // Secure-by-default: the jar marks cookies `Secure` when the request came
@@ -110,6 +147,7 @@ export function cookies(setter?: (jar: CookieJar) => void): Thenable<Record<stri
  */
 export function headers(setter?: (headerStore: HeaderStore) => void): Thenable<Record<string, string>> {
   const ctx = getRequest();
+  ctx._usedRequestData = true;
   if (setter) {
     if (!ctx._responseHeaders) ctx._responseHeaders = {};
     const store = new HeaderStore(ctx._responseHeaders);
@@ -152,6 +190,7 @@ export function params(): Thenable<Record<string, string>> {
  */
 export function untrustedInput(): RequestInput {
   const req = getRequest();
+  req._usedRequestData = true;
   return req.input ?? requestInput(req);
 }
 
@@ -167,6 +206,7 @@ export function draftMode(): {
   disable(): void;
 } {
   const req = getRequest();
+  req._usedRequestData = true;
   // The cookie is HMAC-signed: an unsigned `__pledge_draft=true` sent by any
   // visitor must not switch on preview/draft content.
   const draftCookie = req.cookies[DRAFT_COOKIE];
@@ -287,7 +327,9 @@ export function verifyCookieValue(signed: string, name: string): string | null {
  * (tampered values are indistinguishable from absent ones).
  */
 export function getSignedCookie(name: string): string | null {
-  const raw = getRequest().cookies[name];
+  const req = getRequest();
+  req._usedRequestData = true;
+  const raw = req.cookies[name];
   if (!raw) return null;
   return verifyCookieValue(raw, name);
 }
@@ -528,7 +570,7 @@ export interface ConnectionState {
 }
 
 export function connection(): ConnectionState {
-  getRequest();
+  getRequest()._usedRequestData = true;
   const _open = true;
   let _streaming = false;
 

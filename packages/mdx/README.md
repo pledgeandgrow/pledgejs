@@ -1,42 +1,52 @@
 # pledgestack-mdx
 
-> **Status:** (experimental, outside the core release group). Published, but versioned independently of the core `pledgestack` packages and not covered by the core compatibility promise.
+PledgeStack plugin that passes MDX options (frontmatter, remark and rehype plugins, provider) to the PledgePack MDX transform, plus small MDX helpers (experimental, outside the core release group).
 
-MDX support for PledgeStack — write Markdown with embedded React components.
+> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+
+> **Status:** experimental, outside the core release group. Published, but versioned independently of the core `pledgestack` packages and not covered by the core compatibility promise. `pledgestack/mdx` no longer re-exports it: install this package directly.
+
+## Install
+
+```bash
+pnpm add pledgestack-mdx react
+```
+
+Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
 
 ## Usage
 
-Add the plugin to your `pledge.config.ts`:
-
-```typescript
-import { defineConfig } from 'pledge';
+```ts
+// pledge.config.ts
+import { defineConfig } from 'pledgestack';
 import { mdxPlugin } from 'pledgestack-mdx';
 
 export default defineConfig({
-  plugins: [
-    mdxPlugin({
-      extensions: ['.mdx', '.md'],
-      frontmatter: true,
-    }),
-  ],
+  plugins: [mdxPlugin({ frontmatter: true })],
 });
 ```
-
-Create `app/blog/post.mdx`:
 
 ```mdx
 ---
 title: My First Post
-date: 2025-01-15
 ---
 
 # Hello World
 
-This is **MDX** with <ReactComponent /> support.
+This is **MDX** with <Callout /> support.
 ```
 
 ## API
 
-- `mdxPlugin(options)` — Pledgepack plugin for MDX transform
-- `extractFrontmatter(source)` — Parse YAML frontmatter from MDX
-- `isMDXFile(path)` — Check if a path is an MDX file
+- `mdxPlugin(options?)`: a `PledgePlugin`. It writes `frontmatter` (default `true`), `remarkPlugins` and `rehypePlugins` to `config.mdx`, and injects `provider` into the client bundle. `extensions` (default `['.mdx', '.md']`) is used by `isMDXFile`.
+- `extractFrontmatter(source)`: returns `{ frontmatter, content }`. This is a simple parser; PledgePack does the full parse.
+- `isMDXFile(path, extensions?)`: checks the file extension.
+- Types: `MDXPluginOptions`, `MDXPageProps`, `MDXPageMeta`.
+
+## Notes
+
+`remarkPlugins` and `rehypePlugins` take effect only when PledgePack compiles the file. The JavaScript fallback pipeline does not run them. In production builds, `.mdx` routes are compiled to plain JS under `.pledge/gen/server/`.
+
+## License
+
+MIT

@@ -103,7 +103,7 @@ const fileSpec = (p) => `file:${p.replace(/\\/g, '/')}`;
 
 async function main() {
   const binary = process.env.PLEDGEPACK_BINARY;
-  if (!binary || !existsSync(binary)) throw new Error('Set PLEDGEPACK_BINARY to the pledgepack binary (>= 0.6.0)');
+  if (!binary || !existsSync(binary)) throw new Error('Set PLEDGEPACK_BINARY to the pledgepack binary (>= 0.5.0)');
   const createAppBin = join(repoRoot, 'packages/create-pledge-app/bin/create-pledge-app.js');
   if (!existsSync(join(repoRoot, 'packages/cli/dist/bin.js'))) throw new Error('packages/cli/dist missing — run `pnpm build:packages` first');
 

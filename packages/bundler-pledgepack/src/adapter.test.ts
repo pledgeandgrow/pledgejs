@@ -12,7 +12,7 @@ vi.mock('./binary-resolver', () => ({
   runPledgepack: vi.fn(() => { throw new Error('pledgepack binary not found (mocked)'); }),
   usesContractV3: vi.fn(() => false),
   pledgepackBinaryVersion: vi.fn(() => null),
-  CONTRACT_V3_PLEDGEPACK_VERSION: '0.6.0',
+  CONTRACT_V3_PLEDGEPACK_VERSION: '0.5.0',
 }));
 
 import { pledgepackAdapter, pledgepackAliasArgs, buildPledgepackAliasMap, forwardFiltered, collectServerEntryFiles, waitForServer } from './index';

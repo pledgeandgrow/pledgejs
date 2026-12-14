@@ -1,6 +1,6 @@
 export default function BlogList() {
   const posts = [
-    { slug: 'hello-pledgestack', title: 'Hello PledgeStack', date: '2026-07-17', excerpt: 'Why we built a Rust-powered React framework from scratch.' },
+    { slug: 'hello-pledgestack', title: 'Hello PledgeStack', date: '2026-07-17', excerpt: 'Why we built a React framework where the safe way is the default way.' },
     { slug: 'static-generation', title: 'Static Generation with SSG', date: '2026-07-15', excerpt: 'How PledgeStack pre-renders pages at build time for instant loads.' },
     { slug: 'dynamic-routes', title: 'Dynamic Routes & Metadata', date: '2026-07-12', excerpt: 'Using [slug] params and generateMetadata for per-post SEO.' },
   ];

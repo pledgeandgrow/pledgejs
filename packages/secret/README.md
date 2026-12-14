@@ -1,15 +1,42 @@
 # @pledgestack/secret
 
-`Secret<T>` for PledgeStack: a value that throws on `toString`/`JSON.stringify`,
-prints as `Secret(<label>)` in logs, and is only readable through `.reveal()`.
+`Secret<T>` for PledgeStack: a value that refuses to be stringified, serialized or logged, and whose import fails the build when it reaches a client bundle.
+
+> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs).
+
+## Install
+
+```bash
+pnpm add @pledgestack/secret
+```
+
+Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+
+## Usage
 
 ```ts
 import { secretFromEnv } from '@pledgestack/secret';
 
-const stripeKey = secretFromEnv('STRIPE_SECRET_KEY');
-await stripe.charge({ apiKey: stripeKey.reveal(), ... });
+const stripeKey = secretFromEnv('STRIPE_SECRET_KEY'); // throws at boot if missing or empty
+
+console.log(stripeKey);      // Secret(STRIPE_SECRET_KEY)
+String(stripeKey);           // throws SecretLeakError
+const raw = stripeKey.reveal(); // the only way to read the value
 ```
 
-`@pledgestack/secret` is a secret marker in the PledgeStack build policy: if a
-module that imports it is reachable from a client bundle, `pledge build` fails
-with `PP-SEC-001`. See `docs/security.md`.
+## API
+
+- `Secret<T>`: `reveal()`, `map(fn)` (result stays secret), `equals(other)` (constant-time). `toString`, `toJSON`, `valueOf` and primitive conversion throw `SecretLeakError`. Node's `inspect` prints `Secret(<label>)`.
+- `secret(value, label?)`, `isSecret(value)`, `secretFromEnv(name, env?)`.
+- `redactSecrets(value)`: a deep copy with every `Secret` replaced by `'[REDACTED]'`, for loggers and error reporters.
+- Rotation without restart: `rotatingSecret(source, options?)` returns a `RotatingSecret` with `current()`, `accepted()` (current plus values replaced less than `overlapMs` ago), `reload()`, `keyring()` and `stop()`. Sources: `envSecretSource(name)`, `fileSecretSource(path)`. Options: `label`, `refreshMs` (default 60 s), `overlapMs` (default 24 h), `onRotate`.
+
+## Notes
+
+The PledgePack build policy treats `@pledgestack/secret` as a secret marker. If a module that imports it is reachable from a client entry, `pledge build` fails with `PP-SEC-001`.
+
+`RotatingSecret.keyring()` matches the `keyring` option of `SessionManager` in `pledgestack-auth`.
+
+## License
+
+MIT

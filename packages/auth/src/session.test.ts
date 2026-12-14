@@ -116,22 +116,22 @@ describe('SessionManager — revocation (store)', () => {
 
 describe('SessionManager — key rotation', () => {
   it('accepts tokens signed by a previous secret', () => {
-    const old = new SessionManager({ secret: 'old-secret' });
+    const old = new SessionManager({ secret: 'old-secret-old-secret-old-secret-old' });
     const token = old.createSession({ userId: 'u1' });
-    const rotated = new SessionManager({ secret: 'new-secret', previousSecrets: ['old-secret'] });
+    const rotated = new SessionManager({ secret: 'new-secret-new-secret-new-secret-new', previousSecrets: ['old-secret-old-secret-old-secret-old'] });
     expect(rotated.verifySession(token)?.userId).toBe('u1');
   });
 
   it('new tokens are signed only with the primary secret', () => {
-    const rotated = new SessionManager({ secret: 'new-secret', previousSecrets: ['old-secret'] });
+    const rotated = new SessionManager({ secret: 'new-secret-new-secret-new-secret-new', previousSecrets: ['old-secret-old-secret-old-secret-old'] });
     const token = rotated.createSession({ userId: 'u1' });
-    expect(new SessionManager({ secret: 'new-secret' }).verifySession(token)).not.toBeNull();
-    expect(new SessionManager({ secret: 'old-secret' }).verifySession(token)).toBeNull();
+    expect(new SessionManager({ secret: 'new-secret-new-secret-new-secret-new' }).verifySession(token)).not.toBeNull();
+    expect(new SessionManager({ secret: 'old-secret-old-secret-old-secret-old' }).verifySession(token)).toBeNull();
   });
 
   it('rejects tokens signed by an unknown secret', () => {
-    const m = new SessionManager({ secret: 'new-secret', previousSecrets: ['old-secret'] });
-    const foreign = new SessionManager({ secret: 'attacker-secret' }).createSession({ userId: 'x' });
+    const m = new SessionManager({ secret: 'new-secret-new-secret-new-secret-new', previousSecrets: ['old-secret-old-secret-old-secret-old'] });
+    const foreign = new SessionManager({ secret: 'attacker-secret-attacker-secret-att' }).createSession({ userId: 'x' });
     expect(m.verifySession(foreign)).toBeNull();
   });
 });
@@ -185,8 +185,10 @@ describe('SessionManager — encrypted sessions (encrypt: true)', () => {
 
   it('refuses encrypt:true with a low-entropy secret at boot (C-26)', () => {
     expect(() => new SessionManager({ secret: 'short', encrypt: true })).toThrow(/at least 32 characters/);
-    // HMAC-only sessions are unaffected — signing tolerates shorter secrets.
-    expect(() => new SessionManager({ secret: 'short' })).not.toThrow();
+    // Signed (HMAC-only) sessions too: the payload is readable next to the
+    // MAC, so a short secret can be brute-forced offline and sessions forged.
+    expect(() => new SessionManager({ secret: 'short' })).toThrow(/at least 32 characters/);
+    expect(() => new SessionManager({ secret: SECRET, previousSecrets: ['short'] })).toThrow(/at least 32 characters/);
   });
 
   it('destroy() zeroizes derived key material', () => {

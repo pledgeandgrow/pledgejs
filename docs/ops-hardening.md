@@ -12,7 +12,8 @@ before you put an app that has a login on the internet.
 - [ ] Prove the deployed bundle is the one built from source: `pledge verify --dist <deployed dir>`
       (rebuilds with the same `SOURCE_DATE_EPOCH` and compares byte for byte).
 - [ ] Keep the signed SBOM next to the release: set `PLEDGE_SBOM_SIGN_KEY` in
-      CI so `pledge build` writes `sbom.json.sig` and `sbom.json.pub`.
+      CI so `pledge build` writes `bom.cdx.json.sig` and `bom.cdx.json.pub`
+      next to the CycloneDX SBOM (`bom.cdx.json`).
 - [ ] Run `pledge doctor` and `pledge audit` on the release commit; every
       escape hatch must carry a `// SAFETY:` reason.
 
@@ -38,8 +39,10 @@ before you put an app that has a login on the internet.
       a `Secret` throws if it is stringified or serialised, and the build
       fails if one is reachable from client code.
 - [ ] Only variables prefixed `PUBLIC_` may be read by client code.
-- [ ] Rotate the session secret with `pledge auth rotate-secret`; sessions are
-      server-side and revocable by default.
+- [ ] Rotate the session secret with `pledge auth rotate-secret`. Set
+      `session.store` (`'redis'` or your own store) so sessions are
+      revocable; the default is a stateless signed cookie, and
+      `security: 'strict'` refuses a session block without a shared store.
 - [ ] Use a shared rate-limit store (Redis) in production; the per-process
       store is for development.
 

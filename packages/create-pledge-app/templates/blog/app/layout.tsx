@@ -34,7 +34,7 @@ export default function RootLayout({ children }: { children: Child }) {
         </nav>
         {children}
         <footer className="footer">
-          Built with <a href="https://pledgestack.dev">PledgeStack</a> — powered by PledgePack (Rust+Zig)
+          Built with <a href="https://pledgestack.dev">PledgeStack</a> — secure by default
         </footer>
       </body>
     </html>

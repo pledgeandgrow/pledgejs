@@ -160,6 +160,15 @@ export interface RenderSecurity {
   strict?: boolean;
 }
 
+/**
+ * Marks a function returned by `defineApiRoute` (pledgestack-api). The API
+ * route dispatcher calls a marked `GET`/`POST`/… export with the framework's
+ * `PledgeRequest` and converts its `PledgeResponse`; an unmarked export gets
+ * a Web `Request` and must return a Web `Response`. `Symbol.for` so separate
+ * copies of the packages agree on the key.
+ */
+export const PLEDGE_API_ROUTE: unique symbol = Symbol.for('pledgestack.apiRoute') as never;
+
 export interface PledgeResponse {
   status: number;
   headers: Record<string, string>;

@@ -36,7 +36,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </nav>
         {children}
         <footer className="footer">
-          © 2025 ShopWave · Built with <a href="https://pledgestack.dev" style={{ color: 'var(--accent)' }}>PledgeStack</a> · Powered by PledgePack (Rust+Zig)
+          © 2025 ShopWave · Built with <a href="https://pledgestack.dev" style={{ color: 'var(--accent)' }}>PledgeStack</a> · Secure by default
         </footer>
       </body>
     </html>

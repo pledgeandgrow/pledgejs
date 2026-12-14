@@ -78,8 +78,9 @@ describe('CSRF Protection', () => {
       expect(isSameSiteRequest({ 'sec-fetch-site': 'same-origin' })).toBe(true);
     });
 
-    it('returns true when Sec-Fetch-Site is same-site', () => {
-      expect(isSameSiteRequest({ 'sec-fetch-site': 'same-site' })).toBe(true);
+    it('returns false for same-site by default (a sibling subdomain is not trusted)', () => {
+      expect(isSameSiteRequest({ 'sec-fetch-site': 'same-site' })).toBe(false);
+      expect(isSameSiteRequest({ 'sec-fetch-site': 'same-site' }, { allowSameSite: true })).toBe(true);
     });
 
     it('returns true when Sec-Fetch-Site is none (top-level navigation)', () => {

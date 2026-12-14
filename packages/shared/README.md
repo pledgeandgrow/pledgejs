@@ -17,7 +17,7 @@ Requires Node.js >= 20. The package is ESM-only and ships TypeScript declaration
 ```ts
 import { defineConfig, escapeHtml, getRendererRegistry } from 'pledgestack-shared';
 
-export default defineConfig({ bundler: 'vite' });
+export default defineConfig({ security: 'strict' });
 console.log(escapeHtml('<b>'));
 console.log(getRendererRegistry().list());
 ```
@@ -28,6 +28,9 @@ console.log(getRendererRegistry().list());
 - `RendererAdapter`, `RendererRegistry`, `getRendererRegistry()`, `getLayoutChain()`.
 - `BundlerAdapter`, `BoundedLRUMap`, transform helpers.
 - `escapeHtml`, `escapeJsonForScript`, `applyScriptSecurity`, crypto helpers.
+- Typed sinks: `html`/`unsafeHtml` (`SafeHtml`), `safeUrl`/`unsafeUrl`, `sql`/`unsafeSql`, `safePath`/`unsafePath`, `route()` typed hrefs.
+- Untrusted input: `untrusted`, `validate`, `safeValidate`, `requestInput`, `InputValidationError`.
+- `compileMDX` (MDX to JS, also re-exported from `pledgestack-server`).
 
 ## Notes
 

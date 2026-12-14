@@ -32,7 +32,7 @@ describe('starters pass pledge doctor (goal 155)', () => {
       symlinkSync(join(templatesDir, '..', '..', 'cli'), join(dir, 'node_modules', 'pledgestack'), 'junction');
       dirs.push(dir);
       cpSync(join(templatesDir, t), dir, { recursive: true });
-      writeFileSync(join(dir, 'package.json'), JSON.stringify(generatePackageJson(t, { pledgestack: '^1.0.0', pledgepack: '^0.6.0' }, t), null, 2));
+      writeFileSync(join(dir, 'package.json'), JSON.stringify(generatePackageJson(t, { pledgestack: '^1.0.0', pledgepack: '^0.5.0' }, t), null, 2));
       writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify(generateTsConfig(), null, 2));
       writeFileSync(join(dir, '.gitignore'), generateGitignore());
       const config = await loadConfig(dir);

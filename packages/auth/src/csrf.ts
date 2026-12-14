@@ -78,16 +78,27 @@ export function validateOrigin(
 
 /**
  * Check Sec-Fetch-Site header for same-origin requests.
+ *
+ * Only `same-origin` and `none` (a navigation the user typed) count.
+ * `same-site` does not by default: it covers every sibling subdomain, so a
+ * page on user-content.example.com or a taken-over subdomain could post to
+ * app.example.com with the user's cookies. Pass `allowSameSite: true` only
+ * when every subdomain of the site is trusted.
+ *
  * Returns true only when the header explicitly says so — a missing header
  * (older browsers, non-browser HTTP clients, or a request deliberately
  * crafted without it) returns false rather than being assumed safe, since
  * treating "unknown" as "same-site" would let a forged cross-origin request
  * skip Origin validation simply by omitting this header.
  */
-export function isSameSiteRequest(headers: Record<string, string>): boolean {
+export function isSameSiteRequest(
+  headers: Record<string, string>,
+  options?: { allowSameSite?: boolean },
+): boolean {
   const secFetchSite = headers['sec-fetch-site'];
   if (!secFetchSite) return false;
-  return secFetchSite === 'same-origin' || secFetchSite === 'same-site' || secFetchSite === 'none';
+  if (secFetchSite === 'same-site') return options?.allowSameSite === true;
+  return secFetchSite === 'same-origin' || secFetchSite === 'none';
 }
 
 /**

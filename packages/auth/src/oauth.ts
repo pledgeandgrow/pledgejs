@@ -8,6 +8,7 @@
  * - OIDC userinfo endpoint support
  */
 
+import { purposeBound } from './token-purpose';
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { generateToken } from './index';
 
@@ -159,7 +160,7 @@ export function createOAuthStateParam(
     ...(browserBinding ? { bind: hashBinding(browserBinding) } : {}),
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
-  const signature = createHmac('sha256', secret).update(encoded).digest('base64url');
+  const signature = createHmac('sha256', secret).update(purposeBound('oauth-state-param', encoded)).digest('base64url');
   return `${encoded}.${signature}`;
 }
 
@@ -175,7 +176,7 @@ export function verifyOAuthStateParam(
   const parts = state.split('.');
   if (parts.length !== 2) return null;
   const [encoded, signature] = parts;
-  const expected = createHmac('sha256', secret).update(encoded).digest('base64url');
+  const expected = createHmac('sha256', secret).update(purposeBound('oauth-state-param', encoded)).digest('base64url');
   const sigBuf = Buffer.from(signature);
   const expBuf = Buffer.from(expected);
   if (sigBuf.length !== expBuf.length) return null;

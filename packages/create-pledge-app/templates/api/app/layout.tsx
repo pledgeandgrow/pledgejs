@@ -34,7 +34,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </nav>
         {children}
         <footer className="footer">
-          Built with <a href="https://pledgestack.dev">PledgeStack</a> — API routes powered by PledgePack (Rust+Zig)
+          Built with <a href="https://pledgestack.dev">PledgeStack</a> — typed, validated API routes
         </footer>
       </body>
     </html>

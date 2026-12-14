@@ -1,363 +1,125 @@
 # pledgestack-auth
 
-Comprehensive authentication and security suite for PledgeStack — sessions, JWT, OAuth, WebAuthn, TOTP/2FA, SAML SSO, RBAC/ABAC, CSRF, XSS, SSRF, open-redirect protection, and more.
+Authentication and request-security helpers for PledgeStack: sessions, passwords, JWT, OAuth, WebAuthn, TOTP, SAML, access control, and HTTP security headers.
 
-## Table of Contents
+> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
 
-- [Session Management](#session-management)
-- [Password Hashing](#password-hashing)
-- [JWT](#jwt)
-- [OAuth 2.1](#oauth-21)
-- [WebAuthn](#webauthn)
-- [TOTP / 2FA](#totp--2fa)
-- [SAML SSO](#saml-sso)
-- [RBAC / ABAC](#rbac--abac)
-- [API Keys](#api-keys)
-- [CSRF Protection](#csrf-protection)
-- [XSS Sanitization](#xss-sanitization)
-- [SSRF Protection](#ssrf-protection)
-- [Open Redirect Protection](#open-redirect-protection)
-- [Path Traversal Protection](#path-traversal-protection)
-- [Prototype Pollution Protection](#prototype-pollution-protection)
-- [ReDoS Protection](#redos-protection)
-- [Security Headers](#security-headers)
-- [CSP](#csp)
-- [CORS](#cors)
-- [Audit Logging](#audit-logging)
-- [Environment Validation](#environment-validation)
+## Install
 
-## Session Management
+```bash
+pnpm add pledgestack-auth
+```
 
-```typescript
-import { SessionManager } from 'pledgestack-auth';
+Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+
+## Usage
+
+`SessionManager` signs session data into a cookie. Add a `store` to make sessions revocable, `encrypt` to hide the payload, and `previousSecrets` to rotate the signing key.
+
+```ts
+import { SessionManager, InMemorySecurityStore } from 'pledgestack-auth';
 
 const auth = new SessionManager({
   secret: process.env.AUTH_SECRET!,
-  cookieName: '__pledge_session',
-  ttl: 7 * 24 * 60 * 60, // 7 days
+  previousSecrets: [],              // old secrets, accepted for verification only
+  encrypt: true,                    // AES-256-GCM payload; secret must be >= 32 chars
+  store: new InMemorySecurityStore(), // use a shared store (Redis/KV) across instances
+  ttl: 7 * 24 * 60 * 60,            // seconds
 });
 
-// Create session cookie
-const cookie = auth.sessionCookie({ userId: user.id, role: 'admin' });
-
-// Verify session
-const session = auth.verifyRequest(request);
-
-// Destroy session
-auth.destroySession(session);
+const setCookie = await auth.issueSessionCookie({ userId: '123', role: 'admin' }); // login
+const session = await auth.getSessionAsync(req);           // per request; honors revocation
+await auth.regenerateSessionAsync(oldToken, { userId: '123' }); // privilege change
+const clearCookie = await auth.destroySession(token);      // logout: revokes, returns Set-Cookie
+await auth.revokeAllForUser('123');                        // log out every device
+await auth.onPermissionsChanged('123');                    // roles changed; needs a store
 ```
 
-### Revocable, encrypted sessions with key rotation (high-security)
+The sync helpers (`createSession`, `verifySession`, `getSession`, `sessionCookie`, `regenerateSession`) do not consult the store. With a store configured, use `issueSession`, `issueSessionCookie`, `verifySessionAsync`, `getSessionAsync`, and `regenerateSessionAsync`, or revocation is not honored.
 
-Stateless HMAC cookies can't be revoked early. Configure a `store` (any
-`SecurityKeyValueStore` — Redis, KV, in-memory) for real revocation, plus
-`encrypt` for payload confidentiality and `previousSecrets` for
-zero-downtime key rotation:
+To build a store from your own backend, pass `{ get, set, delete }` functions to `createSecurityStore`. `createSessionManager(options)` builds a `SessionManager` from a config block, reads `PLEDGE_SESSION_SECRET` when no secret is given, and accepts `store: 'memory' | 'redis' | { url } | SecurityKeyValueStore`.
 
-```typescript
-import { SessionManager, createSecurityStore } from 'pledgestack-auth';
+## API
 
-const auth = new SessionManager({
-  secret: process.env.AUTH_SECRET!,
-  previousSecrets: [process.env.AUTH_SECRET_OLD!].filter(Boolean),
-  encrypt: true, // AES-256-GCM payload
-  store: createSecurityStore({
-    get: (k) => redis.get(k),
-    set: (k, v, ttl) => redis.set(k, v, 'PX', ttl ?? 0),
-    delete: (k) => redis.del(k),
-  }),
-});
+All exports come from the package root (`pledgestack-auth`). There are no subpath exports.
 
-await auth.issueSessionCookie({ userId });       // login — records jti
-await auth.getSessionAsync(req);                 // request path — honors revocation
-await auth.regenerateSessionAsync(oldToken, d);  // privilege change — kills old token
-await auth.destroySession(token);                // logout — revokes + clears
-await auth.revokeAllForUser(userId);             // credential compromise
+**Sessions and passwords**
+
+- `SessionManager`, `createSessionManager`, `InMemorySecurityStore`, `createSecurityStore`
+- `hashPassword(password)` / `verifyPassword(password, stored)`: scrypt, stored as `scrypt$N$r$p$salt$hash`
+- `validatePasswordStrength`, `validateNewPassword`, `checkBreachedPassword`
+- `AccountLockoutManager`, `CredentialStuffingDetector`, `NewDeviceNotifier`, `truncateIp`
+- `generateToken`, `generateVerificationToken` / `verifyEmailToken`, `passwordResetTokens`
+- `requireAuth(session)`, `requireRole(session, role)`
+- Step-up auth: `checkStepUp`, `requireStepUp`, `markStepUp`, `StepUpRequiredError`, `STRONG_AUTH_METHODS`
+- `defineAuth(config)`: resolves a preset (password, OAuth providers from `OAUTH_PRESETS`, MFA, passkeys, password reset) into ready services
+
+**Tokens and identity**
+
+- JWT (RS256/384/512, ES256/384/512 only): `signJWT(payload, privateKey, options)`, `verifyJWT(token, publicKey, options)`, `decodeJWT`, `generateKeyPair`, `generateECKeyPair`, `createTokenPair`, `JWKSManager`. All are synchronous. `expiresIn` is in seconds. `verifyJWT` returns the payload or `null`, and accepts only `RS256`/`ES256` unless you pass `algorithms`.
+- OAuth 2.1 with PKCE: `OAuthManager`, `generatePKCE`, `buildAuthorizeUrl`, `exchangeCodeForTokens`, `refreshAccessToken`, `fetchUserInfo`, `needsRefresh`, `ensureValidTokens`, `createOAuthStateParam` / `verifyOAuthStateParam`, `OAUTH_BINDING_COOKIE`
+- Signed state helper: `createOAuthState(redirect, secret)` / `verifyOAuthState(state, secret, maxAgeSeconds?)`
+- WebAuthn: `generateChallenge`, `generateRegistrationOptions(config, options)`, `verifyRegistrationResponse(response, expectedChallenge, config)`, `generateAuthenticationOptions`, `verifyAuthenticationResponse(response, expectedChallenge, credential, config)`, `getConditionalUIOptions`, `isWebAuthnSupported`, `isConditionalUISupported`
+- TOTP: `generateTOTPSecret`, `generateTOTPCode`, `verifyTOTP(secret, token)`, `generateTOTPURI`, `enrollTOTP(issuer, account)`, `generateBackupCodes`, `verifyBackupCode`, `consumeBackupCode`, `TotpReplayGuard`
+- SAML: `generateSPMetadata(config)`, `generateAuthnRequest`, `parseSAMLResponse(samlResponse, config)`, `verifySAMLSignature(samlResponse, config)`, `generateLogoutRequest`, `createXmlCryptoVerifier`
+
+```ts
+import { enrollTOTP, TotpReplayGuard } from 'pledgestack-auth';
+
+const { secret, uri, backupCodes } = enrollTOTP('My App', 'user@example.com');
+const guard = new TotpReplayGuard(); // rejects a code that was already used
+const ok = await guard.verify(secret, codeFromUser);
 ```
 
-> The sync helpers (`verifySession`, `getSession`, `sessionCookie`,
-> `regenerateSession`) don't touch the store. With a store configured,
-> use the `*Async` variants or revocation is not honored.
+`verifyTOTP` is pure and does not track used codes. Use `TotpReplayGuard` to block replay.
 
-## Password Hashing
+**Access control and API keys**
 
-```typescript
-import { hashPassword, verifyPassword } from 'pledgestack-auth';
+- RBAC: `RBACManager` (`defineRole`, `defineRoles`, `hasPermission`, `hasRole`, `canAccessRoute`, `createMiddleware`), `COMMON_ROLES`, `createUsePermissions`
+- ABAC: `ABACEvaluator` (`addPolicy`, `evaluate`, `isAllowed`, `createMiddleware`), `createPolicy`, `allowRule`, `denyRule`, `conditions`
+- `ApiKeyManager(hashSecret)`: `create`, `validate`, `canAccess`, `rotate`, `revoke`
+- `ApiKeyRotationManager`, `generateApiKey`, `hashApiKey`, `verifyApiKey`
 
-const hashed = await hashPassword('mypassword');
-const valid = await verifyPassword('mypassword', hashed);
-```
+```ts
+import { RBACManager } from 'pledgestack-auth';
 
-## JWT
-
-```typescript
-import { signJWT, verifyJWT, decodeJWT, JWKSManager } from 'pledgestack-auth';
-
-// Sign
-const token = await signJWT({ userId: '123' }, secret, { expiresIn: '1h' });
-
-// Verify
-const payload = await verifyJWT(token, secret);
-
-// Decode (without verification)
-const decoded = decodeJWT(token);
-
-// JWKS (for OAuth/OIDC)
-const jwks = new JWKSManager();
-await jwks.addKey({ kty: 'RSA', key: privateKey, kid: 'key1' });
-```
-
-## OAuth 2.1
-
-```typescript
-import { createOAuthState, verifyOAuthState, generateToken } from 'pledgestack-auth';
-
-// Generate state for OAuth flow
-const state = createOAuthState('https://provider.com/auth');
-// After callback:
-const valid = verifyOAuthState(state, receivedState);
-```
-
-## WebAuthn
-
-```typescript
-import { generateChallenge, generateRegistrationOptions, verifyRegistrationResponse } from 'pledgestack-auth';
-
-const challenge = generateChallenge();
-const options = generateRegistrationOptions({
-  challenge,
-  rpName: 'My App',
-  userId: '123',
-  username: 'user@example.com',
-});
-// After browser responds:
-const verified = await verifyRegistrationResponse(response, expectedChallenge);
-```
-
-## TOTP / 2FA
-
-```typescript
-import { generateTOTPSecret, verifyTOTP, generateBackupCodes } from 'pledgestack-auth';
-
-const { secret, qrUrl } = generateTOTPSecret('user@example.com', 'My App');
-const valid = verifyTOTP(token, secret);
-const backupCodes = generateBackupCodes();
-```
-
-## SAML SSO
-
-```typescript
-import { generateSPMetadata, parseSAMLResponse, verifySAMLSignature } from 'pledgestack-auth';
-
-const metadata = generateSPMetadata({
-  entityId: 'https://myapp.com/saml/metadata',
-  acsUrl: 'https://myapp.com/saml/acs',
-});
-const response = parseSAMLResponse(samlXml);
-const valid = verifySAMLSignature(response, idpCertificate);
-```
-
-## RBAC / ABAC
-
-```typescript
-import { RBACManager, COMMON_ROLES, ABACEvaluator } from 'pledgestack-auth';
-
-// RBAC
 const rbac = new RBACManager();
-rbac.addRole('admin', ['read', 'write', 'delete']);
-rbac.addRole('user', ['read']);
-rbac.assignRole(userId, 'admin');
-const canDelete = rbac.checkPermission(userId, 'delete');
-
-// ABAC
-const abac = new ABACEvaluator();
-abac.addPolicy({
-  effect: 'allow',
-  action: 'read',
-  resource: 'document:*',
-  condition: { 'user.department': 'engineering' },
-});
+rbac.defineRoles([
+  { name: 'user', permissions: ['read'] },
+  { name: 'admin', inherits: 'user', permissions: ['write', 'delete'] },
+]);
+rbac.hasPermission({ roles: ['admin'], permissions: [] }, 'read'); // true
 ```
 
-## API Keys
+**Request security**
 
-```typescript
-import { ApiKeyManager, ApiKeyRotationManager } from 'pledgestack-auth';
+- CSRF: `generateCsrfToken`, `csrfCookie`, `validateCsrfToken(cookieToken, headerToken)`, `validateOrigin`, `isSameSiteRequest`, `csrfProtection(req, options)`, `createCsrfMiddleware(options)`
+- Output escaping: `sanitizeHtml`, `sanitizeText`, `stripHtml`, `sanitizeInput`, `sanitizeObject`
+- SSRF: `isSafeUrl(url, options)` resolves to `{ safe, reason? }`; `createSafeFetch(options)` returns a `fetch` that checks each URL first
+- Open redirects: `validateRedirect(url, options)` returns the URL or `null`; `safeRedirect`, `toSafeRedirectUrl`
+- Path traversal: `containsTraversal`, `safeResolve(root, ...segments)` (throws on escape), `isPathSafe`, `sanitizeRoutePath`, `createFileSandbox(root)`
+- Prototype pollution: `deepSanitize`, `safeParse`, `safeMerge`, `sanitizeQueryParams`, `createSafeObject`
+- ReDoS: `analyzeRegex`, `isSafeRegex`, `createSafeRegex`, `safeRegexExec`, `safeRegexTest`, `safeReplace`, `validateWithSafePattern`, `scanForReDoS(files)`
 
-const keys = new ApiKeyManager();
-const { key, hash } = await keys.createKey({ userId: '123', scopes: ['read'] });
-const valid = await keys.verifyKey(key);
+**Headers**
 
-// Rotation
-const rotator = new ApiKeyRotationManager(keys, { rotateEveryDays: 90 });
-```
+- `generateSecurityHeaders(options)`, `securityHeadersMiddleware`, `clickjackingHeaders`, `DEFAULT_SECURITY_HEADERS`, `DEFAULT_PERMISSIONS_POLICY`
+- CSP: `generateCspHeader(directives)`, `generateCspMetaTag`, `cspMiddleware`, `DEFAULT_CSP`
+- Trusted Types: `generateTrustedTypesCSP`, `generateTrustedTypesCSPHeader`, `createTrustedTypesPolicy`, `trustedHTML`, `trustedScript`, `trustedScriptURL`, `createViolationReporter`
+- Cross-origin isolation: `generateCrossOriginHeaders`, `generateCORPHeader`, `crossOriginMiddleware`, `corpMiddleware`, `isCrossOriginIsolated`, `enableSharedArrayBuffer`
+- `generateReferrerPolicy`, `referrerPolicyMiddleware`, `generatePermissionPolicy`, `permissionPolicyMiddleware`
 
-## CSRF Protection
+**Operations**
 
-Double-submit cookie pattern plus Origin/`Sec-Fetch-Site` validation as
-defense-in-depth. `Sec-Fetch-Site` is only trusted when the browser actually
-sends it with an explicit same-origin/same-site/none value — a request that
-omits the header entirely (older browsers, non-browser HTTP clients) is
-treated as *not* confirmed same-site and falls through to Origin validation,
-rather than being assumed safe.
+- `AuditLogger({ filePath, console, maxFileSize, maxFiles })` with `log`, `logAuth`, `logRequest`, `logServerAction`; `getDefaultAuditLogger`
+- `validateEnv(schema)` returns `{ valid, errors, values, publicValues }`; `createEnvGuard(schema)` throws on failure; `getPublicEnv`, `isPublicEnvKey`
 
-```typescript
-import { generateCsrfToken, csrfCookie, validateCsrfToken, createCsrfMiddleware } from 'pledgestack-auth';
+## Notes
 
-// Generate a token and its Set-Cookie header value
-const token = generateCsrfToken();
-const setCookieHeader = csrfCookie(token);
+- `csrfProtection` requires a matching cookie and header token on non-GET requests. When `Sec-Fetch-Site` is missing or cross-site, it falls back to the Origin check, which only rejects requests when `allowedOrigins` is set.
+- `sanitizeHtml` escapes HTML special characters. It does not parse or allow-list markup.
+- This package does not export CORS helpers.
 
-// Validate the double-submit pair (cookie value vs. header/body value)
-const valid = validateCsrfToken(cookieToken, headerToken);
+## License
 
-// Middleware — throws a 403 Response if validation fails.
-// `allowedOrigins` is required for the Origin-validation layer to reject
-// anything; without it, the double-submit cookie check above is the only
-// enforced protection.
-const middleware = createCsrfMiddleware({
-  allowedOrigins: ['https://example.com'],
-});
-```
-
-## XSS Sanitization
-
-```typescript
-import { sanitizeHtml, sanitizeText, sanitizeInput, sanitizeObject } from 'pledgestack-auth';
-
-const clean = sanitizeHtml(userInput);
-const text = sanitizeText(input);
-const obj = sanitizeObject({ name: userInput, nested: { value: userInput } });
-```
-
-## SSRF Protection
-
-```typescript
-import { isSafeUrl, createSafeFetch } from 'pledgestack-auth';
-
-// Check URL
-const { safe, reason } = await isSafeUrl('http://192.168.1.1/admin');
-// { safe: false, reason: 'private IP address' }
-
-// Safe fetch wrapper
-const safeFetch = createSafeFetch();
-const response = await safeFetch('https://api.example.com/data');
-```
-
-## Open Redirect Protection
-
-```typescript
-import { validateRedirect, safeRedirect } from 'pledgestack-auth';
-
-// Validate
-const safe = validateRedirect('/about'); // → '/about'
-const blocked = validateRedirect('http://evil.com'); // → null
-const noJs = validateRedirect('javascript:alert(1)'); // → null
-
-// Safe redirect response
-const response = safeRedirect('/dashboard', 307, { origin: 'http://localhost:3000' });
-```
-
-## Path Traversal Protection
-
-```typescript
-import { containsTraversal, safeResolve, createFileSandbox } from 'pledgestack-auth';
-
-containsTraversal('../../../etc/passwd'); // → true
-const safe = safeResolve('/public', '../../etc/passwd'); // → '/public/etc/passwd'
-const sandbox = createFileSandbox('/public');
-const path = sandbox.resolve('images/logo.png');
-```
-
-## Prototype Pollution Protection
-
-```typescript
-import { deepSanitize, safeParse } from 'pledgestack-auth';
-
-const clean = deepSanitize({ __proto__: { evil: true }, data: 'ok' });
-const parsed = safeParse(jsonString);
-```
-
-## ReDoS Protection
-
-```typescript
-import { analyzeRegex, isSafeRegex, scanForReDoS } from 'pledgestack-auth';
-
-const analysis = analyzeRegex(/^(a+)+$/);
-isSafeRegex(/^(a+)+$/); // → false (catastrophic backtracking)
-const issues = scanForReDoS(sourceCode);
-```
-
-## Security Headers
-
-```typescript
-import { generateSecurityHeaders, securityHeadersMiddleware } from 'pledgestack-auth';
-
-const headers = generateSecurityHeaders({
-  hsts: true,
-  frameGuard: 'DENY',
-  contentTypeNosniff: true,
-});
-```
-
-## CSP
-
-```typescript
-import { generateCspHeader, cspMiddleware } from 'pledgestack-auth';
-
-const csp = generateCspHeader({
-  'default-src': ["'self'"],
-  'script-src': ["'self'", "'unsafe-inline'"],
-  'img-src': ["'self'", 'data:', 'https:'],
-});
-// → "default-src 'self'; script-src 'self' 'unsafe-inline'; img-src 'self' data: https:"
-```
-
-## CORS
-
-```typescript
-import { generateCorsHeaders, isPreflightRequest, corsMiddleware } from 'pledgestack-auth';
-
-const headers = generateCorsHeaders({
-  origin: 'https://example.com',
-  methods: ['GET', 'POST'],
-});
-```
-
-## Audit Logging
-
-```typescript
-import { AuditLogger } from 'pledgestack-auth';
-
-const logger = new AuditLogger({ logFile: './audit.log' });
-logger.log({
-  action: 'login',
-  userId: '123',
-  ip: '192.168.1.1',
-  timestamp: new Date(),
-});
-```
-
-## Environment Validation
-
-```typescript
-import { validateEnv, createEnvGuard } from 'pledgestack-auth';
-
-const result = validateEnv({
-  DATABASE_URL: { required: true, type: 'string' },
-  PORT: { required: false, type: 'number', default: 3000 },
-});
-if (!result.valid) {
-  console.error('Missing env vars:', result.errors);
-}
-```
-
-## Additional Exports
-
-- `generateToken()` — Random tokens for CSRF, OAuth state
-- `createOAuthState()` / `verifyOAuthState()` — OAuth flow helpers
-- `requireAuth()` / `requireRole()` — Guard helpers for route handlers
-- `generateTrustedTypesCSP()` / `createTrustedTypesPolicy()` — Trusted Types support
-- `generateCORPHeader()` / `crossOriginMiddleware()` — Cross-Origin Resource Policy
-- `generateReferrerPolicy()` / `referrerPolicyMiddleware()` — Referrer-Policy header
-- `generatePermissionPolicy()` / `permissionPolicyMiddleware()` — Permissions-Policy header
+MIT

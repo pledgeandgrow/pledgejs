@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createHmac } from 'node:crypto';
-import { decodeJWT, generateECKeyPair, generateKeyPair, JWKSManager, signJWT, verifyJWT } from './jwt';
+import { createTokenPair, decodeJWT, generateECKeyPair, generateKeyPair, JWKSManager, signJWT, verifyJWT } from './jwt';
 
 // RSA-2048 key generation is CPU-heavy and can exceed the default 5s timeout
 // when the full suite runs many workers in parallel. Give these tests headroom.
@@ -133,5 +133,25 @@ describe('JWT', () => {
       expect(decodeJWT('invalid')).toBeNull();
       expect(decodeJWT('')).toBeNull();
     });
+  });
+});
+
+describe('createTokenPair: refresh/access confusion', () => {
+  it('a refresh token is refused where an access token is expected', () => {
+    const { publicKey, privateKey } = generateKeyPair();
+    const { accessToken, refreshToken } = createTokenPair({ sub: 'u1' }, privateKey);
+    // A verifier that never mentions token types gets access tokens only.
+    expect(verifyJWT(accessToken, publicKey)).not.toBeNull();
+    expect(verifyJWT(refreshToken, publicKey)).toBeNull();
+    expect(verifyJWT(refreshToken, publicKey, { tokenType: 'access' })).toBeNull();
+    // The refresh endpoint asks for one explicitly.
+    expect(verifyJWT(refreshToken, publicKey, { tokenType: 'refresh' })).not.toBeNull();
+    expect(verifyJWT(accessToken, publicKey, { tokenType: 'refresh' })).toBeNull();
+  });
+
+  it('access tokens are stamped typ: access', () => {
+    const { privateKey } = generateKeyPair();
+    const { accessToken } = createTokenPair({ sub: 'u1' }, privateKey);
+    expect((decodeJWT(accessToken)?.payload as { typ?: string }).typ).toBe('access');
   });
 });

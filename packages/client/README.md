@@ -19,20 +19,30 @@ import { Link, useRouter } from 'pledgestack-client';
 
 export function Nav() {
   const router = useRouter();
-  return <Link href="/about" onClick={() => console.log(router.pathname)}>About</Link>; // router: { pathname, params, query, navigate, back, prefetch, ... }
+  return (
+    <nav>
+      <Link href="/about">About</Link>
+      <button onClick={() => router.navigate('/settings')}>Settings</button>
+    </nav>
+  );
 }
 ```
 
 ## API
 
-- Router: `RouterProvider`, `Link`, `useRouter`, `resolveRouteElement`, prefetching.
-- Hydration: `hydrate`, `initPledgeHydration`, `pledge` islands, selective hydration.
-- Hooks: form (`useFormStatus`-style), `useActionState`, data, optimistic, offline, web vitals.
+- Entries: `pledgestack-client` (everything), `/router`, `/hydrate`.
+- Router: `RouterProvider`, `Link` (typed `href`; `prefetch` is `'intent'` by default, or `'render'`, `'visible'`, `'none'`), `useRouter()` (`pathname`, `params`, `query`, `navigate`, `refresh`, `back`, `forward`, `prefetch`), `route()` for typed hrefs, `resolveRouteElement`.
+- Prefetch: `usePrefetch`, `prefetchRoute`, `isPrefetched`, `clearPrefetchCache`.
+- Hydration: `hydrate`, `initPledgeHydration`, `pledge()` islands, selective hydration, `parseHydrationError`.
+- Data: `useFetch`, `useSWR`, `useMutation`, `SWRConfigProvider`.
+- Forms and actions: `useFormAction`, `useOptimisticAction`, `useActionState`, `ActionStateForm`.
+- Offline: `useOnlineStatus`, `useOfflineMutation`, `syncOfflineMutations`, `registerServiceWorker`.
+- Metrics: `WebVitalsMonitor`, `collectMetric`, `getThresholds`.
 - Dev: error overlay, fast refresh, dev toolbar.
 
 ## Notes
 
-Most apps use these through the `pledgestack/client` entry of the main package; install this package directly only when composing PledgeStack pieces yourself.
+Most apps use these through the `pledgestack/client` entry of the main package.
 
 ## License
 

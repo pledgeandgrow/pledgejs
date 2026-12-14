@@ -189,7 +189,7 @@ export const pledgepackAdapter: BundlerAdapter = {
     const start = Date.now();
     try {
       await removeDevTransformCaches(config.rootDir);
-      // CONTRACT-V3: pledgepack >= 0.6.0 builds the client (per-route and
+      // CONTRACT-V3: pledgepack >= 0.5.0 builds the client (per-route and
       // island entries) and the server modules from a v2 policy.
       const version = pledgepackBinaryVersion();
       if (version && !usesContractV3()) {
@@ -612,7 +612,7 @@ export async function buildContractV3(config: PledgeConfig, start = Date.now()):
   const checked = validateManifestFile(join(outAbs, '__pledge_ps_manifest.json'), { strict: true });
   if (!checked.ok || !checked.manifest) throw new Error(`pledgepack manifest rejected: ${checked.errors.join('; ')}`);
   if (checked.manifest.schema_version !== 3) {
-    throw new Error(`pledgepack wrote manifest v${String(checked.manifest.schema_version)}; CONTRACT-V3 requires v3 (pledgepack >= 0.6.0)`);
+    throw new Error(`pledgepack wrote manifest v${String(checked.manifest.schema_version)}; CONTRACT-V3 requires v3 (pledgepack >= 0.5.0)`);
   }
   writeRouteAssets(outAbs, routeAssetsFromManifest(checked.manifest as unknown as ManifestV3, plan));
   // A stale esbuild bundle from an earlier v2 build must not be served.

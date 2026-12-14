@@ -1,9 +1,9 @@
 export const metadata = {
-  title: 'PledgeStack — Rust-Powered React Framework',
-  description: 'Build faster with PledgeStack — a Rust-powered React framework with file-based routing, HMR, and zero-config setup.',
+  title: 'PledgeStack — the secure React framework for apps with a login',
+  description: 'Dashboards, client portals and shops. You write the business logic; PledgeStack handles security, auth, forms, permissions and the backend plumbing.',
   openGraph: {
-    title: 'PledgeStack — Rust-Powered React Framework',
-    description: 'Build faster with PledgeStack — powered by PledgePack (Rust+Zig bundler).',
+    title: 'PledgeStack — the secure React framework for apps with a login',
+    description: 'Secure by default: typed HTML, URL, SQL and path sinks, CSRF on every action, hash-based CSP, revocable sessions.',
   },
 };
 
@@ -11,9 +11,9 @@ export default function HomePage() {
   return (
     <div className="container">
       <section className="hero">
-        <span className="badge">Powered by PledgePack</span>
-        <h1>Build faster with PledgeStack</h1>
-        <p>A Rust-powered React framework built on PledgePack — a native bundler with sub-millisecond transforms, file-based routing, HMR, and zero-config setup.</p>
+        <span className="badge">Secure by default</span>
+        <h1>The secure React framework for apps with a login</h1>
+        <p>Dashboards, client portals and shops. You write the business logic. PledgeStack handles security, auth, forms, permissions and the backend plumbing.</p>
         <div className="hero-actions">
           <a href="/features" className="btn btn-primary">Explore Features</a>
           <a href="/blog" className="btn btn-secondary">Read Blog</a>
@@ -22,40 +22,40 @@ export default function HomePage() {
 
       <section className="grid">
         <div className="card">
-          <h3>🦀 PledgePack — Rust Core</h3>
-          <p>PledgePack is a Rust+Zig bundler with native Oxc transforms. No Node.js runtime, no webpack, no babel. Just raw speed.</p>
+          <h3>🧱 Typed sinks</h3>
+          <p>HTML takes only SafeHtml, redirects only SafeUrl, queries only sql`…`, files only SafePath. The unsafe version is a type error.</p>
         </div>
         <div className="card">
-          <h3>📁 File-Based Routing</h3>
-          <p>app/page.tsx → /, app/blog/page.tsx → /blog. Dynamic routes with [slug]. Nested layouts. Zero config.</p>
+          <h3>🛡️ CSRF on every action</h3>
+          <p>Server actions check a CSRF token for you, and forms keep working without JavaScript.</p>
         </div>
         <div className="card">
-          <h3>🔥 WebSocket HMR</h3>
-          <p>PledgePack pushes HMR updates over WebSocket. CSS hot-swap, JS module replacement, cascading deps. No full reloads.</p>
+          <h3>🔒 CSP and Trusted Types</h3>
+          <p>Hash-based Content-Security-Policy and Trusted Types are on from the first build. No inline-script exceptions to maintain.</p>
         </div>
         <div className="card">
-          <h3>🎨 Auto HTML Shell</h3>
-          <p>PledgePack reads layout.tsx and generates the HTML shell at the Rust level. No index.html or entry.tsx files needed.</p>
+          <h3>🎫 Capabilities</h3>
+          <p>Routes declare what they may touch: db, net, fs, env. The build and the server both refuse anything undeclared. See pledge.config.ts.</p>
         </div>
         <div className="card">
-          <h3>📦 In-Memory Entry</h3>
-          <p>Entry module generated at runtime with route-aware code splitting, SPA navigation, and HMR. No static entry file.</p>
+          <h3>🤫 Secret&lt;T&gt;</h3>
+          <p>Secrets can't be logged or serialised, and the build fails if one reaches client code.</p>
         </div>
         <div className="card">
-          <h3>🔍 Shell Preview</h3>
-          <p>Visit /__pledge_shell to inspect the auto-generated HTML. Debug meta tags, import maps, and script injection.</p>
+          <h3>🔑 Revocable sessions</h3>
+          <p>Sessions live on the server, so signing someone out really signs them out.</p>
         </div>
         <div className="card">
-          <h3>🌐 Import Maps</h3>
-          <p>PledgePack auto-generates import maps for bare specifiers. CJS packages via esm.sh, ESM packages served locally.</p>
+          <h3>📁 File-based routing</h3>
+          <p>app/page.tsx → /, app/blog/[slug]/page.tsx → /blog/:slug. Nested layouts, loading and error states, and route.ts API handlers.</p>
         </div>
         <div className="card">
-          <h3>🛡️ Error Overlay</h3>
-          <p>Beautiful error overlay with stack traces and source context. Auto-dismisses on fix. Catches build and runtime errors.</p>
+          <h3>📦 PledgePack builds</h3>
+          <p>Production builds run on PledgePack, which checks the security policy and writes a manifest the server validates before serving.</p>
         </div>
         <div className="card">
-          <h3>⚡ Zig I/O</h3>
-          <p>PledgePack uses Zig for file I/O via pledgepack-native-sys. Zero-copy reads, native speed, no GC pauses.</p>
+          <h3>🔁 Reproducible</h3>
+          <p>pledge verify rebuilds from source and compares the output byte for byte.</p>
         </div>
       </section>
 
@@ -72,15 +72,15 @@ npx pledge dev</div>
         <div className="grid">
           <div className="card">
             <h3>npx pledge dev</h3>
-            <p>Start the PledgePack dev server with HMR, auto-shell, and on-demand transforms.</p>
+            <p>Start the dev server with hot reload. Edit app/page.tsx and watch it update.</p>
           </div>
           <div className="card">
             <h3>npx pledge build</h3>
-            <p>Production build. Bundles and optimizes with PledgePack's Rust pipeline.</p>
+            <p>Production build with PledgePack. Exits with code 3 if it finds a security problem.</p>
           </div>
           <div className="card">
-            <h3>npx pledge lint</h3>
-            <p>Lint your project with PledgePack's built-in Oxc linter. No ESLint config needed.</p>
+            <h3>npx pledge audit</h3>
+            <p>List every escape hatch in your code. Fails on any without a // SAFETY: reason.</p>
           </div>
         </div>
       </section>

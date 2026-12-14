@@ -17,8 +17,8 @@ days for confirmed vulnerabilities, coordinated with the reporter.
 
 | Version | Supported |
 | ------- | --------- |
-| 0.2.x   | ✅        |
-| < 0.2   | ❌        |
+| 0.2.x   | Yes       |
+| < 0.2   | No        |
 
 The framework is pre-1.0: security fixes land on the latest 0.x line only.
 
@@ -36,7 +36,10 @@ PledgeStack is built as a secure-by-default framework. Highlights:
   management with optional server-side revocation and key rotation, CSRF,
   SSRF/XSS/path-traversal/prototype-pollution guards, rate limiting, and
   audit logging.
-- The production bundler (`pledgepack`) is a Rust binary distributed with
+- The framework runtime is plain TypeScript: PledgeStack ships no native
+  code that runs inside Node.
+- The production bundler (`pledgepack`) is a native Rust and Zig binary,
+  run by the CLI as a separate process, distributed with
   SHA-256 sidecars verified fail-closed at install time, Sigstore/cosign
   keyless signatures, and npm `--provenance` publishing.
 - `pledge build` runs a supply-chain scan (secret-pattern + license audit);

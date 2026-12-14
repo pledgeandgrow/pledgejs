@@ -1,8 +1,11 @@
 # PledgeStack Vision
 
-> Status: proposal (December 2026). This document sets the direction for
-> PledgeStack and PledgePack. It replaces the earlier "framework-agnostic"
-> positioning.
+> Status: adopted direction (December 2026). This document sets the
+> direction for PledgeStack and PledgePack. It replaces the earlier
+> "framework-agnostic" positioning; from 0.3 PledgeStack is React only,
+> without PSX. Parts of it describe goals, not shipped code: the
+> [ROADMAP](ROADMAP.md) and [docs/security.md](docs/security.md) say what
+> exists.
 
 ## In one sentence
 
@@ -67,7 +70,7 @@ Each row maps a Fid mechanism (from `fid/p-lang`) to its PledgeStack form.
 | Fid idea | What it does in Fid | PledgeStack version |
 |---|---|---|
 | **Typed strings** (`SQLString`, `HTMLString`, `ShellString`, `PathString`) | Dangerous sinks (database, shell, HTML output) refuse a plain `str`; passing one is a compile error. | Branded types: `SafeHtml`, `SafeUrl`, a `sql` tagged template, `SafePath`. Rendering, redirects, DB adapters and `Response` builders accept only these. In the browser, enforce with CSP `require-trusted-types-for 'script'`. Removes XSS, SQL injection and open redirects as a class. |
-| **Capabilities on imports** (`use logger with { FS }`) | A module touches IO, network or files only if its import grants it. | A capability list per route or module (`net: ['api.stripe.com'], db: 'read'`). PledgePack holds the module graph and **fails the build** when an ungranted module reaches `node:fs`, `child_process` or `fetch`. npm dependencies get nothing by default (supply-chain defence). Backed at runtime by the Node permission model and an outbound-network allowlist. |
+| **Capabilities on imports** (`use logger with { FS }`) | A module touches IO, network or files only if its import grants it. | A capability list per route or module (`export const capabilities = ['db', 'net:api.stripe.com']`, or `capabilities.modules` / `capabilities.packages` in `pledge.config.ts`). PledgePack holds the module graph and **fails the build** when an ungranted module reaches `node:fs`, `child_process` or `fetch`. npm dependencies get nothing by default (supply-chain defence). Backed at runtime by the Node permission model and an outbound-network allowlist. |
 | **`@tainted`** (SR-12) | Untrusted input cannot reach a sink without a sanitizer. | Every request input (params, search params, body, headers, cookies) is `Untrusted<T>` until a schema validates it. |
 | **`@secret`** (SR-13) | A secret reaches no output, log or return value. | `Secret<T>` throws on `toString` / `JSON.stringify`, is redacted in logs, and **the build fails if a secret or server-only module is reachable from a client bundle**. |
 | **`@sensitive` + consent** (`privacy.fd`) | Personal data leaves only through a consent-checked release. | PII fields are marked; they cannot be logged, serialised or sent to analytics without a consent check. Builds on `packages/privacy`. |
@@ -75,7 +78,7 @@ Each row maps a Fid mechanism (from `fid/p-lang`) to its PledgeStack form.
 | **Checks that stay on** | Bounds and overflow checks run in every build, not only debug. | No security feature is dev-only or silently switchable. Disabling one needs an explicit, logged `unsafe`-style opt-out. |
 | **`unsafe` + `// SAFETY:` + `fid audit`** | Every escape hatch is visible and justified. | `pledge audit` lists every `dangerouslySetInnerHTML`, raw SQL, relaxed CSP and granted capability; lint fails without a justification comment. |
 | **21 safety rules, each with a failing test, + `fid qualify`** | Machine-readable evidence that each promise holds. | `pledge qualify` emits JSON evidence for customers' compliance teams. `scripts/check-security-tests.mjs` becomes this, runs in CI, and must pass. |
-| **`os_sandbox.fd`** (seccomp, Landlock, Windows job objects) | Confines the process at the OS level. | `pledge start` drops privileges by default: Node `--permission`, a read-only filesystem except declared paths, and a Landlock/seccomp profile on Linux. PledgePack's signed, sandboxed WASM plugins already follow this model. |
+| **`os_sandbox.fd`** (seccomp, Landlock, Windows job objects) | Confines the process at the OS level. | `pledge start` runs under Node's `--permission` model by default: the filesystem is read-only except declared paths. On Linux, `pledge start --sandbox` adds a Landlock profile (the seccomp profile is planned). PledgePack's signed, sandboxed WASM plugins already follow this model. |
 | **Byte-identical fixpoint, pinned stage 0, SHA256SUMS** | Reproducible, verifiable builds. | Reproducible PledgePack output and `pledge verify`, which checks that a deployed bundle matches a build from source. Extends the existing signed dist manifests and SBOM. |
 | **`fid fuzz`, translation validation** | Hostile-input testing. | Fuzz the router, cookie, multipart, header and manifest parsers: where frameworks actually get exploited. |
 
@@ -83,22 +86,25 @@ Each row maps a Fid mechanism (from `fid/p-lang`) to its PledgeStack form.
 
 The security roadmap is a table in Fid's `security-roadmap.md` format:
 **exploit class → mechanism → test that must fail → status**. A class is
-"covered" only when its failing test exists and runs in CI.
+"covered" only when its failing test exists and runs in CI. The table below
+is a summary; the checked table, with the test for each row, is in
+[docs/security.md §8](docs/security.md#8-exploit-class-table).
 
 | Exploit class | Mechanism | Status |
 |---|---|---|
-| XSS | Typed HTML sinks + Trusted Types CSP | planned |
-| SQL injection | `sql` tagged template; DB adapters take no raw strings | planned |
-| Open redirect | `SafeUrl` for redirects | partial (`open-redirect.ts`) |
+| XSS | Typed HTML sinks + Trusted Types CSP | covered |
+| SQL injection | `sql` tagged template; DB adapters take no raw strings | covered |
+| Open redirect | `SafeUrl` for redirects | covered |
 | CSRF | Automatic on every action and form | partial |
-| Secret leak to client | `Secret<T>` + bundle graph check | planned |
-| Unvalidated input | `Untrusted<T>` until schema-validated | planned |
-| Supply-chain module abuse | Capability grants in the module graph | planned |
-| Path traversal | `SafePath` | partial |
+| Secret leak to client | `Secret<T>` + bundle graph check | covered |
+| Unvalidated input | `Untrusted<T>` until schema-validated | partial |
+| Supply-chain module abuse | Capability grants in the module graph | covered |
+| Path traversal | `SafePath` | covered |
+| SSRF | `createSafeFetch` / `serverFetch` | covered |
 | DNS rebinding | Host checks | partial (`dns-rebinding.ts`) |
 | Brute force | Rate limiting on auth | partial (`rate-limiter.ts`) |
-| Tenant data leak | Tenant scope enforced on every query | planned |
-| PII leak to logs/analytics | `@sensitive`-style marking + consent | planned |
+| Tenant data leak | Tenant scope enforced on every query | open |
+| PII leak to logs/analytics | `@sensitive`-style marking + consent | not yet a row in the checked table |
 
 ## Anonymity and privacy defaults
 
@@ -136,6 +142,9 @@ This is the main selling point. Each item is one line of config, or none.
 
 ## What the code should feel like
 
+This is a sketch of the target API, not the shipped one. For the current
+API, see [docs/guides/dashboards.md](docs/guides/dashboards.md).
+
 ```ts
 // app/orders/page.ts
 export const route = page({
@@ -168,8 +177,9 @@ enforced.
 
 - **Generators:** `pledge add resource orders` scaffolds schema, table,
   form, routes and permissions. Also `pledge add auth`, `pledge add payments`.
-- **Starters:** admin dashboard (flagship), shop, client portal. No blog
-  starter.
+- **Starters:** admin dashboard (flagship), shop, client portal. The older
+  `default`, `blog`, `api`, `saas` and `portfolio` templates remain in
+  `create-pledge-app` but are not a focus.
 - **Devtools overlay with a security panel:** each route's capabilities,
   permissions, validated inputs and shipped JS.
 - **CLI tools:** `pledge doctor`, `pledge audit` (escape hatches),
@@ -193,10 +203,14 @@ enforced.
 
 ## What happens to the current code
 
+On the PledgeStack side the cuts in the middle column ship in 0.3 (React
+only, no PSX). Removing PledgePack's other framework adapters is tracked in
+the pledgepack repo.
+
 | Keep and promote | Cut | Build |
 |---|---|---|
 | PledgePack as the build engine | Vue, Solid and Svelte renderers | Typed sinks (`SafeHtml`, `sql`, `SafeUrl`, `SafePath`) |
-| Auth, privacy and server security work (most of the ~1,900 tests) | PSX stubs and the unwired PSX modules | Capability checks in the PledgePack module graph |
+| Auth, privacy and server security work (most of the tests) | PSX stubs and the unwired PSX modules | Capability checks in the PledgePack module graph |
 | React islands and server rendering | PledgePack's React, Solid, Next and TanStack adapters | `Secret<T>` and client-bundle leak detection |
 | Existing protections: `rate-limiter`, `dns-rebinding`, `open-redirect`, security headers | The "framework-agnostic" positioning | Permissions, Form, DataTable, audit log, uploads |
 | Release tooling, SBOM, checksum-verified binary install | Unshipped "Rust-accelerated" claims | Jobs, webhooks, `Money`, multi-tenancy |

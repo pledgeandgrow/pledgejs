@@ -1,18 +1,18 @@
 # pledgestack-bundler-vite
 
-Vite bundler adapter for PledgeStack. It implements the `BundlerAdapter` interface from `pledgestack-shared` (build, dev server, single-file transform, production path resolution).
-
-> **Scope:** Vite is a **dev-only fallback, supported until 2027-06-30** — for `pledge dev` and single-file transforms in environments where the native PledgePack binary can't run. `pledge dev` prints a one-time warning when `bundler: 'vite'` is configured; after 2027-06-30 the adapter may be removed. **PledgePack is the only supported production bundler:** `pledge build` refuses `bundler: 'vite'` unless `PLEDGE_ALLOW_VITE_BUILD=1` is set (the route manifest `__pledge_ps_manifest.json`, server-module layout, and asset pipeline are only emitted by the PledgePack path).
+Vite bundler adapter for PledgeStack, kept as a dev-only fallback for machines that cannot run the native PledgePack binary.
 
 > Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+
+Vite support ends on 2027-06-30. After that date the adapter may be removed. PledgePack is the only production bundler.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-bundler-vite vite
+pnpm add -D pledgestack-bundler-vite vite
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations. `vite` is a peer dependency.
 
 ## Usage
 
@@ -25,7 +25,7 @@ export default defineConfig({
 });
 ```
 
-The CLI resolves the adapter by name; you can also use it directly:
+The CLI loads the adapter by name. You can also call it directly:
 
 ```ts
 import { viteAdapter } from 'pledgestack-bundler-vite';
@@ -36,11 +36,13 @@ if (!result.success) console.error(result.error);
 
 ## API
 
-- `viteAdapter` (also the default export): `{ name, build(config), startDevServer(config, options), transformFile(path, options), resolveProductionPath(path, config) }`
+- `viteAdapter` (also the default export): the `BundlerAdapter` from `pledgestack-shared`, with `name`, `build(config)`, `startDevServer(config, options)`, `transformFile(path, options)` and `resolveProductionPath(path, config)`. The dev server handle has `reload(modulePath)` and `reloadAll()`.
 
 ## Notes
 
-The dev server is Vite's own (HMR enabled). `handle.reload(id)` invalidates a module and asks the browser to reload.
+- `pledge dev` prints a one-time warning when `bundler: 'vite'` is set.
+- `pledge build` refuses `bundler: 'vite'`. `PLEDGE_ALLOW_VITE_BUILD=1` forces an unsupported Vite build, except under `security: 'strict'`. Only the PledgePack path writes the route manifest, server modules and asset pipeline.
+- `pledge codemod retire-vite` removes the setting, the adapter imports and the package.json entry from a project.
 
 ## License
 

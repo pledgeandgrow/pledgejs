@@ -39,9 +39,9 @@ describe('retire-vite codemod (goal 115)', () => {
   });
 
   it('removes the adapter from package.json and keeps its formatting', () => {
-    const pkg = '{\n    "name": "a",\n    "devDependencies": {\n        "pledgestack-bundler-vite": "^0.2.0",\n        "pledgepack": "^0.6.0"\n    }\n}\n';
+    const pkg = '{\n    "name": "a",\n    "devDependencies": {\n        "pledgestack-bundler-vite": "^0.2.0",\n        "pledgepack": "^0.5.0"\n    }\n}\n';
     expect(retireViteInPackageJson(pkg)).toEqual({
-      code: '{\n    "name": "a",\n    "devDependencies": {\n        "pledgepack": "^0.6.0"\n    }\n}\n',
+      code: '{\n    "name": "a",\n    "devDependencies": {\n        "pledgepack": "^0.5.0"\n    }\n}\n',
       changes: 1,
     });
     expect(retireViteInPackageJson('{"name":"a"}').changes).toBe(0);

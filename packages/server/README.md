@@ -22,14 +22,19 @@ startNodeServer({ config, port: 3000, hostname: '0.0.0.0', isDev: false });
 
 ## API
 
-- `startNodeServer(options)`, `createEdgeHandler(options)`, `createRequestHandler(options)`.
-- `maybeRenderOgResponse` / `tryServeOgImage` — turn `ImageResponse` bodies and `opengraph-image` routes into PNG (optional `sharp`; otherwise a clear `501`).
-- `createMetricsCollector()` — Prometheus exposition (escaped labels) + JSON.
-- Security: `security-headers`, `cors`, `rate-limiter`, `trusted-proxy`, DNS-rebinding guard, supply-chain SBOM.
+- Entries: `pledgestack-server` (everything), `/node`, `/edge`, `/route-assets`, `/server-only`.
+- Servers: `startNodeServer({ config, port?, hostname?, isDev?, ... })`, `createEdgeHandler(options)`, `createRequestHandler(options)`.
+- Typed sinks and untrusted input, re-exported from `pledgestack-shared`: `html`/`unsafeHtml`, `safeUrl`/`unsafeUrl`, `sql`/`unsafeSql`, `safePath`/`unsafePath`, `untrusted`, `validate`, `requestInput`, `route`.
+- Network: `installSsrfGuard`, `createGuardedFetch`, `installRuntimeNetworkGuards`, DNS-rebinding guard, `trusted-proxy` helpers.
+- Security: security headers, CORS, CSP violation reports, rate limiting with a pluggable store, supply-chain checks, build integrity records, `osSandboxProfile` (Linux sandbox profile for `pledge start --sandbox`).
+- OG images: `maybeRenderOgResponse`, `tryServeOgImage` turn `ImageResponse` bodies and `opengraph-image` routes into PNG.
+- Observability: `createMetricsCollector()` (Prometheus text with escaped labels, and JSON), health endpoints, request ids, tracing, graceful shutdown.
 
 ## Notes
 
-Install `sharp` (optional) to enable PNG rendering of Open Graph images and image optimization.
+- `sharp` is optional. Install it to render Open Graph images and optimize images. Without it, OG image routes answer `501`.
+- `ws` is an optional peer dependency, needed only for WebSocket routes.
+- Import `pledgestack-server/server-only` in a module to mark it as server-only. PledgePack keeps it out of client bundles.
 
 ## License
 

@@ -1,10 +1,10 @@
 # pledgestack-content
 
-> **Status:** (experimental, outside the core release group). Published, but versioned independently of the core `pledgestack` packages and not covered by the core compatibility promise.
-
-Typed content collections for PledgeStack: load Markdown/MDX files from a directory, validate their frontmatter against a small schema, and query them at build or render time.
+Typed content collections for PledgeStack: load Markdown/MDX files from a directory, validate their frontmatter against a small schema, and query them at build or render time (experimental, outside the core release group).
 
 > Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+
+> **Status:** (experimental, outside the core release group). Published, but versioned independently of the core `pledgestack` packages and not covered by the core compatibility promise.
 
 ## Install
 

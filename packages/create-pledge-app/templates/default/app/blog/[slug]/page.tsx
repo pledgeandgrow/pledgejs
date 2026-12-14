@@ -4,17 +4,17 @@ export default function BlogPostPage({ params }: { params: { slug: string } }) {
     'hello-pledgestack': {
       title: 'Hello PledgeStack',
       date: '2026-07-17',
-      body: 'PledgeStack is a Rust-powered React framework built on PledgePack. PledgePack is a Rust+Zig bundler that eliminates the Node.js bottleneck. The dev server runs natively in Rust, transforms JSX/TSX via Oxc, and pushes HMR updates over WebSocket. No webpack, no babel, no waiting.',
+      body: 'Most security bugs in web apps come from the same few mistakes: a raw string reaching HTML, a redirect to a user-supplied URL, a query built by concatenation, a form without a CSRF token. PledgeStack makes the safe version the only one that compiles, and turns on CSP, Trusted Types, CSRF checks and revocable sessions from the first build. You write the business logic; the framework handles the plumbing.',
     },
-    'rust-dev-server': {
-      title: 'Inside the PledgePack Dev Server',
+    'safe-by-type': {
+      title: 'Safe by Type',
       date: '2026-07-16',
-      body: 'PledgePack uses Axum for HTTP, tokio for async I/O, and a native Windows file watcher for change detection. Modules are transformed on-demand with Oxc and served as ESM. Import maps are auto-generated for bare specifiers. The entire pipeline runs in Rust — no Node.js process in sight.',
+      body: 'HTML sinks accept only SafeHtml. Redirects accept only SafeUrl. Database queries accept only the sql`…` tag, so values are always parameters. File access accepts only a SafePath that stays inside its root. Request input arrives as Untrusted<T> until a schema validates it. When you really need an escape hatch, it carries a // SAFETY: comment, and npx pledge audit lists every one.',
     },
-    'auto-shell-generation': {
-      title: 'Auto HTML Shell from JSX',
+    'how-builds-work': {
+      title: 'How a Build Works',
       date: '2026-07-15',
-      body: 'PledgePack parses layout.tsx to extract the HTML shell at the Rust level. The <head> contents — meta tags, title, styles — are converted from JSX to HTML. The entry module is generated in-memory with route-aware code splitting. No index.html, no entry.tsx, no boilerplate.',
+      body: 'npx pledge build hands your app to PledgePack, a bundler that runs as a separate process. It checks the security policy (no secrets in client code, no undeclared capabilities, CSP hashes for every script) and writes a manifest. The server validates that manifest before it serves anything, and if you set a signing key it is signed with Ed25519. npx pledge verify rebuilds from source and compares the result byte for byte.',
     },
   };
 

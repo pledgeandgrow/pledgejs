@@ -81,8 +81,34 @@ function buildGoogleFontsUrl(config: Required<Pick<FontConfig, 'family' | 'weigh
 }
 
 /**
+ * Validates a self-hosted font `src`. It is written into CSS `url('…')` and an
+ * HTML attribute, so quotes, parentheses, angle brackets, backslashes and
+ * whitespace are refused rather than escaped.
+ */
+function checkFontSrc(src: string): string {
+  const isPublicPath = src.startsWith('/') && !src.startsWith('//');
+  const isHttps = /^https:\/\//i.test(src);
+  if (!isPublicPath && !isHttps) {
+    throw new Error(
+      `pledgestack-font: font src "${src}" must be a path under public/ starting with "/" ` +
+        `(e.g. "/fonts/Inter.woff2") or an https:// URL. A bare name is read as a Google Fonts family.`,
+    );
+  }
+  if (/['"()<>\\\s]/.test(src)) {
+    throw new Error(`pledgestack-font: font src "${src}" contains characters not allowed in a URL.`);
+  }
+  return src;
+}
+
+/** CSS `format()` hint from the file extension, or '' when unknown. */
+function fontFormat(path: string): string {
+  const ext = path.split(/[?#]/)[0]!.split('.').pop()?.toLowerCase();
+  return ext === 'woff2' ? 'woff2' : ext === 'woff' ? 'woff' : ext === 'ttf' ? 'truetype' : ext === 'otf' ? 'opentype' : '';
+}
+
+/**
  * Resolve a font configuration into preload links and font-face CSS.
- * PledgePack's asset pipeline will download, subset, and self-host the fonts at build time.
+ * Google Fonts load from Google; a local `src` is served from public/ as-is.
  */
 export function resolveFont(config: FontConfig): ResolvedFont {
   const weights = config.weights ?? [400, 700];
@@ -116,22 +142,27 @@ export function resolveFont(config: FontConfig): ResolvedFont {
     };
   }
 
-  // Local font file — generate @font-face declarations
+  // Self-hosted font file. `src` is the URL the browser fetches: a public/
+  // path ('/fonts/Inter.woff2') or an absolute https URL. `{weight}` and
+  // `{style}` in it are filled per face, for families split across files;
+  // without them every face uses the same (variable) font file.
   const fontFaceDecls: string[] = [];
   const preloadLinks: string[] = [];
+  const srcTemplate = checkFontSrc(config.src);
 
   for (const weight of weights) {
     for (const style of styles) {
-      const fontPath = `/_pledge/font?f=${encodeURIComponent(config.family)}&w=${weight}&s=${style}`;
+      const fontPath = srcTemplate.replaceAll('{weight}', String(weight)).replaceAll('{style}', style);
+      const format = fontFormat(fontPath);
       fontFaceDecls.push(`@font-face {
   font-family: '${config.family}';
   font-style: ${style};
   font-weight: ${weight};
   font-display: ${display};
-  src: url('${fontPath}') format('woff2');
+  src: url('${fontPath}')${format ? ` format('${format}')` : ''};
 }`);
-      if (preload && weight === weights[0] && style === 'normal') {
-        preloadLinks.push(`<link rel="preload" href="${fontPath}" as="font" type="font/woff2" crossorigin>`);
+      if (preload && weight === weights[0] && style === styles[0]) {
+        preloadLinks.push(`<link rel="preload" href="${fontPath}" as="font"${format ? ` type="font/${format}"` : ''} crossorigin>`);
       }
     }
   }

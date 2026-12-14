@@ -291,7 +291,7 @@ async function main() {
     }
     // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
     const health = await fetch(`http://127.0.0.1:${START_PORT}/api/health`).catch(() => null);
-    // CONTRACT-V3 (pledgepack >= 0.6.0): the page loads its own entries from
+    // CONTRACT-V3 (pledgepack >= 0.5.0): the page loads its own entries from
     // pledgepack's chunks, each with SRI, and the chunks are served.
     const v3 = existsSync(join(appDir, '.pledge', '__pledge__', 'route-assets.json'));
     const v3Problems = [];
@@ -326,7 +326,7 @@ async function main() {
     await killTree(start.child);
     if (browserProblems.length) throw new Error(`Browser errors on the built app:\n  ${browserProblems.join('\n  ')}`);
     if (v3Problems.length) throw new Error(`CONTRACT-V3 page assets:\n  ${v3Problems.join('\n  ')}`);
-    assertContains(homeHtml, 'Build faster with PledgeStack', 'GET / (start)');
+    assertContains(homeHtml, 'The secure React framework for apps with a login', 'GET / (start)');
     console.log('  ✓ GET / → 200 HTML');
     if (!health?.ok) {
       throw new Error(`/api/health returned ${health?.status ?? 'no response'}`);
@@ -348,7 +348,7 @@ async function main() {
     const devHtml = await dev.res.text();
     let devResults = [];
     try {
-      assertContains(devHtml, 'Build faster with PledgeStack', 'GET / (dev)');
+      assertContains(devHtml, 'The secure React framework for apps with a login', 'GET / (dev)');
       console.log('  ✓ GET / → 200 HTML (dev server)');
       // Dev/prod parity (goal 116), before the dev checks edit the fixture.
       const parityProblems = [];

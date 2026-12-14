@@ -5,8 +5,8 @@ const posts: Record<string, { title: string; date: string; body: string[] }> = {
     title: 'Hello PledgeStack',
     date: '2026-07-17',
     body: [
-      'PledgeStack is a Rust-powered React framework built on PledgePack — a Rust+Zig bundler that eliminates the Node.js bottleneck.',
-      'The dev server runs natively in Rust, transforms JSX/TSX via Oxc, and pushes HMR updates over WebSocket. No webpack, no babel, no waiting.',
+      'PledgeStack is a React framework for apps with a login, where the safe way to write code is the default way.',
+      'HTML takes only SafeHtml, redirects only SafeUrl and queries only sql`…`. CSP, Trusted Types and CSRF checks are on from the first build.',
       'This blog post was pre-rendered at build time using PledgeStack\'s Static Site Generation (SSG). The page you\'re reading was generated when `pledge build` ran, not when you requested it.',
     ],
   },

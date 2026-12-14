@@ -4,7 +4,7 @@ export default function HomePage() {
       <section className="hero container">
         <div className="avatar">AR</div>
         <h1>Alex Rivera</h1>
-        <p className="tagline">Full-Stack Developer & Designer — building fast, beautiful web apps with Rust-powered tools.</p>
+        <p className="tagline">Full-Stack Developer & Designer — building fast, beautiful and secure web apps.</p>
         <div className="socials">
           <a href="https://github.com/" title="GitHub">GH</a>
           <a href="https://twitter.com/" title="Twitter">TW</a>
@@ -88,7 +88,7 @@ export default function HomePage() {
         <div className="about">
           <div>
             <p>I'm a full-stack developer with 8+ years of experience building web applications. I specialize in React, Rust, and performance optimization.</p>
-            <p>Currently focused on PledgeStack — a Rust-powered React framework that combines the developer experience of Next.js with the speed of native code.</p>
+            <p>This site is built with PledgeStack, a React framework that makes the secure way to build a web app the default one.</p>
             <p>When I'm not coding, you'll find me hiking, contributing to open source, or experimenting with new web technologies.</p>
           </div>
           <div>
