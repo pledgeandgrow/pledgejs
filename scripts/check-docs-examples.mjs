@@ -17,6 +17,12 @@
  *   marked `<!-- docs-example: compile-only — <reason> -->`; it is still
  *   type-checked. `<!-- docs-example: skip — <reason> -->` skips it (shown
  *   in the output, so skips stay visible).
+ * - The tutorial (docs/tutorial/): every code and shell block carries a
+ *   `<!-- tutorial: run | serve | write <path> | replace <path> | excerpt <path> -->`
+ *   directive, and scripts/tutorial-e2e.mjs applies them to a fresh app,
+ *   builds it and drives it (ROADMAP goal 90). Here its shell blocks get
+ *   the same command checks as every other doc; its code blocks are
+ *   type-checked as part of that app, not as standalone fragments.
  * - sh/bash blocks: every `pledge <command>` exists, every
  *   `--template <name>` is a real starter, every `pnpm <script>` and
  *   `node scripts/<file>` exists.
@@ -35,7 +41,7 @@ const requireCjs = createRequire(join(ROOT, 'packages/cli/package.json'));
 
 /** The documents whose examples are tested. */
 export function docFiles() {
-  const dirs = ['docs/guides', 'docs/deploy'];
+  const dirs = ['docs/guides', 'docs/deploy', 'docs/tutorial'];
   const files = ['README.md', 'docs/security.md', 'docs/ops-hardening.md'];
   for (const d of dirs) for (const f of readdirSync(join(ROOT, d))) if (f.endsWith('.md')) files.push(`${d}/${f}`);
   return files;
@@ -70,19 +76,22 @@ export function extractBlocks(file, text) {
     let setup = '';
     let mode = 'run';
     let reason = '';
+    let tutorial = null;
     while (k >= 0 && lines[k].trim().endsWith('-->')) {
       let s = k;
       while (s >= 0 && !lines[s].includes('<!--')) s--;
       const comment = lines.slice(s, k + 1).join('\n');
       const m = /<!--\s*docs-example-setup\s*\n?([\s\S]*?)-->/.exec(comment);
       const d = /<!--\s*docs-example:\s*(compile-only|skip)\s*(?:[—-]\s*(.*?))?\s*-->/.exec(comment);
+      const t = /<!--\s*tutorial:\s*(run|serve|write|replace|excerpt|expect-output)(?:\s+(\S+))?\s*-->/.exec(comment);
       if (m) setup = m[1];
       else if (d) { mode = d[1]; reason = d[2] ?? ''; }
+      else if (t) tutorial = { kind: t[1], path: t[2] ?? null };
       else break;
       k = s - 1;
       while (k >= 0 && lines[k].trim() === '') k--;
     }
-    blocks.push({ file, line: i + 1, lang, code, setup, mode, reason });
+    blocks.push({ file, line: i + 1, lang, code, setup, mode, reason, tutorial });
     i = j;
   }
   return blocks;
@@ -196,17 +205,24 @@ async function main() {
   const code = blocks.filter((b) => CODE.has(b.lang));
   const shell = blocks.filter((b) => SHELL.has(b.lang));
   if (list) {
-    for (const b of [...code, ...shell]) console.log(`${b.file}:${b.line} ${b.lang} ${b.mode}${b.reason ? ` (${b.reason})` : ''}`);
+    for (const b of [...code, ...shell]) console.log(`${b.file}:${b.line} ${b.lang} ${b.tutorial ? `tutorial: ${b.tutorial.kind}${b.tutorial.path ? ` ${b.tutorial.path}` : ''}` : b.mode}${b.reason ? ` (${b.reason})` : ''}`);
     return 0;
   }
 
   const failures = [];
+  // Tutorial blocks are applied to a real app by scripts/tutorial-e2e.mjs.
+  for (const b of blocks.filter((x) => x.file.startsWith('docs/tutorial/') && (CODE.has(x.lang) || SHELL.has(x.lang)))) {
+    if (!b.tutorial) failures.push(`${b.file}:${b.line} a tutorial block needs a <!-- tutorial: … --> directive (scripts/tutorial-e2e.mjs runs it)`);
+    else if (['write', 'replace', 'excerpt'].includes(b.tutorial.kind) && !b.tutorial.path) failures.push(`${b.file}:${b.line} tutorial: ${b.tutorial.kind} needs a file path`);
+    else if (CODE.has(b.lang)) console.log(`  ✓ ${b.file}:${b.line} ${b.tutorial.kind} ${b.tutorial.path}: checked by scripts/tutorial-e2e.mjs`);
+  }
   const work = join(ROOT, 'node_modules/.cache/docs-examples');
   // (under node_modules: ignored by git, linters and the workspace typecheck)
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
   const entries = [];
   for (const b of code) {
+    if (b.tutorial) continue;
     if (b.mode === 'skip') {
       console.log(`  - ${b.file}:${b.line} skipped: ${b.reason || 'no reason given'}`);
       if (!b.reason) failures.push(`${b.file}:${b.line} a skipped example must give a reason`);
