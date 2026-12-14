@@ -1,0 +1,43 @@
+# Ops console — single instance (SQLite). Started from `pledge docker compose`.
+# Secrets come from an env file you create from .env.example with NEW values
+# (never the example values): `docker compose --env-file ops.env up`.
+# NOT VERIFIED: no container was started for the case study.
+services:
+  app:
+    image: ops-console
+    build:
+      context: ../..
+      dockerfile: examples/ops-console/Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PLEDGE_SECRET
+      - PLEDGE_SESSION_SECRET
+      - OPS_FIELD_KEYS
+      - PLEDGE_METRICS_TOKEN
+      - OTEL_EXPORTER_OTLP_ENDPOINT
+      - OTEL_SERVICE_NAME=ops-console
+    volumes:
+      - ops-data:/app/data
+    restart: unless-stopped
+    # Hardening: read-only root filesystem, a small non-executable /tmp,
+    # no Linux capabilities, no privilege escalation.
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Graceful shutdown: SIGTERM, /ready turns 503, in-flight requests drain,
+    # then the app's onShutdown hook flushes traces and closes the database.
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:3000/api/readyz').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  ops-data:
