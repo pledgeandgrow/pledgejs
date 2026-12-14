@@ -9,7 +9,7 @@ pledgepack's own tests parse each file with the production types:
 
 - `build-policy.json` — `policy::tests::contract_golden_policy_parses`
 - `diagnostics.json` — `policy::tests::contract_golden_diagnostics_round_trip`
-- `manifest-v2.json` — `manifest_v2::tests::contract_golden_manifest_v2_matches_types`
+- `manifest-v2.json` — `tests::contract_golden_manifest_v2_matches_types`
   (adapter-pledgestack)
 
 Do not edit these files without a matching CONTRACT.md change.
