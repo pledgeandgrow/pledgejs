@@ -458,6 +458,20 @@ interface HeadModule {
 // HrefMatchesRoute
 type HrefMatchesRoute<H extends string> = string extends H ? false : true extends (RoutePatternOf extends infer P extends string ? MatchSegments<Segments<PathOf<H>>, Segments<P>> : never) ? true : false;
 
+// HrefOptions
+type HrefOptions<P extends string> = ([
+    ParamNames<P>
+] extends [
+    never
+] ? {
+    params?: Record<string, never>;
+} : {
+    params: RouteParams<P>;
+}) & {
+    search?: RouteSearch<P>;
+    hash?: string;
+};
+
 // HtmlInterpolation
 type HtmlInterpolation = SafeHtml | string | number | bigint | boolean | null | undefined | ReadonlyArray<HtmlInterpolation>;
 
@@ -715,6 +729,9 @@ class PathEscapeError extends Error {
     readonly status = 403;
     constructor(userPath: string, reason: string);
 }
+
+// PatternArg
+type PatternArg = RoutesRegistered extends true ? RoutePatternOf : string;
 
 // PersistentCacheConfig
 interface PersistentCacheConfig {
@@ -1018,6 +1035,9 @@ interface ProgressiveDocument {
     start(): void;
     end(): void;
 }
+
+// RAW_SEARCH
+const RAW_SEARCH: unique symbol;
 
 // ROUTE_GROUP_PATTERN
 const ROUTE_GROUP_PATTERN: RegExp;
@@ -1363,6 +1383,9 @@ type RouteParams<P extends string> = P extends keyof PledgeStackRoutes ? PledgeS
 // RoutePatternOf
 type RoutePatternOf = keyof PledgeStackRoutes & string;
 
+// RouteSearch
+type RouteSearch<P extends string> = P extends keyof PledgeStackRouteSearch ? PledgeStackRouteSearch[P] : Record<string, SearchValue>;
+
 // RouteTree
 interface RouteTree {
     root: RouteTreeNode;
@@ -1376,6 +1399,17 @@ interface RouteTreeNode {
     route?: ResolvedRoute;
     layouts: ResolvedRoute[];
     slots?: Record<string, RouteTreeNode>;
+}
+
+// RouteTypesError
+class RouteTypesError extends Error {
+    readonly problems: string[];
+    constructor(problems: string[]);
+}
+
+// RouteTypesPageInfo
+interface RouteTypesPageInfo {
+    search?: Record<string, string>;
 }
 
 // Router
@@ -1458,6 +1492,9 @@ interface ScannedFile {
 interface ScrubOptions {
     ip?: IpLogMode;
 }
+
+// SearchValue
+type SearchValue = string | number | boolean | Date | undefined | null | ReadonlyArray<string | number | boolean | Date>;
 
 // ServerActionMeta
 interface ServerActionMeta {
@@ -1927,7 +1964,7 @@ function generateReport(results: BudgetResult[]): string;
 function generateResourceHints(config: ResourceHintConfig): ResourceHint[];
 
 // generateRouteTypes
-function generateRouteTypes(routes: ResolvedRoute[], _config: PledgeConfig): string;
+function generateRouteTypes(routes: ResolvedRoute[], _config: PledgeConfig, pages?: RouteTypesPageInfo): string;
 
 // generateStandalone
 function generateStandalone(options: StandaloneOptions): Promise<string>;
@@ -1995,6 +2032,9 @@ function hasFailures(results: BudgetResult[]): boolean;
 
 // hmacSha256Hex
 function hmacSha256Hex(key: string, message: string): string;
+
+// href
+function href<const P extends PatternArg>(pattern: P, ...args: HrefArgs<P>): RouteHref;
 
 // html
 function html(strings: TemplateStringsArray, ...values: HtmlInterpolation[]): SafeHtml;
@@ -2180,6 +2220,11 @@ function rateLimitGuard(options: {
     keyFn?: (req: PledgeRequest) => string;
 }): RouteGuard;
 
+// readPageInfo
+function readPageInfo(routes: ResolvedRoute[], outPath: string): Promise<RouteTypesPageInfo & {
+    problems: string[];
+}>;
+
 // redactPii
 function redactPii<T>(value: T, replacement?: unknown, seen?: Set<object>): T;
 
@@ -2278,6 +2323,9 @@ function revealPii<T>(value: Pii<T> | T): T;
 // route
 function route<const P extends PatternArg>(pattern: P, ...args: RouteArgs<P>): RouteHref;
 
+// routeParamsFor
+function routeParamsFor(pattern: string, raw: Readonly<Record<string, unknown>> | undefined): Record<string, string | string[]>;
+
 // runRevalidationWorker
 function runRevalidationWorker(configPath: string): Promise<void>;
 
@@ -2307,6 +2355,9 @@ function scrubError<E extends Error>(error: E, options?: ScrubOptions, depth?: n
 
 // scrubSensitiveText
 function scrubSensitiveText(text: string, options?: ScrubOptions): string;
+
+// serializeSearch
+function serializeSearch(values: Readonly<Record<string, unknown>> | undefined): string;
 
 // setIsr
 function setIsr(key: string, html: string, revalidateSeconds: number): void;
@@ -2446,6 +2497,9 @@ function watchRouteTypes(config: PledgeConfig, options?: {
 
 // withCacheHeaders
 function withCacheHeaders(response: PledgeResponse, config: CacheConfig): PledgeResponse;
+
+// withRawSearch
+function withRawSearch<T extends object>(record: T, search: string): T;
 
 // writeRouteTypes
 function writeRouteTypes(config: PledgeConfig, outputPath?: string): Promise<string>;
@@ -4783,7 +4837,7 @@ interface ClientRouterContextValue {
     pathname: string;
     params: Record<string, string>;
     query: Record<string, string>;
-    navigate: (to: string, options?: NavigateOptions) => void;
+    navigate: <const H extends string>(to: H & ValidHref<H>, options?: NavigateOptions) => void;
     refresh: () => void;
     back: () => void;
     forward: () => void;
@@ -4829,6 +4883,20 @@ interface FetchedPage {
     content: string | null;
     routeData: NavigationRouteData | null;
 }
+
+// HrefOptions
+type HrefOptions<P extends string> = ([
+    ParamNames<P>
+] extends [
+    never
+] ? {
+    params?: Record<string, never>;
+} : {
+    params: RouteParams<P>;
+}) & {
+    search?: RouteSearch<P>;
+    hash?: string;
+};
 
 // HydrationPriority
 type HydrationPriority = 'high' | 'normal' | 'low' | 'lazy';
@@ -4913,8 +4981,31 @@ interface NavigationTarget {
     fetchPath: string;
 }
 
+// NoSearch
+type NoSearch = Record<never, never>;
+
 // PLEDGE_TRUSTED_TYPES_POLICY
 const PLEDGE_TRUSTED_TYPES_POLICY = "pledge";
+
+// PageDefinition
+interface PageDefinition<P extends string, S, D> {
+    search?: SearchSchema<S>;
+    loader?: (args: PageLoaderArgs<P, S>) => D | Promise<D>;
+    component: (props: PageProps<P, S, D>) => ReactNode | Promise<ReactNode>;
+}
+
+// PageLoaderArgs
+interface PageLoaderArgs<P extends string, S> {
+    params: RouteParams<P>;
+    search: S;
+}
+
+// PageProps
+interface PageProps<P extends string, S = NoSearch, D = undefined> {
+    params: RouteParams<P>;
+    search: S;
+    data: D;
+}
 
 // PledgeRouteData
 interface PledgeRouteData {
@@ -4938,6 +5029,9 @@ interface PrefetchOptions {
     maxConcurrent?: number;
     cache?: boolean;
 }
+
+// RawSearchInput
+type RawSearchInput = URLSearchParams | string | Record<string, string | string[] | undefined>;
 
 // ReadonlyURLSearchParams
 class ReadonlyURLSearchParams {
@@ -4986,6 +5080,9 @@ type RouteParams<P extends string> = P extends keyof PledgeStackRoutes ? PledgeS
     [K in StarNames<P>]: string[];
 };
 
+// RouteSearch
+type RouteSearch<P extends string> = P extends keyof PledgeStackRouteSearch ? PledgeStackRouteSearch[P] : Record<string, SearchValue>;
+
 // RouteSwapContext
 interface RouteSwapContext {
     url: URL;
@@ -5011,6 +5108,14 @@ interface SWRConfigValue {
     fallback?: Record<string, unknown>;
     baseUrl?: string;
 }
+
+// SearchSchema
+interface SearchSchema<T> {
+    parse(input: RawSearchInput): T;
+}
+
+// SearchValue
+type SearchValue = string | number | boolean | Date | undefined | null | ReadonlyArray<string | number | boolean | Date>;
 
 // SelectiveHydration
 function SelectiveHydration({ children, priority, placeholderHeight, observeVisibility, rootMargin, hydrateOnInteraction, interactionEvents, }: {
@@ -5063,6 +5168,26 @@ interface SuspenseBoundaryProps {
     fallback?: ReactNode;
     name?: string;
     onError?: (error: Error) => void;
+}
+
+// TypedPage
+interface TypedPage<P extends string, S, D> {
+    (props: {
+        params?: Record<string, unknown>;
+        searchParams?: Record<string, unknown>;
+    }): ReactNode | Promise<ReactNode>;
+    readonly __types?: {
+        pattern: P;
+        search: S;
+        data: D;
+    };
+}
+
+// TypedPageInfo
+interface TypedPageInfo {
+    pattern: string;
+    search?: SearchSchema<unknown>;
+    hasLoader: boolean;
 }
 
 // UseActionStateReturn
@@ -5333,6 +5458,9 @@ function createConflictResolver(strategy: ConflictResolutionStrategy, customReso
 // dedupFetch
 function dedupFetch(url: string, options?: RequestInit): Promise<Response>;
 
+// definePage
+function definePage<const P extends PatternArg, S = NoSearch, D = undefined>(pattern: P, def: PageDefinition<P, S, D>): TypedPage<P, S, D>;
+
 // dehydrate
 function dehydrate(): string;
 
@@ -5365,6 +5493,9 @@ function getThresholds(): Record<WebVitalMetric['name'], {
     good: number;
     poor: number;
 }>;
+
+// href
+function href<const P extends PatternArg>(pattern: P, ...args: HrefArgs<P>): RouteHref;
 
 // hydrate
 function hydrate(element?: ReactNode): void;
@@ -5524,6 +5655,9 @@ function routeMapKey(convention: string, pattern: string): string;
 // sanitizeNavigationMarkup
 function sanitizeNavigationMarkup(root: Element): string;
 
+// serializeSearch
+function serializeSearch(values: Readonly<Record<string, unknown>> | undefined): string;
+
 // setPrefetchBudget
 function setPrefetchBudget(budget: Partial<PrefetchBudget>): void;
 
@@ -5544,6 +5678,9 @@ function trustedHtml(markup: string): string;
 
 // trustedScriptUrl
 function trustedScriptUrl(url: string): string;
+
+// typedPageInfo
+function typedPageInfo(component: unknown): TypedPageInfo | undefined;
 
 // use
 function use<T>(usable: Usable<T>): T;

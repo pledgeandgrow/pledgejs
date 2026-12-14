@@ -319,6 +319,20 @@ interface HeadMetadata {
 // HrefMatchesRoute
 type HrefMatchesRoute<H extends string> = string extends H ? false : true extends (RoutePatternOf extends infer P extends string ? MatchSegments<Segments<PathOf<H>>, Segments<P>> : never) ? true : false;
 
+// HrefOptions
+type HrefOptions<P extends string> = ([
+    ParamNames<P>
+] extends [
+    never
+] ? {
+    params?: Record<string, never>;
+} : {
+    params: RouteParams<P>;
+}) & {
+    search?: RouteSearch<P>;
+    hash?: string;
+};
+
 // HtmlInterpolation
 type HtmlInterpolation = SafeHtml | string | number | bigint | boolean | null | undefined | ReadonlyArray<HtmlInterpolation>;
 
@@ -418,6 +432,9 @@ class PathEscapeError extends Error {
     readonly status = 403;
     constructor(userPath: string, reason: string);
 }
+
+// PatternArg
+type PatternArg = RoutesRegistered extends true ? RoutePatternOf : string;
 
 // Pii
 interface Pii<T = unknown> {
@@ -704,6 +721,9 @@ interface ProgressiveDocument {
     end(): void;
 }
 
+// RAW_SEARCH
+const RAW_SEARCH: unique symbol;
+
 // ROUTE_GROUP_PATTERN
 const ROUTE_GROUP_PATTERN: RegExp;
 
@@ -847,6 +867,9 @@ type RouteParams<P extends string> = P extends keyof PledgeStackRoutes ? PledgeS
 // RoutePatternOf
 type RoutePatternOf = keyof PledgeStackRoutes & string;
 
+// RouteSearch
+type RouteSearch<P extends string> = P extends keyof PledgeStackRouteSearch ? PledgeStackRouteSearch[P] : Record<string, SearchValue>;
+
 // RouteTree
 interface RouteTree {
     root: RouteTreeNode;
@@ -915,6 +938,9 @@ type SameOriginPath = `/${string}`;
 interface ScrubOptions {
     ip?: IpLogMode;
 }
+
+// SearchValue
+type SearchValue = string | number | boolean | Date | undefined | null | ReadonlyArray<string | number | boolean | Date>;
 
 // ServerActionMeta
 interface ServerActionMeta {
@@ -1140,6 +1166,9 @@ function getTraceHooks(): TraceHooks | null;
 // hmacSha256Hex
 function hmacSha256Hex(key: string, message: string): string;
 
+// href
+function href<const P extends PatternArg>(pattern: P, ...args: HrefArgs<P>): RouteHref;
+
 // html
 function html(strings: TemplateStringsArray, ...values: HtmlInterpolation[]): SafeHtml;
 
@@ -1232,6 +1261,9 @@ function revealPii<T>(value: Pii<T> | T): T;
 // route
 function route<const P extends PatternArg>(pattern: P, ...args: RouteArgs<P>): RouteHref;
 
+// routeParamsFor
+function routeParamsFor(pattern: string, raw: Readonly<Record<string, unknown>> | undefined): Record<string, string | string[]>;
+
 // runWithTraceparent
 function runWithTraceparent<T>(traceparent: string | null | undefined, fn: () => T): T;
 
@@ -1255,6 +1287,9 @@ function scrubError<E extends Error>(error: E, options?: ScrubOptions, depth?: n
 
 // scrubSensitiveText
 function scrubSensitiveText(text: string, options?: ScrubOptions): string;
+
+// serializeSearch
+function serializeSearch(values: Readonly<Record<string, unknown>> | undefined): string;
 
 // setPledgeAssetManifest
 function setPledgeAssetManifest(manifest: PledgeAssetManifest | null | undefined): void;
@@ -1330,6 +1365,9 @@ function validateOnionLocation(value: string): string;
 
 // verifyAuditChain
 function verifyAuditChain(entries: readonly object[], from?: string): AuditChainResult;
+
+// withRawSearch
+function withRawSearch<T extends object>(record: T, search: string): T;
 
 // writeTransformedCode
 function writeTransformedCode(sourcePath: string, transformedCode: string, isDev: boolean, cache?: Map<string, string>): Promise<string>;

@@ -165,7 +165,12 @@ export interface ClientRouterContextValue {
   pathname: string;
   params: Record<string, string>;
   query: Record<string, string>;
-  navigate: (to: string, options?: NavigateOptions) => void;
+  /**
+   * Client-side navigation. With the generated route types in the program,
+   * `to` must be a real route (a literal path, an external URL, or an
+   * `href()` / `route()` result), like `<Link href>`.
+   */
+  navigate: <const H extends string>(to: H & ValidHref<H>, options?: NavigateOptions) => void;
   refresh: () => void;
   back: () => void;
   forward: () => void;

@@ -4,6 +4,8 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { afterAll, describe, expect, it } from 'vitest';
+import type { PledgeConfig } from 'pledgestack-shared';
+import { writeRouteTypes } from 'pledgestack-core';
 import { generatePackageJson, starterDependencies } from './index';
 
 const REPO = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
@@ -20,19 +22,31 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** Type-checks a starter against the real toolkit sources (`pledgestack/server` stubbed). */
-function typecheck(template: string): string[] {
+/**
+ * Type-checks a starter against the real toolkit sources (`pledgestack/server`
+ * stubbed), with its generated route types (typed routes: `definePage`,
+ * `href` and the search params of links are checked like in an app).
+ */
+async function typecheck(template: string): Promise<string[]> {
   const root = join(TEMPLATES, template);
   const stubDir = mkdtempSync(join(tmpdir(), 'pledge-starter-'));
   dirs.push(stubDir);
   const stub = join(stubDir, 'pledgestack-server.d.ts');
   writeFileSync(stub, `export declare function cookies(setter?: (jar: { set(name: string, value: string, o?: Record<string, unknown>): void }) => void): Promise<Record<string, string>> & Record<string, string>;\n`);
   const client = join(stubDir, 'pledgestack-client.d.ts');
-  writeFileSync(client, `export declare function island<P>(name: string, component: (props: P) => unknown): (props: P) => import('react').ReactNode;\n`);
+  const src = (p: string) => JSON.stringify(join(REPO, p).replace(/\\/g, '/'));
+  writeFileSync(client, [
+    `export declare function island<P>(name: string, component: (props: P) => unknown): (props: P) => import('react').ReactNode;`,
+    `export { definePage } from ${src('packages/client/src/define-page')};`,
+    `export { href, route } from ${src('packages/shared/src/route-href')};`,
+    '',
+  ].join('\n'));
+  const routeTypes = join(stubDir, 'route-types.d.ts');
+  await writeRouteTypes({ rootDir: root, appDir: 'app', publicDir: 'public', outDir: '.pledge', defaultRuntime: 'node', rsc: false, tailwind: false, output: 'standalone' } as PledgeConfig, routeTypes);
   const pledgestack = join(stubDir, 'pledgestack.d.ts');
   writeFileSync(pledgestack, `export declare function defineConfig<T>(c: T): T;\n`);
   const types = join(REPO, 'packages/kit/node_modules/@types');
-  const program = ts.createProgram(walk(root), {
+  const program = ts.createProgram([...walk(root), routeTypes], {
     strict: true,
     noEmit: true,
     target: ts.ScriptTarget.ES2022,
@@ -74,7 +88,7 @@ const STARTERS = {
 
 describe('toolkit starters (ROADMAP goals 83–85)', () => {
   for (const [template, files] of Object.entries(STARTERS)) {
-    it(`${template}: ships the toolkit features and type-checks against @pledgestack/kit`, () => {
+    it(`${template}: ships the toolkit features and type-checks against @pledgestack/kit`, async () => {
       for (const f of files) expect(existsSync(join(TEMPLATES, template, f)), f).toBe(true);
       const all = walk(join(TEMPLATES, template)).map((f) => readFileSync(f, 'utf8')).join('\n');
       // Every starter is tenant-scoped, permission-checked and CSRF-protected.
@@ -83,7 +97,7 @@ describe('toolkit starters (ROADMAP goals 83–85)', () => {
       expect(all).toMatch(/handleRequest\(request/);
       expect(all).toMatch(/csrfToken\(\)/);
       expect(all).not.toMatch(/dangerouslySetInnerHTML/);
-      expect(typecheck(template)).toEqual([]);
+      expect(await typecheck(template)).toEqual([]);
     }, 60_000);
   }
 
