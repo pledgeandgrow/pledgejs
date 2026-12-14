@@ -1,3 +1,4 @@
+import { definePage } from 'pledgestack/client';
 import { auditSink, requireContext } from '../lib/app';
 import { permissions } from '../lib/permissions';
 
@@ -6,11 +7,13 @@ import { permissions } from '../lib/permissions';
 export const hydration = 'none';
 
 /** Who changed what: recorded automatically by every action(), PII redacted. */
-export default async function AuditPage() {
-  const ctx = await requireContext();
-  permissions.assert(ctx.user, 'audit.read');
-  const events = [...auditSink.events].reverse().slice(0, 100);
-  return (
+export default definePage('/audit', {
+  async loader() {
+    const ctx = await requireContext();
+    permissions.assert(ctx.user, 'audit.read');
+    return { events: [...auditSink.events].reverse().slice(0, 100) };
+  },
+  component: ({ data: { events } }) => (
     <div className="table-container">
       <h3>Audit log</h3>
       <table className="table">
@@ -32,5 +35,5 @@ export default async function AuditPage() {
         </tbody>
       </table>
     </div>
-  );
-}
+  ),
+});
