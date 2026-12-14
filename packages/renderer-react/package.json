@@ -45,7 +45,7 @@
   "peerDependencies": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-server-dom-webpack": "^19.0.0"
+    "react-server-dom-webpack": "^19.2.9"
   },
   "peerDependenciesMeta": {
     "react-server-dom-webpack": {
@@ -61,9 +61,9 @@
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-    "react-server-dom-webpack": "^19.2.8"
+    "react": "~19.2.9",
+    "react-dom": "~19.2.9",
+    "react-server-dom-webpack": "~19.2.9"
   },
   "engines": {
     "node": ">=20.0.0"
