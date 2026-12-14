@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12",
+  "generatedAt": "2026-12-14",
   "commit": null,
   "packages": [
     {
@@ -200,7 +200,7 @@
       "version": "0.2.0",
       "private": false,
       "sourceFiles": 57,
-      "testFiles": 73
+      "testFiles": 74
     },
     {
       "dir": "shared",
@@ -208,7 +208,7 @@
       "version": "0.2.0",
       "private": false,
       "sourceFiles": 24,
-      "testFiles": 21
+      "testFiles": 22
     },
     {
       "dir": "sitemap",

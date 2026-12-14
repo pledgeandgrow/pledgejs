@@ -7,7 +7,7 @@
 
 ## Summary
 
-Generated from commit `working tree` on 2026-12-12.
+Generated from commit `working tree` on 2026-12-14.
 
 **Goals:** 90 done · 10 partial · 0 open (of 100). SECURITY-100: 97 done · 1 partial · 2 open.
 
@@ -57,13 +57,13 @@ Generated from commit `working tree` on 2026-12-12.
 | `pledgestack-rss` | 0.2.0 | yes | 1 | 2 | 70.59 | 59.72 |
 | `@pledgestack/secret` | 0.2.0 | yes | 1 | 2 | 100 | 90.63 |
 | `pledgestack-seo` | 0.2.0 | yes | 4 | 1 | 25 | 20 |
-| `pledgestack-server` | 0.2.0 | yes | 57 | 73 | 73.96 | 65.83 |
-| `pledgestack-shared` | 0.2.0 | yes | 24 | 21 | 85.71 | 76.3 |
+| `pledgestack-server` | 0.2.0 | yes | 57 | 74 | 73.96 | 65.83 |
+| `pledgestack-shared` | 0.2.0 | yes | 24 | 22 | 85.71 | 76.3 |
 | `pledgestack-sitemap` | 0.2.0 | yes | 1 | 1 | 68.52 | 79.25 |
 | `pledgestack-state` | 0.2.0 | yes | 10 | 2 | 42.46 | 39.31 |
 | `pledgestack-ws` | 0.2.0 | yes | 2 | 1 | 45 | 36.49 |
 
-29 packages, 375 source files, 312 test files under packages/*/src.
+29 packages, 375 source files, 314 test files under packages/*/src.
 
 ## Coverage by package
 
@@ -122,7 +122,7 @@ Every limitation is a ROADMAP goal that is not `[x]`; partial goals state what r
 - 54. [~] **SAML XML-DSig library (SECURITY-100 #22).** Replace the C14N subset with a maintained implementation, or drop SAML until it is done. *Verified:* `createXmlCryptoVerifier()` delegates to `@node-saml/xml-crypto`, fail-closed (`auth/src/saml-delegation.test.ts`). *Remaining:* make the maintained verifier the default and drop the built-in C14N subset. Blocked here (2026-12-12): `@node-saml/xml-crypto` is not in `pnpm-lock.yaml` nor in the local pnpm store, and adding it means a registry download plus its dependency review (xml-crypto, @xmldom/xmldom, xpath), which this pass may not do.
 - 77. [~] **Rate limiting with a shared store.** Redis-backed by default in production; the per-process fallback is dev-only. *Verified:* `server/src/rate-limit-store.test.ts` (Redis store, Lua script). *Remaining:* the per-process store is refused in production only under `security: 'strict'`; under the standard profile `pledge start` warns. Re-checked 2026-12-12: refusing it by default would stop `pledge start` for the default template and every starter (none configures Redis; `scripts/e2e-smoke.mjs` and `scripts/starters-build.mjs` start or build them as shipped), so the default stays until the starters ship a shared store or an explicit single-instance opt-in.
 - 87. [~] **Release channels.** `canary` weekly, `stable` monthly, `lts` for sensitive-data users; documented support windows. *Verified:* policy and support windows in `docs/releasing.md`; provenance env in `release.yml`. *Remaining:* needs published releases: dist-tags `canary`/`lts`, the weekly canary workflow, channel selection in `pledge upgrade`.
-- 90. [~] **Docs site rewrite.** Guides for dashboards, portals and shops; no blog tutorials. *Verified:* guides for dashboards, portals and shops in `docs/guides/`, links checked by `repo-invariants.test.ts`. *Remaining:* building and deploying the docs site.
+- 90. [~] **Docs site rewrite.** Guides for dashboards, portals and shops; no blog tutorials. *Verified:* guides for dashboards, portals and shops in `docs/guides/`, links checked by `repo-invariants.test.ts`. The docs site (`site/`) is built with PledgeStack from that Markdown (static export, strict profile, no client JS): `pnpm site:build` (`site/scripts/build.mjs`, which runs `gen-content.mjs` and `check-site.mjs`: every page written, every link and anchor resolves, no scripts or inline styles, CSP on every page) and `site/scripts/browser-check.mjs` (every page in Chromium, no console errors, axe WCAG 2.1 AA) in CI's `docs-site` job. The tutorial `docs/tutorial/admin-dashboard.md` runs end to end in the same job (`scripts/tutorial-e2e.mjs`: every command and code block, HTTP and browser checks, `pledge audit`, `tsc`); the security overview and the benchmark page (tables checked against the committed raw JSON) by `shared/src/docs-site.test.ts`. *Remaining:* deploying the site (no host chosen).
 - 95. [~] **Raise coverage floors.** From the measured baseline (goal 3) towards 70% lines on `server`, `auth`, `client`. *Verified:* floors ratcheted to the measured baseline in `vitest.config.ts` (`scripts/check-coverage-floors.mjs`). *Remaining:* reach 70% lines on server, auth and client (current figures in STATUS.md). 2026-12-12: measured lines server 73.05%, auth 65.81%, client 28.88% (full suite, Windows); server is past 70% lines. Floors raised to two points below the measured figures (server 68/63/70/71, auth 61/56/53/63, client 26/28/21/26 statements/branches/functions/lines; `scripts/check-coverage-floors.mjs`). Left: auth (~66%) and client (~29%) to 70% lines; client needs a jsdom test pass over its hydration and router modules.
 - 97. [~] **Publish provenance.** npm `--provenance` for every package. *Verified:* `NPM_CONFIG_PROVENANCE: "true"` in `release.yml` (asserted in `repo-invariants.test.ts`). *Remaining:* an actual publish run; nothing is published from a development checkout.
 - 100. [~] **External security review (SECURITY-100 #100).** Independent review of `auth`, `server` and the secure core, with findings published. *Verified:* review scope in `docs/security-review-scope.md`. *Remaining:* commissioning an independent reviewer and publishing the findings (people, not code).
