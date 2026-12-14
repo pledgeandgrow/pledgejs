@@ -126,6 +126,11 @@ async function waitForServer(cmd, args, cwd, url, { timeoutMs = 120_000, env = {
     stdio: 'pipe',
     shell: process.platform === 'win32',
     env: { ...process.env, ...env },
+    // Own process group off Windows, so killTree's process.kill(-pid) reaches
+    // the pledgepack server `pledge dev` spawns. Without it the group kill
+    // failed, only the CLI died, and the orphan held the stdout pipe open:
+    // the script never exited after "E2E smoke passed".
+    detached: process.platform !== 'win32',
   });
   let stderrTail = '';
   child.stderr?.on('data', (d) => {
@@ -153,7 +158,7 @@ async function waitForServer(cmd, args, cwd, url, { timeoutMs = 120_000, env = {
       await new Promise((r) => setTimeout(r, 1500));
     }
   }
-  child.kill('SIGKILL');
+  await killTree(child);
   throw new Error(
     `Timed out waiting for ${url} (${lastErr}).\nstdout:\n${stdoutTail}\nstderr:\n${stderrTail}`,
   );
