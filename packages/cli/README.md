@@ -56,6 +56,7 @@ npx pledge start
 | `pledge codemod` | Run code transformations (next-to-pledge, next-image, next-router, etc.) |
 | `pledge clean` | Remove build artifacts and caches |
 | `pledge typecheck` | TypeScript type checking |
+| `pledge typegen` | Write the typed-routes declaration (`.pledge/__pledge_route_types.d.ts`) without building (typed routes: `docs/guides/typed-routes.md`) |
 
 `pledge --help` lists exactly these commands. Removed in 0.3: `create` (use
 `npm create pledge-app`), `info`, `env-check`, `lint`, `test`, `fmt`, `bench`,

@@ -152,6 +152,39 @@ async function resolveHead(
   return renderHeadTags(metadata, route);
 }
 
+/** An `async function` component (server component or typed page with a loader). */
+function isAsyncComponent(component: unknown): boolean {
+  return typeof component === 'function' && component.constructor?.name === 'AsyncFunction';
+}
+
+/**
+ * Renders a tree that may contain async components to a complete HTML string
+ * (waits for everything, like renderToString would for a synchronous tree).
+ * Any render error rejects, as renderToString would throw.
+ */
+function renderToStringAsync(node: ReactNode, nonce?: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let html = '';
+    let failed = false;
+    const { pipe } = renderToPipeableStream(node, {
+      nonce,
+      onAllReady() {
+        if (failed) return;
+        const sink = new Writable({
+          write(chunk, _encoding, callback) {
+            html += chunk.toString();
+            callback();
+          },
+        });
+        sink.on('finish', () => resolve(html));
+        pipe(sink);
+      },
+      onShellError(error) { failed = true; reject(error); },
+      onError(error) { failed = true; reject(error); },
+    });
+  });
+}
+
 // --- Element tree builder ---
 
 function buildElementTree(ctx: RenderContext, forPrerender = false): ReactNode {
@@ -318,7 +351,12 @@ export class ReactRendererAdapter implements RendererAdapter {
     const headHtml = await resolveHead(match.route, modules, metadata);
 
     const element = buildElementTree(ctx);
-    const html = renderToString(createElement(() => element));
+    // An async page (a server component, or a definePage() with a loader)
+    // cannot be awaited by the synchronous renderToString — it suspended and
+    // the request failed. Render it to completion with the streaming renderer.
+    const html = isAsyncComponent(pageModule.default)
+      ? await renderToStringAsync(createElement(() => element), ctx.security?.cspNonce)
+      : renderToString(createElement(() => element));
     const fullHtml = wrapHtml(html, match.route, metadata, headHtml, viewport, '', {
       params: match.params,
       searchParams: ctx.searchParams ?? {},

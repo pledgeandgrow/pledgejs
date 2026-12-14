@@ -93,6 +93,9 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
     // server components (they read the session, the database or cookies —
     // renderToString cannot await them, so prerendering could only fail).
     if (mod.dynamic === 'force-dynamic' || isAsyncComponent(mod.default)) continue;
+    // Typed pages with search params or a loader (definePage) depend on the
+    // request: one prerendered HTML would ignore `?page=2`.
+    if (isRequestTimeTypedPage(mod.default)) continue;
 
     // Dynamic routes without generateStaticParams render per-request (SSR) —
     // there are no params to prerender with, so there is nothing to emit here.
@@ -133,6 +136,16 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
 
 function isAsyncComponent(component: unknown): boolean {
   return typeof component === 'function' && component.constructor?.name === 'AsyncFunction';
+}
+
+/** `definePage()` (pledgestack-client) marks its component with this registered symbol. */
+const TYPED_PAGE = Symbol.for('pledgestack.page');
+
+/** A `definePage()` page that reads search params or loads data per request. */
+function isRequestTimeTypedPage(component: unknown): boolean {
+  if (typeof component !== 'function') return false;
+  const info = (component as unknown as Record<symbol, { search?: unknown; hasLoader?: boolean } | undefined>)[TYPED_PAGE];
+  return Boolean(info && (info.search || info.hasLoader));
 }
 
 /**

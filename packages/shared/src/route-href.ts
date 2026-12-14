@@ -12,6 +12,12 @@
 declare global {
   /** Route pattern → params. Filled by the generated `__pledge_route_types.d.ts`. */
   interface PledgeStackRoutes {}
+  /**
+   * Route pattern → the search params its page accepts (typed routes). Filled
+   * by the generated `__pledge_route_types.d.ts` for every page that exports
+   * `search` (a `defineSearchParams()` schema); other pages are absent.
+   */
+  interface PledgeStackRouteSearch {}
 }
 
 /** Every registered route pattern (`'/blog/:slug'`), or `never` with no registry. */
@@ -79,17 +85,82 @@ export type RouteParams<P extends string> = P extends keyof PledgeStackRoutes
   ? PledgeStackRoutes[P]
   : { [K in ColonNames<P>]: string } & { [K in StarNames<P>]: string[] };
 
-type RouteArgs<P extends string> = [ParamNames<P>] extends [never]
-  ? [params?: Record<string, never>, query?: Record<string, string | number | boolean | undefined>]
-  : [params: RouteParams<P>, query?: Record<string, string | number | boolean | undefined>];
+/** A value a search param can be serialized from (see `serializeSearch()`). */
+export type SearchValue = string | number | boolean | Date | undefined | null | ReadonlyArray<string | number | boolean | Date>;
 
-type PatternArg = RoutesRegistered extends true ? RoutePatternOf : string;
+/**
+ * The search params a link to pattern `P` may carry: the page's own schema
+ * (every key optional, values typed) when its page exports `search`, or any
+ * record of serializable values for a page without one.
+ */
+export type RouteSearch<P extends string> = P extends keyof PledgeStackRouteSearch
+  ? PledgeStackRouteSearch[P]
+  : Record<string, SearchValue>;
+
+type RouteArgs<P extends string> = [ParamNames<P>] extends [never]
+  ? [params?: Record<string, never>, query?: RouteSearch<P>]
+  : [params: RouteParams<P>, query?: RouteSearch<P>];
+
+/** Options for `href()`: params (required when the pattern has any), typed search params and a hash. */
+export type HrefOptions<P extends string> = ([ParamNames<P>] extends [never]
+  ? { params?: Record<string, never> }
+  : { params: RouteParams<P> }) & {
+  search?: RouteSearch<P>;
+  hash?: string;
+};
+
+type HrefArgs<P extends string> = [ParamNames<P>] extends [never]
+  ? [options?: HrefOptions<P>]
+  : [options: HrefOptions<P>];
+
+/** A registered route pattern, or any string while no registry is in the program. */
+export type PatternArg = RoutesRegistered extends true ? RoutePatternOf : string;
+
+function encodeSearchValue(v: string | number | boolean | Date): string {
+  if (v instanceof Date) {
+    if (Number.isNaN(v.getTime())) throw new TypeError('search param: invalid Date');
+    return v.toISOString().slice(0, 10);
+  }
+  if (typeof v === 'number' && !Number.isFinite(v)) throw new TypeError('search param: non-finite number');
+  return String(v);
+}
+
+/**
+ * Serializes search values the way `defineSearchParams` decodes them:
+ * numbers and booleans as text, dates as `YYYY-MM-DD`, arrays as repeated
+ * keys; `undefined` / `null` are left out. Returns the query without `?`.
+ */
+export function serializeSearch(values: Readonly<Record<string, unknown>> | undefined): string {
+  if (!values) return '';
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(values)) {
+    for (const item of Array.isArray(v) ? v : [v]) {
+      if (item === undefined || item === null) continue;
+      qs.append(k, encodeSearchValue(item as string | number | boolean | Date));
+    }
+  }
+  return qs.toString();
+}
+
+/**
+ * Marks the full query string on the `searchParams` record the server hands
+ * to a page (a non-enumerable symbol key), so `definePage()` can decode
+ * repeated keys (`?tag=a&tag=b`) that the record keeps only once.
+ */
+export const RAW_SEARCH: unique symbol = Symbol.for('pledgestack.rawSearch');
+
+/** Attaches the raw query string to a page's `searchParams` record (see `RAW_SEARCH`). */
+export function withRawSearch<T extends object>(record: T, search: string): T {
+  Object.defineProperty(record, RAW_SEARCH, { value: search, enumerable: false, configurable: true });
+  return record;
+}
 
 /**
  * Builds an href from a route pattern and its params:
  * `route('/blog/:slug', { slug: post.slug })` → `/blog/hello-world`.
  * An unknown pattern or a missing param is a type error; at run time every
- * param must be a non-empty string (catch-alls: a non-empty array).
+ * param must be a non-empty string (catch-alls: a non-empty array). The
+ * optional query is typed by the target page's `search` schema when it has one.
  */
 export function route<const P extends PatternArg>(pattern: P, ...args: RouteArgs<P>): RouteHref {
   const [params, query] = args as [Record<string, unknown> | undefined, Record<string, unknown> | undefined];
@@ -108,12 +179,43 @@ export function route<const P extends PatternArg>(pattern: P, ...args: RouteArgs
       parts.push(seg);
     }
   }
-  let href = '/' + parts.join('/');
-  if (query) {
-    const qs = new URLSearchParams();
-    for (const [k, v] of Object.entries(query)) if (v !== undefined) qs.append(k, String(v));
-    const s = qs.toString();
-    if (s) href += `?${s}`;
+  let out = '/' + parts.join('/');
+  const s = serializeSearch(query);
+  if (s) out += `?${s}`;
+  return out as RouteHref;
+}
+
+/**
+ * Typed href builder (typed routes): `href('/orders/:id', { params: { id },
+ * search: { tab: 'items' }, hash: 'notes' })` → `/orders/42?tab=items#notes`.
+ * The pattern must be a real route, params are required and typed per route,
+ * and `search` is checked against the target page's `search` schema (unknown
+ * keys and wrong value types fail to compile).
+ */
+export function href<const P extends PatternArg>(pattern: P, ...args: HrefArgs<P>): RouteHref {
+  const opts = (args[0] ?? {}) as { params?: Record<string, unknown>; search?: Record<string, unknown>; hash?: string };
+  const build = route as (p: string, params?: Record<string, unknown>, q?: Record<string, unknown>) => string;
+  let out = build(pattern, opts.params, opts.search);
+  const hash = opts.hash?.replace(/^#/, '');
+  if (hash) out += `#${encodeURIComponent(hash)}`;
+  return out as RouteHref;
+}
+
+/**
+ * Params as a page of `pattern` sees them: the router hands a catch-all over
+ * as one `a/b` string; typed pages get its segments (`['a', 'b']`), as the
+ * generated route types declare. Keys that are not in the pattern are dropped.
+ */
+export function routeParamsFor(pattern: string, raw: Readonly<Record<string, unknown>> | undefined): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {};
+  for (const seg of pattern.split('/').filter(Boolean)) {
+    const name = seg.slice(1);
+    const v = raw && Object.hasOwn(raw, name) ? raw[name] : undefined;
+    if (seg.startsWith('*')) {
+      out[name] = Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.split('/').filter(Boolean) : [];
+    } else if (seg.startsWith(':')) {
+      out[name] = typeof v === 'string' ? v : '';
+    }
   }
-  return href as RouteHref;
+  return out;
 }

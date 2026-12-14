@@ -23,6 +23,7 @@ export const COMMANDS: ReadonlyArray<readonly [string, string]> = [
   ['codemod', 'Run code transformations (pledge codemod <name> <path>)'],
   ['clean', 'Remove generated artifacts (.pledge, .pledge-cache)'],
   ['typecheck', 'Run TypeScript type checking (tsc --noEmit)'],
+  ['typegen', 'Write the typed-routes declaration (.pledge/__pledge_route_types.d.ts): routes, params and page search params'],
   ['audit', 'List security escape hatches; fails on any without a // SAFETY: comment (--json). audit --diff <ref> [--markdown] shows only what changed since a git ref (PR comment); audit verify-log <file> checks an audit log hash chain'],
   ['qualify', 'Emit JSON evidence that each security rule holds (--run executes the tests)'],
 ];

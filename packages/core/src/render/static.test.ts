@@ -108,4 +108,22 @@ describe('generateStaticPages', () => {
     const out = await generateStaticPages({ config, routes: [home], modules });
     expect(out.get('/')).toContain('home');
   });
+
+  it('does not prerender typed pages that read search params or load data (definePage)', async () => {
+    const typed = (info: { search?: unknown; hasLoader: boolean }, body: string) => {
+      const component = () => body;
+      Object.defineProperty(component, Symbol.for('pledgestack.page'), { value: { pattern: '/', ...info } });
+      return component;
+    };
+    const searched = route('/orders', { filePath: '/app/orders/page.tsx' });
+    const loaded = route('/report', { filePath: '/app/report/page.tsx' });
+    const plain = route('/about', { filePath: '/app/about/page.tsx' });
+    const modules = new Map<string, PageModule>([
+      [searched.filePath, { default: typed({ search: { parse: () => ({}) }, hasLoader: false }, 'orders') } as unknown as PageModule],
+      [loaded.filePath, { default: typed({ hasLoader: true }, 'report') } as unknown as PageModule],
+      [plain.filePath, { default: typed({ hasLoader: false }, 'about') } as unknown as PageModule],
+    ]);
+    const out = await generateStaticPages({ config, routes: [searched, loaded, plain], modules });
+    expect([...out.keys()]).toEqual(['/about']);
+  });
 });

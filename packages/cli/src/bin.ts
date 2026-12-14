@@ -89,6 +89,14 @@ async function main() {
       await typecheckCommand({ dir: positionals[1] });
       break;
     }
+    case 'typegen': {
+      // Typed routes: write .pledge/__pledge_route_types.d.ts without building.
+      const { typegenCommand } = await import('./commands/typegen');
+      const { loadConfig } = await import('./config-loader');
+      const { problems } = await typegenCommand(await loadConfig());
+      if (problems.length) process.exit(1);
+      break;
+    }
     case 'add': {
       // Generators: resource / auth / payments (ROADMAP goals 81–82).
       const { addCommand } = await import('./commands/add');

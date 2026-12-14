@@ -27,7 +27,7 @@ import { tryServeOgImage } from './og-image';
 import { CspReportCollector, cspReportFile, parseCspReports } from './csp-reports';
 import { generateETag, isETagMatch } from './etag';
 import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize, validateCsrfToken } from 'pledgestack-auth';
-import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText } from 'pledgestack-shared';
+import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch } from 'pledgestack-shared';
 import { corsMiddleware, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
 import { setBruteForceStore } from './safety-net';
 
@@ -623,7 +623,10 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       params: {},
       // deepSanitize strips __proto__/constructor/prototype keys so a query
       // like ?__proto__[x]=1 can't pollute downstream object merges.
-      query: deepSanitize(Object.fromEntries(req.url.searchParams.entries())),
+      // The raw query string rides along under a non-enumerable symbol, so a
+      // typed page (definePage) decodes repeated keys (?tag=a&tag=b) through
+      // its schema; the record itself keeps one value per key as before.
+      query: withRawSearch(deepSanitize(Object.fromEntries(req.url.searchParams.entries())), req.url.search),
       cookies: parseCookies(req.headers),
       signal,
       // Resolved through trustedProxies — route code should use this rather
