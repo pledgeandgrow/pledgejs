@@ -38,7 +38,14 @@ async function killTree(child) {
       tk.on('error', res);
     });
   } else {
-    child.kill('SIGKILL');
+    // `pledge dev` spawns the pledgepack binary; kill the whole process
+    // group (the child leads it: detached) so no pledge process outlives the
+    // run, holding the bundler port and writing into the scaffold.
+    try {
+      process.kill(-child.pid, 'SIGKILL');
+    } catch {
+      child.kill('SIGKILL');
+    }
   }
   if (child.exitCode === null) await new Promise((r) => child.once('exit', r));
 }
@@ -50,6 +57,7 @@ export async function measureDevStartup(dir, port, { timeoutMs = 60_000 } = {}) 
     cwd: dir,
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, PLEDGE_SANDBOXED: '1', NO_COLOR: '1' },
+    detached: process.platform !== 'win32',
   });
   let log = '';
   child.stdout.on('data', (d) => { log += d; });
