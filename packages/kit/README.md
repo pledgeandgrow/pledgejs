@@ -59,8 +59,15 @@ export const refundOrder = action(
 | `createResumableUploads` / `uploadFile` | Chunked, resumable uploads and a client with progress |
 | `encryptField` / `kmsFieldKeyring` / `awsKms` / `gcpKms` / `azureKeyVault` | Field-level encryption with static or KMS-wrapped keys |
 | `schemaDataCollector` | Collects a user's records across schemas for data-subject requests |
+| `.retain()` / `runFieldRetention` / `scheduleFieldRetention` | Retention per field: the value is erased when its period ends, the row stays |
+| `.purpose()` / `definePurposes` / `readForPurpose` | Purpose-bound reads: fields not listed for the purpose are left out; consent-based purposes need a consent check |
+| `subjectKeys` / `sqlSubjectKeyStore` / `kmsKeyWrapper` | Crypto-shredding: one key per person, erasure destroys the key (backups included) |
+| `defineQuery` / `trackData` / `trackedDatabase` | Queries report the tables and rows they read, actions the ones they wrote; the client cache refetches the overlap, with no keys or invalidation lists |
+| `.readable()` / `readableRow` / `cacheScope` | Field-level read permissions removed on the server, and a client cache that empties itself when the viewer changes |
+| `liveQueries` / `liveChannels` / `connectLiveQueries` | Live queries: an action's writes are announced as tags to permitted users of the tenant, whose caches refetch |
+| `rlsSql` / `withTenant` / `rlsDoctor` | Postgres row-level security generated from the schema: the database refuses other tenants' rows |
 
-React components and hooks live in `@pledgestack/kit/react`: `Form`, `DataTable`, `VirtualList`, `ConfirmAction`, `DropZone`, `Can`, `PermissionsProvider`, `QueryClientProvider`, `useQuery`, `defineLoader`, `useLoader`, `useOptimisticMutation`, `useSearchParams`, `useUpload`, `useFieldArray`.
+React components and hooks live in `@pledgestack/kit/react`: `Form`, `DataTable`, `VirtualList`, `ConfirmAction`, `DropZone`, `Can`, `PermissionsProvider`, `QueryClientProvider`, `useQuery`, `defineLoader`, `useLoader`, `useOptimisticMutation`, `queryRef`, `useServerQuery`, `useLiveQueries`, `useSearchParams`, `useUpload`, `useFieldArray`.
 
 ## Notes
 

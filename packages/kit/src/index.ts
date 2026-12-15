@@ -73,6 +73,19 @@ export {
 } from './field-encryption';
 export { awsKms, gcpKms, azureKeyVault, type AwsKmsLike, type AwsCommandCtor, type GcpKmsLike, type AzureCryptoLike } from './kms';
 export { createQueryClient, hashKey, type QueryClient, type QueryKey, type QueryOptions, type OptimisticUpdate } from './query-cache';
+// Schema-aware cache: queries report what they read, actions what they wrote.
+export { defineQuery, type ServerQuery, type QueryDefinition, type QueryContext } from './query';
+export {
+  queryRef, fetchServerQuery, loadServerQuery, seedServerQuery, serverQueryKey, ServerQueryError, QUERY_INPUT_PARAM, MAX_QUERY_INPUT, ANON_SCOPE,
+  type QueryRef, type QueryResult, type ServerQueryFetchOptions,
+} from './query-client';
+export { trackData, trackedDatabase, recordRead, recordWrite, isTrackingData, sqlTables, type TrackedData } from './data-deps';
+export { tableTag, rowTag, allRowsTag, tagMatches, mergeTags } from './data-tags';
+export {
+  liveQueries, liveChannels, liveChannel, connectLiveQueries, tagTable, newWriteId, LIVE_CHANNEL_PREFIX, MAX_LIVE_TAGS,
+  type LiveQueries, type LiveWrite, type ConnectLiveOptions,
+} from './live-queries';
+export { cacheScope, hiddenFields, readableRow, readableResult, type Viewer } from './field-visibility';
 export {
   schemaDataCollector,
   type OwnedDataCollector, type OwnedDataRecord, type SchemaDataCollectorOptions,
@@ -123,3 +136,21 @@ export {
   SCIM_USER, SCIM_GROUP, SCIM_ENTERPRISE_USER, SCIM_LIST, SCIM_PATCH, SCIM_ERROR,
   type ScimStore, type ScimResource, type ScimFilter, type ScimEvent, type ScimServerOptions, type ScimServer,
 } from './scim';
+export { parseDuration } from './schema';
+export {
+  runFieldRetention, fieldRetentionStatements, fieldRetentionSummary, scheduleFieldRetention,
+  type FieldRetentionStatement, type FieldRetentionResult, type FieldRetentionSchedule,
+} from './field-retention';
+export {
+  definePurposes, readForPurpose, readAllForPurpose, fieldsForPurpose, unboundPiiFields, purposeSummary, PurposeError,
+  type Purposes, type PurposeDefinition, type PurposeConsentCheck, type PurposeReadEvent, type ReadForPurposeOptions,
+} from './purpose';
+export {
+  subjectKeys, memorySubjectKeyStore, sqlSubjectKeyStore, subjectKeyTablesSql, staticKeyWrapper, kmsKeyWrapper, isShredEncrypted, SubjectKeyError,
+  SHRED_CIPHER_PREFIX, SUBJECT_KEYS_TABLE, SUBJECT_SHREDS_TABLE,
+  type SubjectKeys, type SubjectKeysOptions, type SubjectKeyStore, type KeyWrapper,
+} from './crypto-shred';
+export {
+  rlsStatements, rlsSql, dropRlsStatements, withTenant, rlsDoctor, RLS_TENANT_SETTING, RLS_POLICY_NAME,
+  type RlsFinding,
+} from './rls';

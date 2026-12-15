@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { fromPlaceholders, type Database, type SqlQuery } from './db';
 import { quoteIdent, type AnySchema, type InferInput, type InferRow } from './schema';
 import { decryptField, encryptField, type FieldKeyring } from './field-encryption';
+import { recordRead, recordWrite } from './data-deps';
 
 const TENANT_BRAND: unique symbol = Symbol('pledge.tenantScope');
 const GLOBAL_BRAND: unique symbol = Symbol('pledge.globalScope');
@@ -192,6 +193,7 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S, o
   const repo: Repository<S> = {
     schema,
     async list(scope, opts = {}) {
+      recordRead(schema.name);
       const b = new Builder();
       const clauses = scopeClause(scope, b);
       refuseEncrypted('filter', Object.keys(opts.filters ?? {}));
@@ -268,6 +270,7 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S, o
       const b = new Builder();
       const clauses = scopeClause(scope, b);
       clauses.push(`${quoteIdent(requirePk())} = ${b.add(id)}`);
+      recordRead(schema.name, id);
       const rows = await db.query<Record<string, unknown>>(b.q(`SELECT ${columnList} FROM ${table}${where(clauses)}`));
       return rows[0] ? await fromDb(rows[0]) : null;
     },
@@ -291,6 +294,7 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S, o
         phs.push(b.add(v));
       }
       await db.execute(b.q(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${phs.join(', ')})`));
+      recordWrite(schema.name, pk ? String(value[pk]) : undefined);
       return schema.fromRow(plainRow) as InferRow<S>;
     },
     async update(scope, id, patch) {
@@ -304,6 +308,7 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S, o
       if (sets.length) {
         const { rowsAffected } = await db.execute(b.q(`UPDATE ${table} SET ${sets.join(', ')}${where(clauses)}`));
         if (rowsAffected === 0) return null;
+        recordWrite(schema.name, id);
       }
       return repo.get(scope, id);
     },
@@ -312,6 +317,7 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S, o
       const clauses = scopeClause(scope, b);
       clauses.push(`${quoteIdent(requirePk())} = ${b.add(id)}`);
       const { rowsAffected } = await db.execute(b.q(`DELETE FROM ${table}${where(clauses)}`));
+      if (rowsAffected > 0) recordWrite(schema.name, id);
       return rowsAffected > 0;
     },
   };

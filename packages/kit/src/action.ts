@@ -11,7 +11,8 @@
  *   5. the handler;
  *   6. an audit event (actor, action, target, diff with PII redacted) —
  *      recorded for every outcome, on by default;
- *   7. `revalidate` tags returned to the client's query cache.
+ *   7. `revalidate` tags returned to the client's query cache: the declared
+ *      ones plus every table and row the handler wrote.
  */
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -21,6 +22,9 @@ import { auditDiff, getDefaultAuditLog, type AuditLog } from './audit';
 import { HttpError, type Actor, type Permissions } from './permissions';
 import type { AnySchema, InferInput, ValidationErrors } from './schema';
 import type { TenantScope } from './tenancy';
+import { trackData } from './data-deps';
+import { mergeTags } from './data-tags';
+import { newWriteId, type LiveQueries } from './live-queries';
 
 import { CONFIRM_FIELD, CSRF_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, SUBMISSION_FIELD } from './constants';
 
@@ -34,7 +38,7 @@ export interface ActionContext {
 }
 
 export type ActionResult<R> =
-  | { ok: true; data: R; revalidate: string[]; nextToken?: string }
+  | { ok: true; data: R; revalidate: string[]; nextToken?: string; writeId?: string }
   | { ok: false; status: number; error: string; errors?: ValidationErrors; values?: Record<string, string>; nextToken?: string; stepUp?: true };
 
 export interface ActionDefinition<S extends AnySchema | undefined, R, P extends string> {
@@ -42,8 +46,18 @@ export interface ActionDefinition<S extends AnySchema | undefined, R, P extends 
   input?: S;
   permission?: P;
   permissions?: Permissions<P>;
-  /** Query-cache tags to invalidate on success, e.g. `['orders']`. */
+  /**
+   * Extra query-cache tags to invalidate on success, e.g. `['dashboard']`.
+   * Rows written through a repository (or a `trackedDatabase`) are added
+   * automatically: `orders` and `orders:<id>`.
+   */
   revalidate?: string[];
+  /**
+   * Announces what a successful run wrote to other users of the tenant
+   * (`liveQueries(realtime)`), so their caches refetch. Only tags are sent,
+   * and only on channels the reader is allowed to subscribe to.
+   */
+  live?: LiveQueries;
   /**
    * ROADMAP-2 goal 156: one-time, expiring submission tokens. Every HTTP
    * submission must carry a token from `issueToken()` (rendered by `<Form
@@ -306,9 +320,16 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
     let before: Record<string, unknown> | null | undefined;
     try {
       before = auditOpts?.before ? await auditOpts.before(input, ctx) : undefined;
-      const data = await handler(input, ctx);
+      // What the handler wrote becomes the tags the client cache refetches.
+      const tracked = await trackData(() => handler(input, ctx));
+      const data = tracked.result;
       await audit('success', ctx, input, before, data);
-      return { ok: true, data, revalidate };
+      const tags = mergeTags(revalidate, tracked.writes);
+      if (!def.live || !tags.length) return { ok: true, data, revalidate: tags };
+      // The id lets the acting browser tell its own announcement from someone else's.
+      const writeId = newWriteId();
+      def.live.publish(ctx.tenant, tags, writeId);
+      return { ok: true, data, revalidate: tags, writeId };
     } catch (e) {
       if (e instanceof HttpError) {
         await audit(e.status === 403 || e.status === 401 ? 'denied' : 'error', ctx, input, before);

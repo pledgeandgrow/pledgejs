@@ -20,6 +20,9 @@ import { formatCell, visibleColumns, type TableColumn, type TableParams, type Ta
 import { Money } from './money';
 import { createCan } from './permissions';
 import { createQueryClient, hashKey, type OptimisticUpdate, type QueryClient, type QueryKey, type QueryOptions } from './query-cache';
+import { loadServerQuery, seedServerQuery, serverQueryKey, type QueryRef, type QueryResult } from './query-client';
+import { connectLiveQueries, type ConnectLiveOptions } from './live-queries';
+import type { RealtimeConnection } from './realtime';
 import type { InferSearchParams, SearchParam, SearchParamsDef } from './search-params';
 import { uploadFile, type UploadFileOptions, type UploadProgress } from './upload-client';
 import { offsetPageInfo, type OffsetPageInfo } from './pagination';
@@ -145,6 +148,44 @@ export function defineLoader<A, T>(name: string, load: (args: A) => Promise<T>, 
 /** `useQuery` for a loader; `initialData` is what the server rendered with. */
 export function useLoader<A, T>(loader: Loader<A, T>, args: A, opts?: Omit<UseQueryOptions<T>, 'tags' | 'staleTime'>) {
   return useQuery(loader.key(args), () => loader.load(args), { ...loader.options, ...opts });
+}
+
+export { queryRef, fetchServerQuery, seedServerQuery, serverQueryKey, ServerQueryError, type QueryRef, type QueryResult } from './query-client';
+
+export interface UseServerQueryOptions<T> {
+  /** What the server rendered with (`await query.run(input, ctx)`): no fetch on mount while it is fresh. */
+  initial?: QueryResult<T>;
+  /** Refetch stale data when the window regains focus or the network returns (default true). */
+  refetchOnWindowFocus?: boolean;
+}
+
+/**
+ * Data from a `defineQuery` on the server. No key and no invalidation list:
+ * the server reports which tables and rows it read, and any action that
+ * writes one of them refetches this query.
+ */
+export function useServerQuery<A, T>(ref: QueryRef<A, T>, args: A, opts: UseServerQueryOptions<T> = {}) {
+  const client = useQueryClient();
+  const key = serverQueryKey(ref, args);
+  const initial = opts.initial;
+  if (initial?.ok && client.getQueryData(key) === undefined) seedServerQuery(client, ref, args, initial);
+  const staleTime = ref.staleTime ?? (initial?.ok ? initial.staleTime : undefined);
+  return useQuery<T>(key, () => loadServerQuery(client, ref, args), { staleTime, refetchOnWindowFocus: opts.refetchOnWindowFocus });
+}
+
+/**
+ * Keeps the cache live for as long as the component is mounted: writes by
+ * other users of the tenant refetch the queries on screen. `conn` is a
+ * `connectRealtime('/ws/live')` connection; keep it stable between renders.
+ */
+export function useLiveQueries(conn: Pick<RealtimeConnection, 'subscribe'> | null | undefined, options: ConnectLiveOptions = {}): void {
+  const client = useQueryClient();
+  const tables = options.tables?.join(',');
+  useEffect(() => {
+    if (!conn) return;
+    return connectLiveQueries(client, conn, options);
+    // `tables` is compared by content.
+  }, [client, conn, tables]);
 }
 
 /**

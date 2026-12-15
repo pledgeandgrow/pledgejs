@@ -34,6 +34,13 @@ export interface FieldConfig {
   pii: boolean;
   /** Encrypted at rest by the repository (goal 150); implies `pii`. */
   encrypted?: boolean;
+  /** How long the value may be kept, in ms and as written (`'2y'`); see ./field-retention.ts. */
+  retainMs?: number;
+  retain?: string;
+  /** Purposes the value may be read for; see ./purpose.ts. Unset: no purpose limit. */
+  purposes?: readonly string[];
+  /** Permission needed to read the value; see ./field-visibility.ts. Unset: anyone who can read the row. */
+  readPermission?: string;
   label?: string;
   defaultValue?: unknown;
   min?: number;
@@ -91,6 +98,36 @@ export class Field<T, O extends boolean = false, G extends boolean = false> {
     return new Field(this.with({ pii: true, encrypted: true }));
   }
 
+  /**
+   * Keeps the value for at most `duration` (`'30d'`, `'12h'`, `'2y'`) after
+   * the row's `retentionColumn` date, then `runFieldRetention()` erases it
+   * (sets it to NULL). The field must be `.optional()`, so that an erased row
+   * is still a valid row.
+   */
+  retain(duration: string): Field<T, O, G> {
+    return new Field(this.with({ retain: duration, retainMs: parseDuration(duration) }));
+  }
+
+  /**
+   * Limits what the value may be read for: `readForPurpose(schema, row,
+   * purpose)` leaves it out for any purpose not listed here.
+   */
+  purpose(...purposes: string[]): Field<T, O, G> {
+    if (purposes.length === 0) throw new Error('.purpose() needs at least one purpose');
+    for (const p of purposes) if (!PURPOSE_RE.test(p)) throw new Error(`invalid purpose ${JSON.stringify(p)} (use lowercase words, e.g. 'billing', 'support.reply')`);
+    return new Field(this.with({ purposes: Object.freeze([...new Set(purposes)]) }));
+  }
+
+  /**
+   * Only viewers holding `permission` receive the value: `defineQuery({ output })`
+   * and `readableRow()` leave it out for everyone else, so it never reaches
+   * their browser or its cache.
+   */
+  readable(permission: string): Field<T, O, G> {
+    if (!/^[a-z][a-zA-Z0-9_-]*(\.[a-z][a-zA-Z0-9_-]*)*$/.test(permission)) throw new Error(`invalid permission ${JSON.stringify(permission)} for .readable()`);
+    return new Field(this.with({ readPermission: permission }));
+  }
+
   label(label: string): Field<T, O, G> {
     return new Field(this.with({ label }));
   }
@@ -108,6 +145,17 @@ export class Field<T, O extends boolean = false, G extends boolean = false> {
   checkString(raw: string | undefined): FieldResult<T> {
     return checkValue(this.config, coerceString(this.config, raw)) as FieldResult<T>;
   }
+}
+
+const PURPOSE_RE = /^[a-z][a-z0-9]*([._-][a-z0-9]+)*$/;
+
+const DURATION_MS: Record<string, number> = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 7 * 86_400_000, y: 365 * 86_400_000 };
+
+/** Parses `'30d'`, `'12h'`, `'2y'` (s, m, h, d, w, y) to milliseconds. */
+export function parseDuration(value: string): number {
+  const m = /^(\d+)\s*([smhdwy])$/.exec(String(value).trim());
+  if (!m || Number(m[1]) <= 0) throw new Error(`invalid duration ${JSON.stringify(value)} (use e.g. '30d', '12h', '2y')`);
+  return Number(m[1]) * DURATION_MS[m[2]];
 }
 
 type Fields = Record<string, Field<unknown, boolean, boolean>>;
@@ -454,6 +502,11 @@ export interface SchemaOptions {
    * schema field or an extra column.
    */
   ownerColumn?: string;
+  /**
+   * The `f.date()` field that `.retain()` periods count from (usually the
+   * creation date). Required when any field has `.retain()`.
+   */
+  retentionColumn?: string;
 }
 
 export class Schema<F extends Fields = Fields> {
@@ -468,6 +521,16 @@ export class Schema<F extends Fields = Fields> {
     }
     if (options.tenantColumn && !IDENT_RE.test(options.tenantColumn)) throw new Error('invalid tenantColumn');
     if (options.ownerColumn && !IDENT_RE.test(options.ownerColumn)) throw new Error('invalid ownerColumn');
+    const retained = Object.keys(fields).filter((k) => fields[k].config.retainMs !== undefined);
+    if (retained.length) {
+      const col = options.retentionColumn;
+      if (!col) throw new Error(`${name}: ${retained.join(', ')} use .retain(), so the schema needs { retentionColumn } (the f.date() field the period counts from)`);
+      if (!Object.hasOwn(fields, col) || fields[col].config.kind !== 'date') throw new Error(`${name}: retentionColumn ${JSON.stringify(col)} must be an f.date() field of the schema`);
+      if (fields[col].config.retainMs !== undefined) throw new Error(`${name}: retentionColumn ${JSON.stringify(col)} cannot itself use .retain()`);
+      for (const k of retained) {
+        if (!fields[k].config.optional) throw new Error(`${name}.${k}: .retain() needs .optional(), because the value is erased (set to NULL) when the period ends`);
+      }
+    }
     this.name = name;
     this.fields = fields;
     this.options = options;
@@ -480,6 +543,21 @@ export class Schema<F extends Fields = Fields> {
   /** Names of fields marked `.pii()`. */
   get piiFields(): string[] {
     return this.fieldNames.filter((k) => this.fields[k].config.pii);
+  }
+
+  /** Names of fields with a `.retain()` period. */
+  get retainedFields(): string[] {
+    return this.fieldNames.filter((k) => this.fields[k].config.retainMs !== undefined);
+  }
+
+  /** Names of fields limited to purposes with `.purpose()`. */
+  get purposeFields(): string[] {
+    return this.fieldNames.filter((k) => this.fields[k].config.purposes !== undefined);
+  }
+
+  /** Names of fields with a `.readable()` permission. */
+  get restrictedFields(): string[] {
+    return this.fieldNames.filter((k) => this.fields[k].config.readPermission !== undefined);
   }
 
   /** Names of fields marked `.encrypted()`. */

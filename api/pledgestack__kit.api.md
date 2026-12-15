@@ -5,6 +5,9 @@
 ## `@pledgestack/kit`
 
 ```ts
+// ANON_SCOPE
+const ANON_SCOPE = "anon";
+
 // Action
 interface Action<S extends AnySchema | undefined, R> {
     readonly name: string;
@@ -31,6 +34,7 @@ interface ActionDefinition<S extends AnySchema | undefined, R, P extends string>
     permission?: P;
     permissions?: Permissions<P>;
     revalidate?: string[];
+    live?: LiveQueries;
     replay?: ReplayProtection;
     stepUp?: StepUpPolicy | true;
     confirm?: string;
@@ -48,6 +52,7 @@ type ActionResult<R> = {
     data: R;
     revalidate: string[];
     nextToken?: string;
+    writeId?: string;
 } | {
     ok: false;
     status: number;
@@ -219,6 +224,12 @@ interface ChunkStore {
     delete(id: string): Promise<void>;
 }
 
+// ConnectLiveOptions
+interface ConnectLiveOptions {
+    tables?: readonly string[];
+    onRefused?: (table: string, code: string) => void;
+}
+
 // CursorError
 class CursorError extends Error {
     readonly status = 400;
@@ -332,6 +343,9 @@ class Field<T, O extends boolean = false, G extends boolean = false> {
     optional(): Field<T, true, G>;
     pii(): Field<T, O, G>;
     encrypted(): Field<T, O, G>;
+    retain(duration: string): Field<T, O, G>;
+    purpose(...purposes: string[]): Field<T, O, G>;
+    readable(permission: string): Field<T, O, G>;
     label(label: string): Field<T, O, G>;
     default(value: T): Field<T, true, G>;
     check(raw: unknown): FieldResult<T>;
@@ -345,6 +359,10 @@ interface FieldConfig {
     generated: boolean;
     pii: boolean;
     encrypted?: boolean;
+    retainMs?: number;
+    retain?: string;
+    purposes?: readonly string[];
+    readPermission?: string;
     label?: string;
     defaultValue?: unknown;
     min?: number;
@@ -387,6 +405,30 @@ type FieldResult<T> = {
     ok: false;
     error: string;
 };
+
+// FieldRetentionResult
+interface FieldRetentionResult {
+    table: string;
+    fields: string[];
+    keep: string;
+    cutoff: string;
+    rows: number;
+}
+
+// FieldRetentionSchedule
+interface FieldRetentionSchedule {
+    stop(): void;
+    idle(): Promise<void>;
+}
+
+// FieldRetentionStatement
+interface FieldRetentionStatement {
+    table: string;
+    fields: string[];
+    keep: string;
+    cutoff: Date;
+    query: SqlQuery;
+}
 
 // FlagContext
 interface FlagContext {
@@ -645,12 +687,21 @@ interface JobsDashboardData {
     recent: DashboardJob[];
 }
 
+// KeyWrapper
+interface KeyWrapper {
+    wrap(plaintextKey: Uint8Array): Promise<string> | string;
+    unwrap(wrapped: string): Promise<Uint8Array> | Uint8Array;
+}
+
 // KmsClient
 interface KmsClient {
     readonly name: string;
     wrap(dataKey: Uint8Array): Promise<Uint8Array>;
     unwrap(wrapped: Uint8Array): Promise<Uint8Array>;
 }
+
+// LIVE_CHANNEL_PREFIX
+const LIVE_CHANNEL_PREFIX = "data:";
 
 // ListOptions
 interface ListOptions {
@@ -674,14 +725,31 @@ interface ListResult<Row> {
     nextCursor?: string | null;
 }
 
+// LiveQueries
+interface LiveQueries {
+    publish(scope: TenantScope | null | undefined, tags: readonly string[], id?: string): number;
+}
+
+// LiveWrite
+interface LiveWrite {
+    id: string;
+    tags: string[];
+}
+
 // MAX_ARRAY_ITEMS
 const MAX_ARRAY_ITEMS = 1000;
 
 // MAX_EXPORT_ROWS
 const MAX_EXPORT_ROWS = 10000;
 
+// MAX_LIVE_TAGS
+const MAX_LIVE_TAGS = 200;
+
 // MAX_PAGE_SIZE
 const MAX_PAGE_SIZE = 200;
+
+// MAX_QUERY_INPUT
+const MAX_QUERY_INPUT: number;
 
 // MAX_STREAM_EXPORT_ROWS
 const MAX_STREAM_EXPORT_ROWS = 1000000;
@@ -1025,23 +1093,88 @@ interface PluralMessage {
     other: string;
 }
 
+// PurposeConsentCheck
+type PurposeConsentCheck = (purpose: string, subject: string | undefined) => boolean | Promise<boolean>;
+
+// PurposeDefinition
+interface PurposeDefinition {
+    description: string;
+    legalBasis: 'consent' | 'contract' | 'legal-obligation' | 'vital-interests' | 'public-task' | 'legitimate-interests';
+}
+
+// PurposeError
+class PurposeError extends Error {
+    readonly purpose: string;
+    constructor(purpose: string, message: string);
+}
+
+// PurposeReadEvent
+interface PurposeReadEvent {
+    schema: string;
+    purpose: string;
+    subject?: string;
+    released: string[];
+    withheld: Array<{
+        field: string;
+        reason: 'purpose' | 'consent';
+    }>;
+}
+
+// Purposes
+interface Purposes<P extends string = string> {
+    readonly names: readonly P[];
+    readonly definitions: Readonly<Record<P, PurposeDefinition>>;
+    assert(purpose: string): asserts purpose is P;
+    needsConsent(purpose: P): boolean;
+}
+
+// QUERY_INPUT_PARAM
+const QUERY_INPUT_PARAM = "_input";
+
 // QueryClient
 interface QueryClient {
     fetchQuery<T>(key: QueryKey, fn: () => Promise<T>, opts?: QueryOptions): Promise<T>;
     getQueryData<T>(key: QueryKey): T | undefined;
     setQueryData<T>(key: QueryKey, data: T, opts?: QueryOptions): void;
+    setQueryTags(key: QueryKey, tags: readonly string[], staleTime?: number): void;
+    getQueryTags(key: QueryKey): string[];
     isStale(key: QueryKey, opts?: QueryOptions): boolean;
     invalidate(prefix: QueryKey): number;
     invalidateTags(tags: readonly string[]): number;
     applyActionResult(result: {
         ok?: boolean;
         revalidate?: readonly string[];
+        writeId?: string;
     } | null | undefined): number;
+    applyLiveWrite(write: {
+        id: string;
+        tags: readonly string[];
+    }): number;
+    subscribeTags(listener: (tags: readonly string[]) => void): () => void;
+    allTags(): string[];
     isFetching(key: QueryKey): boolean;
     focus(): number;
     mutate<R>(updates: readonly OptimisticUpdate<any>[], mutation: () => Promise<R>): Promise<R>;
     subscribe(key: QueryKey, listener: () => void): () => void;
+    setScope(scope: string): boolean;
+    getScope(): string | undefined;
+    reset(): void;
+    generation(): number;
     clear(): void;
+}
+
+// QueryContext
+type QueryContext = ActionContext;
+
+// QueryDefinition
+interface QueryDefinition<S extends AnySchema | undefined, P extends string> {
+    name: string;
+    input?: S;
+    permission?: P;
+    permissions?: Permissions<P>;
+    staleTime?: number;
+    output?: AnySchema;
+    tags?: string[];
 }
 
 // QueryKey
@@ -1052,6 +1185,29 @@ interface QueryOptions {
     staleTime?: number;
     tags?: readonly string[];
 }
+
+// QueryRef
+interface QueryRef<A, T> {
+    readonly name: string;
+    readonly url: string;
+    readonly staleTime?: number;
+    readonly __input?: A;
+    readonly __output?: T;
+}
+
+// QueryResult
+type QueryResult<R> = {
+    ok: true;
+    data: R;
+    tags: string[];
+    staleTime?: number;
+    scope?: string;
+} | {
+    ok: false;
+    status: number;
+    error: string;
+    errors?: ValidationErrors;
+};
 
 // Queue
 type Queue = ReturnType<typeof createQueue>;
@@ -1067,6 +1223,21 @@ interface QueueOptions {
 
 // REDACTED
 const REDACTED = "[REDACTED]";
+
+// RLS_POLICY_NAME
+const RLS_POLICY_NAME = "pledge_tenant_isolation";
+
+// RLS_TENANT_SETTING
+const RLS_TENANT_SETTING = "pledge.tenant_id";
+
+// ReadForPurposeOptions
+interface ReadForPurposeOptions {
+    purposes?: Purposes;
+    consent?: PurposeConsentCheck;
+    subject?: string;
+    strict?: boolean;
+    onRead?: (event: PurposeReadEvent) => void | Promise<void>;
+}
 
 // Realtime
 interface Realtime<C extends string> {
@@ -1169,6 +1340,13 @@ interface RetryPolicy {
     maxDelayMs?: number;
 }
 
+// RlsFinding
+interface RlsFinding {
+    level: 'error' | 'warning';
+    table?: string;
+    message: string;
+}
+
 // RoundingMode
 type RoundingMode = 'half-even' | 'half-up' | 'half-down' | 'up' | 'down';
 
@@ -1202,6 +1380,15 @@ const SCIM_PATCH = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
 
 // SCIM_USER
 const SCIM_USER = "urn:ietf:params:scim:schemas:core:2.0:User";
+
+// SHRED_CIPHER_PREFIX
+const SHRED_CIPHER_PREFIX = "pcs1";
+
+// SUBJECT_KEYS_TABLE
+const SUBJECT_KEYS_TABLE = "pledge_subject_keys";
+
+// SUBJECT_SHREDS_TABLE
+const SUBJECT_SHREDS_TABLE = "pledge_subject_shreds";
 
 // SUBMISSION_FIELD
 const SUBMISSION_FIELD = "_submission";
@@ -1239,6 +1426,9 @@ class Schema<F extends Fields = Fields> {
     constructor(name: string, fields: F, options?: SchemaOptions);
     get fieldNames(): Array<keyof F & string>;
     get piiFields(): string[];
+    get retainedFields(): string[];
+    get purposeFields(): string[];
+    get restrictedFields(): string[];
     get encryptedFields(): string[];
     get primaryKey(): string | undefined;
     parse(input: unknown, opts?: {
@@ -1269,6 +1459,7 @@ interface SchemaDataCollectorOptions {
 interface SchemaOptions {
     tenantColumn?: string;
     ownerColumn?: string;
+    retentionColumn?: string;
 }
 
 // ScimError
@@ -1397,6 +1588,28 @@ type SearchParamsResult<T> = {
     issues: SearchParamIssue[];
 };
 
+// ServerQuery
+interface ServerQuery<S extends AnySchema | undefined, R> {
+    readonly name: string;
+    run(input: unknown, ctx?: QueryContext): Promise<QueryResult<R>>;
+    handleRequest(request: Request, ctx?: QueryContext): Promise<Response>;
+    readonly __input?: QueryInput<S>;
+    readonly __output?: R;
+}
+
+// ServerQueryError
+class ServerQueryError extends Error {
+    readonly status: number;
+    readonly errors?: ValidationErrors;
+    constructor(status: number, message: string, errors?: ValidationErrors);
+}
+
+// ServerQueryFetchOptions
+interface ServerQueryFetchOptions {
+    fetch?: typeof fetch;
+    signal?: AbortSignal;
+}
+
 // SmtpClient
 interface SmtpClient {
     sendMail(msg: {
@@ -1472,6 +1685,46 @@ interface StoredObject {
     size: number;
 }
 
+// SubjectKeyError
+class SubjectKeyError extends Error {
+    readonly code: 'shredded' | 'invalid' | 'decrypt';
+    constructor(code: SubjectKeyError['code'], message: string);
+}
+
+// SubjectKeyStore
+interface SubjectKeyStore {
+    get(subjectId: string): Promise<string | null>;
+    putIfAbsent(subjectId: string, wrapped: string): Promise<string>;
+    shred(subjectId: string, at: Date): Promise<boolean>;
+    isShredded(subjectId: string): Promise<boolean>;
+    reapShredded(): Promise<number>;
+}
+
+// SubjectKeys
+interface SubjectKeys {
+    encrypt(subjectId: string, table: string, column: string, plaintext: string): Promise<string>;
+    decrypt(subjectId: string, table: string, column: string, stored: string): Promise<string>;
+    decryptOrNull(subjectId: string, table: string, column: string, stored: string): Promise<string | null>;
+    shred(subjectId: string): Promise<{
+        hadKey: boolean;
+        at: string;
+    }>;
+    isShredded(subjectId: string): Promise<boolean>;
+    reapShredded(): Promise<number>;
+}
+
+// SubjectKeysOptions
+interface SubjectKeysOptions {
+    store: SubjectKeyStore;
+    wrap: KeyWrapper;
+    now?: () => Date;
+    onShred?: (event: {
+        subjectId: string;
+        at: string;
+        hadKey: boolean;
+    }) => void | Promise<void>;
+}
+
 // TableColumn
 interface TableColumn {
     key: string;
@@ -1530,6 +1783,13 @@ interface TenantScope {
 // TenantScopeError
 class TenantScopeError extends Error {
     constructor(message: string);
+}
+
+// TrackedData
+interface TrackedData<T> {
+    result: T;
+    reads: string[];
+    writes: string[];
 }
 
 // Translation
@@ -1617,6 +1877,14 @@ interface UploadSession {
 
 // ValidationErrors
 type ValidationErrors = Record<string, string>;
+
+// Viewer
+interface Viewer {
+    user?: (Actor & {
+        id?: string;
+    }) | null;
+    tenant?: TenantScope;
+}
 
 // WebhookEndpoint
 interface WebhookEndpoint {
@@ -1709,6 +1977,9 @@ function actionAuditHook(log?: AuditLog, opts?: {
 // addTax
 function addTax(net: Money, rate: string, rule?: RoundingRule): TaxAmounts;
 
+// allRowsTag
+function allRowsTag(table: string): string;
+
 // apiManifest
 function apiManifest<R extends Routes>(routes: R): ApiManifest<R>;
 
@@ -1744,6 +2015,9 @@ function azureKeyVault(opts: {
 // backoffDelay
 function backoffDelay(attempt: number, policy?: RetryPolicy): number;
 
+// cacheScope
+function cacheScope(viewer: Viewer): string;
+
 // cashRounding
 function cashRounding(currency: string): RoundingRule;
 
@@ -1754,6 +2028,9 @@ function checkMigrationSafety(migrations: readonly Migration[], opts?: {
 
 // computeTax
 function computeTax(lines: readonly TaxLineInput[], currency: string, options?: TaxOptions): TaxTotals;
+
+// connectLiveQueries
+function connectLiveQueries(client: QueryClient, conn: Pick<RealtimeConnection, 'subscribe'>, options?: ConnectLiveOptions): () => void;
 
 // connectRealtime
 function connectRealtime(url: string, opts?: {
@@ -1927,6 +2204,12 @@ function defineMessages<const M extends Messages>(messages: M): M;
 // definePermissions
 function definePermissions<const P extends string>(config: PermissionsConfig<P>): Permissions<P>;
 
+// definePurposes
+function definePurposes<const D extends Record<string, PurposeDefinition>>(definitions: D): Purposes<keyof D & string>;
+
+// defineQuery
+function defineQuery<S extends AnySchema | undefined, R, P extends string = string>(def: QueryDefinition<S, P>, handler: (input: QueryInput<S>, ctx: QueryContext) => Promise<R> | R): ServerQuery<S, R>;
+
 // defineSchema
 function defineSchema<F extends Fields>(name: string, fields: F, options?: SchemaOptions): Schema<F>;
 
@@ -1961,6 +2244,9 @@ function drawTable(doc: PdfDocument, page: PdfPage, y: number, columns: readonly
     page: PdfPage;
     y: number;
 };
+
+// dropRlsStatements
+function dropRlsStatements(schema: AnySchema): string[];
 
 // emailPreviewRoute
 function emailPreviewRoute(templates: Record<string, EmailTemplate<never>>, opts?: {
@@ -2022,11 +2308,28 @@ const f: {
     }) => Field<ValueOf<I>[], false, false>;
 };
 
+// fetchServerQuery
+function fetchServerQuery<A, T>(client: QueryClient, ref: QueryRef<A, T>, args: A, opts?: ServerQueryFetchOptions): Promise<T>;
+
 // fieldJsonSchema
 function fieldJsonSchema(field: AnyField): JsonSchema;
 
 // fieldKeyId
 function fieldKeyId(stored: string): string | null;
+
+// fieldRetentionStatements
+function fieldRetentionStatements(schema: AnySchema, dialect: Database['dialect'], now?: number): FieldRetentionStatement[];
+
+// fieldRetentionSummary
+function fieldRetentionSummary(schemas: readonly AnySchema[]): Array<{
+    table: string;
+    field: string;
+    keep: string;
+    countedFrom: string;
+}>;
+
+// fieldsForPurpose
+function fieldsForPurpose(schema: AnySchema, purpose: string): string[];
 
 // fileTransport
 function fileTransport(dir: string): EmailTransport;
@@ -2072,6 +2375,9 @@ function hashKey(key: QueryKey): string;
 // hashScimToken
 function hashScimToken(token: string): string;
 
+// hiddenFields
+function hiddenFields<P extends string>(schema: AnySchema, viewer: Viewer, permissions?: Permissions<P>): string[];
+
 // html
 function html(strings: TemplateStringsArray, ...values: unknown[]): string;
 
@@ -2081,8 +2387,14 @@ function httpErrorResponse(error: unknown): Response;
 // isEncryptedValue
 function isEncryptedValue(v: unknown): v is string;
 
+// isShredEncrypted
+function isShredEncrypted(v: unknown): v is string;
+
 // isTenantScope
 function isTenantScope(v: unknown): v is TenantScope;
+
+// isTrackingData
+function isTrackingData(): boolean;
 
 // isValidStorageKey
 function isValidStorageKey(key: unknown): key is string;
@@ -2118,6 +2430,18 @@ function kmsFieldKeyring(kms: KmsClient, store: WrappedKeyStore): FieldKeyring &
     rotate(): Promise<string>;
 };
 
+// kmsKeyWrapper
+function kmsKeyWrapper(kms: KmsClient): KeyWrapper;
+
+// liveChannel
+function liveChannel(table: string): string;
+
+// liveChannels
+function liveChannels<P extends string, const T extends string>(tables: Record<T, P | null>): Record<`data:${T}`, RealtimeChannel<P>>;
+
+// liveQueries
+function liveQueries(realtime: Publisher): LiveQueries;
+
 // loadJobsDashboard
 function loadJobsDashboard(queue: Queue, opts?: {
     limit?: number;
@@ -2125,6 +2449,9 @@ function loadJobsDashboard(queue: Queue, opts?: {
 
 // loadMigrations
 function loadMigrations(dir: string): Migration[];
+
+// loadServerQuery
+function loadServerQuery<A, T>(client: QueryClient, ref: QueryRef<A, T>, args: A, opts?: ServerQueryFetchOptions): Promise<T>;
 
 // loadTable
 function loadTable<S extends AnySchema>(repo: Repository<S>, scope: Scope, state: TableState, opts?: {
@@ -2191,6 +2518,12 @@ function memoryStorage(): StorageDriver & {
     readonly objects: Map<string, Uint8Array>;
 };
 
+// memorySubjectKeyStore
+function memorySubjectKeyStore(): SubjectKeyStore & {
+    readonly keys: Map<string, string>;
+    readonly tombstones: Map<string, string>;
+};
+
 // memoryWebhookEndpointStore
 function memoryWebhookEndpointStore(): WebhookEndpointStore;
 
@@ -2199,11 +2532,17 @@ function memoryWrappedKeyStore(): WrappedKeyStore & {
     readonly entries: Map<string, string>;
 };
 
+// mergeTags
+function mergeTags(...lists: ReadonlyArray<readonly string[] | undefined>): string[];
+
 // migrationChecksum
 function migrationChecksum(sql: string): string;
 
 // multiplyRate
 function multiplyRate(money: Money, rate: string, rule?: RoundingRule): Money;
+
+// newWriteId
+function newWriteId(): string;
 
 // notificationEmail
 const notificationEmail: import("./email").EmailTemplate<{
@@ -2255,6 +2594,9 @@ function paginateAll<S extends AnySchema>(repo: Repository<S>, scope: Scope, opt
 // parseCookies
 function parseCookies(header: string | null | undefined): Record<string, string>;
 
+// parseDuration
+function parseDuration(value: string): number;
+
 // parseMoney
 function parseMoney(raw: unknown, currency: string): Money;
 
@@ -2276,11 +2618,41 @@ function permissionMatches(grant: string, perm: string): boolean;
 // postgresAdapter
 function postgresAdapter(client: PgQueryable | PgPoolLike): Database;
 
+// purposeSummary
+function purposeSummary(schemas: readonly AnySchema[]): Array<{
+    table: string;
+    field: string;
+    purposes: string[];
+}>;
+
+// queryRef
+function queryRef<Q>(name: string, url: string, options?: {
+    staleTime?: number;
+}): QueryRef<InputOf<Q>, OutputOf<Q>>;
+
 // quoteIdent
 function quoteIdent(name: string): string;
 
+// readAllForPurpose
+function readAllForPurpose<R extends Record<string, unknown>>(schema: AnySchema, rows: readonly R[], purpose: string, options?: ReadForPurposeOptions): Promise<Array<Partial<R>>>;
+
 // readAuditLogFile
 function readAuditLogFile(path: string): AuditEvent[];
+
+// readForPurpose
+function readForPurpose<R extends Record<string, unknown>>(schema: AnySchema, row: R, purpose: string, options?: ReadForPurposeOptions): Promise<Partial<R>>;
+
+// readableResult
+function readableResult<P extends string>(schema: AnySchema, data: unknown, viewer: Viewer, permissions?: Permissions<P>): unknown;
+
+// readableRow
+function readableRow<R extends Record<string, unknown>, P extends string>(schema: AnySchema, row: R, viewer: Viewer, permissions?: Permissions<P>): Partial<R>;
+
+// recordRead
+function recordRead(table: string, id?: string | number): void;
+
+// recordWrite
+function recordWrite(table: string, id?: string | number): void;
 
 // renderEmailPreviews
 function renderEmailPreviews(templates: Record<string, EmailTemplate<never>>): EmailPreview[];
@@ -2300,17 +2672,48 @@ function renderReportPdf(report: {
     meta?: PdfMeta;
 }): Uint8Array;
 
+// rlsDoctor
+function rlsDoctor(db: Database, schemas: readonly AnySchema[]): Promise<RlsFinding[]>;
+
+// rlsSql
+function rlsSql(...schemas: AnySchema[]): string;
+
+// rlsStatements
+function rlsStatements(schema: AnySchema): string[];
+
 // roundMoney
 function roundMoney(money: Money, rule?: RoundingRule): Money;
 
 // roundingRule
 function roundingRule(currency: string): RoundingRule;
 
+// rowTag
+function rowTag(table: string, id: string | number): string;
+
+// runFieldRetention
+function runFieldRetention(db: Database, schemas: readonly AnySchema[], options?: {
+    now?: number;
+}): Promise<FieldRetentionResult[]>;
+
 // runMigrations
 function runMigrations(db: Database, migrations: Migration[], opts?: RunMigrationsOptions): Promise<MigrationResult>;
 
+// scheduleFieldRetention
+function scheduleFieldRetention(db: Database, schemas: readonly AnySchema[], options?: {
+    everyMs?: number;
+    onResult?: (r: FieldRetentionResult[]) => void;
+    onError?: (e: unknown) => void;
+    now?: () => number;
+}): FieldRetentionSchedule;
+
 // schemaDataCollector
 function schemaDataCollector(db: Database, schema: AnySchema, options?: SchemaDataCollectorOptions): OwnedDataCollector;
+
+// seedServerQuery
+function seedServerQuery<A, T>(client: QueryClient, ref: QueryRef<A, T>, args: A, result: QueryResult<T>): void;
+
+// serverQueryKey
+function serverQueryKey<A>(ref: QueryRef<A, unknown>, args: A): QueryKey;
 
 // setDefaultAuditLog
 function setDefaultAuditLog(log: AuditLog): void;
@@ -2351,17 +2754,37 @@ function sqlJobBackend(db: Database, options?: SqlJobBackendOptions): JobBackend
 // sqlScheduleStore
 function sqlScheduleStore(db: Database): ScheduleStore;
 
+// sqlSubjectKeyStore
+function sqlSubjectKeyStore(db: Database, options?: {
+    now?: () => Date;
+}): SubjectKeyStore;
+
+// sqlTables
+function sqlTables(text: string): {
+    reads: string[];
+    writes: string[];
+};
+
 // sqliteAdapter
 function sqliteAdapter(handle: SqliteLike): Database;
 
 // staticFieldKeyring
 function staticFieldKeyring(keys: Record<string, string | Uint8Array>, current: string): FieldKeyring;
 
+// staticKeyWrapper
+function staticKeyWrapper(masterKey: Uint8Array | string): KeyWrapper;
+
 // stripeScheme
 const stripeScheme: WebhookScheme;
 
 // stripeSignatureHeader
 function stripeSignatureHeader(rawBody: string, secret: string, timestampSeconds: number): string;
+
+// subjectKeyTablesSql
+function subjectKeyTablesSql(): string;
+
+// subjectKeys
+function subjectKeys(options: SubjectKeysOptions): SubjectKeys;
 
 // tableParams
 function tableParams<const C extends readonly [
@@ -2381,6 +2804,15 @@ function tableParams<const C extends readonly [
     pageSize: import("./search-params").SearchParam<number>;
 }>;
 
+// tableTag
+function tableTag(table: string): string;
+
+// tagMatches
+function tagMatches(invalidated: string, tag: string): boolean;
+
+// tagTable
+function tagTable(tag: string): string;
+
 // tenantScope
 function tenantScope(tenantId: string): TenantScope;
 
@@ -2392,6 +2824,15 @@ function toCsv(columns: readonly TableColumn[], rows: readonly Record<string, un
 
 // toSqlitePlaceholders
 function toSqlitePlaceholders(text: string): string;
+
+// trackData
+function trackData<T>(fn: () => Promise<T> | T): Promise<TrackedData<T>>;
+
+// trackedDatabase
+function trackedDatabase(db: Database): Database;
+
+// unboundPiiFields
+function unboundPiiFields(schema: AnySchema): string[];
 
 // unflattenForm
 function unflattenForm(entries: Iterable<[
@@ -2447,6 +2888,9 @@ function webhook<T = unknown>(provider: 'stripe' | 'generic' | WebhookScheme, ha
 
 // winAnsi
 function winAnsi(text: string): number[];
+
+// withTenant
+function withTenant<T>(db: Database, scope: TenantScope, fn: (tx: Database) => Promise<T>): Promise<T>;
 
 // xlsxStream
 function xlsxStream(columns: readonly TableColumn[], rows: RowSource): ReadableStream<Uint8Array>;
@@ -2585,9 +3029,45 @@ function QueryClientProvider({ client, children }: {
     children?: ReactNode;
 }): import("react").JSX.Element;
 
+// QueryRef
+interface QueryRef<A, T> {
+    readonly name: string;
+    readonly url: string;
+    readonly staleTime?: number;
+    readonly __input?: A;
+    readonly __output?: T;
+}
+
+// QueryResult
+type QueryResult<R> = {
+    ok: true;
+    data: R;
+    tags: string[];
+    staleTime?: number;
+    scope?: string;
+} | {
+    ok: false;
+    status: number;
+    error: string;
+    errors?: ValidationErrors;
+};
+
+// ServerQueryError
+class ServerQueryError extends Error {
+    readonly status: number;
+    readonly errors?: ValidationErrors;
+    constructor(status: number, message: string, errors?: ValidationErrors);
+}
+
 // UseQueryOptions
 interface UseQueryOptions<T> extends QueryOptions {
     initialData?: T;
+    refetchOnWindowFocus?: boolean;
+}
+
+// UseServerQueryOptions
+interface UseServerQueryOptions<T> {
+    initial?: QueryResult<T>;
     refetchOnWindowFocus?: boolean;
 }
 
@@ -2612,8 +3092,22 @@ function defineLoader<A, T>(name: string, load: (args: A) => Promise<T>, options
 // errorAt
 function errorAt(errors: ValidationErrors | undefined, ...path: Array<string | number>): string | undefined;
 
+// fetchServerQuery
+function fetchServerQuery<A, T>(client: QueryClient, ref: QueryRef<A, T>, args: A, opts?: ServerQueryFetchOptions): Promise<T>;
+
 // fieldName
 function fieldName(...path: Array<string | number>): string;
+
+// queryRef
+function queryRef<Q>(name: string, url: string, options?: {
+    staleTime?: number;
+}): QueryRef<InputOf<Q>, OutputOf<Q>>;
+
+// seedServerQuery
+function seedServerQuery<A, T>(client: QueryClient, ref: QueryRef<A, T>, args: A, result: QueryResult<T>): void;
+
+// serverQueryKey
+function serverQueryKey<A>(ref: QueryRef<A, unknown>, args: A): QueryKey;
 
 // useCan
 function useCan(): (permission: string) => boolean;
@@ -2629,6 +3123,9 @@ function useFieldArray<T>(initial?: readonly T[]): {
     move: (from: number, to: number) => void;
     update: (index: number, value: T) => void;
 };
+
+// useLiveQueries
+function useLiveQueries(conn: Pick<RealtimeConnection, 'subscribe'> | null | undefined, options?: ConnectLiveOptions): void;
 
 // useLoader
 function useLoader<A, T>(loader: Loader<A, T>, args: A, opts?: Omit<UseQueryOptions<T>, 'tags' | 'staleTime'>): {
@@ -2663,6 +3160,14 @@ function useSearchParams<S extends Record<string, SearchParam<unknown>>>(def: Se
         replace?: boolean;
     }) => void
 ];
+
+// useServerQuery
+function useServerQuery<A, T>(ref: QueryRef<A, T>, args: A, opts?: UseServerQueryOptions<T>): {
+    data: T | undefined;
+    error: unknown;
+    isLoading: boolean;
+    isFetching: boolean;
+};
 
 // useUpload
 function useUpload<T = {
