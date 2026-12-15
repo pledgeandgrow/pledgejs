@@ -7,13 +7,19 @@
  * dev, and the cache files ended up in pledgepack's policy graph.
  *
  * Now a Node module hook (`module.register`) transforms every project file
- * (`.ts`, `.tsx`, `.jsx`, `.mts`) with esbuild as Node imports it, resolves
+ * (`.ts`, `.tsx`, `.jsx`, `.mts`) as Node imports it, resolves
  * extensionless relative imports and `index` files, and stubs CSS and asset
  * imports. Each module keeps one identity per generation: the route module is
  * imported as `file:///…/page.tsx?v=<generation>` and every project-local
  * import inherits the same `v`, so a file change (`bumpDevSsrGeneration`)
  * reloads the whole local graph while `node_modules` (React, pledgestack)
  * stay shared. Old generations stay in memory until the dev server restarts.
+ *
+ * The transform is pledgepack's (ROADMAP-2 goal 109): the hook fetches each
+ * file from the dev server's `/__pledge_ssr/<path>` endpoint, the same
+ * TypeScript/JSX transform as the build with a Node target. esbuild is no
+ * longer a dependency of `pledgestack`; it is used only when no pledgepack
+ * dev server is given (the `vite` bundler) and the app has it installed.
  */
 import { createRequire, register } from 'node:module';
 import { sep } from 'node:path';
@@ -21,10 +27,13 @@ import { pathToFileURL } from 'node:url';
 
 /**
  * The hooks module, registered from a `data:` URL so it works from bundled
- * builds. Plain JavaScript; `initialize` receives `{ root, esbuildUrl, jsxImportSource }`.
- * `jsxImportSource` (`pledgestack/html` for `render: 'html'` apps) applies to
- * every file except sprouts (`*.sprout.tsx`, React); a file's own
- * `@jsxImportSource` pragma always wins (esbuild reads it).
+ * builds. Plain JavaScript; `initialize` receives
+ * `{ root, ssrUrl, token, esbuildUrl, jsxImportSource }`: `ssrUrl` is
+ * pledgepack's endpoint (preferred), `esbuildUrl` the fallback ('' when
+ * neither is there the hook is not installed). `jsxImportSource`
+ * (`pledgestack/html` for `render: 'html'` apps) applies to every file except
+ * sprouts (`*.sprout.tsx`, React); a file's own `@jsxImportSource` pragma
+ * always wins.
  */
 export const DEV_SSR_HOOKS_SOURCE = String.raw`
 import { realpathSync } from 'node:fs';
@@ -33,6 +42,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 let roots = [];
 let esbuild = null;
 let esbuildUrl = '';
+let ssrUrl = '';
+let token = '';
 let jsxImportSource;
 export async function initialize(data) {
   roots = [data.root];
@@ -49,8 +60,33 @@ export async function initialize(data) {
       if (!roots.includes(real)) roots.push(real);
     } catch {}
   }
-  esbuildUrl = data.esbuildUrl;
+  esbuildUrl = data.esbuildUrl || '';
+  ssrUrl = data.ssrUrl || '';
+  token = data.token || '';
   jsxImportSource = data.jsxImportSource || undefined;
+}
+// pledgepack may still be starting when the first page renders: retry a
+// refused connection for up to 30 s, then report it.
+async function fetchSsr(url) {
+  const deadline = Date.now() + 30000;
+  for (;;) {
+    try {
+      return await fetch(url, { headers: token ? { 'x-pledge-token': token } : {} });
+    } catch (e) {
+      if (Date.now() > deadline) throw new Error('pledge dev: the pledgepack dev server did not answer at ' + url + ': ' + (e && e.message));
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+}
+async function transformWithPledgepack(clean, jsx) {
+  const root = roots.find((r) => clean.startsWith(r));
+  const rel = decodeURIComponent(clean.slice(root.length)).split('/').map(encodeURIComponent).join('/');
+  const res = await fetchSsr(ssrUrl + rel + (jsx ? '?jsx=' + jsx : ''));
+  const text = await res.text();
+  // A pledgepack without the endpoint (before 0.6) answers with its SPA page.
+  if (res.ok && !/javascript/.test(res.headers.get('content-type') || '')) return null;
+  if (!res.ok) throw new Error(text || ('pledgepack could not transform ' + fileURLToPath(clean) + ' (' + res.status + ')'));
+  return text;
 }
 const EXTS = ['.tsx', '.ts', '.jsx', '.mts', '.js', '.mjs'];
 const TRANSFORM = /\.(tsx|ts|jsx|mts)$/;
@@ -87,6 +123,13 @@ export async function load(url, context, next) {
       return { format: 'module', source, shortCircuit: true };
     }
     if (TRANSFORM.test(clean)) {
+      const jsx = /\.sprout\.[jt]sx?$/.test(clean) ? 'react' : jsxImportSource;
+      if (ssrUrl) {
+        const code = await transformWithPledgepack(clean, jsx);
+        if (code !== null) return { format: 'module', source: code, shortCircuit: true };
+        ssrUrl = '';
+        if (!esbuildUrl) throw new Error('pledge dev: this pledgepack has no /__pledge_ssr/ endpoint. Update pledgepack to 0.6 or later, or install esbuild in the app.');
+      }
       if (!esbuild) {
         const mod = await import(esbuildUrl);
         esbuild = typeof mod.transform === 'function' ? mod : mod.default;
@@ -96,7 +139,7 @@ export async function load(url, context, next) {
       const loader = clean.endsWith('.tsx') ? 'tsx' : clean.endsWith('.jsx') ? 'jsx' : 'ts';
       const out = await esbuild.transform(src, {
         loader, format: 'esm', jsx: 'automatic', target: 'node20',
-        jsxImportSource: /\.sprout\.[jt]sx?$/.test(clean) ? 'react' : jsxImportSource,
+        jsxImportSource: jsx,
         sourcemap: 'inline', sourcefile: file, logLevel: 'silent',
       });
       return { format: 'module', source: out.code, shortCircuit: true };
@@ -109,15 +152,44 @@ export async function load(url, context, next) {
 let state: { generation: number } | null = null;
 let unavailable = false;
 
-/** Registers the hooks once per process. False when Node or esbuild cannot. */
-export function installDevSsrLoader(rootDir: string, opts: { jsxImportSource?: string } = {}): boolean {
+export interface DevSsrLoaderOptions {
+  jsxImportSource?: string;
+  /** The pledgepack dev server: modules are transformed by its `/__pledge_ssr/` endpoint. */
+  transformServer?: { port: number; hostname?: string };
+}
+
+/** esbuild's entry, from pledgestack's own install or else the app's; '' when neither has it. */
+function findEsbuild(rootDir: string): string {
+  for (const from of [import.meta.url, pathToFileURL(rootDir.endsWith(sep) ? rootDir + 'package.json' : rootDir + sep + 'package.json').href]) {
+    try {
+      return pathToFileURL(createRequire(from).resolve('esbuild')).href;
+    } catch {
+      // not installed there
+    }
+  }
+  return '';
+}
+
+/**
+ * Registers the hooks once per process. False when Node cannot, or when there
+ * is neither a pledgepack dev server nor an installed esbuild to transform with.
+ */
+export function installDevSsrLoader(rootDir: string, opts: DevSsrLoaderOptions = {}): boolean {
   if (state) return true;
   if (unavailable || typeof register !== 'function') return false;
   try {
-    const req = createRequire(import.meta.url);
-    const esbuildUrl = pathToFileURL(req.resolve('esbuild')).href;
+    const server = opts.transformServer;
+    const host = server?.hostname && server.hostname !== '0.0.0.0' && server.hostname !== '::' ? server.hostname : '127.0.0.1';
+    const ssrUrl = server ? `http://${host.includes(':') ? `[${host}]` : host}:${server.port}/__pledge_ssr/` : '';
+    // esbuild stays the fallback for a pledgepack older than the endpoint.
+    const esbuildUrl = findEsbuild(rootDir);
+    if (!ssrUrl && !esbuildUrl) {
+      unavailable = true;
+      return false;
+    }
     const root = pathToFileURL(rootDir.endsWith(sep) ? rootDir : rootDir + sep).href;
-    register(`data:text/javascript,${encodeURIComponent(DEV_SSR_HOOKS_SOURCE)}`, { data: { root, esbuildUrl, jsxImportSource: opts.jsxImportSource ?? '' } });
+    const token = process.env.PLEDGEPACK_DEV_TOKEN ?? '';
+    register(`data:text/javascript,${encodeURIComponent(DEV_SSR_HOOKS_SOURCE)}`, { data: { root, ssrUrl, token, esbuildUrl, jsxImportSource: opts.jsxImportSource ?? '' } });
     state = { generation: 0 };
     return true;
   } catch {

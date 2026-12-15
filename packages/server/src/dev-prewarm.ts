@@ -8,15 +8,15 @@
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { devSsrModuleUrl, installDevSsrLoader } from './dev-ssr-loader';
+import { devSsrModuleUrl, installDevSsrLoader, type DevSsrLoaderOptions } from './dev-ssr-loader';
 
 /** The generated module's path under the app's `.pledge/` directory. */
 export function devWarmupModulePath(rootDir: string): string {
   return join(rootDir, '.pledge', 'dev-warmup.ts');
 }
 
-/** Resolves when the hook and esbuild are warm; never rejects. */
-export async function prewarmDevSsr(rootDir: string, opts: { jsxImportSource?: string } = {}): Promise<boolean> {
+/** Resolves when the hook and its transform are warm; never rejects. */
+export async function prewarmDevSsr(rootDir: string, opts: DevSsrLoaderOptions = {}): Promise<boolean> {
   try {
     if (process.env.PLEDGE_DEV_SSR_LOADER === '0' || !installDevSsrLoader(rootDir, opts)) return false;
     const file = devWarmupModulePath(rootDir);

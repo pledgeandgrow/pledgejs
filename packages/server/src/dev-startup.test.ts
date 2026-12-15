@@ -6,13 +6,12 @@
  */
 import { describe, it, expect, afterEach } from 'vitest';
 import { request as httpRequest, type Server } from 'node:http';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { AddressInfo } from 'node:net';
 import type { PledgeConfig } from 'pledgestack-shared';
 import { startNodeServer } from './node';
-import { devWarmupModulePath, prewarmDevSsr } from './dev-prewarm';
 
 function get(port: number, path: string): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
@@ -69,15 +68,6 @@ describe('dev startup: Node server opens before the bundler is ready (goal 117)'
     expect(res.body).toContain('bundler dev server failed to start');
   });
 
-  it('warms the dev SSR module hook with a generated module, no app code', async () => {
-    const config = app();
-    const ok = await prewarmDevSsr(config.rootDir);
-    expect(ok).toBe(true);
-    const file = devWarmupModulePath(config.rootDir);
-    expect(existsSync(file)).toBe(true);
-    expect(file).toContain(join(config.rootDir, '.pledge'));
-    expect(readFileSync(file, 'utf8')).toBe('export const warm: number = 1;\n');
-  });
 });
 
 describe('dev security panel endpoint (ROADMAP-2 goal 122)', () => {

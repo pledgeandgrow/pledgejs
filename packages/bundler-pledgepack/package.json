@@ -43,13 +43,13 @@
     "pledgestack-shared": "workspace:*",
     "pledgestack-core": "workspace:*",
     "pledgestack-server": "workspace:*",
-    "pledgepack": "^0.4.2",
-    "esbuild": "^0.24.0"
+    "pledgepack": "^0.4.2"
   },
   "devDependencies": {
     "rimraf": "^6.0.0",
     "typescript": "^5.7.0",
-    "@types/node": "^22.0.0"
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.24.0"
   },
   "engines": {
     "node": ">=20.0.0"

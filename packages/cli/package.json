@@ -157,7 +157,6 @@
     "create-pledge-app": "workspace:*",
     "pledgepack": "^0.4.2",
     "jiti": "^2.4.0",
-    "esbuild": "^0.24.0",
     "tailwindcss": "^4.0.0",
     "@tailwindcss/postcss": "^4.0.0",
     "postcss": "^8.4.0",
@@ -192,7 +191,8 @@
     "pledgestack-bundler-pledgepack": "workspace:*",
     "pledgestack-bundler-vite": "workspace:*",
     "pledgestack-deploy": "workspace:*",
-    "pledgestack-html": "workspace:*"
+    "pledgestack-html": "workspace:*",
+    "esbuild": "^0.24.0"
   },
   "engines": {
     "node": ">=20.0.0"

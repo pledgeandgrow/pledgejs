@@ -62,7 +62,6 @@
     "prepublishOnly": "pnpm run build"
   },
   "dependencies": {
-    "esbuild": "^0.24.0",
     "pledgepack": "^0.4.2",
     "pledgestack-auth": "workspace:*",
     "pledgestack-core": "workspace:*",
@@ -75,7 +74,8 @@
     "rimraf": "^6.0.0",
     "sharp": "^0.35.5",
     "typescript": "^5.7.0",
-    "ws": "8.21.3"
+    "ws": "8.21.3",
+    "esbuild": "^0.24.0"
   },
   "peerDependencies": {
     "ws": ">=8.0.0"

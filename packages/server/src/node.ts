@@ -134,7 +134,16 @@ export function startNodeServer(options: NodeServerOptions) {
   const scheme = tls ? 'https' : 'http';
   // The caller reports a failed bundler start; here it only gates requests.
   bundlerReady?.catch(() => {});
-  if (isDev && bundlerReady) void prewarmDevSsr(config.rootDir, { jsxImportSource: config.render === 'html' ? 'pledgestack/html' : undefined });
+  if (isDev && bundlerReady) {
+    const jsxImportSource = config.render === 'html' ? 'pledgestack/html' : undefined;
+    if (pledgepackPort && (!adapter || adapter.name === 'pledgepack')) {
+      // pledgepack transforms SSR modules (goal 109): warm once it answers.
+      const transformServer = { port: pledgepackPort, hostname: config.pledgepack?.devServer?.host };
+      bundlerReady.then(() => prewarmDevSsr(config.rootDir, { jsxImportSource, transformServer }), () => {});
+    } else {
+      void prewarmDevSsr(config.rootDir, { jsxImportSource });
+    }
+  }
   // Dev adds pledgepack's HMR policy (CONTRACT §6).
   const trustedTypesPolicies = runtimeCsp.trustedTypesPolicies ?? (isDev ? ['pledge', 'pledge#hmr'] : ['pledge']);
   const { handler, invalidate, resolveWsRoute } = createRequestHandler({ config, isDev, pledgepackPort, adapter });

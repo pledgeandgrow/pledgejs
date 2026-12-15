@@ -51,7 +51,11 @@ export function createModuleLoader(
   // ROADMAP-2 goals 113/116: in dev, a module hook transforms the whole
   // local import graph (not just the route module), one identity per
   // generation. Falls back to the per-module transform below.
-  const devHooks = isDev && process.env.PLEDGE_DEV_SSR_LOADER !== '0' && installDevSsrLoader(config.rootDir, { jsxImportSource: config.render === 'html' ? 'pledgestack/html' : undefined });
+  const devHooks = isDev && process.env.PLEDGE_DEV_SSR_LOADER !== '0' && installDevSsrLoader(config.rootDir, {
+    jsxImportSource: config.render === 'html' ? 'pledgestack/html' : undefined,
+    // pledgepack transforms SSR modules (goal 109); vite apps keep esbuild.
+    transformServer: pledgepackPort && (!adapter || adapter.name === 'pledgepack') ? { port: pledgepackPort, hostname: config.pledgepack?.devServer?.host } : undefined,
+  });
 
   async function resolveImportUrl(resolvedPath: string): Promise<string> {
     const ext = extname(resolvedPath);
