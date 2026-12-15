@@ -8,7 +8,7 @@ export {
   defineSchema, f, Field, Schema, quoteIdent, unflattenForm, MAX_ARRAY_ITEMS,
   type FieldPath, type TypedErrors, type InferOutput,
   type FieldKind, type FieldConfig, type FieldResult, type InferRow, type InferInput, type ValidationErrors,
-  type ParseResult, type FormFieldDescriptor, type SqlDialect, type SchemaOptions, type AnySchema,
+  type ParseResult, type FormFieldDescriptor, type ColumnDescriptor, type SqlDialect, type SchemaOptions, type AnySchema,
 } from './schema';
 export {
   defineSearchParams, sp, SearchParamsError,
@@ -62,7 +62,8 @@ export {
   type TenantScope, type GlobalScope, type Scope, type Repository, type ListOptions,
 } from './tenancy';
 export {
-  tableParams, toCsv, csvResponse, loadTable, formatCell, visibleColumns, MAX_EXPORT_ROWS,
+  tableParams, toCsv, csvResponse, loadTable, formatCell, formatCellAs, visibleColumns, MAX_EXPORT_ROWS,
+  columnWidths, orderPinned, groupRows, SELECT_FIELD, BULK_FIELD, WIDTH_PARAM, MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH, type RowGroup,
   type TableParams, type TableState, type TableColumn,
 } from './data-table';
 export { exportRows, csvStream, xlsxStream, exportResponse, MAX_STREAM_EXPORT_ROWS } from './table-export';
@@ -85,7 +86,8 @@ export {
   liveQueries, liveChannels, liveChannel, connectLiveQueries, tagTable, newWriteId, LIVE_CHANNEL_PREFIX, MAX_LIVE_TAGS,
   type LiveQueries, type LiveWrite, type ConnectLiveOptions,
 } from './live-queries';
-export { cacheScope, hiddenFields, readableRow, readableResult, type Viewer } from './field-visibility';
+export { cacheScope, hiddenFields, unwritableFields, columnsFor, formFieldsFor, readableRow, readableResult, type Viewer } from './field-visibility';
+export { defineTable, readSelection, MAX_SELECTION, type SchemaTable, type TableOptions, type TableView, type Selection } from './schema-table';
 export {
   schemaDataCollector,
   type OwnedDataCollector, type OwnedDataRecord, type SchemaDataCollectorOptions,

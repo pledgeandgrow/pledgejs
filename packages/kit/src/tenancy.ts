@@ -58,6 +58,11 @@ export interface ListOptions {
   pageSize?: number;
   sort?: string;
   dir?: 'asc' | 'desc';
+  /**
+   * Orders by this field first (ascending), then by `sort`: rows with the
+   * same value stay together across pages. Offset paging only.
+   */
+  groupBy?: string;
   /** Exact-match filters on schema fields. */
   filters?: Record<string, unknown>;
   /** Case-insensitive substring search over `searchFields`. */
@@ -120,9 +125,16 @@ export interface Repository<S extends AnySchema> {
   create(scope: Scope, input: InferInput<S>): Promise<InferRow<S>>;
   update(scope: Scope, id: string, patch: Partial<InferInput<S>>): Promise<InferRow<S> | null>;
   remove(scope: Scope, id: string): Promise<boolean>;
+  /**
+   * How many rows have each value of `field`, with the same scope, filters
+   * and search as `list` (at most `MAX_GROUPS` values, in value order).
+   */
+  countBy(scope: Scope, field: string, opts?: Pick<ListOptions, 'filters' | 'q' | 'searchFields'>): Promise<Array<{ value: unknown; count: number }>>;
 }
 
 export const MAX_PAGE_SIZE = 200;
+/** Most distinct values `countBy` reports. */
+export const MAX_GROUPS = 1000;
 
 /** Query builder state: placeholders are numbered as values are added. */
 class Builder {
@@ -190,26 +202,37 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S, o
   const fromDb = async (row: Record<string, unknown>) => schema.fromRow(await decryptRow(row)) as InferRow<S>;
   const columnList = [...fields].map(quoteIdent).join(', ');
 
+  /** Scope, exact-match filters and search: the WHERE shared by `list` and `countBy`. */
+  const matchClauses = (scope: Scope, opts: Pick<ListOptions, 'filters' | 'q' | 'searchFields'>, b: Builder): string[] => {
+    const clauses = scopeClause(scope, b);
+    refuseEncrypted('filter', Object.keys(opts.filters ?? {}));
+    if (opts.q) refuseEncrypted('search', opts.searchFields ?? []);
+    const dbFilters = schema.toRow(opts.filters ?? {}, db.dialect);
+    for (const [k, v] of Object.entries(dbFilters)) {
+      if (!fields.has(k) || v === undefined) continue;
+      clauses.push(v === null ? `${quoteIdent(k)} IS NULL` : `${quoteIdent(k)} = ${b.add(v)}`);
+    }
+    if (opts.q && opts.searchFields?.length) {
+      const needle = `%${opts.q.slice(0, 200).toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+      const ors = opts.searchFields
+        .filter((k) => fields.has(k))
+        .map((k) => `LOWER(${quoteIdent(k)}) LIKE ${b.add(needle)} ESCAPE '\\'`);
+      if (ors.length) clauses.push(`(${ors.join(' OR ')})`);
+    }
+    return clauses;
+  };
+
   const repo: Repository<S> = {
     schema,
     async list(scope, opts = {}) {
       recordRead(schema.name);
       const b = new Builder();
-      const clauses = scopeClause(scope, b);
-      refuseEncrypted('filter', Object.keys(opts.filters ?? {}));
-      if (opts.q) refuseEncrypted('search', opts.searchFields ?? []);
+      const clauses = matchClauses(scope, opts, b);
       if (opts.sort) refuseEncrypted('sort', [opts.sort]);
-      const dbFilters = schema.toRow(opts.filters ?? {}, db.dialect);
-      for (const [k, v] of Object.entries(dbFilters)) {
-        if (!fields.has(k) || v === undefined) continue;
-        clauses.push(v === null ? `${quoteIdent(k)} IS NULL` : `${quoteIdent(k)} = ${b.add(v)}`);
-      }
-      if (opts.q && opts.searchFields?.length) {
-        const needle = `%${opts.q.slice(0, 200).toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-        const ors = opts.searchFields
-          .filter((k) => fields.has(k))
-          .map((k) => `LOWER(${quoteIdent(k)}) LIKE ${b.add(needle)} ESCAPE '\\'`);
-        if (ors.length) clauses.push(`(${ors.join(' OR ')})`);
+      if (opts.groupBy !== undefined) {
+        if (!fields.has(opts.groupBy)) throw new Error(`${schema.name} has no field ${JSON.stringify(opts.groupBy)}`);
+        refuseEncrypted('group', [opts.groupBy]);
+        if (opts.cursor !== undefined) throw new Error('groupBy cannot be combined with cursor paging');
       }
       const page = Math.max(1, Math.floor(opts.page ?? 1));
       const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(opts.pageSize ?? 20)));
@@ -258,13 +281,28 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S, o
         return { rows: await Promise.all(rows.map(fromDb)), total: Number(n), page: 1, pageSize, nextCursor };
       }
       // Ties are broken by the key so offset pages are stable too.
-      const order = sortCol
-        ? ` ORDER BY ${quoteIdent(sortCol)} ${dir.toUpperCase()}${pk && sortCol !== pk ? `, ${quoteIdent(pk)} ${dir.toUpperCase()}` : ''}`
-        : '';
+      const terms: string[] = [];
+      if (opts.groupBy && opts.groupBy !== sortCol) terms.push(`${quoteIdent(opts.groupBy)} ASC`);
+      if (sortCol) terms.push(`${quoteIdent(sortCol)} ${dir.toUpperCase()}`);
+      if (pk && sortCol !== pk) terms.push(`${quoteIdent(pk)} ${dir.toUpperCase()}`);
+      const order = terms.length ? ` ORDER BY ${terms.join(', ')}` : '';
       const limit = b.add(pageSize);
       const offset = b.add((page - 1) * pageSize);
       const rows = await db.query<Record<string, unknown>>(b.q(`SELECT ${columnList} FROM ${table}${where(clauses)}${order} LIMIT ${limit} OFFSET ${offset}`));
       return { rows: await Promise.all(rows.map(fromDb)), total: Number(n), page, pageSize };
+    },
+    async countBy(scope, field, opts = {}) {
+      if (!fields.has(field)) throw new Error(`${schema.name} has no field ${JSON.stringify(field)}`);
+      refuseEncrypted('group', [field]);
+      recordRead(schema.name);
+      const b = new Builder();
+      const clauses = matchClauses(scope, opts, b);
+      const col = quoteIdent(field);
+      const limit = b.add(MAX_GROUPS);
+      const raw = await db.query<{ v: unknown; n: number | string | bigint }>(
+        b.q(`SELECT ${col} AS v, COUNT(*) AS n FROM ${table}${where(clauses)} GROUP BY ${col} ORDER BY ${col} LIMIT ${limit}`),
+      );
+      return raw.map((r) => ({ value: r.v === null ? null : (schema.fromRow({ [field]: r.v }) as Record<string, unknown>)[field], count: Number(r.n) }));
     },
     async get(scope, id) {
       const b = new Builder();

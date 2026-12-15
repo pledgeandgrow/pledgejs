@@ -41,6 +41,8 @@ export interface FieldConfig {
   purposes?: readonly string[];
   /** Permission needed to read the value; see ./field-visibility.ts. Unset: anyone who can read the row. */
   readPermission?: string;
+  /** Permission needed to change the value; enforced by `action()`. Unset: anyone who may run the action. */
+  writePermission?: string;
   label?: string;
   defaultValue?: unknown;
   min?: number;
@@ -126,6 +128,16 @@ export class Field<T, O extends boolean = false, G extends boolean = false> {
   readable(permission: string): Field<T, O, G> {
     if (!/^[a-z][a-zA-Z0-9_-]*(\.[a-z][a-zA-Z0-9_-]*)*$/.test(permission)) throw new Error(`invalid permission ${JSON.stringify(permission)} for .readable()`);
     return new Field(this.with({ readPermission: permission }));
+  }
+
+  /**
+   * Only actors holding `permission` may set the value. `action()` answers
+   * 403 when anyone else submits it and removes it from the handler's input,
+   * and `formFieldsFor()` leaves it out of their form.
+   */
+  writable(permission: string): Field<T, O, G> {
+    if (!/^[a-z][a-zA-Z0-9_-]*(\.[a-z][a-zA-Z0-9_-]*)*$/.test(permission)) throw new Error(`invalid permission ${JSON.stringify(permission)} for .writable()`);
+    return new Field(this.with({ writePermission: permission }));
   }
 
   label(label: string): Field<T, O, G> {
@@ -479,6 +491,16 @@ export interface FormFieldDescriptor {
   defaultValue?: string;
 }
 
+/** One table column, from `schema.tableColumns()`. Assignable to `<DataTable columns>`. */
+export interface ColumnDescriptor {
+  key: string;
+  label: string;
+  sortable: boolean;
+  kind: FieldKind;
+  pii: boolean;
+  currency?: string;
+}
+
 export type SqlDialect = 'postgres' | 'sqlite';
 
 const IDENT_RE = /^[a-z_][a-z0-9_]{0,62}$/;
@@ -560,6 +582,11 @@ export class Schema<F extends Fields = Fields> {
     return this.fieldNames.filter((k) => this.fields[k].config.readPermission !== undefined);
   }
 
+  /** Names of fields with a `.writable()` permission. */
+  get writeRestrictedFields(): string[] {
+    return this.fieldNames.filter((k) => this.fields[k].config.writePermission !== undefined);
+  }
+
   /** Names of fields marked `.encrypted()`. */
   get encryptedFields(): string[] {
     return this.fieldNames.filter((k) => this.fields[k].config.encrypted === true);
@@ -572,7 +599,7 @@ export class Schema<F extends Fields = Fields> {
 
   private run(
     get: (key: string, field: Field<unknown, boolean, boolean>) => FieldResult<unknown>,
-    opts: { partial?: boolean; includeGenerated?: boolean },
+    opts: { partial?: boolean; includeGenerated?: boolean; omit?: readonly string[] },
     present: (key: string) => boolean,
     deep?: (key: string, field: Field<unknown, boolean, boolean>, errors: ValidationErrors) => unknown,
   ): ParseResult<Record<string, unknown>> {
@@ -581,6 +608,8 @@ export class Schema<F extends Fields = Fields> {
     for (const key of this.fieldNames) {
       const field = this.fields[key];
       if (field.config.generated && !opts.includeGenerated) continue;
+      // `omit`: fields the caller may not set are neither read nor required.
+      if (opts.omit?.includes(key)) continue;
       if (opts.partial && !present(key)) continue;
       if (isComposite(field.config) && deep) {
         const v = deep(key, field, errors);
@@ -599,7 +628,7 @@ export class Schema<F extends Fields = Fields> {
    * Validates untrusted JSON input (API bodies). Unknown keys are dropped;
    * generated fields are ignored unless `includeGenerated`.
    */
-  parse(input: unknown, opts: { partial?: boolean; includeGenerated?: boolean } = {}): ParseResult<InferInput<Schema<F>>> {
+  parse(input: unknown, opts: { partial?: boolean; includeGenerated?: boolean; omit?: readonly string[] } = {}): ParseResult<InferInput<Schema<F>>> {
     if (typeof input !== 'object' || input === null || Array.isArray(input)) {
       return { ok: false, errors: { _: 'Expected an object' } };
     }
@@ -615,7 +644,7 @@ export class Schema<F extends Fields = Fields> {
   /** Validates a form post (`FormData`, `URLSearchParams` or a plain record of strings). */
   parseForm(
     data: FormData | URLSearchParams | Record<string, string | undefined>,
-    opts: { partial?: boolean } = {},
+    opts: { partial?: boolean; omit?: readonly string[] } = {},
   ): ParseResult<InferInput<Schema<F>>> {
     const get = (k: string): string | undefined => {
       if (typeof (data as URLSearchParams).get === 'function') {
@@ -674,6 +703,22 @@ export class Schema<F extends Fields = Fields> {
           case 'money': d.input = 'text'; d.inputMode = 'decimal'; d.currency = c.currency; break;
           default: d.minLength = c.min; d.maxLength = c.max;
         }
+        return d;
+      });
+  }
+
+  /**
+   * Column descriptors for `<DataTable>`: label, kind and whether the
+   * repository can sort on it. Nested objects and arrays are left out, and
+   * so are `.encrypted()` fields, which cannot be sorted or searched.
+   */
+  tableColumns(): ColumnDescriptor[] {
+    return this.fieldNames
+      .filter((k) => !isComposite(this.fields[k].config) && this.fields[k].config.encrypted !== true)
+      .map((key) => {
+        const c = this.fields[key].config;
+        const d: ColumnDescriptor = { key, label: c.label ?? humanize(key), sortable: true, kind: c.kind, pii: c.pii };
+        if (c.currency) d.currency = c.currency;
         return d;
       });
   }

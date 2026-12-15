@@ -16,7 +16,11 @@ import {
   type ReactNode,
 } from 'react';
 import { CONFIRM_FIELD, CSRF_FIELD, FORM_FETCH_HEADER, SUBMISSION_FIELD } from './constants';
-import { formatCell, visibleColumns, type TableColumn, type TableParams, type TableState } from './data-table';
+import {
+  BULK_FIELD, columnWidths, DEFAULT_PINNED_WIDTH, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH, formatCellAs, groupRows, orderPinned, SELECT_FIELD, visibleColumns,
+  type TableColumn, type TableParams, type TableState,
+} from './data-table';
+import { enhanceDataTable } from './data-table-enhance';
 import { Money } from './money';
 import { createCan } from './permissions';
 import { createQueryClient, hashKey, type OptimisticUpdate, type QueryClient, type QueryKey, type QueryOptions } from './query-cache';
@@ -484,6 +488,12 @@ export interface FormProps {
    * network does; needs a `QueryClientProvider`.
    */
   optimistic?: (values: Record<string, string>) => readonly OptimisticUpdate<any>[];
+  /**
+   * Check the rendered fields against `schema` in the browser before
+   * sending (default true when `schema` is given). The server validates
+   * again whatever this says.
+   */
+  validate?: boolean;
   children?: ReactNode;
   className?: string;
 }
@@ -560,6 +570,18 @@ export function Form(props: FormProps) {
     try {
       if (!props.action.startsWith('/') || props.action.startsWith('//')) throw new Error('Form action must be a same-origin path');
       const body = new FormData(e.currentTarget);
+      if (props.schema && props.validate !== false) {
+        const checked = props.schema.parseForm(body);
+        if (!checked.ok) {
+          // Only fields on screen: one left out for this viewer is the server's to judge.
+          const shown = new Set(fields.map((f) => f.name));
+          const mine = Object.fromEntries(Object.entries(checked.errors).filter(([k]) => shown.has(k.split(/[.[]/)[0])));
+          if (Object.keys(mine).length) {
+            setErrors(mine);
+            return;
+          }
+        }
+      }
       type Result =
         | { ok: true; data: unknown; revalidate: string[]; nextToken?: string }
         | { ok: false; error: string; errors?: ValidationErrors; nextToken?: string };
@@ -706,6 +728,15 @@ export interface DataTableColumn<R> extends TableColumn {
   render?: (row: R) => ReactNode;
 }
 
+export interface DataTableSelection {
+  /** POST target for the bulk actions (same-origin path); read it with `readSelection()`. */
+  action: string;
+  /** CSRF token issued with the page (`issueCsrfToken()`). */
+  csrfToken: string;
+  /** One submit button each; `value` is what `readSelection()` returns as `action`. */
+  actions: ReadonlyArray<{ value: string; label: string }>;
+}
+
 export interface DataTableProps<R extends Record<string, unknown>> {
   columns: DataTableColumn<R>[];
   rows: R[];
@@ -717,6 +748,8 @@ export interface DataTableProps<R extends Record<string, unknown>> {
   /** Page path the table lives on (links are built from it). */
   basePath: string;
   rowKey?: keyof R & string;
+  /** Custom cells by column key, for columns that came from the schema (`defineTable`). */
+  cells?: Partial<Record<string, (row: R) => ReactNode>>;
   caption?: string;
   /** Show the CSV export link (default true). */
   exportable?: boolean;
@@ -726,33 +759,178 @@ export interface DataTableProps<R extends Record<string, unknown>> {
   searchable?: boolean;
   /** Let users pick visible columns (kept in the URL as `cols`, goal 131; default true). */
   columnPicker?: boolean;
+  /** Let users pin columns to the left edge (URL `pin`; default true, in the Columns panel). */
+  pinnable?: boolean;
+  /** Let users group rows by a column (URL `group`; default true, in the Columns panel). */
+  groupable?: boolean;
+  /** From `loadTable()` when grouped: rows per group across all pages. */
+  groupCounts?: Record<string, number>;
+  /**
+   * Render a resize handle on every column (URL `w`). Dragging needs
+   * `<InteractiveDataTable>` or `enhanceDataTable()`; widths already in the
+   * URL apply without JavaScript.
+   */
+  resizable?: boolean;
+  /** Row checkboxes and bulk-action buttons, posted as a plain form. Needs `rowKey`. */
+  selection?: DataTableSelection;
 }
 
+const SELECT_COLUMN_WIDTH = 40;
+const PINNED_BG = 'var(--pledge-table-pinned-bg, Canvas)';
+
 /**
- * Server-rendered table whose sort, page, search and export are links and a
- * GET form — all state lives in the URL, so it works without JS and every
- * view is shareable.
+ * Server-rendered table whose sort, page, search, grouping, pinning, column
+ * widths and export are links and GET forms — all state lives in the URL,
+ * so it works without JS and every view is shareable. Row selection is a
+ * plain POST form.
  */
 export function DataTable<R extends Record<string, unknown>>(p: DataTableProps<R>) {
   const { state, params, basePath } = p;
   const info = p.pageInfo ?? offsetPageInfo(state.page, state.pageSize, p.total);
   const pages = info.pageCount;
   const href = (patch: Partial<TableState>) => params.href(basePath, { ...state, ...patch });
-  const columns = visibleColumns(p.columns, state);
+  const all = p.cells ? p.columns.map((c) => (p.cells![c.key] && !c.render ? { ...c, render: p.cells![c.key] } : c)) : p.columns;
+  const { columns, pinned } = orderPinned(visibleColumns(all, state), p.pinnable === false ? {} : state);
   const keep = (omit: string[]) =>
     [...new URLSearchParams(params.serialize({ ...state, page: 1 }))].filter(([k]) => !omit.includes(k));
+
+  const selection = p.selection && p.rowKey ? p.selection : undefined;
+  if (selection && (!selection.action.startsWith('/') || selection.action.startsWith('//'))) throw new Error('DataTable selection.action must be a same-origin path');
+  const set = columnWidths(columns, state);
+  // Pinned offsets need every width known, so a pinned or resized table uses fixed widths throughout.
+  const fixed = pinned.length > 0 || Object.keys(set).length > 0;
+  const widthOf = (key: string) => set[key] ?? DEFAULT_PINNED_WIDTH;
+  const offsets: Record<string, number> = {};
+  let left = selection && pinned.length ? SELECT_COLUMN_WIDTH : 0;
+  for (const key of pinned) {
+    offsets[key] = left;
+    left += widthOf(key);
+  }
+  const totalWidth = columns.reduce((sum, c) => sum + widthOf(c.key), selection ? SELECT_COLUMN_WIDTH : 0);
+  const sticky = (key: string, head: boolean) =>
+    key in offsets ? ({ position: 'sticky', left: offsets[key], zIndex: head ? 2 : 1, background: PINNED_BG } as const) : undefined;
+  const stickySelect = selection && pinned.length ? ({ position: 'sticky', left: 0, zIndex: 2, background: PINNED_BG } as const) : undefined;
+
+  const groupColumn = p.groupable === false || !state.group ? undefined : all.find((c) => c.key === state.group);
+  const groups = groupColumn ? groupRows(p.rows, groupColumn.key, groupColumn.kind) : [{ label: '', rows: p.rows }];
+  const span = columns.length + (selection ? 1 : 0);
+
+  const renderRow = (row: R, i: number) => {
+    const id = p.rowKey ? String(row[p.rowKey]) : String(i);
+    return (
+      <tr key={id}>
+        {selection && (
+          <td style={stickySelect} data-col="_select">
+            <input type="checkbox" name={SELECT_FIELD} value={id} aria-label={`Select row ${id}`} />
+          </td>
+        )}
+        {columns.map((c) => (
+          <td key={c.key} data-col={c.key} data-kind={c.kind} data-pinned={c.key in offsets ? '' : undefined} style={sticky(c.key, false)}>
+            {c.render ? c.render(row) : row[c.key] instanceof Money ? (row[c.key] as Money).format() : formatCellAs(c.kind, row[c.key])}
+          </td>
+        ))}
+      </tr>
+    );
+  };
+
+  const table = (
+    // No cell spacing in fixed layout: pinned offsets are sums of column widths.
+    <table style={fixed ? { tableLayout: 'fixed', width: totalWidth, borderSpacing: 0 } : undefined}>
+      {p.caption && <caption>{p.caption}</caption>}
+      <colgroup>
+        {selection && <col data-col="_select" style={fixed ? { width: SELECT_COLUMN_WIDTH } : undefined} />}
+        {columns.map((c) => <col key={c.key} data-col={c.key} style={fixed ? { width: widthOf(c.key) } : undefined} />)}
+      </colgroup>
+      <thead>
+        <tr>
+          {selection && (
+            <th scope="col" style={stickySelect} data-col="_select">
+              <input type="checkbox" data-select-all="" aria-label="Select all rows on this page" />
+            </th>
+          )}
+          {columns.map((c) => {
+            const active = state.sort === c.key;
+            const pin = sticky(c.key, true);
+            return (
+              <th
+                key={c.key}
+                scope="col"
+                data-col={c.key}
+                data-pinned={pin ? '' : undefined}
+                aria-sort={active ? (state.dir === 'asc' ? 'ascending' : 'descending') : undefined}
+                style={pin ?? (p.resizable ? { position: 'relative' } : undefined)}
+              >
+                {c.sortable ? (
+                  <a href={href({ sort: c.key, dir: active && state.dir === 'asc' ? 'desc' : 'asc', page: 1 })}>{c.label}</a>
+                ) : (
+                  c.label
+                )}
+                {p.resizable && (
+                  <span
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label={`Resize ${c.label} column`}
+                    aria-valuemin={MIN_COLUMN_WIDTH}
+                    aria-valuemax={MAX_COLUMN_WIDTH}
+                    aria-valuenow={widthOf(c.key)}
+                    tabIndex={0}
+                    data-resize={c.key}
+                    style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: 8, cursor: 'col-resize', touchAction: 'none' }}
+                  />
+                )}
+              </th>
+            );
+          })}
+        </tr>
+      </thead>
+      {p.rows.length === 0 ? (
+        <tbody><tr><td colSpan={span}>No results</td></tr></tbody>
+      ) : (
+        groups.map((g, gi) => (
+          <tbody key={groupColumn ? `g:${g.label}:${gi}` : 'rows'} data-group={groupColumn ? g.label : undefined}>
+            {groupColumn && (
+              <tr data-group-header="">
+                <th colSpan={span} scope="rowgroup">
+                  {groupColumn.label}: {g.label || '—'} ({p.groupCounts?.[g.label] ?? g.rows.length})
+                </th>
+              </tr>
+            )}
+            {g.rows.map(renderRow)}
+          </tbody>
+        ))
+      )}
+    </table>
+  );
+  const scroller = fixed ? <div data-pledge-table-scroll="" style={{ overflowX: 'auto' }}>{table}</div> : table;
+
   return (
-    <div data-pledge-datatable="">
+    <div data-pledge-datatable="" data-base-path={basePath}>
       {p.columnPicker !== false && (
         <details>
           <summary>Columns</summary>
           <form method="get" action={basePath}>
-            {keep(['cols']).map(([k, v], i) => <input key={`${k}${i}`} type="hidden" name={k} value={v} />)}
+            {keep(['cols', 'pin', 'group']).map(([k, v], i) => <input key={`${k}${i}`} type="hidden" name={k} value={v} />)}
             {p.columns.map((c) => (
-              <label key={c.key}>
-                <input type="checkbox" name="cols" value={c.key} defaultChecked={columns.includes(c)} /> {c.label}
-              </label>
+              <div key={c.key} data-column-option={c.key}>
+                <label>
+                  <input type="checkbox" name="cols" value={c.key} defaultChecked={columns.some((v) => v.key === c.key)} /> {c.label}
+                </label>
+                {p.pinnable !== false && (
+                  <label>
+                    <input type="checkbox" name="pin" value={c.key} defaultChecked={pinned.includes(c.key)} /> Pin
+                  </label>
+                )}
+              </div>
             ))}
+            {p.groupable !== false && (
+              <label>
+                Group by{' '}
+                <select name="group" defaultValue={groupColumn?.key ?? ''}>
+                  <option value="">None</option>
+                  {p.columns.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+                </select>
+              </label>
+            )}
             <button type="submit">Apply</button>
           </form>
         </details>
@@ -760,43 +938,22 @@ export function DataTable<R extends Record<string, unknown>>(p: DataTableProps<R
       {p.searchable !== false && (
         <form method="get" action={basePath} role="search">
           <input type="search" name="q" defaultValue={state.q} aria-label="Search" />
-          {state.sort !== params.spec.sort.fallback && <input type="hidden" name="sort" value={state.sort} />}
-          {state.dir !== 'asc' && <input type="hidden" name="dir" value={state.dir} />}
+          {keep(['q', 'page', 'format']).map(([k, v], i) => <input key={`${k}${i}`} type="hidden" name={k} value={v} />)}
           <button type="submit">Search</button>
         </form>
       )}
-      <table>
-        {p.caption && <caption>{p.caption}</caption>}
-        <thead>
-          <tr>
-            {columns.map((c) => {
-              const active = state.sort === c.key;
-              return (
-                <th key={c.key} scope="col" aria-sort={active ? (state.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
-                  {c.sortable ? (
-                    <a href={href({ sort: c.key, dir: active && state.dir === 'asc' ? 'desc' : 'asc', page: 1 })}>{c.label}</a>
-                  ) : (
-                    c.label
-                  )}
-                </th>
-              );
-            })}
-          </tr>
-        </thead>
-        <tbody>
-          {p.rows.length === 0 ? (
-            <tr><td colSpan={columns.length}>No results</td></tr>
-          ) : (
-            p.rows.map((row, i) => (
-              <tr key={p.rowKey ? String(row[p.rowKey]) : i}>
-                {columns.map((c) => (
-                  <td key={c.key}>{c.render ? c.render(row) : row[c.key] instanceof Money ? (row[c.key] as Money).format() : formatCell(row[c.key])}</td>
-                ))}
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
+      {selection ? (
+        <form method="post" action={selection.action} data-pledge-selection="">
+          <input type="hidden" name={CSRF_FIELD} value={selection.csrfToken} />
+          {scroller}
+          <div role="group" aria-label="Actions for selected rows">
+            <span data-selected-count="" aria-live="polite" />
+            {selection.actions.map((a) => <button key={a.value} type="submit" name={BULK_FIELD} value={a.value}>{a.label}</button>)}
+          </div>
+        </form>
+      ) : (
+        scroller
+      )}
       <nav aria-label="Pagination">
         {info.hasPrev ? <a rel="prev" href={href({ page: info.page - 1 })}>Previous</a> : <span aria-disabled="true">Previous</span>}
         <span>Page {Math.min(info.page, pages)} of {pages} ({info.total} total)</span>
@@ -807,6 +964,19 @@ export function DataTable<R extends Record<string, unknown>>(p: DataTableProps<R
     </div>
   );
 }
+
+/**
+ * `<DataTable>` plus the browser behaviour that needs JavaScript: dragging
+ * (or arrow keys on) a column edge to resize it, "select all", and a live
+ * count of selected rows. Everything else already works without it.
+ */
+export function InteractiveDataTable<R extends Record<string, unknown>>(p: DataTableProps<R>) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => (ref.current ? enhanceDataTable(ref.current) : undefined), []);
+  return <div ref={ref}><DataTable resizable {...p} /></div>;
+}
+
+export { enhanceDataTable } from './data-table-enhance';
 
 // ROADMAP-2 goals 169, 171: server-rendered, no-JS notification bell and jobs dashboard.
 export { NotificationBell, type NotificationBellProps } from './notification-bell';

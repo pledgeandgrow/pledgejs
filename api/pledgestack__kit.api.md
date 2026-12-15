@@ -203,6 +203,9 @@ interface AzureCryptoLike {
     }>;
 }
 
+// BULK_FIELD
+const BULK_FIELD = "_bulk";
+
 // CONFIRM_FIELD
 const CONFIRM_FIELD = "_confirm";
 
@@ -222,6 +225,16 @@ interface ChunkStore {
     append(id: string, bytes: Uint8Array): Promise<UploadSession>;
     read(id: string): Promise<Uint8Array>;
     delete(id: string): Promise<void>;
+}
+
+// ColumnDescriptor
+interface ColumnDescriptor {
+    key: string;
+    label: string;
+    sortable: boolean;
+    kind: FieldKind;
+    pii: boolean;
+    currency?: string;
 }
 
 // ConnectLiveOptions
@@ -346,6 +359,7 @@ class Field<T, O extends boolean = false, G extends boolean = false> {
     retain(duration: string): Field<T, O, G>;
     purpose(...purposes: string[]): Field<T, O, G>;
     readable(permission: string): Field<T, O, G>;
+    writable(permission: string): Field<T, O, G>;
     label(label: string): Field<T, O, G>;
     default(value: T): Field<T, true, G>;
     check(raw: unknown): FieldResult<T>;
@@ -363,6 +377,7 @@ interface FieldConfig {
     retain?: string;
     purposes?: readonly string[];
     readPermission?: string;
+    writePermission?: string;
     label?: string;
     defaultValue?: unknown;
     min?: number;
@@ -709,6 +724,7 @@ interface ListOptions {
     pageSize?: number;
     sort?: string;
     dir?: 'asc' | 'desc';
+    groupBy?: string;
     filters?: Record<string, unknown>;
     q?: string;
     searchFields?: string[];
@@ -739,6 +755,9 @@ interface LiveWrite {
 // MAX_ARRAY_ITEMS
 const MAX_ARRAY_ITEMS = 1000;
 
+// MAX_COLUMN_WIDTH
+const MAX_COLUMN_WIDTH = 960;
+
 // MAX_EXPORT_ROWS
 const MAX_EXPORT_ROWS = 10000;
 
@@ -751,11 +770,17 @@ const MAX_PAGE_SIZE = 200;
 // MAX_QUERY_INPUT
 const MAX_QUERY_INPUT: number;
 
+// MAX_SELECTION
+const MAX_SELECTION = 1000;
+
 // MAX_STREAM_EXPORT_ROWS
 const MAX_STREAM_EXPORT_ROWS = 1000000;
 
 // MIGRATIONS_TABLE
 const MIGRATIONS_TABLE = "pledge_migrations";
+
+// MIN_COLUMN_WIDTH
+const MIN_COLUMN_WIDTH = 48;
 
 // MailerOptions
 interface MailerOptions<T extends Record<string, EmailTemplate<never>>> {
@@ -1313,6 +1338,10 @@ interface Repository<S extends AnySchema> {
     create(scope: Scope, input: InferInput<S>): Promise<InferRow<S>>;
     update(scope: Scope, id: string, patch: Partial<InferInput<S>>): Promise<InferRow<S> | null>;
     remove(scope: Scope, id: string): Promise<boolean>;
+    countBy(scope: Scope, field: string, opts?: Pick<ListOptions, 'filters' | 'q' | 'searchFields'>): Promise<Array<{
+        value: unknown;
+        count: number;
+    }>>;
 }
 
 // RepositoryOptions
@@ -1356,6 +1385,12 @@ interface RoundingRule {
     increment?: number;
 }
 
+// RowGroup
+interface RowGroup<R> {
+    label: string;
+    rows: R[];
+}
+
 // RunMigrationsOptions
 interface RunMigrationsOptions {
     now?: () => Date;
@@ -1380,6 +1415,9 @@ const SCIM_PATCH = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
 
 // SCIM_USER
 const SCIM_USER = "urn:ietf:params:scim:schemas:core:2.0:User";
+
+// SELECT_FIELD
+const SELECT_FIELD = "ids";
 
 // SHRED_CIPHER_PREFIX
 const SHRED_CIPHER_PREFIX = "pcs1";
@@ -1429,16 +1467,20 @@ class Schema<F extends Fields = Fields> {
     get retainedFields(): string[];
     get purposeFields(): string[];
     get restrictedFields(): string[];
+    get writeRestrictedFields(): string[];
     get encryptedFields(): string[];
     get primaryKey(): string | undefined;
     parse(input: unknown, opts?: {
         partial?: boolean;
         includeGenerated?: boolean;
+        omit?: readonly string[];
     }): ParseResult<InferInput<Schema<F>>>;
     parseForm(data: FormData | URLSearchParams | Record<string, string | undefined>, opts?: {
         partial?: boolean;
+        omit?: readonly string[];
     }): ParseResult<InferInput<Schema<F>>>;
     formFields(): FormFieldDescriptor[];
+    tableColumns(): ColumnDescriptor[];
     createTableSql(dialect: SqlDialect): string;
     toRow(value: Record<string, unknown>, dialect: SqlDialect): Record<string, unknown>;
     fromRow(row: Record<string, unknown>): InferRow<Schema<F>>;
@@ -1460,6 +1502,16 @@ interface SchemaOptions {
     tenantColumn?: string;
     ownerColumn?: string;
     retentionColumn?: string;
+}
+
+// SchemaTable
+interface SchemaTable {
+    readonly params: TableParams;
+    columns(viewer: Viewer): ColumnDescriptor[];
+    load(viewer: Viewer, state: TableState, opts?: {
+        scope?: Scope;
+        filters?: Record<string, unknown>;
+    }): Promise<TableView>;
 }
 
 // ScimError
@@ -1586,6 +1638,17 @@ type SearchParamsResult<T> = {
 } | {
     ok: false;
     issues: SearchParamIssue[];
+};
+
+// Selection
+type Selection<A extends string> = {
+    ok: true;
+    action: A;
+    ids: string[];
+} | {
+    ok: false;
+    status: number;
+    error: string;
 };
 
 // ServerQuery
@@ -1730,6 +1793,18 @@ interface TableColumn {
     key: string;
     label: string;
     sortable?: boolean;
+    kind?: string;
+}
+
+// TableOptions
+interface TableOptions<P extends string> {
+    permissions?: Permissions<P>;
+    columns?: readonly string[];
+    labels?: Record<string, string>;
+    searchFields?: readonly string[];
+    defaultSort?: string;
+    defaultDir?: 'asc' | 'desc';
+    pageSize?: number;
 }
 
 // TableParams
@@ -1737,6 +1812,16 @@ type TableParams = ReturnType<typeof tableParams>;
 
 // TableState
 type TableState = InferSearchParams<TableParams['spec']>;
+
+// TableView
+interface TableView {
+    columns: ColumnDescriptor[];
+    rows: Record<string, unknown>[];
+    total: number;
+    pageInfo: OffsetPageInfo;
+    rowKey?: string;
+    groupCounts?: Record<string, number>;
+}
 
 // TaxAmounts
 interface TaxAmounts {
@@ -1886,6 +1971,9 @@ interface Viewer {
     tenant?: TenantScope;
 }
 
+// WIDTH_PARAM
+const WIDTH_PARAM = "w";
+
 // WebhookEndpoint
 interface WebhookEndpoint {
     id: string;
@@ -2025,6 +2113,14 @@ function cashRounding(currency: string): RoundingRule;
 function checkMigrationSafety(migrations: readonly Migration[], opts?: {
     applied?: Iterable<string>;
 }): MigrationFinding[];
+
+// columnWidths
+function columnWidths(columns: readonly TableColumn[], state: {
+    w?: readonly string[];
+}): Record<string, number>;
+
+// columnsFor
+function columnsFor<P extends string>(schema: AnySchema, viewer: Viewer, permissions?: Permissions<P>): ColumnDescriptor[];
 
 // computeTax
 function computeTax(lines: readonly TaxLineInput[], currency: string, options?: TaxOptions): TaxTotals;
@@ -2216,6 +2312,9 @@ function defineSchema<F extends Fields>(name: string, fields: F, options?: Schem
 // defineSearchParams
 function defineSearchParams<S extends Spec>(spec: S): SearchParamsDef<S>;
 
+// defineTable
+function defineTable<S extends AnySchema, P extends string = string>(repo: Repository<S>, options?: TableOptions<P>): SchemaTable;
+
 // destructiveStatements
 function destructiveStatements(m: Migration): Array<Omit<MigrationFinding, 'message'>>;
 
@@ -2337,6 +2436,9 @@ function fileTransport(dir: string): EmailTransport;
 // fitText
 function fitText(text: string, width: number, size: number, font?: PdfFont): string;
 
+// formFieldsFor
+function formFieldsFor<P extends string>(schema: AnySchema, viewer: Viewer, permissions?: Permissions<P>): FormFieldDescriptor[];
+
 // formResponse
 function formResponse<R>(result: ActionResult<R>, request: Request, opts?: {
     redirectTo?: string;
@@ -2350,6 +2452,9 @@ function formatAmount(m: Money, sep?: {
 
 // formatCell
 function formatCell(v: unknown): string;
+
+// formatCellAs
+function formatCellAs(kind: string | undefined, v: unknown): string;
 
 // gcpKms
 function gcpKms(opts: {
@@ -2368,6 +2473,9 @@ function getDefaultAuditLog(): AuditLog;
 
 // getDefaultQueue
 function getDefaultQueue(): Queue;
+
+// groupRows
+function groupRows<R extends Record<string, unknown>>(rows: readonly R[], key: string, kind?: string): RowGroup<R>[];
 
 // hashKey
 function hashKey(key: QueryKey): string;
@@ -2461,6 +2569,7 @@ function loadTable<S extends AnySchema>(repo: Repository<S>, scope: Scope, state
     rows: Record<string, unknown>[];
     total: number;
     pageInfo: OffsetPageInfo;
+    groupCounts?: Record<string, number>;
 }>;
 
 // localDiskStorage
@@ -2568,6 +2677,14 @@ function openPostgres(connectionString: string): Promise<Database>;
 // openSqlite
 function openSqlite(path?: string): Promise<Database>;
 
+// orderPinned
+function orderPinned<C extends TableColumn>(columns: readonly C[], state: {
+    pin?: readonly string[];
+}): {
+    columns: C[];
+    pinned: string[];
+};
+
 // pageHref
 function pageHref(info: PageInfo, search: string | URLSearchParams, to: 'next' | 'prev' | 'first' | number): string | null;
 
@@ -2641,6 +2758,9 @@ function readAuditLogFile(path: string): AuditEvent[];
 
 // readForPurpose
 function readForPurpose<R extends Record<string, unknown>>(schema: AnySchema, row: R, purpose: string, options?: ReadForPurposeOptions): Promise<Partial<R>>;
+
+// readSelection
+function readSelection<const A extends string>(request: Request, actions: readonly A[]): Promise<Selection<A>>;
 
 // readableResult
 function readableResult<P extends string>(schema: AnySchema, data: unknown, viewer: Viewer, permissions?: Permissions<P>): unknown;
@@ -2796,10 +2916,13 @@ function tableParams<const C extends readonly [
     pageSize?: number;
 }): SearchParamsDef<{
     sort: import("./search-params").SearchParam<C[number]>;
-    dir: import("./search-params").SearchParam<NonNullable<"asc" | "desc">>;
+    dir: import("./search-params").SearchParam<NonNullable<"desc" | "asc">>;
     q: import("./search-params").SearchParam<string>;
     format: import("./search-params").SearchParam<NonNullable<"html" | "csv" | "xlsx">>;
     cols: import("./search-params").SearchParam<string[]>;
+    group: import("./search-params").SearchParam<string>;
+    pin: import("./search-params").SearchParam<string[]>;
+    w: import("./search-params").SearchParam<string[]>;
     page: import("./search-params").SearchParam<number>;
     pageSize: import("./search-params").SearchParam<number>;
 }>;
@@ -2842,6 +2965,9 @@ function unflattenForm(entries: Iterable<[
     value: unknown;
     tooMany: boolean;
 };
+
+// unwritableFields
+function unwritableFields<P extends string>(schema: AnySchema, viewer: Viewer, permissions?: Permissions<P>): string[];
 
 // uploadFile
 function uploadFile<T = {
@@ -2943,11 +3069,27 @@ interface DataTableProps<R extends Record<string, unknown>> {
     params: TableParams;
     basePath: string;
     rowKey?: keyof R & string;
+    cells?: Partial<Record<string, (row: R) => ReactNode>>;
     caption?: string;
     exportable?: boolean;
     exportPath?: string;
     searchable?: boolean;
     columnPicker?: boolean;
+    pinnable?: boolean;
+    groupable?: boolean;
+    groupCounts?: Record<string, number>;
+    resizable?: boolean;
+    selection?: DataTableSelection;
+}
+
+// DataTableSelection
+interface DataTableSelection {
+    action: string;
+    csrfToken: string;
+    actions: ReadonlyArray<{
+        value: string;
+        label: string;
+    }>;
 }
 
 // DropZone
@@ -2982,9 +3124,13 @@ interface FormProps {
     }) => void;
     redirectTo?: string;
     optimistic?: (values: Record<string, string>) => readonly OptimisticUpdate<any>[];
+    validate?: boolean;
     children?: ReactNode;
     className?: string;
 }
+
+// InteractiveDataTable
+function InteractiveDataTable<R extends Record<string, unknown>>(p: DataTableProps<R>): import("react").JSX.Element;
 
 // JobsDashboard
 function JobsDashboard(props: JobsDashboardProps): import("react").JSX.Element;
@@ -3088,6 +3234,9 @@ interface VirtualListProps<T> {
 
 // defineLoader
 function defineLoader<A, T>(name: string, load: (args: A) => Promise<T>, options?: QueryOptions): Loader<A, T>;
+
+// enhanceDataTable
+function enhanceDataTable(root: HTMLElement): () => void;
 
 // errorAt
 function errorAt(errors: ValidationErrors | undefined, ...path: Array<string | number>): string | undefined;

@@ -16,7 +16,7 @@
 import { createHash } from 'node:crypto';
 import type { Actor, Permissions } from './permissions';
 import { ANON_SCOPE } from './query-client';
-import type { AnySchema } from './schema';
+import type { AnySchema, ColumnDescriptor, FormFieldDescriptor } from './schema';
 import type { TenantScope } from './tenancy';
 
 export interface Viewer {
@@ -31,6 +31,29 @@ export function hiddenFields<P extends string>(schema: AnySchema, viewer: Viewer
     // No permission set or no user: nobody can be shown to hold it.
     return !permissions || !viewer.user || !permissions.can(viewer.user, need);
   });
+}
+
+/** Names of the schema's `.writable()` fields the actor may not set. */
+export function unwritableFields<P extends string>(schema: AnySchema, viewer: Viewer, permissions?: Permissions<P>): string[] {
+  return schema.writeRestrictedFields.filter((name) => {
+    const need = schema.fields[name].config.writePermission as P;
+    return !permissions || !viewer.user || !permissions.can(viewer.user, need);
+  });
+}
+
+/** `schema.tableColumns()` without the columns the viewer may not read. */
+export function columnsFor<P extends string>(schema: AnySchema, viewer: Viewer, permissions?: Permissions<P>): ColumnDescriptor[] {
+  const hidden = new Set(hiddenFields(schema, viewer, permissions));
+  return schema.tableColumns().filter((c) => !hidden.has(c.key));
+}
+
+/**
+ * `schema.formFields()` without the fields the viewer may not set, and
+ * without those they may not read (a form would show the current value).
+ */
+export function formFieldsFor<P extends string>(schema: AnySchema, viewer: Viewer, permissions?: Permissions<P>): FormFieldDescriptor[] {
+  const out = new Set([...hiddenFields(schema, viewer, permissions), ...unwritableFields(schema, viewer, permissions)]);
+  return schema.formFields().filter((d) => !out.has(d.name));
 }
 
 /** A copy of `row` without the fields the viewer may not read. */

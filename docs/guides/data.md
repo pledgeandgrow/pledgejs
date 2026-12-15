@@ -203,6 +203,120 @@ export function Live() {
 - Your own action is not refetched twice: its result and its announcement
   carry the same `writeId`.
 
+## 6. Tables and forms from the schema
+
+The schema already names the fields, their types and who may read or set
+each one. A table and a form are that same information, so they are
+generated from it, for one viewer at a time.
+
+```ts
+import {
+  action, createRepository, definePermissions, defineSchema, defineTable, f, formFieldsFor, openSqlite, tenantScope,
+} from '@pledgestack/kit';
+
+const Order = defineSchema('orders', {
+  id: f.id(),
+  title: f.string({ min: 3 }),
+  due: f.date().optional(),
+  cost: f.number().optional().readable('orders.cost').writable('orders.price'),
+}, { tenantColumn: 'tenant_id' });
+const permissions = definePermissions({ roles: { manager: ['orders.cost', 'orders.price'], clerk: [] } });
+
+const db = await openSqlite(':memory:');
+await db.exec(Order.createTableSql('sqlite'));
+const orders = createRepository(db, Order);
+const tenant = tenantScope('acme');
+await orders.create(tenant, { title: 'First', cost: 40 });
+
+const manager = { user: { id: 'u1', role: 'manager' }, tenant };
+const clerk = { user: { id: 'u2', role: 'clerk' }, tenant };
+
+// The table: columns, rows, sort options and export all follow .readable().
+const table = defineTable(orders, { permissions, columns: ['title', 'due', 'cost'] });
+const state = table.params.parse(new URLSearchParams('sort=title'));
+console.log((await table.load(manager, state)).columns.map((c) => c.key)); // [ 'title', 'due', 'cost' ]
+const view = await table.load(clerk, state);
+console.log(view.columns.map((c) => c.key), Object.keys(view.rows[0]));     // no 'cost' in either
+
+// The form: fields follow .writable().
+console.log(formFieldsFor(Order, clerk, permissions).map((d) => d.name));   // [ 'title', 'due' ]
+
+// And the action enforces it, whatever the form showed.
+const Patch = defineSchema('order_patch', { id: f.string(), cost: f.number().optional().writable('orders.price') });
+const setCost = action({ name: 'orders.setCost', input: Patch, permissions }, (input) => input.id);
+const refused = await setCost.run({ id: '1', cost: 1 }, clerk);
+console.log(refused.ok ? 'ok' : refused.status); // 403
+```
+
+In the page, pass the view to `<DataTable>` and the fields to `<Form>`.
+Anything can be overridden without giving up the rest:
+
+<!-- docs-example: compile-only — a page component, rendered by the framework -->
+```tsx
+import { DataTable, Form } from '@pledgestack/kit/react';
+import type { AnySchema, FormFieldDescriptor, SchemaTable, TableState, TableView } from '@pledgestack/kit';
+
+export function OrdersPage(p: { view: TableView; state: TableState; table: SchemaTable; schema: AnySchema; fields: FormFieldDescriptor[]; csrfToken: string }) {
+  return (
+    <>
+      <DataTable {...p.view} state={p.state} params={p.table.params} basePath="/orders"
+        cells={{ title: (row) => <a href={`/orders/${String(row.id)}`}>{String(row.title)}</a> }} />
+      <Form action="/orders/new" schema={p.schema} fields={p.fields} csrfToken={p.csrfToken} />
+    </>
+  );
+}
+```
+
+- A clerk sorting or grouping by `cost` gets a 403, not an ignored
+  parameter: the order of the rows would reveal the hidden values.
+- `<Form schema>` checks the fields on screen against the schema before
+  sending, so errors appear without a round trip. The server validates
+  again; `validate={false}` turns the browser check off.
+- Submitting a field you may not set is refused with 403. Otherwise the
+  field is neither read nor required: the handler's input simply lacks it,
+  so an unchecked box or a default cannot overwrite it.
+
+### Grouping, pinning, widths and row selection
+
+All four are URL state, like sort and page, so they work without
+JavaScript and every view can be shared as a link.
+
+| Feature | URL | Without JavaScript | With `<InteractiveDataTable>` |
+| --- | --- | --- | --- |
+| Group rows | `group=status` | "Group by" in the Columns panel | same |
+| Pin columns left | `pin=title` | "Pin" in the Columns panel | same |
+| Column widths | `w=title:240` | widths in the URL apply | drag a column edge, or focus it and use the arrow keys |
+| Select rows | a POST form | checkboxes and bulk buttons | plus "select all" and a live count |
+
+- Groups are ordered in the database (group column, then the chosen sort),
+  so a group continues on the next page and its header shows the count
+  across all pages.
+- `<InteractiveDataTable>` is `<DataTable>` plus a small script. On a page
+  the HTML renderer produced, call `enhanceDataTable(element)` instead.
+- A bulk action is a plain form post. Read it on the server:
+
+<!-- docs-example: compile-only — a route module, served by the framework -->
+```ts
+// app/orders/bulk/route.ts
+import { readSelection, type Repository, type AnySchema, type TenantScope } from '@pledgestack/kit';
+
+declare const orders: Repository<AnySchema>;
+declare function tenantOf(request: Request): TenantScope;
+
+export async function POST(request: Request): Promise<Response> {
+  // Checks the CSRF token and that the button is one you offered.
+  const selection = await readSelection(request, ['close', 'delete']);
+  if (!selection.ok) return new Response(selection.error, { status: selection.status });
+  // The ids came from the browser: every one goes through the tenant-scoped repository.
+  for (const id of selection.ids) {
+    if (selection.action === 'delete') await orders.remove(tenantOf(request), id);
+  }
+  return new Response(null, { status: 303, headers: { location: '/orders' } });
+}
+```
+
+In `<DataTable>`, pass `selection={{ action: '/orders/bulk', csrfToken, actions: [{ value: 'delete', label: 'Delete selected' }] }}`.
+
 ## Limits
 
 - A viewer change is noticed when the next answer arrives, not before. To
@@ -219,5 +333,12 @@ export function Live() {
   focus and `staleTime` still apply.
 - The answer includes table names and row ids as tags, so the browser sees
   them. Row ids are in the data anyway; table names are new information.
+- The table is server-driven: one level of grouping, pinning to the left
+  only, no column reordering by drag, no row expansion, and selection covers
+  the rows on the current page.
+- Without JavaScript, column widths can only be changed by editing the URL.
+- In a browser, the built-in checks (`required`, `minlength`, `type`) run
+  before the schema check in `<Form schema>`, so most invalid input is
+  stopped by the browser's own message; the schema check catches the rest.
 - Query input travels in the URL (`?_input=…`, at most 8 KB), so keep
   secrets out of query input.

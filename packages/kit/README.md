@@ -64,10 +64,11 @@ export const refundOrder = action(
 | `subjectKeys` / `sqlSubjectKeyStore` / `kmsKeyWrapper` | Crypto-shredding: one key per person, erasure destroys the key (backups included) |
 | `defineQuery` / `trackData` / `trackedDatabase` | Queries report the tables and rows they read, actions the ones they wrote; the client cache refetches the overlap, with no keys or invalidation lists |
 | `.readable()` / `readableRow` / `cacheScope` | Field-level read permissions removed on the server, and a client cache that empties itself when the viewer changes |
+| `defineTable` / `schema.tableColumns()` / `formFieldsFor` / `.writable()` | Tables and forms generated from the schema for one viewer: hidden columns, refused sorts, and field-level write permissions enforced by `action()` |
 | `liveQueries` / `liveChannels` / `connectLiveQueries` | Live queries: an action's writes are announced as tags to permitted users of the tenant, whose caches refetch |
 | `rlsSql` / `withTenant` / `rlsDoctor` | Postgres row-level security generated from the schema: the database refuses other tenants' rows |
 
-React components and hooks live in `@pledgestack/kit/react`: `Form`, `DataTable`, `VirtualList`, `ConfirmAction`, `DropZone`, `Can`, `PermissionsProvider`, `QueryClientProvider`, `useQuery`, `defineLoader`, `useLoader`, `useOptimisticMutation`, `queryRef`, `useServerQuery`, `useLiveQueries`, `useSearchParams`, `useUpload`, `useFieldArray`.
+React components and hooks live in `@pledgestack/kit/react`: `Form`, `DataTable`, `InteractiveDataTable`, `VirtualList`, `ConfirmAction`, `DropZone`, `Can`, `PermissionsProvider`, `QueryClientProvider`, `useQuery`, `defineLoader`, `useLoader`, `useOptimisticMutation`, `queryRef`, `useServerQuery`, `useLiveQueries`, `useSearchParams`, `useUpload`, `useFieldArray`.
 
 ## Notes
 

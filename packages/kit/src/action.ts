@@ -25,6 +25,7 @@ import type { TenantScope } from './tenancy';
 import { trackData } from './data-deps';
 import { mergeTags } from './data-tags';
 import { newWriteId, type LiveQueries } from './live-queries';
+import { unwritableFields } from './field-visibility';
 
 import { CONFIRM_FIELD, CSRF_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, SUBMISSION_FIELD } from './constants';
 
@@ -244,6 +245,10 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
   if (def.permission && !def.permissions) {
     throw new Error(`action(${def.name}): "permission" needs "permissions" (definePermissions result)`);
   }
+  const guarded = def.input?.writeRestrictedFields ?? [];
+  if (guarded.length && !def.permissions) {
+    throw new Error(`action(${def.name}): ${def.input!.name} has .writable() fields, so the action needs "permissions"`);
+  }
   const guard = new SubmissionGuard();
   const replay = def.replay ? { ...def.replay, store: def.replay.store ?? memoryReplayStore() } : null;
   const revalidate = [...(def.revalidate ?? [])];
@@ -307,8 +312,21 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
       }
     }
     let input: ActionInput<S>;
+    // Field-level write permissions: submitting a field you may not set is
+    // refused, never silently dropped.
+    const locked = def.input && guarded.length ? unwritableFields(def.input, ctx, def.permissions) : [];
+    for (const k of locked) {
+      const sent = isFormLike(raw)
+        ? [...(raw as URLSearchParams).keys()].some((n) => n === k || n.startsWith(`${k}.`) || n.startsWith(`${k}[`))
+        : !!raw && typeof raw === 'object' && Object.hasOwn(raw, k) && (raw as Record<string, unknown>)[k] !== undefined;
+      if (sent) {
+        await audit('denied', ctx, undefined, undefined);
+        return { ok: false, status: 403, error: `Forbidden: you may not set "${k}"`, errors: { [k]: 'You may not change this field.' } };
+      }
+    }
     if (def.input) {
-      const parsed = isFormLike(raw) ? def.input.parseForm(raw) : def.input.parse(raw);
+      // Locked fields are neither read nor required: the handler's input simply lacks them.
+      const parsed = isFormLike(raw) ? def.input.parseForm(raw, { omit: locked }) : def.input.parse(raw, { omit: locked });
       if (!parsed.ok) {
         await audit('invalid', ctx, undefined, undefined);
         return { ok: false, status: 422, error: 'Validation failed', errors: parsed.errors, values };
