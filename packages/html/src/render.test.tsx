@@ -100,6 +100,7 @@ describe('renderToHtml: security rules', () => {
   it('6. writes unescaped markup only from SafeHtml', async () => {
     expect(await r(<div>{html`<b>${'<i>'}</b>`}</div>)).toBe('<div><b>&lt;i&gt;</b></div>');
     // SAFETY: test fixture, static markup.
+    // eslint-disable-next-line pledge/no-dangerously-set-inner-html -- this test checks the SafeHtml-only gate itself
     expect(await r(<div dangerouslySetInnerHTML={{ __html: unsafeHtml('<hr>', 'static test markup') }} />)).toBe('<div><hr></div>');
     await expect(r(jsx('div', { dangerouslySetInnerHTML: { __html: '<img src=x onerror=alert(1)>' } }))).rejects.toThrow(/accepts only SafeHtml/);
     // A JSON-forged node is not an element (the brand is a symbol).

@@ -199,6 +199,9 @@ async function main() {
           if (!existsSync(`${sbomPath}.sig`)) continue;
           if (!verifySbomSignature(sbomPath)) {
             console.error(`\n  ✖ SBOM signature verification failed for ${name} — strict deploy refuses unprovenanced artifacts.`);
+            if (!process.env.PLEDGE_SBOM_SIGNER_IDENTITY || !process.env.PLEDGE_SBOM_SIGNER_ISSUER) {
+              console.error('    Set PLEDGE_SBOM_SIGNER_IDENTITY and PLEDGE_SBOM_SIGNER_ISSUER to the expected signer (cosign --certificate-identity / --certificate-oidc-issuer).');
+            }
             process.exit(1);
           }
           console.log(`  ✓ SBOM provenance verified (${name})`);

@@ -173,6 +173,9 @@ export class ApiKeyManager {
   rotate(keyId: string, gracePeriodSeconds = 3600): { key: string; record: ManagedApiKeyRecord } | null {
     const oldRecord = this.keys.get(keyId);
     if (!oldRecord || oldRecord.revokedAt) return null;
+    // An expired key cannot be rotated back to life.
+    const now = Date.now();
+    if (oldRecord.expiresAt !== undefined && oldRecord.expiresAt <= now) return null;
 
     const pair = generateApiKey();
     const newId = randomBytes(8).toString('hex');
@@ -190,7 +193,8 @@ export class ApiKeyManager {
 
     this.keys.set(newId, newRecord);
 
-    oldRecord.expiresAt = Date.now() + gracePeriodSeconds * 1000;
+    // The grace period only ever shortens the old key's life, never extends it.
+    oldRecord.expiresAt = Math.min(oldRecord.expiresAt ?? Infinity, now + gracePeriodSeconds * 1000);
 
     return { key: pair.fullKey, record: newRecord };
   }

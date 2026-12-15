@@ -286,12 +286,12 @@ let warnedAboutSecret = false;
  */
 /** Whether a real deployment secret is configured (vs. the dev fallback). */
 export function hasConfiguredSecret(): boolean {
-  return !!(typeof process !== 'undefined' && (process.env.PLEDGE_SECRET ?? process.env.SESSION_SECRET));
+  return !!(typeof process !== 'undefined' && (process.env.PLEDGE_SECRET || process.env.SESSION_SECRET));
 }
 
 export function getSigningSecret(): string {
   const envSecret =
-    (typeof process !== 'undefined' && (process.env.PLEDGE_SECRET ?? process.env.SESSION_SECRET)) || undefined;
+    (typeof process !== 'undefined' && (process.env.PLEDGE_SECRET || process.env.SESSION_SECRET)) || undefined;
   if (envSecret) return envSecret;
   if (cachedSecret) return cachedSecret;
   const bytes = new Uint8Array(32);

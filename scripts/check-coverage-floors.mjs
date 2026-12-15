@@ -19,6 +19,11 @@
  *
  * ROADMAP-2 goal 191 (80% lines): kit and secret measured 2026-12-12 at
  * 91.81/84.15/93.49/95.54 and 100/90.62/100/100 (.ts files, as above).
+ *
+ * Re-measured 2026-12-15 after the coverage pass (Windows, full suite):
+ * server 84.57/77.92/89.46/86.98, auth 86.00/79.78/88.10/88.85, client
+ * 91.78/81.98/88.61/94.70. Goal 95 (70% lines) and goal 191 (80% lines on
+ * server and auth) are met; floors are two points below.
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,10 +38,10 @@ if (!existsSync(summaryPath)) {
 }
 
 const FLOORS = {
-  'packages/server/src/': { statements: 68, branches: 63, functions: 70, lines: 71 },
-  'packages/auth/src/': { statements: 61, branches: 56, functions: 53, lines: 63 },
+  'packages/server/src/': { statements: 82, branches: 75, functions: 87, lines: 84 },
+  'packages/auth/src/': { statements: 84, branches: 77, functions: 86, lines: 86 },
   'packages/api/src/': { statements: 72, branches: 65, functions: 64, lines: 75 },
-  'packages/client/src/': { statements: 26, branches: 28, functions: 21, lines: 26 },
+  'packages/client/src/': { statements: 89, branches: 79, functions: 86, lines: 92 },
   'packages/kit/src/': { statements: 90, branches: 83, functions: 92, lines: 94 },
   'packages/secret/src/': { statements: 99, branches: 89, functions: 99, lines: 99 },
 };

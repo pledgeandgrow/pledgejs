@@ -117,11 +117,12 @@ function enqueueHydration(task: HydrationTask): void {
 function isInViewport(el: HTMLElement, rootMargin = '0px'): boolean {
   const rect = el.getBoundingClientRect();
   const margin = parseInt(rootMargin, 10) || 0;
+  // The margin grows the viewport, as IntersectionObserver's rootMargin does.
   return (
-    rect.top + margin < window.innerHeight &&
-    rect.bottom - margin > 0 &&
-    rect.left + margin < window.innerWidth &&
-    rect.right - margin > 0
+    rect.top - margin < window.innerHeight &&
+    rect.bottom + margin > 0 &&
+    rect.left - margin < window.innerWidth &&
+    rect.right + margin > 0
   );
 }
 

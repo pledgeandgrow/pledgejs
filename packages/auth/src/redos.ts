@@ -32,6 +32,44 @@ const SAFE_PATTERNS = new Set([
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
 ]);
 
+const QUANTIFIER = /^(?:[+*]|\{\d+,\d*\})/;
+
+/**
+ * A repeated group whose body is itself quantified and can start where the
+ * previous repetition ended: `(a+)+`, `(\w+\s?)*`, `(x{2,})+`. A body that
+ * starts with an unquantified literal (`(-[a-z]+)*`, `(,\d+)*`) separates the
+ * repetitions and is not flagged.
+ */
+function hasNestedQuantifier(source: string): boolean {
+  const opens: number[] = [];
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    if (c === '\\') {
+      i++;
+      continue;
+    }
+    if (c === '[') {
+      for (i++; i < source.length && source[i] !== ']'; i++) if (source[i] === '\\') i++;
+      continue;
+    }
+    if (c === '(') {
+      opens.push(i);
+      continue;
+    }
+    if (c !== ')') continue;
+    const open = opens.pop();
+    if (open === undefined || !QUANTIFIER.test(source.slice(i + 1))) continue;
+    const body = source.slice(open + 1, i).replace(/^\?(?:[:=!]|<[=!]|<[^>]*>)/, '');
+    if (!/[+*]|\{\d+,\d*\}/.test(body.replace(/\\./g, ''))) continue;
+    // A plain leading literal (not a class, `.`, group or escape class) that
+    // is not itself quantified delimits each repetition.
+    const lead = /^(?:\\[^dDwWsSbB]|[^\\[(.|^$?+*{])/.exec(body);
+    if (lead && !/^[?+*{]/.test(body.slice(lead[0].length))) continue;
+    return true;
+  }
+  return false;
+}
+
 /**
  * Analyze a regex pattern for catastrophic backtracking risks.
  */
@@ -43,6 +81,10 @@ export function analyzeRegex(pattern: RegExp | string): ReDoSAnalysisResult {
     if (dangerPattern.test(source)) {
       reasons.push(reason);
     }
+  }
+
+  if (hasNestedQuantifier(source)) {
+    reasons.push('Quantified group containing a quantifier — exponential backtracking');
   }
 
   const nestingDepth = calculateNestingDepth(source);

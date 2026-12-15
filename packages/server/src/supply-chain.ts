@@ -490,14 +490,14 @@ export interface SigstoreVerifyResult {
 }
 
 export function verifySigstoreSignature(packageName: string, version: string): SigstoreVerifyResult {
-  // In a real implementation, this calls `npm audit signatures`
-  // and parses the output. Here we provide the interface and structure.
+  // Not implemented: it must never claim a verification it did not do.
+  // Use `npm audit signatures` (or `pledge audit`) for registry signatures.
   return {
-    verified: true,
+    verified: false,
     packageName,
     version,
-    signatures: 1,
-    errors: [],
+    signatures: 0,
+    errors: ['Sigstore verification is not implemented here; run `npm audit signatures`'],
   };
 }
 
@@ -760,23 +760,36 @@ export function signSbom(
   }
 }
 
+/** Who must have signed the SBOM (keyless Sigstore certificate fields). */
+export interface SbomSigner {
+  /** Exact certificate identity, e.g. `https://github.com/org/repo/.github/workflows/release.yml@refs/heads/main`. */
+  identity: string;
+  /** Exact OIDC issuer, e.g. `https://token.actions.githubusercontent.com`. */
+  issuer: string;
+}
+
 /**
- * Verifies an SBOM's sigstore signature via `cosign verify-blob`. Returns
- * true only when the signature verifies; false when the sidecars are
- * absent, cosign is unavailable, or verification fails. The strict deploy
- * path treats `false` as "cannot prove provenance" and warns.
+ * Verifies an SBOM's sigstore signature via `cosign verify-blob`, pinned to
+ * the expected signer (`signer`, else `PLEDGE_SBOM_SIGNER_IDENTITY` and
+ * `PLEDGE_SBOM_SIGNER_ISSUER`). Returns true only when the signature
+ * verifies for that signer; false when the sidecars are absent, no signer is
+ * configured (any Sigstore user can sign a tampered file, so "some valid
+ * signature" proves nothing), cosign is unavailable, or verification fails.
  */
-export function verifySbomSignature(sbomPath: string): boolean {
+export function verifySbomSignature(sbomPath: string, signer?: SbomSigner): boolean {
   const signaturePath = `${sbomPath}.sig`;
   const certificatePath = `${sbomPath}.pem`;
   if (!existsSync(signaturePath) || !existsSync(certificatePath)) return false;
+  const identity = signer?.identity ?? process.env.PLEDGE_SBOM_SIGNER_IDENTITY;
+  const issuer = signer?.issuer ?? process.env.PLEDGE_SBOM_SIGNER_ISSUER;
+  if (!identity || !issuer) return false;
   try {
     execFileSync('cosign', [
       'verify-blob',
       '--signature', signaturePath,
       '--certificate', certificatePath,
-      '--certificate-identity-regexp', '.*',
-      '--certificate-oidc-issuer-regexp', '.*',
+      '--certificate-identity', identity,
+      '--certificate-oidc-issuer', issuer,
       sbomPath,
     ], { stdio: 'pipe' });
     return true;

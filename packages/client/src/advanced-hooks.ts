@@ -728,7 +728,9 @@ export function enqueueMutation<T>(
   });
 
   mutationDedup.set(dedupKey, promise);
-  promise.finally(() => mutationDedup.delete(dedupKey));
+  // The caller handles the rejection; this cleanup chain must not raise an
+  // unhandled one of its own.
+  promise.finally(() => mutationDedup.delete(dedupKey)).catch(() => {});
 
   return promise;
 }

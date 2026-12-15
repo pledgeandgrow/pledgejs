@@ -68,7 +68,8 @@ export const conditions = {
   /** Check if the IP is in a CIDR range */
   ipInRange(cidr: string): ABACCondition {
     const [range, bits] = cidr.split('/');
-    const mask = bits !== undefined ? Number(bits) : 32;
+    // `Number('')` is 0: an empty or non-decimal prefix must not become /0.
+    const mask = bits === undefined ? 32 : /^\d{1,2}$/.test(bits) ? Number(bits) : NaN;
     const rangeNum = parseIPv4(range);
     // An invalid CIDR never matches (fail closed).
     if (rangeNum === null || !Number.isInteger(mask) || mask < 0 || mask > 32) {

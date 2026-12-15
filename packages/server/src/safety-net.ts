@@ -366,10 +366,15 @@ export function configureErrorBoundaryTelemetry(config: Partial<ErrorBoundaryTel
  * in production, keeping only function names.
  */
 function sanitizeStack(stack: string): string {
+  // Keep each frame's function name, drop its file path and position.
   return stack
-    .replace(/\s+at\s+.+?\(?(.+?):\d+:\d+\)?/g, 'at $1')
-    .replace(/file:\/\/.+/g, '[file]')
-    .replace(/https?:\/\/.+/g, '[url]');
+    .split('\n')
+    .map((line) => {
+      const frame = /^\s*at\s+(?:(.+?)\s+\()?.*?\)?\s*$/.exec(line);
+      if (frame && /^\s*at\s/.test(line)) return `    at ${frame[1] ?? '<anonymous>'}`;
+      return line.replace(/file:\/\/\S+/g, '[file]').replace(/https?:\/\/\S+/g, '[url]');
+    })
+    .join('\n');
 }
 
 /**
