@@ -2,20 +2,20 @@
 
 State management hooks for React: a tiny store with selectors, URL state, cross-tab sync, form state, optimistic updates, derived state, persistence (local/session storage), a global error boundary and devtools.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/state`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-state react
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack/state`. Requires Node.js >= 20.
 
 ## Usage
 
 ```tsx
-import { createStore, useStore } from 'pledgestack-state';
+import { createStore, useStore } from 'pledgestack/state';
 
 const counter = createStore({ initialState: { n: 0 } });
 

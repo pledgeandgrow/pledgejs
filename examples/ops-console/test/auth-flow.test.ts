@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CSRF_COOKIE, CSRF_FIELD } from '@pledgestack/kit';
+import { CSRF_COOKIE, CSRF_FIELD } from 'pledgestack/kit';
 import { generateTOTPCode } from 'pledgestack/auth';
 import { listAudit } from '../app/lib/audit';
 import { login } from '../app/lib/auth-flow';

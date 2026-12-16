@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import { NotificationBell } from '@pledgestack/kit/react';
+import { NotificationBell } from 'pledgestack/kit/react';
 import { csrfToken, currentUser, notifications } from './lib/app';
-import { tenantScope } from '@pledgestack/kit';
+import { tenantScope } from 'pledgestack/kit';
 
 export const metadata = {
   title: 'Admin',

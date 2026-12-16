@@ -27,8 +27,9 @@ export function requireBuiltWorkspace() {
 /**
  * Copies `templates/<template>` into a temp dir and links the workspace
  * packages in as node_modules (junctions: no admin rights on Windows). The
- * kit is copied, not linked: React is its peer dependency, and a junction
- * would resolve the workspace's dev copy of React (two Reacts: hooks fail).
+ * framework (with the kit inside) is copied, not linked: React is its peer
+ * dependency, and a junction would resolve the workspace's dev copy of React
+ * (two Reacts: hooks fail).
  */
 export async function scaffoldStarter(template, { extraDependencies = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), `pledge-${template}-e2e-`));
@@ -52,15 +53,9 @@ export async function scaffoldStarter(template, { extraDependencies = {} } = {})
     if (dep.startsWith('@')) mkdirSync(join(nm, dep.split('/')[0]), { recursive: true });
     if (!existsSync(join(nm, dep))) link(dep, realpathSync(join(ROOT, 'packages/cli/node_modules', dep)));
   }
-  link('@pledgestack/secret', join(ROOT, 'packages/secret'));
+  // pledgestack/kit and pledgestack/secret ship inside the copied framework.
   for (const dep of ['react', 'react-dom']) link(dep, join(ROOT, 'packages/cli/node_modules', dep));
   link('vitest', join(ROOT, 'node_modules/vitest'));
-  const kitDir = join(nm, '@pledgestack/kit');
-  mkdirSync(kitDir, { recursive: true });
-  cpSync(join(ROOT, 'packages/kit/package.json'), join(kitDir, 'package.json'));
-  cpSync(join(ROOT, 'packages/kit/dist'), join(kitDir, 'dist'), { recursive: true });
-  const kitPkg = JSON.parse(readFileSync(join(ROOT, 'packages/kit/package.json'), 'utf8'));
-  for (const dep of Object.keys(kitPkg.dependencies ?? {})) link(dep, realpathSync(join(ROOT, 'packages/kit/node_modules', dep)));
   return dir;
 }
 

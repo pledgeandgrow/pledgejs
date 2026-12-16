@@ -1,6 +1,5 @@
 ---
 "pledgestack": minor
-"pledgestack-eslint-plugin": minor
 ---
 
 `pledge audit` and `pledge qualify` (ROADMAP goals 49–50).

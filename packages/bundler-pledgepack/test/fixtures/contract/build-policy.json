@@ -4,11 +4,11 @@
   "framework": "pledgestack",
   "client_entries": ["app/**/*.client.tsx", ".pledge/client-entry.tsx"],
   "server_only": {
-    "markers": ["server-only", "@pledgestack/server", "@pledgestack/auth", "@pledgestack/secret"],
+    "markers": ["server-only", "@pledgestack/server", "@pledgestack/auth", "@pledgestack/secret", "pledgestack/secret"],
     "patterns": ["**/*.server.ts", "**/*.server.tsx", "app/**/actions.ts"]
   },
   "secrets": {
-    "markers": ["@pledgestack/secret"],
+    "markers": ["pledgestack/secret", "@pledgestack/secret"],
     "public_env_prefix": "PUBLIC_"
   },
   "capabilities": {

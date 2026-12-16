@@ -19,6 +19,7 @@ import { dirname, join, relative } from 'node:path';
 /** `pledgestack-core` -> `core`, `pledgestack-eslint-plugin` -> `eslint-plugin-pledge`, ... */
 function packageDir(name) {
   if (name === 'pledgestack-eslint-plugin') return 'eslint-plugin-pledge';
+  if (name.startsWith('@pledgestack/')) return name.slice('@pledgestack/'.length);
   return name.replace(/^pledgestack-/, '');
 }
 
@@ -31,7 +32,7 @@ function walk(dir, out = []) {
   return out;
 }
 
-const SPECIFIER = /(from\s+|import\(\s*)(['"])(pledgestack-[a-z0-9-]+)(\/[^'"]*)?\2/g;
+const SPECIFIER = /(from\s+|import\(\s*)(['"])(pledgestack-[a-z0-9-]+|@pledgestack\/(?:kit|secret|ui))(\/[^'"]*)?\2/g;
 
 /**
  * @param {string} outDir absolute path to the CLI `dist` directory

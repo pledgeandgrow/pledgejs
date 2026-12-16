@@ -135,7 +135,7 @@ export function checkSecrets(config: Pick<PledgeConfig, 'rootDir' | 'appDir'>, d
       level: 'warning',
       category: CAT_SECRETS,
       message: `Secrets read from raw process.env: ${raw.slice(0, 8).join(', ')}${raw.length > 8 ? ', …' : ''}`,
-      fix: "Use secretFromEnv('NAME') from @pledgestack/secret — a Secret cannot be logged, serialised or sent to the client",
+      fix: "Use secretFromEnv('NAME') from pledgestack/secret — a Secret cannot be logged, serialised or sent to the client",
     });
   } else if (wrapped) {
     diags.push({ level: 'ok', category: CAT_SECRETS, message: `Secrets are read through secretFromEnv() (${wrapped} file(s))` });

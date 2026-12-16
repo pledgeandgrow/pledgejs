@@ -1,7 +1,7 @@
 /** @jsxImportSource pledgestack-html */
 import { describe, expect, it } from 'vitest';
 import { createElement, useState } from 'react';
-import { secret } from '@pledgestack/secret';
+import { secret } from 'pledgestack/secret';
 import { html } from 'pledgestack-shared';
 import { sprout } from 'pledgestack-client';
 import { renderToHtml } from './render';

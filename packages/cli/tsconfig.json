@@ -32,6 +32,12 @@
     { "path": "../bundler-vite" },
     { "path": "../deploy" },
     { "path": "../renderer-react" },
-    { "path": "../html" }
+    { "path": "../html" },
+    { "path": "../kit" },
+    { "path": "../secret" },
+    { "path": "../ui" },
+    { "path": "../mdx" },
+    { "path": "../content" },
+    { "path": "../eslint-plugin-pledge" }
   ]
 }

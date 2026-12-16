@@ -1,4 +1,4 @@
-import { CSRF_FIELD, HttpError, httpErrorResponse, verifyCsrf } from '@pledgestack/kit';
+import { CSRF_FIELD, HttpError, httpErrorResponse, verifyCsrf } from 'pledgestack/kit';
 import { notifications, requireContext, seeOther } from '../../../lib/app';
 
 /** Marks one notification (`id`) or all (`all=1`) read for the signed-in user only. */

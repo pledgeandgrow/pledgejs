@@ -1,4 +1,4 @@
-import { createRepository, GLOBAL_SCOPE, schemaDataCollector, sql, type Database, type FieldKeyring } from '@pledgestack/kit';
+import { createRepository, GLOBAL_SCOPE, schemaDataCollector, sql, type Database, type FieldKeyring } from 'pledgestack/kit';
 import { GDPRManager, defineRetention, runRetention, type RetentionRunResult } from 'pledgestack/privacy';
 import { maskEmail, maskName, maskPhone, maskText } from './masking';
 import { Customer, Order, Refund, type CustomerRow } from './schema';

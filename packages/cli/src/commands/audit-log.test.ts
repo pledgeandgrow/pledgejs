@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createAuditLog, jsonlAuditSink, readAuditLogFile, verifyAuditChain, GENESIS_HASH } from '@pledgestack/kit';
+import { createAuditLog, jsonlAuditSink, readAuditLogFile, verifyAuditChain, GENESIS_HASH } from 'pledgestack/kit';
 import { verifyLogCommand } from './audit';
 
 /** ROADMAP-2 goal 143 — tamper-evident audit log + `pledge audit verify-log`. */

@@ -33,7 +33,7 @@ process and have no edge equivalent:
 | Runtime egress allowlist from capabilities | global `fetch` guard | possible per handler, not process-wide |
 | Revocable sessions, shared rate limits, job queue | Redis / SQL stores | needs a platform KV per vendor; no job runner |
 | Graceful shutdown, `/ready`, maintenance mode (goals 182, 190) | yes | the platform owns the lifecycle |
-| SQLite (`node:sqlite`), `@pledgestack/kit` jobs and schedules | yes | no |
+| SQLite (`node:sqlite`), `pledgestack/kit` jobs and schedules | yes | no |
 | `pledge verify` / build-integrity check at startup | yes | the platform's deploy owns the files |
 
 Making each row hold on every edge vendor is a large, vendor-specific

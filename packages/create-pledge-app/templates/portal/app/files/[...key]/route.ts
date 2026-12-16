@@ -1,4 +1,4 @@
-import { downloadHandler } from '@pledgestack/kit';
+import { downloadHandler } from 'pledgestack/kit';
 import { downloadSecret, storage } from '../../lib/app';
 
 /** Serves only URLs signed by signDownloadUrl (expiring HMAC); sandboxed, nosniff, no-store. */

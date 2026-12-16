@@ -2,22 +2,22 @@
 
 PledgeStack plugin that writes `sitemap.xml` and `robots.txt` from the app's page routes at build time, plus the generators it uses.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/sitemap`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-sitemap
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack/sitemap`. Requires Node.js >= 20.
 
 ## Usage
 
 ```ts
 // pledge.config.ts
 import { defineConfig } from 'pledgestack';
-import { sitemapPlugin } from 'pledgestack-sitemap';
+import { sitemapPlugin } from 'pledgestack/sitemap';
 
 export default defineConfig({
   plugins: [

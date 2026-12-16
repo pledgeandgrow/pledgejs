@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { loadMigrations, openSqlite, runMigrations, sql, type Database, type MigrationResult } from '@pledgestack/kit';
+import { loadMigrations, openSqlite, runMigrations, sql, type Database, type MigrationResult } from 'pledgestack/kit';
 
 /**
  * SQLite through the kit adapter (Node's built-in `node:sqlite`). The kit

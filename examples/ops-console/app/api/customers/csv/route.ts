@@ -1,4 +1,4 @@
-import { csvResponse, HttpError, toCsv } from '@pledgestack/kit';
+import { csvResponse, HttpError, toCsv } from 'pledgestack/kit';
 import { TENANT } from '../../../lib/flags';
 import { errorResponse } from '../../../lib/respond';
 import { requireRequest } from '../../../lib/session';

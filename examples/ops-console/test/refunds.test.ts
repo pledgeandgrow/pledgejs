@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Money, sql } from '@pledgestack/kit';
+import { Money, sql } from 'pledgestack/kit';
 import { decideRefund, getOrder, getRefund, listRefunds, refundableAmount, requestRefund, TwoPersonRuleError } from '../app/lib/refunds';
 import { testDb } from './fixture';
 

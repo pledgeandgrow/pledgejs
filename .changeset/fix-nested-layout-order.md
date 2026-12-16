@@ -1,6 +1,5 @@
 ---
-"pledgestack-core": patch
-"pledgestack-renderer-react": patch
+"pledgestack": patch
 ---
 
 Fix nested `layout.tsx` (e.g. `app/docs/layout.tsx`) dropping the root layout's

@@ -1,4 +1,4 @@
-import { action, defineSchema, f, formResponse, HttpError, httpErrorResponse } from '@pledgestack/kit';
+import { action, defineSchema, f, formResponse, HttpError, httpErrorResponse } from 'pledgestack/kit';
 import { auditLog, orders, requireContext } from '../../../lib/app';
 import { testModeProvider, type PaymentProvider } from '../../../lib/payments';
 import { permissions } from '../../../lib/permissions';

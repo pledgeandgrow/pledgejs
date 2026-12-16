@@ -2,6 +2,11 @@
 /**
  * Release-readiness check for the PledgeStack monorepo.
  *
+ * Only two packages are published to npm: `pledgestack` (which bundles every
+ * other workspace package and exposes the app-facing ones as subpaths, such as
+ * `pledgestack/kit`) and `create-pledge-app`. Every other package must be
+ * `"private": true`.
+ *
  * Verifies, for every publishable package (any package under packages/ that is
  * not `"private": true`):
  *   - metadata: license, repository (with directory), homepage, bugs, engines,
@@ -18,8 +23,8 @@
  *     declared: an undeclared one makes the package fail to load for
  *     consumers (the CLI once bundled Vite, whose static `esbuild` import
  *     broke every `pledge` command once esbuild became a dev dependency)
- *   - .changeset/config.json does not ignore any public package and lists them
- *     all in one `fixed` group
+ *   - .changeset/config.json does not ignore a public package, and no pending
+ *     changeset names a private package (it would never be released)
  *
  * Usage: node scripts/check-release.mjs [--dist]
  * Exit code 1 when any problem is found.
@@ -57,16 +62,12 @@ const publicPkgs = packages.filter((p) => p.isPublic);
 const publicNames = new Set(publicPkgs.map((p) => p.json.name));
 const releaseVersion = publicPkgs.find((p) => p.json.name === 'pledgestack')?.json.version;
 
-// Public packages that version independently of the `fixed` group.
-// create-pledge-app has its own npm line (0.1.x) — scaffolds are released on
-// their own cadence, not lockstepped with the framework.
+// The only packages on npm. Anything else an app imports ships inside
+// `pledgestack` as a subpath (`pledgestack/kit`, `pledgestack/ui`, ...).
+const PUBLISHED = new Set(['pledgestack', 'create-pledge-app']);
+// create-pledge-app has its own version line: scaffolds are released on their
+// own cadence, not lockstepped with the framework.
 const INDEPENDENT = new Set(['create-pledge-app']);
-// Experimental packages (ROADMAP goal 28): still public and publishable, but
-// outside the core `fixed` group so they do not version with the framework.
-// Their description and README must say so.
-const EXPERIMENTAL = new Set(['pledgestack-rss', 'pledgestack-mdx', 'pledgestack-content']);
-const EXPERIMENTAL_MARKER = '(experimental, outside the core release group)';
-for (const name of EXPERIMENTAL) INDEPENDENT.add(name);
 
 /** Recursively collects non-test source files. */
 function sourceFiles(dir, out = []) {
@@ -123,8 +124,9 @@ function exportTargets(pkg) {
 for (const { dir, path, json, isPublic } of packages) {
   const label = json.name ?? dir;
 
-  if (!isPublic) {
-    if (!/vscode/.test(dir)) fail(label, 'is private but is not one of the VS Code extensions — decide whether it should be public');
+  if (!isPublic) continue;
+  if (!PUBLISHED.has(json.name)) {
+    fail(label, 'must be "private": true — only pledgestack and create-pledge-app are published; expose it as a pledgestack subpath instead');
     continue;
   }
 
@@ -246,20 +248,14 @@ if (!existsSync(csPath)) {
   const cs = readJson(csPath);
   const ignored = new Set(cs.ignore ?? []);
   for (const name of publicNames) if (ignored.has(name)) problems.push(`.changeset/config.json ignores public package ${name}`);
-  const grouped = new Set((cs.fixed ?? []).flat());
-  for (const name of publicNames) if (!grouped.has(name) && !INDEPENDENT.has(name)) problems.push(`.changeset/config.json "fixed" group does not include ${name}`);
-  for (const name of grouped) if (!publicNames.has(name) || INDEPENDENT.has(name)) problems.push(`.changeset/config.json "fixed" group lists unknown/private/independent package ${name}`);
-}
-
-// --- experimental packages ----------------------------------------------------
-for (const name of EXPERIMENTAL) {
-  const pkg = packages.find((p) => p.json.name === name);
-  if (!pkg) { problems.push(`experimental package ${name} not found`); continue; }
-  if (!pkg.isPublic) problems.push(`experimental package ${name} must stay public (publishable)`);
-  if (!String(pkg.json.description ?? '').includes(EXPERIMENTAL_MARKER)) problems.push(`${name} description must include "${EXPERIMENTAL_MARKER}"`);
-  const readme = join(pkg.path, 'README.md');
-  if (!existsSync(readme) || !readFileSync(readme, 'utf8').split('\n').slice(0, 5).join('\n').includes(EXPERIMENTAL_MARKER)) {
-    problems.push(`${name} README.md must state "${EXPERIMENTAL_MARKER}" at the top`);
+  for (const name of (cs.fixed ?? []).flat()) if (!publicNames.has(name)) problems.push(`.changeset/config.json "fixed" group lists private or unknown package ${name}`);
+  // A changeset that bumps a private package releases nothing: name pledgestack.
+  for (const f of readdirSync(join(ROOT, '.changeset'))) {
+    if (!f.endsWith('.md') || f === 'README.md') continue;
+    const front = readFileSync(join(ROOT, '.changeset', f), 'utf8').split(/^---\s*$/m)[1] ?? '';
+    for (const m of front.matchAll(/^\s*['"]?([^'":\s]+)['"]?\s*:/gm)) {
+      if (!publicNames.has(m[1])) problems.push(`.changeset/${f} bumps ${m[1]}, which is not published: name pledgestack (or create-pledge-app) instead`);
+    }
   }
 }
 

@@ -1,4 +1,4 @@
-import { sql } from '@pledgestack/kit';
+import { sql } from 'pledgestack/kit';
 import { verifyStoredChain } from './audit';
 import { databaseCheck } from './db';
 import type { Ops } from './ops';

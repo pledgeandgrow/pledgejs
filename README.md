@@ -45,7 +45,7 @@ npx pledge dev
 | `api` · `saas` · `default` | REST API with CRUD routes, a landing page, a single page |
 | `blog` · `portfolio` | Content starters (for content-only sites, Astro is the better fit). `blog` uses the HTML renderer and a sprout (see [How it works](#how-it-works)) |
 
-`dashboard`, `admin`, `portal` and `ecommerce` ship with `@pledgestack/kit` already wired up (they open SQLite through `node:sqlite`, so they need Node 22.13 or newer).
+`dashboard`, `admin`, `portal` and `ecommerce` ship with `pledgestack/kit` already wired up (they open SQLite through `node:sqlite`, so they need Node 22.13 or newer).
 Already have a Next.js, Vite or CRA app? Run `npx pledge init` inside it.
 
 ## A taste
@@ -54,7 +54,7 @@ One schema drives the database table, the form, validation, the API type and URL
 
 ```ts
 // app/lib/schema.ts
-import { defineSchema, f } from '@pledgestack/kit';
+import { defineSchema, f } from 'pledgestack/kit';
 
 export const Order = defineSchema('orders', {
   id: f.id(),
@@ -67,7 +67,7 @@ export const Order = defineSchema('orders', {
 
 ```ts
 // app/lib/permissions.ts
-import { definePermissions } from '@pledgestack/kit';
+import { definePermissions } from 'pledgestack/kit';
 
 export const permissions = definePermissions({
   permissions: ['orders.read', 'orders.create', 'orders.refund'],
@@ -77,7 +77,7 @@ export const permissions = definePermissions({
 
 <!-- docs-example: compile-only — uses the dashboard template's database and repositories -->
 <!-- docs-example-setup
-import { createAuditLog, createRepository, defineSchema, definePermissions, f, type Database } from '@pledgestack/kit';
+import { createAuditLog, createRepository, defineSchema, definePermissions, f, type Database } from 'pledgestack/kit';
 const Order = defineSchema('orders', { id: f.id(), status: f.enum(['pending', 'paid', 'refunded'] as const) }, { tenantColumn: 'tenant_id' });
 const RefundInput = defineSchema('refund', { id: f.string({ max: 64 }) });
 const permissions = definePermissions({ permissions: ['orders.refund'], roles: { admin: ['*'] } });
@@ -87,7 +87,7 @@ const orders = (d: Database) => createRepository(d, Order);
 -->
 ```ts
 // app/lib/actions.ts
-import { action, HttpError } from '@pledgestack/kit';
+import { action, HttpError } from 'pledgestack/kit';
 
 export const refundOrder = action(
   { name: 'orders.refund', input: RefundInput, permission: 'orders.refund', permissions,
@@ -129,7 +129,7 @@ Full exploit-class table: [docs/security.md](docs/security.md) · Security regis
 
 ## The kit
 
-[`@pledgestack/kit`](packages/kit/README.md) handles the tedious parts of business apps:
+[`pledgestack/kit`](packages/kit/README.md) handles the tedious parts of business apps:
 
 <table>
 <tr>
@@ -203,7 +203,7 @@ flowchart LR
 
 - **[pledgepack](https://github.com/pledgeandgrow/pledgepack)** is the build engine. pledgejs hands it a policy: client entries, secret markers, capability grants, JS budgets and CSP. pledgepack enforces the policy on the module graph and fails the build when it's broken. It writes a route manifest that `pledge start` validates before serving, signed with Ed25519 when you set a signing key.
 - **Pages ship as little JS as possible.** Hydration can be `full`, `islands` (only `*.island.tsx` / `*.sprout.tsx` components) or `none` (zero JS), per app or per page.
-- **Two page renderers.** `render: 'react'` (the default) renders pages with React on the server, optionally with Server Components. `render: 'html'` renders pages with PledgeStack's own TSX-to-HTML renderer (`pledgestack/html`) and ships no page JavaScript. React runs only for *sprouts* (`*.sprout.tsx`, made with `sprout()` from `pledgestack/client`): interactive parts whose props are checked JSON, rendered to HTML on the server and made live in the browser when their `grow` condition (`load`, `visible`, `idle`, `interaction`, `media`) is met. Zero-JS components for these pages are in [`@pledgestack/ui`](packages/ui). Design: [docs/design/html-renderer-and-sprouts.md](docs/design/html-renderer-and-sprouts.md).
+- **Two page renderers.** `render: 'react'` (the default) renders pages with React on the server, optionally with Server Components. `render: 'html'` renders pages with PledgeStack's own TSX-to-HTML renderer (`pledgestack/html`) and ships no page JavaScript. React runs only for *sprouts* (`*.sprout.tsx`, made with `sprout()` from `pledgestack/client`): interactive parts whose props are checked JSON, rendered to HTML on the server and made live in the browser when their `grow` condition (`load`, `visible`, `idle`, `interaction`, `media`) is met. Zero-JS components for these pages are in [`pledgestack/ui`](packages/ui). Design: [docs/design/html-renderer-and-sprouts.md](docs/design/html-renderer-and-sprouts.md).
 - **The runtime is plain TypeScript on Node.** No native code runs in the server process. On Linux, `sandbox: 'landlock'` runs it in an OS sandbox built from the declared capabilities.
 
 More: [docs/architecture.md](docs/architecture.md) · Cross-repo contract: [`CONTRACT.md`](https://github.com/pledgeandgrow/pledgepack/blob/HEAD/docs/CONTRACT.md)

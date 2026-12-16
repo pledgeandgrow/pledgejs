@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { ACTION_ENDPOINT, type PledgeConfig } from 'pledgestack-shared';
-import { action as kitAction, formResponse, defineSchema, f } from '@pledgestack/kit';
+import { action as kitAction, formResponse, defineSchema, f } from 'pledgestack/kit';
 import { createRequestHandler } from './handler';
 import { startNodeServer } from './node';
 import { serverAction, actionForm } from './actions';

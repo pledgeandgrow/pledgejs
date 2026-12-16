@@ -12,7 +12,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -36,8 +36,6 @@ try {
   cpSync(join(ROOT, 'packages/create-pledge-app/templates/default'), dir, { recursive: true });
   const cpa = await import(new URL('../packages/create-pledge-app/dist/index.js', import.meta.url).href);
   const pkg = cpa.generatePackageJson('resource-e2e', { pledgestack: '0.0.0', pledgepack: '0.0.0' }, 'default');
-  // What `pnpm add @pledgestack/kit` (printed by `pledge add`) would record.
-  pkg.dependencies['@pledgestack/kit'] = '0.0.0';
   writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg, null, 2));
   writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify(cpa.generateTsConfig(), null, 2));
 
@@ -46,16 +44,8 @@ try {
   mkdirSync(join(nm, '@pledgestack'), { recursive: true });
   const link = (name, target) => symlinkSync(target, join(nm, name), 'junction');
   link('pledgestack', join(ROOT, 'packages/cli'));
-  // The kit is copied, not linked: React is its peer dependency, and a junction
-  // would resolve the workspace's dev copy of React instead of the app's (two
-  // Reacts: hooks fail). Its own dependencies are linked next to it.
-  const kitDir = join(nm, '@pledgestack/kit');
-  mkdirSync(kitDir, { recursive: true });
-  cpSync(join(ROOT, 'packages/kit/package.json'), join(kitDir, 'package.json'));
-  cpSync(join(ROOT, 'packages/kit/dist'), join(kitDir, 'dist'), { recursive: true });
-  const kitPkg = JSON.parse(readFileSync(join(ROOT, 'packages/kit/package.json'), 'utf8'));
-  for (const dep of Object.keys(kitPkg.dependencies ?? {})) link(dep, realpathSync(join(ROOT, 'packages/kit/node_modules', dep)));
-  link('@pledgestack/secret', join(ROOT, 'packages/secret'));
+  // pledgestack/kit and pledgestack/secret ship inside pledgestack. React is
+  // linked from the same place the framework resolves it (one React).
   for (const dep of ['react', 'react-dom', 'pledgepack']) link(dep, join(ROOT, 'packages/cli/node_modules', dep));
   link('vitest', join(ROOT, 'node_modules/vitest'));
 

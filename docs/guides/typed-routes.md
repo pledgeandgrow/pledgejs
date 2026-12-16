@@ -88,13 +88,13 @@ assert.throws(() => href('/orders/:id', { params: { id: '' } }), /missing param 
 ## 3. Search params as validated state
 
 A page declares its search params with `defineSearchParams` from
-`@pledgestack/kit` (the same schema `<DataTable>`, `apiRoute()` and
+`pledgestack/kit` (the same schema `<DataTable>`, `apiRoute()` and
 `useSearchParams()` use) and exports it as `search`. `definePage()` hands the
 component the parsed values:
 
 <!-- docs-example: compile-only — a page module, rendered by the framework -->
 ```tsx
-import { defineSearchParams, sp } from '@pledgestack/kit';
+import { defineSearchParams, sp } from 'pledgestack/kit';
 import { definePage, href } from 'pledgestack/client';
 
 export const search = defineSearchParams({
@@ -138,7 +138,7 @@ not echoed).
 
 ```ts
 import assert from 'node:assert/strict';
-import { defineSearchParams, sp } from '@pledgestack/kit';
+import { defineSearchParams, sp } from 'pledgestack/kit';
 
 const search = defineSearchParams({
   page: sp.int({ min: 1 }).default(1),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sql } from '@pledgestack/kit';
+import { sql } from 'pledgestack/kit';
 import { listAudit, openAuditLog, pruneAudit, verifyStoredChain } from '../app/lib/audit';
 import { createFlags, isFlagName, TENANT } from '../app/lib/flags';
 import { sqliteKvStore } from '../app/lib/kv-store';

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { CONFIRM_FIELD, HttpError, SUBMISSION_FIELD, sql } from '@pledgestack/kit';
+import { CONFIRM_FIELD, HttpError, SUBMISSION_FIELD, sql } from 'pledgestack/kit';
 import { ERASE_PHRASE } from '../../lib/actions';
 import { customerView, getCustomer, hasReveal } from '../../lib/customers';
 import { flash } from '../../lib/flash';

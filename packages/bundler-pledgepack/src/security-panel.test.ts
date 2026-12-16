@@ -6,7 +6,7 @@ import { createBuildPolicy } from './policy';
 import { collectRouteSecurityFacts, devSecurityPanel, grantedCapabilities, scanRouteSource, securityPanelData } from './security-panel';
 
 const ORDERS_PAGE = `
-import { createRepository, loadTable } from '@pledgestack/kit';
+import { createRepository, loadTable } from 'pledgestack/kit';
 export default async function OrdersPage({ searchParams }) {
   const ctx = await requireContext();
   ordersPermissions.assert(ctx.user, 'orders.read');

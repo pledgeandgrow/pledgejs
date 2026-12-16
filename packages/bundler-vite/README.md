@@ -2,17 +2,13 @@
 
 Vite bundler adapter for PledgeStack, kept as a dev-only fallback for machines that cannot run the native PledgePack binary.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. It ships inside [`pledgestack`](https://www.npmjs.com/package/pledgestack), which is what apps install.
 
 Vite support ends on 2027-06-30. After that date the adapter may be removed. PledgePack is the only production bundler.
 
 ## Install
 
-```bash
-pnpm add -D pledgestack-bundler-vite vite
-```
-
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations. `vite` is a peer dependency. The `pledgestack` CLI bundles this adapter but not Vite: an app that sets `bundler: 'vite'` must install `vite` itself, which the adapter loads lazily.
+Not installed on its own: it ships inside [`pledgestack`](https://www.npmjs.com/package/pledgestack).
 
 ## Usage
 

@@ -1,8 +1,4 @@
 ---
-"pledgestack-shared": minor
-"pledgestack-auth": minor
-"pledgestack-server": minor
-"@pledgestack/kit": minor
 "pledgestack": minor
 "create-pledge-app": minor
 ---

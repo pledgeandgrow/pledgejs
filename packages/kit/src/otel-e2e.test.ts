@@ -18,7 +18,7 @@ import {
   type OtlpSpan,
 } from 'pledgestack-server';
 import { getTraceHooks } from 'pledgestack-shared';
-import { action, createQueue, openSqlite, sql } from '@pledgestack/kit';
+import { action, createQueue, openSqlite, sql } from 'pledgestack/kit';
 
 const INCOMING_TRACE = '4bf92f3577b34da6a3ce929d0e0e4736';
 const INCOMING = `00-${INCOMING_TRACE}-00f067aa0ba902b7-01`;

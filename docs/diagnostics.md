@@ -18,7 +18,7 @@ by default: adding a package that uses the network fails until you grant it.
 
 ## PP-SEC-001
 
-A secret marker module (`@pledgestack/secret`) is reachable from client code.
+A secret marker module (`pledgestack/secret`) is reachable from client code.
 Read secrets in server modules, actions or route handlers only.
 
 ## PP-SEC-002

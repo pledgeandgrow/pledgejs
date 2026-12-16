@@ -1,6 +1,6 @@
 import { cookies, csrfToken as issueFormCsrfToken, redirect } from 'pledgestack/server';
 import { checkStepUp, type StepUpSession } from 'pledgestack/auth';
-import { sql, UnauthorizedError, ForbiddenError } from '@pledgestack/kit';
+import { sql, UnauthorizedError, ForbiddenError } from 'pledgestack/kit';
 import { getOps, type Ops } from './ops';
 import { permissions, type Permission } from './permissions';
 import type { Role } from './schema';

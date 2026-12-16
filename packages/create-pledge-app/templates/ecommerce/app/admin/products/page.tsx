@@ -1,5 +1,5 @@
-import { loadTable, tableParams, type TableColumn } from '@pledgestack/kit';
-import { DataTable } from '@pledgestack/kit/react';
+import { loadTable, tableParams, type TableColumn } from 'pledgestack/kit';
+import { DataTable } from 'pledgestack/kit/react';
 import { products, requireContext } from '../../lib/app';
 import { permissions } from '../../lib/permissions';
 

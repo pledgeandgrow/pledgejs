@@ -6,7 +6,7 @@
  * /orders links to itself with typed search params (no type cycle).
  * Each `@ts-expect-error` must stay an error.
  */
-import { defineSearchParams, sp } from '@pledgestack/kit';
+import { defineSearchParams, sp } from 'pledgestack/kit';
 import { definePage, href, Link, route, useRouter } from 'pledgestack-client';
 import OrdersPage from './typed-routes/app/orders/page';
 

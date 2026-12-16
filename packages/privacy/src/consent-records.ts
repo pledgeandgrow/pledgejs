@@ -71,7 +71,7 @@ export function memoryConsentStore(): ConsentEventStore & { readonly events: Con
   };
 }
 
-/** The part of a database adapter the SQL store needs (`@pledgestack/kit`'s `Database` fits). */
+/** The part of a database adapter the SQL store needs (`pledgestack/kit`'s `Database` fits). */
 export interface ConsentDatabase {
   query<T = Record<string, unknown>>(q: SqlQuery): Promise<T[]>;
   execute(q: SqlQuery): Promise<{ rowsAffected: number }>;

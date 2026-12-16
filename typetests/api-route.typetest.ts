@@ -1,5 +1,5 @@
 /** Typed API routes and client (ROADMAP-2 goal 135): wrong body shapes do not compile. */
-import { apiManifest, apiRoute, createApiClient, defineSchema, defineSearchParams, f, sp } from '@pledgestack/kit';
+import { apiManifest, apiRoute, createApiClient, defineSchema, defineSearchParams, f, sp } from 'pledgestack/kit';
 
 const Order = defineSchema('orders', {
   id: f.id(),

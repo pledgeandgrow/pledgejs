@@ -2,21 +2,21 @@
 
 ESLint rules for PledgeStack conventions and common security mistakes. Works with ESLint 9 flat config.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/eslint-plugin`.
 
 ## Install
 
 ```bash
-pnpm add -D pledgestack-eslint-plugin eslint
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack/eslint-plugin`. Requires Node.js >= 20.
 
 ## Usage
 
 ```js
 // eslint.config.js
-import pledge from 'pledgestack-eslint-plugin';
+import pledge from 'pledgestack/eslint-plugin';
 
 export default [
   {

@@ -1,21 +1,21 @@
-# @pledgestack/kit
+# pledgestack/kit
 
 The PledgeStack app toolkit: schema, permissions, actions, forms, tables, audit log, uploads, webhooks, jobs, email, multi-tenancy and a data layer for dashboards, client portals and shops.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs).
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/kit`.
 
 ## Install
 
 ```bash
-pnpm add @pledgestack/kit
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations. `react` is an optional peer dependency, needed only for `@pledgestack/kit/react` and `@pledgestack/kit/chart`.
+Then import from `pledgestack/kit`. Requires Node.js >= 20.
 
 ## Usage
 
 ```ts
-import { defineSchema, f, definePermissions, action } from '@pledgestack/kit';
+import { defineSchema, f, definePermissions, action } from 'pledgestack/kit';
 
 export const Order = defineSchema('orders', {
   id: f.id(),
@@ -68,9 +68,9 @@ export const refundOrder = action(
 | `computeTax` / `addTax` / `extractTax` / `convert` / `exchangeRates` | Tax, rounding and currency conversion on `Money` |
 | `renderInvoicePdf` / `renderReportPdf` / `PdfDocument` | Dependency-free PDF output |
 
-React components and hooks live in `@pledgestack/kit/react`: `Form`, `DataTable`, `VirtualList`, `ConfirmAction`, `DropZone`, `Can`, `PermissionsProvider`, `QueryClientProvider`, `useQuery`, `defineLoader`, `useLoader`, `useOptimisticMutation`, `useSearchParams`, `useUpload`, `useFieldArray`, `useCan`, `JobsDashboard`, `NotificationBell`.
+React components and hooks live in `pledgestack/kit/react`: `Form`, `DataTable`, `VirtualList`, `ConfirmAction`, `DropZone`, `Can`, `PermissionsProvider`, `QueryClientProvider`, `useQuery`, `defineLoader`, `useLoader`, `useOptimisticMutation`, `useSearchParams`, `useUpload`, `useFieldArray`, `useCan`, `JobsDashboard`, `NotificationBell`.
 
-`@pledgestack/kit/chart` exports an accessible SVG `Chart` (`kind: 'bar' | 'line'`) with `chartSeries` and `chartSummary`.
+`pledgestack/kit/chart` exports an accessible SVG `Chart` (`kind: 'bar' | 'line'`) with `chartSeries` and `chartSummary`.
 
 ## Notes
 

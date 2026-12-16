@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { HttpError, Money, sql, type Database } from '@pledgestack/kit';
+import { HttpError, Money, sql, type Database } from 'pledgestack/kit';
 import { Order, Refund, type OrderRow, type RefundRow } from './schema';
 
 /**

@@ -49,7 +49,16 @@
       "pledgestack-privacy/*": ["../privacy/src/*"],
       "pledgestack-html": ["../html/src/index.ts"],
       "pledgestack-html/*": ["../html/src/*"],
-      "pledgepack": ["../pledgepack/index.d.ts"]
+      "pledgepack": ["../pledgepack/index.d.ts"],
+      "@pledgestack/kit": ["../kit/src/index.ts"],
+      "@pledgestack/kit/react": ["../kit/src/react.tsx"],
+      "@pledgestack/kit/chart": ["../kit/src/chart.tsx"],
+      "@pledgestack/kit/*": ["../kit/src/*"],
+      "@pledgestack/secret": ["../secret/src/index.ts"],
+      "@pledgestack/ui": ["../ui/src/index.ts"],
+      "pledgestack-mdx": ["../mdx/src/index.ts"],
+      "pledgestack-content": ["../content/src/index.ts"],
+      "pledgestack-eslint-plugin": ["../eslint-plugin-pledge/src/index.ts"]
     }
   },
   "include": [
@@ -57,7 +66,8 @@
     "../client/src/declarations.d.ts",
     "../core/src/declarations.d.ts",
     "../server/src/declarations.d.ts",
-    "../auth/src/declarations.d.ts"
+    "../auth/src/declarations.d.ts",
+    "../kit/src/declarations.d.ts"
   ],
   "exclude": ["node_modules", "dist", "src/**/*.test.ts"]
 }

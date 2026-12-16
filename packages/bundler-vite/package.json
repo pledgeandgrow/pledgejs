@@ -1,6 +1,7 @@
 {
   "name": "pledgestack-bundler-vite",
   "version": "0.2.0",
+  "private": true,
   "description": "Vite bundler adapter for PledgeStack — use Vite instead of PledgePack",
   "keywords": [
     "pledgestack"

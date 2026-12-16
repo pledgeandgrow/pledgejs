@@ -4,15 +4,11 @@ One-call deployment helpers for PledgeStack builds: generates target config (`wr
 
 > **Optional targets.** Cloudflare, Vercel and Netlify are optional. PledgeStack's first-class targets are self-hosting on Node (`pledge build && pledge start`) and Docker (`pledge docker`); `pledge deploy` says so every time it runs.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. It ships inside [`pledgestack`](https://www.npmjs.com/package/pledgestack), which is what apps install.
 
 ## Install
 
-```bash
-pnpm add pledgestack-deploy
-```
-
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Not installed on its own: it ships inside [`pledgestack`](https://www.npmjs.com/package/pledgestack).
 
 ## Usage
 

@@ -1,4 +1,4 @@
-import { CSRF_FIELD, sql, verifyCsrf } from '@pledgestack/kit';
+import { CSRF_FIELD, sql, verifyCsrf } from 'pledgestack/kit';
 import type { Ops } from './ops';
 import { LoginInput } from './schema';
 

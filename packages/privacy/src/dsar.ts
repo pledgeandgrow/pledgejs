@@ -14,7 +14,7 @@
  * one, so the endpoint cannot be used to find out who has an account.
  *
  * The work itself is done by a `GDPRManager` (gdpr.ts) — register a
- * collector per data source (`schemaDataCollector` in `@pledgestack/kit`).
+ * collector per data source (`schemaDataCollector` in `pledgestack/kit`).
  * Access exports are not stored: the requester gets a single-use download
  * token and the export is built when it is fetched.
  *

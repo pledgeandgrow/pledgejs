@@ -1,4 +1,4 @@
-import { sql, type Database } from '@pledgestack/kit';
+import { sql, type Database } from 'pledgestack/kit';
 
 /**
  * A `SecurityKeyValueStore` (pledgestack-auth) on the app's own database:

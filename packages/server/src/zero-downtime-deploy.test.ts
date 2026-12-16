@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { PledgeConfig } from 'pledgestack-shared';
-import { checkMigrationSafety, openSqlite, runMigrations, sql, type Database, type Migration } from '@pledgestack/kit';
+import { checkMigrationSafety, openSqlite, runMigrations, sql, type Database, type Migration } from 'pledgestack/kit';
 import { shutdownNodeServer, startNodeServer } from './node';
 
 const dirs: string[] = [];

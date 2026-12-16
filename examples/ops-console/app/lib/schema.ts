@@ -1,4 +1,4 @@
-import { defineSchema, f, type InferRow } from '@pledgestack/kit';
+import { defineSchema, f, type InferRow } from 'pledgestack/kit';
 
 /**
  * One schema per table: the same definition gives the row type, form

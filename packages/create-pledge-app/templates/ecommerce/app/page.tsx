@@ -1,4 +1,4 @@
-import { defineSearchParams, sp } from '@pledgestack/kit';
+import { defineSearchParams, sp } from 'pledgestack/kit';
 import { products, requireContext } from './lib/app';
 import { permissions } from './lib/permissions';
 

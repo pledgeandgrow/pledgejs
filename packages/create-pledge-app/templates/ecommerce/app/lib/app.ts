@@ -2,7 +2,7 @@ import { cookies, csrfToken as issueFormCsrfToken } from 'pledgestack/server';
 import {
   createAuditLog, createRepository, MemoryAuditSink, Money, openSqlite, runMigrations,
   tenantScope, type Database, type TenantScope,
-} from '@pledgestack/kit';
+} from 'pledgestack/kit';
 import { Order, Product } from './schema';
 
 export const auditLog = createAuditLog({ sinks: [new MemoryAuditSink()] });

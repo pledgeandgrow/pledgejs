@@ -1,4 +1,4 @@
-import { HttpError } from '@pledgestack/kit';
+import { HttpError } from 'pledgestack/kit';
 import { csrfToken, products, requireContext } from '../../lib/app';
 import { permissions } from '../../lib/permissions';
 

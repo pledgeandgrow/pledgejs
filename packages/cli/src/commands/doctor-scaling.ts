@@ -15,7 +15,7 @@ import type { Diagnostic } from './doctor';
 
 const CAT = 'Scaling';
 
-/** Process-memory constructors from `@pledgestack/kit` and friends, by the checklist area they break. */
+/** Process-memory constructors from `pledgestack/kit` and friends, by the checklist area they break. */
 const MEMORY_STORES: ReadonlyArray<{ re: RegExp; area: 'sessions' | 'rate limits' | 'caches' | 'jobs'; what: string; fix: string }> = [
   { re: /\bmemoryJobBackend\s*\(/, area: 'jobs', what: 'memoryJobBackend()', fix: 'createQueue({ backend: sqlJobBackend(db) })' },
   { re: /\bcreateQueue\s*\(\s*\)/, area: 'jobs', what: 'createQueue() without a backend (in-memory queue)', fix: 'createQueue({ backend: sqlJobBackend(db) })' },

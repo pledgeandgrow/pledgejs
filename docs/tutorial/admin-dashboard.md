@@ -63,7 +63,7 @@ that applies the migrations and creates a user. Save it as
 // in migrations/, and prints a one-time random password.
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { loadMigrations, openSqlite, runMigrations, sql } from '@pledgestack/kit';
+import { loadMigrations, openSqlite, runMigrations, sql } from 'pledgestack/kit';
 import { hashPassword } from 'pledgestack/auth';
 
 const [email, role] = process.argv.slice(2);
@@ -260,7 +260,7 @@ the schema and the form, the server validation and the API follow. Replace
 
 <!-- tutorial: write app/orders/schema.ts -->
 ```ts
-import { defineSchema, f, type InferInput, type InferRow } from '@pledgestack/kit';
+import { defineSchema, f, type InferInput, type InferRow } from 'pledgestack/kit';
 
 /** One schema: database row, form fields, server validation, API type and URL filters. */
 export const Order = defineSchema('orders', {
@@ -279,7 +279,7 @@ but does not say so. Replace `app/orders/new/page.tsx` to show a message:
 
 <!-- tutorial: write app/orders/new/page.tsx -->
 ```tsx
-import { Form } from '@pledgestack/kit/react';
+import { Form } from 'pledgestack/kit/react';
 import { csrfToken, requireContext } from '../../lib/app-context';
 import { Order } from '../schema';
 import { ordersPermissions } from '../permissions';
@@ -327,7 +327,7 @@ actions to the starter's audit log, so they show up on `/audit`. Replace
 
 <!-- tutorial: write app/orders/actions.ts -->
 ```ts
-import { action, createRepository, HttpError } from '@pledgestack/kit';
+import { action, createRepository, HttpError } from 'pledgestack/kit';
 import { auditLog } from '../lib/app';
 import { getDb } from '../lib/app-context';
 import { Order } from './schema';

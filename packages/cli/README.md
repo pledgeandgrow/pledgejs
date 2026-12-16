@@ -106,13 +106,21 @@ Codemods include `next-to-pledge` and the other Next.js migrations, `react-only-
 | `pledgestack/adapters` | Deployment adapters (edge and serverless platforms) |
 | `pledgestack/privacy` | Privacy and PII helpers |
 | `pledgestack/server-only` | Marks a module as server only |
+| `pledgestack/kit` | App toolkit: schemas, permissions, actions, tables, jobs, audit log, uploads, webhooks, money |
+| `pledgestack/kit/react` | Toolkit React components (`Form`, `DataTable`, notification bell) |
+| `pledgestack/kit/chart` | Toolkit chart components |
+| `pledgestack/secret` | Secret values that cannot be logged, serialised or sent to the client |
+| `pledgestack/ui` | Server-rendered components for the HTML renderer (styles: `pledgestack/ui.css`) |
+| `pledgestack/mdx` | MDX plugin (experimental) |
+| `pledgestack/content` | Typed Markdown/MDX content collections (experimental) |
+| `pledgestack/eslint-plugin` | ESLint 9 rules for PledgeStack apps (needs `eslint`) |
 
 ## Notes
 
 - `render` selects how pages render on the server: `'react'` (default; React SSR, optionally with Server Components via `rsc`) or `'html'` (PledgeStack's own renderer, `pledgestack-html`: pages ship no JavaScript and React runs only in `*.sprout.tsx` sprouts; implies `rsc: false`). `framework` accepts only `'react'`.
 - `bundler` accepts `'pledgepack'` or `'vite'`. PledgePack is the only production bundler. Vite is a dev-only fallback until 2027-06-30: `pledge build` refuses it. Run `pledge codemod retire-vite` to move off it ([guide](https://github.com/pledgeandgrow/pledgejs/blob/main/docs/guides/retire-vite.md)).
 - Node (`pledge start`) and Docker (`pledge docker`) are the first-class deploy targets. Cloudflare, Vercel and Netlify are optional `pledge deploy` targets.
-- `pledgestack-rss`, `pledgestack-mdx` and `pledgestack-content` are separate packages. Install them directly.
+- `pledgestack` is the only framework package on npm (with `create-pledge-app` and the `pledgepack` bundler): everything above ships inside it, so there is nothing else to install.
 - Security model: [docs/security.md](https://github.com/pledgeandgrow/pledgejs/blob/main/docs/security.md).
 
 ## License

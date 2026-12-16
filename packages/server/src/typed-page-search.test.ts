@@ -9,7 +9,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { PledgeConfig } from 'pledgestack-shared';
-import { defineSearchParams, sp } from '@pledgestack/kit';
+import { defineSearchParams, sp } from 'pledgestack/kit';
 import { definePage } from 'pledgestack-client';
 import { createRequestHandler } from './handler';
 

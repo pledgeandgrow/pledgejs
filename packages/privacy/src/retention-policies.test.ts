@@ -1,6 +1,6 @@
 /** ROADMAP-2 goal 159: table retention policies, applied on schedule by a job. */
 import { describe, expect, it } from 'vitest';
-import { createQueue, defineSchema, f, openSqlite, sql, type Database } from '@pledgestack/kit';
+import { createQueue, defineSchema, f, openSqlite, sql, type Database } from 'pledgestack/kit';
 import { defineRetention, parseRetentionDuration, retentionStatement, runRetention, scheduleRetention } from './retention-policies';
 
 const DAY = 86_400_000;

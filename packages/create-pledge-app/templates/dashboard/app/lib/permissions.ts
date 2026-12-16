@@ -1,4 +1,4 @@
-import { definePermissions } from '@pledgestack/kit';
+import { definePermissions } from 'pledgestack/kit';
 
 /** Enforced on the server in every page/route; `can()` also hides buttons the user cannot use. */
 export const permissions = definePermissions({

@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { createRepository, GLOBAL_SCOPE, Money, sql, type Database, type FieldKeyring } from '@pledgestack/kit';
+import { createRepository, GLOBAL_SCOPE, Money, sql, type Database, type FieldKeyring } from 'pledgestack/kit';
 import { hashPassword } from 'pledgestack/auth';
 import { Customer, Staff, type Role } from './schema';
 

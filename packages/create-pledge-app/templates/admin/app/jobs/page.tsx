@@ -1,5 +1,5 @@
-import { loadJobsDashboard } from '@pledgestack/kit';
-import { JobsDashboard } from '@pledgestack/kit/react';
+import { loadJobsDashboard } from 'pledgestack/kit';
+import { JobsDashboard } from 'pledgestack/kit/react';
 import { csrfToken, queue, requireContext } from '../lib/app';
 import { permissions } from '../lib/permissions';
 

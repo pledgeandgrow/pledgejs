@@ -20,7 +20,7 @@ import { spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join, relative } from 'node:path';
-import { verifyAuditChain, GENESIS_HASH } from '@pledgestack/kit';
+import { verifyAuditChain, GENESIS_HASH } from 'pledgestack/kit';
 import { backupKey, createBackup, restoreBackup } from './backup.mjs';
 import { APP_ROOT, loadAppEnv } from './env.mjs';
 

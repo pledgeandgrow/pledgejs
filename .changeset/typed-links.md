@@ -1,8 +1,5 @@
 ---
-"pledgestack-shared": minor
-"pledgestack-client": minor
-"pledgestack-server": minor
-"pledgestack-core": minor
+"pledgestack": minor
 "create-pledge-app": minor
 ---
 

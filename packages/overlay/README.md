@@ -2,20 +2,20 @@
 
 Development-time UI for PledgeStack: error overlay with structured stack frames, devtools panel (routes, cache, timings), cache inspector and a React component inspector/element picker.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/overlay`.
 
 ## Install
 
 ```bash
-pnpm add -D pledgestack-overlay react react-dom
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack/overlay`. Requires Node.js >= 20.
 
 ## Usage
 
 ```tsx
-import { ErrorOverlay, DevTools } from 'pledgestack-overlay';
+import { ErrorOverlay, DevTools } from 'pledgestack/overlay';
 
 export function DevShell({ error }: { error?: Error }) {
   return (

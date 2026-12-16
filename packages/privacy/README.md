@@ -2,20 +2,20 @@
 
 Privacy and compliance utilities: consent management (HMAC-signed cookies), GDPR/CCPA request handling, PII detection and masking, retention policies, field encryption and transport-security helpers.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/privacy`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-privacy
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack/privacy`. Requires Node.js >= 20.
 
 ## Usage
 
 ```ts
-import { PIIRedactor } from 'pledgestack-privacy';
+import { PIIRedactor } from 'pledgestack/privacy';
 
 const redactor = new PIIRedactor();
 console.log(redactor.redactString('Contact jane@example.com'));

@@ -1,10 +1,12 @@
 # Releases and support windows (ROADMAP goal 87)
 
-PledgeStack is pre-1.0. All core packages share one version through the
-`fixed` group in `.changeset/config.json`; `pledgestack-rss`, `pledgestack-mdx`
-and `pledgestack-content` are experimental and released outside that group,
-and `create-pledge-app` versions independently on its own npm line
-(`scripts/check-release.mjs` enforces both).
+PledgeStack is pre-1.0. Two packages are published from this repository:
+`pledgestack`, which bundles every other workspace package and exposes the
+app-facing ones as subpaths (`pledgestack/kit`, `pledgestack/ui`, ...), and
+`create-pledge-app`, which versions independently on its own npm line. Every
+other package is `"private": true`, and a changeset may only name those two
+(`scripts/check-release.mjs` enforces both). The bundler, `pledgepack`, is
+released from its own repository.
 
 ## Channels
 

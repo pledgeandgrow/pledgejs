@@ -1,5 +1,5 @@
 /**
- * ROADMAP-2 goal 132: benchmark — `<VirtualList>` from @pledgestack/kit/react
+ * ROADMAP-2 goal 132: benchmark — `<VirtualList>` from pledgestack/kit/react
  * renders and scrolls 50k rows within a 16 ms frame budget in Chromium.
  * The component is bundled with esbuild (React production build) and run
  * from a blank page; no server is involved.
@@ -14,7 +14,7 @@ const ENTRY = `
 import { createElement as h } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { VirtualList } from '@pledgestack/kit/react';
+import { VirtualList } from 'pledgestack/kit/react';
 const rows = Array.from({ length: 50000 }, (_, i) => ({ id: 'o' + i, customer: 'Customer ' + i, total: i * 3 }));
 const el = document.getElementById('app');
 const root = createRoot(el);
@@ -50,7 +50,7 @@ test('benchmark: 50k rows mount and scroll within a 16 ms frame budget', async (
     write: false,
     minify: true,
     define: { 'process.env.NODE_ENV': '"production"' },
-    alias: { '@pledgestack/kit/react': `${root}/packages/kit/src/react.tsx` },
+    alias: { 'pledgestack/kit/react': `${root}/packages/kit/src/react.tsx` },
     jsx: 'automatic',
     logLevel: 'silent',
   });

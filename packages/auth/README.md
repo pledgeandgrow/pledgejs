@@ -2,22 +2,22 @@
 
 Authentication and request-security helpers for PledgeStack: sessions, passwords, JWT, OAuth, WebAuthn, TOTP, SAML, access control, and HTTP security headers.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/auth`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-auth
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack/auth`. Requires Node.js >= 20.
 
 ## Usage
 
 `SessionManager` signs session data into a cookie. Add a `store` to make sessions revocable, `encrypt` to hide the payload, and `previousSecrets` to rotate the signing key.
 
 ```ts
-import { SessionManager, InMemorySecurityStore } from 'pledgestack-auth';
+import { SessionManager, InMemorySecurityStore } from 'pledgestack/auth';
 
 const auth = new SessionManager({
   secret: process.env.AUTH_SECRET!,
@@ -65,7 +65,7 @@ All exports come from the package root (`pledgestack-auth`). There are no subpat
 - SAML: `generateSPMetadata(config)`, `generateAuthnRequest`, `parseSAMLResponse(samlResponse, config)`, `verifySAMLSignature(samlResponse, config)`, `generateLogoutRequest`, `createXmlCryptoVerifier`
 
 ```ts
-import { enrollTOTP, TotpReplayGuard } from 'pledgestack-auth';
+import { enrollTOTP, TotpReplayGuard } from 'pledgestack/auth';
 
 const { secret, uri, backupCodes } = enrollTOTP('My App', 'user@example.com');
 const guard = new TotpReplayGuard(); // rejects a code that was already used
@@ -82,7 +82,7 @@ const ok = await guard.verify(secret, codeFromUser);
 - `ApiKeyRotationManager`, `generateApiKey`, `hashApiKey`, `verifyApiKey`
 
 ```ts
-import { RBACManager } from 'pledgestack-auth';
+import { RBACManager } from 'pledgestack/auth';
 
 const rbac = new RBACManager();
 rbac.defineRoles([

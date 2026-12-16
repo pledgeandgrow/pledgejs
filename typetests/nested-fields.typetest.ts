@@ -1,5 +1,5 @@
 /** Nested and array fields (ROADMAP-2 goal 133): typed values and typed error paths. */
-import { defineSchema, f, type InferInput, type TypedErrors, type Money } from '@pledgestack/kit';
+import { defineSchema, f, type InferInput, type TypedErrors, type Money } from 'pledgestack/kit';
 
 export const Invoice = defineSchema('invoices', {
   id: f.id(),

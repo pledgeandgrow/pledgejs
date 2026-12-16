@@ -39,7 +39,7 @@ export interface AuthConfig {
   secret?: string;
   /**
    * ROADMAP-2 goal 148: a live key ring (e.g. `RotatingSecret#keyring()`
-   * from `@pledgestack/secret`). When set it overrides `secret` and
+   * from `pledgestack/secret`). When set it overrides `secret` and
    * `previousSecrets` on every sign/verify, so a rotated key takes effect
    * without a restart while old sessions verify through the overlap.
    */

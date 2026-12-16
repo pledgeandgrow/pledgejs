@@ -16,13 +16,13 @@
  *
  * Queries use `sql` + `sql.identifier`: table and column names must be
  * plain identifiers, the cutoff is always a bind parameter. The database
- * and the queue are structural (`@pledgestack/kit`'s `Database` and
+ * and the queue are structural (`pledgestack/kit`'s `Database` and
  * `createQueue()` fit), so this package does not depend on kit.
  */
 
 import { sql, type SqlQuery } from 'pledgestack-shared';
 
-/** The part of a database adapter retention needs (`@pledgestack/kit`'s `Database` fits). */
+/** The part of a database adapter retention needs (`pledgestack/kit`'s `Database` fits). */
 export interface RetentionDatabase {
   execute(q: SqlQuery): Promise<{ rowsAffected: number }>;
 }
@@ -164,7 +164,7 @@ export async function runRetention(
   return results;
 }
 
-/** The part of a job queue `scheduleRetention` needs (`@pledgestack/kit`'s `createQueue()` fits). */
+/** The part of a job queue `scheduleRetention` needs (`pledgestack/kit`'s `createQueue()` fits). */
 export interface RetentionQueue {
   job<P>(name: string, handler: (payload: P) => Promise<void> | void, policy?: { attempts?: number }): {
     enqueue(payload: P, opts?: { delayMs?: number }): Promise<string>;

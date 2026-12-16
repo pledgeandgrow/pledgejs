@@ -2,15 +2,11 @@
 
 React renderer adapter for PledgeStack: SSR (`renderToString`), streaming (`renderToPipeableStream`), React Server Components, PPR, error boundaries, layout/template/loading chains and the client hydration script.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. It ships inside [`pledgestack`](https://www.npmjs.com/package/pledgestack), which is what apps install.
 
 ## Install
 
-```bash
-pnpm add pledgestack-renderer-react react react-dom
-```
-
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Not installed on its own: it ships inside [`pledgestack`](https://www.npmjs.com/package/pledgestack).
 
 ## Usage
 

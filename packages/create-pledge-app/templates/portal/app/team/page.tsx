@@ -1,4 +1,4 @@
-import { Form } from '@pledgestack/kit/react';
+import { Form } from 'pledgestack/kit/react';
 import { csrfToken, repos, requireContext } from '../lib/app';
 import { permissions } from '../lib/permissions';
 import { Invite } from '../lib/schema';

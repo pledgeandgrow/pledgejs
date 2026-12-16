@@ -110,7 +110,7 @@ describe('#198 docs-example checker', () => {
     ]);
     const src = m.withAutoImports("export default defineConfig({});\nconst s = defineSchema('t', { id: f.id() });");
     expect(src).toContain("import { defineConfig } from 'pledgestack';");
-    expect(src).toContain("import { defineSchema, f } from '@pledgestack/kit';");
+    expect(src).toContain("import { defineSchema, f } from 'pledgestack/kit';");
     expect(m.withAutoImports("import { defineConfig } from 'pledgestack';\ndefineConfig({});")).not.toMatch(/^import \{ defineConfig \} from 'pledgestack';\nimport/);
     expect(m.docFiles()).toEqual(expect.arrayContaining(['README.md', 'docs/guides/dashboards.md', 'docs/deploy/zero-downtime.md']));
   });
@@ -120,9 +120,12 @@ describe('#199 API reports', () => {
   it('every public package has a committed report', async () => {
     const m = (await import(pathToFileURL(join(repoRoot, 'scripts/api-report.mjs')).href)) as { publicEntries(): Array<{ name: string }>; reportFile(n: string): string };
     const pkgs = m.publicEntries();
-    expect(pkgs.length).toBeGreaterThan(20);
+    // Only pledgestack and create-pledge-app are published; the add-ons are subpaths of pledgestack.
+    expect(pkgs.map((p) => p.name).sort()).toEqual(['create-pledge-app', 'pledgestack']);
     for (const p of pkgs) expect(existsSync(m.reportFile(p.name)), p.name).toBe(true);
-    expect(read('api/pledgestack__secret.api.md')).toContain('function secret<T>(value: T, label?: string): Secret<T>;');
+    const report = read('api/pledgestack.api.md');
+    expect(report).toContain('## `pledgestack/secret`');
+    expect(report).toContain('function secret<T>(value: T, label?: string): Secret<T>;');
   });
 });
 

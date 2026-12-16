@@ -1,4 +1,4 @@
-import { defineSearchParams, sp } from '@pledgestack/kit';
+import { defineSearchParams, sp } from 'pledgestack/kit';
 import { definePage, href } from 'pledgestack-client';
 
 // The schema is exported as `search`: the route types register it, so links

@@ -1,7 +1,4 @@
 ---
-"pledgestack-auth": minor
-"@pledgestack/kit": minor
-"pledgestack-shared": minor
 "pledgestack": minor
 ---
 

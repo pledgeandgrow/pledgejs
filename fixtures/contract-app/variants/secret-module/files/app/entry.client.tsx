@@ -1,2 +1,2 @@
-import { secretFromEnv } from '@pledgestack/secret';
+import { secretFromEnv } from 'pledgestack/secret';
 console.log(secretFromEnv);

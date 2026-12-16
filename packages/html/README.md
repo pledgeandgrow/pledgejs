@@ -5,15 +5,15 @@ files, rendered to HTML on the server **without React**. Interactive parts
 are **sprouts**: components that render on the server and grow into live
 React components in the browser. React runs only there.
 
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/html`.
+
 ## Install
 
-Bundled in the `pledgestack` package as `pledgestack/html`. To use it on its own:
-
 ```bash
-pnpm add pledgestack-html
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. ESM only. `react` and `react-dom` are optional peer dependencies, needed only for sprouts.
+Then import from `pledgestack/html`. Requires Node.js >= 20.
 
 ## Usage
 

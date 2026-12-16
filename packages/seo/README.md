@@ -2,20 +2,20 @@
 
 SEO helpers that generate escaped HTML for meta tags, Open Graph / Twitter cards and JSON-LD structured data.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/seo`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-seo
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack/seo`. Requires Node.js >= 20.
 
 ## Usage
 
 ```ts
-import { generateMetaTags, generateJsonLd } from 'pledgestack-seo';
+import { generateMetaTags, generateJsonLd } from 'pledgestack/seo';
 
 const head = generateMetaTags({
   title: 'My page',

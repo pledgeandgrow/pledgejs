@@ -1,4 +1,4 @@
-import { tableParams, type TableColumn } from '@pledgestack/kit';
+import { tableParams, type TableColumn } from 'pledgestack/kit';
 
 /** Table state lives in the URL: ?page=2&sort=total&dir=desc&q=ann — validated, invalid → default. */
 export const ordersTable = tableParams(['placed_on', 'customer', 'total', 'status'] as const, { defaultDir: 'desc' });

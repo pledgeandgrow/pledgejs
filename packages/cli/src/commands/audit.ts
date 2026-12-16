@@ -403,7 +403,7 @@ async function auditDiffCommand(rootDir: string, ref: string, opts: AuditCommand
 
 /**
  * `pledge audit verify-log <file>` (ROADMAP-2 goal 143) — checks the hash
- * chain of a JSON-lines audit log written by `@pledgestack/kit`'s
+ * chain of a JSON-lines audit log written by `pledgestack/kit`'s
  * `jsonlAuditSink`. Exit code 1 when any entry was edited, removed,
  * inserted or reordered.
  */

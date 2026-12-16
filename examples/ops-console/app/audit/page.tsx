@@ -1,4 +1,4 @@
-import { defineSearchParams, sp } from '@pledgestack/kit';
+import { defineSearchParams, sp } from 'pledgestack/kit';
 import { listAudit, verifyStoredChain } from '../lib/audit';
 import { requirePage } from '../lib/session';
 

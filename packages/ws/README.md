@@ -2,20 +2,20 @@
 
 WebSocket route handlers for PledgeStack, with broadcast, topic pub/sub, per-connection authentication and rate limiting.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/ws`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-ws ws
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations. The Node server uses the `ws` package (an optional peer dependency of `pledgestack-server`) to accept upgrades.
+Then import from `pledgestack/ws`. Requires Node.js >= 20.
 
 ## Usage
 
 ```ts
-import { createAuthenticatedWSRoute } from 'pledgestack-ws';
+import { createAuthenticatedWSRoute } from 'pledgestack/ws';
 
 const chat = createAuthenticatedWSRoute(
   {

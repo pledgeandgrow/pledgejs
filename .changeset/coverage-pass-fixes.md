@@ -1,7 +1,4 @@
 ---
-"pledgestack-auth": patch
-"pledgestack-server": patch
-"pledgestack-client": patch
 "pledgestack": patch
 ---
 

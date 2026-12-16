@@ -19,7 +19,7 @@ function tempProject(): string {
 }
 
 /**
- * Type-checks the generated project against the real @pledgestack/kit and
+ * Type-checks the generated project against the real pledgestack/kit and
  * pledgestack-auth sources. `pledgestack/server` (cookies) is stubbed: it
  * would pull in the whole server graph for one function.
  */
@@ -42,8 +42,8 @@ function typecheck(root: string, files: string[]): string[] {
     types: ['node'],
     baseUrl: root,
     paths: {
-      '@pledgestack/kit': [join(REPO, 'packages/kit/src/index.ts')],
-      '@pledgestack/kit/react': [join(REPO, 'packages/kit/src/react.tsx')],
+      'pledgestack/kit': [join(REPO, 'packages/kit/src/index.ts')],
+      'pledgestack/kit/react': [join(REPO, 'packages/kit/src/react.tsx')],
       'pledgestack/auth': [join(REPO, 'packages/auth/src/index.ts')],
       'pledgestack/server': [stub],
       'pledgestack-shared': [join(REPO, 'packages/shared/src/index.ts')],
@@ -101,7 +101,7 @@ describe('pledge add resource (ROADMAP goal 81)', () => {
     expect(() => generateResource('orders', ['a:string', 'a:int'])).toThrow(/duplicate/);
   });
 
-  it('writes into a project and the generated code type-checks against @pledgestack/kit', () => {
+  it('writes into a project and the generated code type-checks against pledgestack/kit', () => {
     const root = tempProject();
     const files = generateResource('invoices', ['customer:string', 'total:money:EUR', 'paid:boolean', 'due_on?:date', 'status:enum:draft|sent']);
     const { written } = writeGenerated(root, files);

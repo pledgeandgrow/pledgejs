@@ -1,4 +1,4 @@
-import { defineEmail, html, notificationEmail } from '@pledgestack/kit';
+import { defineEmail, html, notificationEmail } from 'pledgestack/kit';
 
 /** Sent when an admin invites someone. `preview` is the sample data for /dev/emails. */
 export const inviteEmail = defineEmail<{ orgName: string; inviter: string; url: string }>({

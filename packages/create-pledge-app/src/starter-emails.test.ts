@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { renderEmailPreviews } from '@pledgestack/kit';
+import { renderEmailPreviews } from 'pledgestack/kit';
 import { describe, expect, it } from 'vitest';
 import { emailTemplates as adminEmails } from '../templates/admin/app/lib/emails';
 import { inviteEmail as portalInvite } from '../templates/portal/app/lib/emails';

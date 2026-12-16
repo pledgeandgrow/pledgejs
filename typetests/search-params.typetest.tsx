@@ -2,8 +2,8 @@
  * Typed search params (ROADMAP-2 goal 126): one definition types the server
  * parse, the API-route strict parse, `href()` and the client hook.
  */
-import { defineSearchParams, sp } from '@pledgestack/kit';
-import { useSearchParams } from '@pledgestack/kit/react';
+import { defineSearchParams, sp } from 'pledgestack/kit';
+import { useSearchParams } from 'pledgestack/kit/react';
 
 const Orders = defineSearchParams({
   page: sp.int({ min: 1 }).default(1),

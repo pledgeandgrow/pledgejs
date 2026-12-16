@@ -1,25 +1,23 @@
 # pledgestack-content
 
-Typed content collections for PledgeStack: load Markdown/MDX files from a directory, validate their frontmatter against a small schema, and query them at build or render time (experimental, outside the core release group).
+Typed content collections for PledgeStack: load Markdown/MDX files from a directory, validate their frontmatter against a small schema, and query them at build or render time.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
-
-> **Status:** (experimental, outside the core release group). Published, but versioned independently of the core `pledgestack` packages and not covered by the core compatibility promise.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/content`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-content
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack/content`. Requires Node.js >= 20.
 
 ## Usage
 
 ```ts
 // pledge.config.ts
 import { defineConfig } from 'pledgestack';
-import { contentPlugin } from 'pledgestack-content';
+import { contentPlugin } from 'pledgestack/content';
 
 export default defineConfig({
   plugins: [
@@ -32,7 +30,7 @@ export default defineConfig({
 });
 
 // app/blog/page.tsx
-import { getCollection, query } from 'pledgestack-content';
+import { getCollection, query } from 'pledgestack/content';
 const recent = query(getCollection('posts')).sort((a, b) => String(b.data.date).localeCompare(String(a.data.date))).limit(10).toArray();
 ```
 

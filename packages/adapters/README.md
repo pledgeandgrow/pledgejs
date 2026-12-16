@@ -2,21 +2,21 @@
 
 Edge and serverless entry points for PledgeStack apps on Cloudflare Workers, Vercel Edge, Deno Deploy, AWS Lambda and Netlify.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/adapters`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-adapters
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack/adapters`. Requires Node.js >= 20.
 
 ## Usage
 
 ```ts
 // worker.ts (Cloudflare Workers)
-import { createCloudflareAdapter } from 'pledgestack-adapters/cloudflare';
+import { createCloudflareAdapter } from 'pledgestack/adapters/cloudflare';
 import config from './pledge.config';
 
 const app = createCloudflareAdapter(config);
@@ -25,7 +25,7 @@ export default { fetch: app.fetch };
 
 ```ts
 // AWS Lambda
-import { createLambdaHandler } from 'pledgestack-adapters/lambda';
+import { createLambdaHandler } from 'pledgestack/adapters/lambda';
 import config from './pledge.config';
 
 export const handler = createLambdaHandler({ config });

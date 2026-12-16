@@ -1,4 +1,4 @@
-import { defineSchema, f, type InferRow } from '@pledgestack/kit';
+import { defineSchema, f, type InferRow } from 'pledgestack/kit';
 
 export const Product = defineSchema('products', {
   id: f.id(),

@@ -1,4 +1,4 @@
-import { defineFlags, sql, type Database, type FlagRule, type FlagStore } from '@pledgestack/kit';
+import { defineFlags, sql, type Database, type FlagRule, type FlagStore } from 'pledgestack/kit';
 
 /** The console's own tenant: flags are switched per role within it. */
 export const TENANT = 'ops';

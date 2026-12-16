@@ -1,5 +1,5 @@
-import { secretFromEnv, type Secret } from '@pledgestack/secret';
-import { staticFieldKeyring, type FieldKeyring } from '@pledgestack/kit';
+import { secretFromEnv, type Secret } from 'pledgestack/secret';
+import { staticFieldKeyring, type FieldKeyring } from 'pledgestack/kit';
 
 /**
  * Runtime configuration from the environment, validated once at boot. Every

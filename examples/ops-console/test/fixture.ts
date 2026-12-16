@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { staticFieldKeyring, type Database, type FieldKeyring } from '@pledgestack/kit';
+import { staticFieldKeyring, type Database, type FieldKeyring } from 'pledgestack/kit';
 import { migrate, openDatabase } from '../app/lib/db';
 import { seedDemo } from '../app/lib/seed';
 

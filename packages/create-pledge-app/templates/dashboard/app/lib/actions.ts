@@ -1,4 +1,4 @@
-import { action, HttpError } from '@pledgestack/kit';
+import { action, HttpError } from 'pledgestack/kit';
 import { auditLog, getDb, orders } from './app';
 import { permissions } from './permissions';
 import { Order, RefundInput } from './schema';

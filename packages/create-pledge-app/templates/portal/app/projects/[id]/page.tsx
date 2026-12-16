@@ -1,4 +1,4 @@
-import { HttpError, signDownloadUrl } from '@pledgestack/kit';
+import { HttpError, signDownloadUrl } from 'pledgestack/kit';
 import { csrfToken, downloadSecret, repos, requireContext } from '../../lib/app';
 import { permissions } from '../../lib/permissions';
 

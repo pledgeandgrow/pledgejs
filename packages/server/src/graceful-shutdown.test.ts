@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PledgeConfig } from 'pledgestack-shared';
-import { createQueue } from '@pledgestack/kit';
+import { createQueue } from 'pledgestack/kit';
 import { startNodeServer } from './node';
 import { onShutdown, setupGracefulShutdown } from './graceful-shutdown';
 

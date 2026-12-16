@@ -2,20 +2,20 @@
 
 React `<Image>` component for PledgeStack with responsive `srcset`, AVIF/WebP sources, blur placeholders and fixed dimensions to prevent layout shift.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/image`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-image react
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack/image`. Requires Node.js >= 20.
 
 ## Usage
 
 ```tsx
-import { Image } from 'pledgestack-image';
+import { Image } from 'pledgestack/image';
 
 export function Hero() {
   return (

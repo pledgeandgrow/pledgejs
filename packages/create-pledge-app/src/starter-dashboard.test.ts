@@ -14,7 +14,7 @@ describe('dashboard starter end-to-end (ROADMAP goal 83)', () => {
     const { createOrder, refundOrder } = await import('../templates/dashboard/app/lib/actions');
     const { auditSink, getDb, orders, requireContext } = await import('../templates/dashboard/app/lib/app');
     const { ordersTable } = await import('../templates/dashboard/app/orders/table');
-    const { loadTable } = await import('@pledgestack/kit');
+    const { loadTable } = await import('pledgestack/kit');
 
     const admin = await requireContext();
     const page = await loadTable(orders(await getDb()), admin.tenant, ordersTable.parse({ sort: 'total', dir: 'desc', q: 'a' }), { searchFields: ['customer'] });

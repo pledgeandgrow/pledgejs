@@ -2,20 +2,20 @@
 
 Shared types, config helpers and small runtime utilities used by every PledgeStack package: `PledgeConfig` + `defineConfig`, route/render types, the `RendererAdapter` / `BundlerAdapter` interfaces and registry, HTML escaping, crypto helpers and render-security (CSP nonce / SRI).
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-shared
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack`. Requires Node.js >= 20.
 
 ## Usage
 
 ```ts
-import { defineConfig, escapeHtml, getRendererRegistry } from 'pledgestack-shared';
+import { defineConfig, escapeHtml, getRendererRegistry } from 'pledgestack';
 
 export default defineConfig({ security: 'strict' });
 console.log(escapeHtml('<b>'));

@@ -5,7 +5,7 @@
  * The generators are pure functions returning `{ path, contents }` files;
  * `writeGenerated` writes them without overwriting anything except files
  * still carrying the `pledge:stub` marker (placeholders a later generator is
- * meant to replace). Generated code uses `@pledgestack/kit`.
+ * meant to replace). Generated code uses `pledgestack/kit`.
  */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -147,7 +147,7 @@ function appContextFiles(appDir: string): GeneratedFile[] {
     {
       path: `${appDir}/lib/app-context.ts`,
       contents: `import { csrfToken as issueFormCsrfToken } from 'pledgestack/server';
-import { openSqlite, tenantScope, UnauthorizedError, type Database, type TenantScope } from '@pledgestack/kit';
+import { openSqlite, tenantScope, UnauthorizedError, type Database, type TenantScope } from 'pledgestack/kit';
 import { getSessionUser, type SessionUser } from './session';
 
 let db: Promise<Database> | undefined;
@@ -230,7 +230,7 @@ export function generateResource(name: string, fieldSpecs: readonly string[] = [
     ...appContextFiles(appDir),
     {
       path: `${appDir}/${name}/schema.ts`,
-      contents: `import { defineSchema, f, type InferInput, type InferRow } from '@pledgestack/kit';
+      contents: `import { defineSchema, f, type InferInput, type InferRow } from 'pledgestack/kit';
 
 /** One schema: DB row, form fields, validation, API type and URL filters. */
 export const ${Model} = defineSchema('${name}', {
@@ -244,7 +244,7 @@ export type ${Model}Input = InferInput<typeof ${Model}>;
     },
     {
       path: `${appDir}/${name}/permissions.ts`,
-      contents: `import { definePermissions } from '@pledgestack/kit';
+      contents: `import { definePermissions } from 'pledgestack/kit';
 
 export const ${perms} = definePermissions({
   permissions: ['${p('read')}', '${p('create')}', '${p('update')}', '${p('delete')}'],
@@ -258,7 +258,7 @@ export const ${perms} = definePermissions({
     },
     {
       path: `${appDir}/${name}/table.ts`,
-      contents: `import { tableParams, type TableColumn } from '@pledgestack/kit';
+      contents: `import { tableParams, type TableColumn } from 'pledgestack/kit';
 
 /** Typed, validated URL state for the ${name} table (page, sort, dir, q, format). */
 export const ${table} = tableParams([${sortList}] as const);
@@ -272,7 +272,7 @@ export const searchFields = [${textFields.map((t) => `'${t}'`).join(', ')}];
     },
     {
       path: `${appDir}/${name}/actions.ts`,
-      contents: `import { action, createRepository, HttpError } from '@pledgestack/kit';
+      contents: `import { action, createRepository, HttpError } from 'pledgestack/kit';
 import { getDb } from '../lib/app-context';
 import { ${Model} } from './schema';
 import { ${perms} } from './permissions';
@@ -308,7 +308,7 @@ export const delete${Model} = (id: string) => action(
     },
     {
       path: `${appDir}/api/${name}/route.ts`,
-      contents: `import { createRepository, csvResponse, formResponse, httpErrorResponse, loadTable, toCsv } from '@pledgestack/kit';
+      contents: `import { createRepository, csvResponse, formResponse, httpErrorResponse, loadTable, toCsv } from 'pledgestack/kit';
 import { getDb, requireContext } from '../../lib/app-context';
 import { ${Model} } from '../../${name}/schema';
 import { ${perms} } from '../../${name}/permissions';
@@ -344,8 +344,8 @@ export async function POST(request: Request) {
     },
     {
       path: `${appDir}/${name}/page.tsx`,
-      contents: `import { createRepository, loadTable } from '@pledgestack/kit';
-import { DataTable } from '@pledgestack/kit/react';
+      contents: `import { createRepository, loadTable } from 'pledgestack/kit';
+import { DataTable } from 'pledgestack/kit/react';
 import { getDb, requireContext } from '../lib/app-context';
 import { ${Model} } from './schema';
 import { ${perms} } from './permissions';
@@ -371,7 +371,7 @@ export default async function ${pascal(name)}Page({ searchParams }: { searchPara
     },
     {
       path: `${appDir}/${name}/new/page.tsx`,
-      contents: `import { Form } from '@pledgestack/kit/react';
+      contents: `import { Form } from 'pledgestack/kit/react';
 import { csrfToken, requireContext } from '../../lib/app-context';
 import { ${Model} } from '../schema';
 import { ${perms} } from '../permissions';
@@ -393,7 +393,7 @@ export default async function New${Model}Page() {
     },
     {
       path: `${appDir}/${name}/[id]/page.tsx`,
-      contents: `import { createRepository, HttpError } from '@pledgestack/kit';
+      contents: `import { createRepository, HttpError } from 'pledgestack/kit';
 import { csrfToken, getDb, requireContext } from '../../lib/app-context';
 import { ${Model} } from '../schema';
 import { ${perms} } from '../permissions';
@@ -429,8 +429,8 @@ ${fields.map((f) => `        <dt>${humanize(f.name)}</dt>\n        <dd>{String(r
     },
     {
       path: `${appDir}/${name}/[id]/edit/page.tsx`,
-      contents: `import { createRepository, HttpError } from '@pledgestack/kit';
-import { Form } from '@pledgestack/kit/react';
+      contents: `import { createRepository, HttpError } from 'pledgestack/kit';
+import { Form } from 'pledgestack/kit/react';
 import { csrfToken, getDb, requireContext } from '../../../lib/app-context';
 import { ${Model} } from '../../schema';
 import { ${perms} } from '../../permissions';
@@ -454,7 +454,7 @@ export default async function Edit${Model}Page({ params }: { params: { id: strin
     },
     {
       path: `${appDir}/api/${name}/[id]/route.ts`,
-      contents: `import { createRepository, formResponse, HttpError, httpErrorResponse } from '@pledgestack/kit';
+      contents: `import { createRepository, formResponse, HttpError, httpErrorResponse } from 'pledgestack/kit';
 import { getDb, requireContext } from '../../../lib/app-context';
 import { ${Model} } from '../../../${name}/schema';
 import { ${perms} } from '../../../${name}/permissions';
@@ -510,7 +510,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRepository, loadMigrations, runMigrations, tenantScope } from '@pledgestack/kit';
+import { createRepository, loadMigrations, runMigrations, tenantScope } from 'pledgestack/kit';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 // A throwaway SQLite database for this test run (read lazily by getDb()).
@@ -608,7 +608,7 @@ export function getAuth(): Promise<ResolvedAuth> {
     },
     {
       path: `${appDir}/lib/users.ts`,
-      contents: `import { defineSchema, f } from '@pledgestack/kit';
+      contents: `import { defineSchema, f } from 'pledgestack/kit';
 
 /** Users are global (not tenant-scoped): each one belongs to one tenant. */
 export const User = defineSchema('users', {
@@ -644,7 +644,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     },
     {
       path: `${appDir}/api/auth/login/route.ts`,
-      contents: `import { defineSchema, f, GLOBAL_SCOPE, createRepository, verifyCsrf } from '@pledgestack/kit';
+      contents: `import { defineSchema, f, GLOBAL_SCOPE, createRepository, verifyCsrf } from 'pledgestack/kit';
 import { getDb } from '../../../lib/app-context';
 import { getAuth } from '../../../lib/auth';
 import { User } from '../../../lib/users';
@@ -738,7 +738,7 @@ export function generatePayments(opts: GenerateOptions & { provider?: 'stripe' |
     ...appContextFiles(appDir),
     {
       path: `${appDir}/lib/payments.ts`,
-      contents: `import { defineSchema, f, Money } from '@pledgestack/kit';
+      contents: `import { defineSchema, f, Money } from 'pledgestack/kit';
 
 /** Recorded payments (tenant-scoped). Amounts are exact Money, never floats. */
 export const Payment = defineSchema('payments', {
@@ -774,7 +774,7 @@ export const devProvider: PaymentProvider = {
     },
     {
       path: `${appDir}/api/checkout/route.ts`,
-      contents: `import { action, defineSchema, f, formResponse, httpErrorResponse, Money } from '@pledgestack/kit';
+      contents: `import { action, defineSchema, f, formResponse, httpErrorResponse, Money } from 'pledgestack/kit';
 import { requireContext } from '../../lib/app-context';
 import { devProvider, orderTotal, type PaymentProvider } from '../../lib/payments';
 
@@ -805,7 +805,7 @@ export async function POST(request: Request) {
     },
     {
       path: `${appDir}/api/webhooks/payments/route.ts`,
-      contents: `import { webhook } from '@pledgestack/kit';
+      contents: `import { webhook } from 'pledgestack/kit';
 
 /**
  * Payment webhooks: signature verified (${provider === 'stripe' ? 'Stripe t=,v1= scheme' : 'generic HMAC scheme'}),
@@ -904,9 +904,6 @@ export function addCommand(args: readonly string[], opts: { cwd?: string; force?
   const { written, skipped } = writeGenerated(root, files, opts);
   for (const f of written) console.log(`  ${opts.dryRun ? 'would write' : 'created'} ${f}`);
   for (const f of skipped) console.log(`  skipped ${f} (exists)`);
-  if (!existsSync(join(root, 'node_modules', '@pledgestack', 'kit'))) {
-    console.log('\n  Next: add the toolkit — pnpm add @pledgestack/kit');
-  }
   if (what === 'resource' && !existsSync(join(root, 'node_modules', 'vitest'))) {
     console.log('  The generated tests use Vitest — pnpm add -D vitest, then npx vitest run tests');
   }

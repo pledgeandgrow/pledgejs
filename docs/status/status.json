@@ -6,7 +6,7 @@
       "dir": "a11y",
       "name": "pledgestack-a11y",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 6,
       "testFiles": 2
     },
@@ -14,7 +14,7 @@
       "dir": "adapters",
       "name": "pledgestack-adapters",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 7,
       "testFiles": 6
     },
@@ -22,7 +22,7 @@
       "dir": "api",
       "name": "pledgestack-api",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 15,
       "testFiles": 13
     },
@@ -30,7 +30,7 @@
       "dir": "auth",
       "name": "pledgestack-auth",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 34,
       "testFiles": 39
     },
@@ -38,7 +38,7 @@
       "dir": "bundler-pledgepack",
       "name": "pledgestack-bundler-pledgepack",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 10,
       "testFiles": 13
     },
@@ -46,7 +46,7 @@
       "dir": "bundler-vite",
       "name": "pledgestack-bundler-vite",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 1,
       "testFiles": 1
     },
@@ -55,14 +55,14 @@
       "name": "pledgestack",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 51,
+      "sourceFiles": 59,
       "testFiles": 34
     },
     {
       "dir": "client",
       "name": "pledgestack-client",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 30,
       "testFiles": 25
     },
@@ -70,7 +70,7 @@
       "dir": "content",
       "name": "pledgestack-content",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 1,
       "testFiles": 1
     },
@@ -78,7 +78,7 @@
       "dir": "core",
       "name": "pledgestack-core",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 47,
       "testFiles": 23
     },
@@ -94,7 +94,7 @@
       "dir": "deploy",
       "name": "pledgestack-deploy",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 1,
       "testFiles": 3
     },
@@ -102,7 +102,7 @@
       "dir": "eslint-plugin-pledge",
       "name": "pledgestack-eslint-plugin",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 3,
       "testFiles": 3
     },
@@ -110,7 +110,7 @@
       "dir": "font",
       "name": "pledgestack-font",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 1,
       "testFiles": 3
     },
@@ -118,7 +118,7 @@
       "dir": "html",
       "name": "pledgestack-html",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 8,
       "testFiles": 3
     },
@@ -126,7 +126,7 @@
       "dir": "image",
       "name": "pledgestack-image",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 3,
       "testFiles": 1
     },
@@ -134,7 +134,7 @@
       "dir": "kit",
       "name": "@pledgestack/kit",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 42,
       "testFiles": 46
     },
@@ -142,7 +142,7 @@
       "dir": "mdx",
       "name": "pledgestack-mdx",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 1,
       "testFiles": 1
     },
@@ -150,7 +150,7 @@
       "dir": "og",
       "name": "pledgestack-og",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 1,
       "testFiles": 1
     },
@@ -158,7 +158,7 @@
       "dir": "overlay",
       "name": "pledgestack-overlay",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 7,
       "testFiles": 1
     },
@@ -166,7 +166,7 @@
       "dir": "privacy",
       "name": "pledgestack-privacy",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 16,
       "testFiles": 8
     },
@@ -174,7 +174,7 @@
       "dir": "renderer-react",
       "name": "pledgestack-renderer-react",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 4,
       "testFiles": 2
     },
@@ -182,7 +182,7 @@
       "dir": "rss",
       "name": "pledgestack-rss",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 1,
       "testFiles": 2
     },
@@ -190,7 +190,7 @@
       "dir": "secret",
       "name": "@pledgestack/secret",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 1,
       "testFiles": 2
     },
@@ -198,7 +198,7 @@
       "dir": "seo",
       "name": "pledgestack-seo",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 4,
       "testFiles": 1
     },
@@ -206,7 +206,7 @@
       "dir": "server",
       "name": "pledgestack-server",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 57,
       "testFiles": 91
     },
@@ -214,7 +214,7 @@
       "dir": "shared",
       "name": "pledgestack-shared",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 27,
       "testFiles": 23
     },
@@ -222,7 +222,7 @@
       "dir": "sitemap",
       "name": "pledgestack-sitemap",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 1,
       "testFiles": 1
     },
@@ -230,7 +230,7 @@
       "dir": "state",
       "name": "pledgestack-state",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 10,
       "testFiles": 2
     },
@@ -238,7 +238,7 @@
       "dir": "ui",
       "name": "@pledgestack/ui",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 2,
       "testFiles": 1
     },
@@ -246,7 +246,7 @@
       "dir": "ws",
       "name": "pledgestack-ws",
       "version": "0.2.0",
-      "private": false,
+      "private": true,
       "sourceFiles": 2,
       "testFiles": 1
     }

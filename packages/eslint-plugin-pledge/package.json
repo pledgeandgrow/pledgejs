@@ -1,6 +1,7 @@
 {
   "name": "pledgestack-eslint-plugin",
   "version": "0.2.0",
+  "private": true,
   "description": "ESLint plugin for PledgeStack framework conventions",
   "keywords": [
     "pledgestack"

@@ -6,7 +6,7 @@ import ts from 'typescript';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { PledgeConfig } from 'pledgestack-shared';
 import { writeRouteTypes } from 'pledgestack-core';
-import { generatePackageJson, starterDependencies } from './index';
+import { generatePackageJson } from './index';
 
 const REPO = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
 const TEMPLATES = join(REPO, 'packages/create-pledge-app/templates');
@@ -60,11 +60,11 @@ async function typecheck(template: string): Promise<string[]> {
     types: ['node'],
     baseUrl: root,
     paths: {
-      '@pledgestack/kit': [join(REPO, 'packages/kit/src/index.ts')],
-      '@pledgestack/kit/react': [join(REPO, 'packages/kit/src/react.tsx')],
-      '@pledgestack/kit/chart': [join(REPO, 'packages/kit/src/chart.tsx')],
+      'pledgestack/kit': [join(REPO, 'packages/kit/src/index.ts')],
+      'pledgestack/kit/react': [join(REPO, 'packages/kit/src/react.tsx')],
+      'pledgestack/kit/chart': [join(REPO, 'packages/kit/src/chart.tsx')],
       'pledgestack/client': [client],
-      '@pledgestack/secret': [join(REPO, 'packages/secret/src/index.ts')],
+      'pledgestack/secret': [join(REPO, 'packages/secret/src/index.ts')],
       'pledgestack/auth': [join(REPO, 'packages/auth/src/index.ts')],
       'pledgestack/server': [stub],
       pledgestack: [pledgestack],
@@ -88,7 +88,7 @@ const STARTERS = {
 
 describe('toolkit starters (ROADMAP goals 83–85)', () => {
   for (const [template, files] of Object.entries(STARTERS)) {
-    it(`${template}: ships the toolkit features and type-checks against @pledgestack/kit`, async () => {
+    it(`${template}: ships the toolkit features and type-checks against pledgestack/kit`, async () => {
       for (const f of files) expect(existsSync(join(TEMPLATES, template, f)), f).toBe(true);
       const all = walk(join(TEMPLATES, template)).map((f) => readFileSync(f, 'utf8')).join('\n');
       // Every starter is tenant-scoped, permission-checked and CSRF-protected.
@@ -101,13 +101,13 @@ describe('toolkit starters (ROADMAP goals 83–85)', () => {
     }, 60_000);
   }
 
-  it('adds @pledgestack/kit to the generated package.json of toolkit starters only', () => {
+  it('toolkit starters depend on pledgestack alone: the toolkit ships inside it', () => {
     const v = { pledgestack: '^0.9.0', pledgepack: '^0.5.0' };
-    expect(starterDependencies('dashboard', v)).toEqual({ '@pledgestack/kit': '^0.9.0', '@pledgestack/secret': '^0.9.0' });
-    expect(starterDependencies('portal', v)).toEqual({ '@pledgestack/kit': '^0.9.0', '@pledgestack/secret': '^0.9.0' });
-    expect(starterDependencies('blog', v)).toEqual({});
-    expect(generatePackageJson('x', v, 'ecommerce').dependencies).toMatchObject({ '@pledgestack/kit': '^0.9.0', pledgestack: '^0.9.0' });
-    expect(generatePackageJson('x', v).dependencies).not.toHaveProperty('@pledgestack/kit');
+    for (const template of ['ecommerce', undefined]) {
+      const deps = generatePackageJson('x', v, template).dependencies;
+      expect(deps).toMatchObject({ pledgestack: '^0.9.0' });
+      expect(Object.keys(deps).filter((n) => n.includes('pledge'))).toEqual(['pledgestack']);
+    }
   });
 
   it('seeds data and never hard-codes secrets', () => {

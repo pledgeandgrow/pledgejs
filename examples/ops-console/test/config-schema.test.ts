@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
-import { sql } from '@pledgestack/kit';
+import { sql } from 'pledgestack/kit';
 import { loadConfig } from '../app/lib/config';
 import { Customer, Order, Refund, Staff } from '../app/lib/schema';
 import { databaseCheck } from '../app/lib/db';

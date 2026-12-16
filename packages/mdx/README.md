@@ -1,25 +1,23 @@
 # pledgestack-mdx
 
-PledgeStack plugin that passes MDX options (frontmatter, remark and rehype plugins, provider) to the PledgePack MDX transform, plus small MDX helpers (experimental, outside the core release group).
+PledgeStack plugin that passes MDX options (frontmatter, remark and rehype plugins, provider) to the PledgePack MDX transform, plus small MDX helpers.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
-
-> **Status:** experimental, outside the core release group. Published, but versioned independently of the core `pledgestack` packages and not covered by the core compatibility promise. `pledgestack/mdx` no longer re-exports it: install this package directly.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/mdx`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-mdx react
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack/mdx`. Requires Node.js >= 20.
 
 ## Usage
 
 ```ts
 // pledge.config.ts
 import { defineConfig } from 'pledgestack';
-import { mdxPlugin } from 'pledgestack-mdx';
+import { mdxPlugin } from 'pledgestack/mdx';
 
 export default defineConfig({
   plugins: [mdxPlugin({ frontmatter: true })],

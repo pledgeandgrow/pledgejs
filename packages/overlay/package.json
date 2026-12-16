@@ -1,6 +1,7 @@
 {
   "name": "pledgestack-overlay",
   "version": "0.2.0",
+  "private": true,
   "description": "Error overlay and DevTools for PledgeStack — structured errors, route inspector, cache viewer",
   "keywords": [
     "pledgestack"

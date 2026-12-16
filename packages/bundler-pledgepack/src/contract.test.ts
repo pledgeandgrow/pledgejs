@@ -47,10 +47,10 @@ describe('CONTRACT §3: build policy', () => {
 
   it('lists the contract secret and server-only markers', () => {
     const p = createBuildPolicy({ rootDir: tmpdir(), appDir: 'app' }, { routeCapabilities: {} });
-    for (const m of ['server-only', '@pledgestack/server', '@pledgestack/auth', '@pledgestack/secret']) {
+    for (const m of ['server-only', '@pledgestack/server', '@pledgestack/auth', '@pledgestack/secret', 'pledgestack/secret']) {
       expect(p.server_only.markers).toContain(m);
     }
-    expect(p.secrets.markers).toEqual(['@pledgestack/secret']);
+    expect(p.secrets.markers).toEqual(['pledgestack/secret', '@pledgestack/secret']);
     expect(p.secrets.public_env_prefix).toBe('PUBLIC_');
   });
 

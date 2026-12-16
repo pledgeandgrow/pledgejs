@@ -1,21 +1,21 @@
-# @pledgestack/secret
+# pledgestack/secret
 
 `Secret<T>` for PledgeStack: a value that refuses to be stringified, serialized or logged, and whose import fails the build when it reaches a client bundle.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs).
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/secret`.
 
 ## Install
 
 ```bash
-pnpm add @pledgestack/secret
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack/secret`. Requires Node.js >= 20.
 
 ## Usage
 
 ```ts
-import { secretFromEnv } from '@pledgestack/secret';
+import { secretFromEnv } from 'pledgestack/secret';
 
 const stripeKey = secretFromEnv('STRIPE_SECRET_KEY'); // throws at boot if missing or empty
 
@@ -33,7 +33,7 @@ const raw = stripeKey.reveal(); // the only way to read the value
 
 ## Notes
 
-The PledgePack build policy treats `@pledgestack/secret` as a secret marker. If a module that imports it is reachable from a client entry, `pledge build` fails with `PP-SEC-001`.
+The PledgePack build policy treats `pledgestack/secret` as a secret marker. If a module that imports it is reachable from a client entry, `pledge build` fails with `PP-SEC-001`.
 
 `RotatingSecret.keyring()` matches the `keyring` option of `SessionManager` in `pledgestack-auth`.
 

@@ -1,5 +1,4 @@
 ---
-"pledgestack-core": patch
 "pledgestack": patch
 ---
 

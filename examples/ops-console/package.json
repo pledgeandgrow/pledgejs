@@ -10,8 +10,6 @@
     "start": "pledge start"
   },
   "dependencies": {
-    "@pledgestack/kit": "workspace:*",
-    "@pledgestack/secret": "workspace:*",
     "pledgestack": "workspace:*",
     "react": "19.2.7",
     "react-dom": "19.2.7"

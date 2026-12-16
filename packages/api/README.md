@@ -2,20 +2,20 @@
 
 Building blocks for PledgeStack API routes: route wrapper with middleware and rate limiting, request validation, OpenAPI generation, typed responses, uploads, cron/queue helpers and injection-safe sanitizers (SQL, NoSQL, GraphQL, JSON).
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/api`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-api
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack/api`. Requires Node.js >= 20.
 
 ## Usage
 
 ```ts
-import { defineApiRoute, json } from 'pledgestack-api';
+import { defineApiRoute, json } from 'pledgestack/api';
 
 const isQuery = (q: unknown): q is { page: string } =>
   typeof q === 'object' && q !== null && typeof (q as { page?: unknown }).page === 'string';

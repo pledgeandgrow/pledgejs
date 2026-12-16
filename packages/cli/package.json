@@ -134,6 +134,47 @@
       "import": "./dist/html-jsx-dev-runtime.js",
       "default": "./dist/html-jsx-dev-runtime.js"
     },
+    "./kit": {
+      "types": "./dist/kit.d.ts",
+      "import": "./dist/kit.js",
+      "default": "./dist/kit.js"
+    },
+    "./kit/react": {
+      "types": "./dist/kit-react.d.ts",
+      "import": "./dist/kit-react.js",
+      "default": "./dist/kit-react.js"
+    },
+    "./kit/chart": {
+      "types": "./dist/kit-chart.d.ts",
+      "import": "./dist/kit-chart.js",
+      "default": "./dist/kit-chart.js"
+    },
+    "./secret": {
+      "types": "./dist/secret.d.ts",
+      "import": "./dist/secret.js",
+      "default": "./dist/secret.js"
+    },
+    "./ui": {
+      "types": "./dist/ui.d.ts",
+      "import": "./dist/ui.js",
+      "default": "./dist/ui.js"
+    },
+    "./mdx": {
+      "types": "./dist/mdx.d.ts",
+      "import": "./dist/mdx.js",
+      "default": "./dist/mdx.js"
+    },
+    "./content": {
+      "types": "./dist/content.d.ts",
+      "import": "./dist/content.js",
+      "default": "./dist/content.js"
+    },
+    "./eslint-plugin": {
+      "types": "./dist/eslint-plugin.d.ts",
+      "import": "./dist/eslint-plugin.js",
+      "default": "./dist/eslint-plugin.js"
+    },
+    "./ui.css": "./dist/ui.css",
     "./package.json": "./package.json"
   },
   "bin": {
@@ -164,7 +205,8 @@
   },
   "peerDependencies": {
     "react": ">=19.0.0",
-    "react-dom": ">=19.0.0"
+    "react-dom": ">=19.0.0",
+    "eslint": ">=9.0.0"
   },
   "devDependencies": {
     "typescript": "^5.7.0",
@@ -192,12 +234,23 @@
     "pledgestack-bundler-vite": "workspace:*",
     "pledgestack-deploy": "workspace:*",
     "pledgestack-html": "workspace:*",
-    "esbuild": "^0.24.0"
+    "esbuild": "^0.24.0",
+    "@pledgestack/kit": "workspace:*",
+    "@pledgestack/secret": "workspace:*",
+    "@pledgestack/ui": "workspace:*",
+    "pledgestack-mdx": "workspace:*",
+    "pledgestack-content": "workspace:*",
+    "pledgestack-eslint-plugin": "workspace:*"
   },
   "engines": {
     "node": ">=20.0.0"
   },
   "publishConfig": {
     "access": "public"
+  },
+  "peerDependenciesMeta": {
+    "eslint": {
+      "optional": true
+    }
   }
 }

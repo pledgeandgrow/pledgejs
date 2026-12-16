@@ -1,4 +1,4 @@
-import { CSRF_FIELD, HttpError, httpErrorResponse, UploadError, verifyCsrf } from '@pledgestack/kit';
+import { CSRF_FIELD, HttpError, httpErrorResponse, UploadError, verifyCsrf } from 'pledgestack/kit';
 import { auditLog, repos, requireContext, uploaderFor } from '../../../../lib/app';
 import { permissions } from '../../../../lib/permissions';
 

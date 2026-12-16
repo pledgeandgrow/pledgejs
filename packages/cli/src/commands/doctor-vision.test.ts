@@ -73,7 +73,7 @@ describe('goal 89: secrets — PUBLIC_ prefix rule and Secret usage', () => {
     expect(d[1].message).toContain('DATABASE_URL');
     expect(d[1].message).not.toContain('PORT');
 
-    writeFileSync(join(root, 'app', 'api', 'route.ts'), "import { secretFromEnv } from '@pledgestack/secret'; const k = secretFromEnv('STRIPE_SECRET_KEY');");
+    writeFileSync(join(root, 'app', 'api', 'route.ts'), "import { secretFromEnv } from 'pledgestack/secret'; const k = secretFromEnv('STRIPE_SECRET_KEY');");
     d = run((x) => checkSecrets({ rootDir: root, appDir: 'app' }, x));
     expect(d.map((x) => x.level)).toEqual(['ok', 'ok']);
     expect(d[1].message).toContain('secretFromEnv');

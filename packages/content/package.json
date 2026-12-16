@@ -1,7 +1,8 @@
 {
   "name": "pledgestack-content",
   "version": "0.2.0",
-  "description": "Type-safe content collections with schema validation and query API for PledgeStack (experimental, outside the core release group)",
+  "private": true,
+  "description": "Type-safe content collections with schema validation and query API for PledgeStack (experimental)",
   "keywords": [
     "pledgestack"
   ],

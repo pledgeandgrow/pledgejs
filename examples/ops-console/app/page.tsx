@@ -1,4 +1,4 @@
-import { Money, sql } from '@pledgestack/kit';
+import { Money, sql } from 'pledgestack/kit';
 import { requirePage } from './lib/session';
 
 export const hydration = 'none';

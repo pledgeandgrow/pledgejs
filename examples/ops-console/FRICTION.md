@@ -21,7 +21,7 @@ Status:
 | F-03 | High | Workaround | `pledge docker` output cannot build an app that lives in a monorepo |
 | F-04 | High | Workaround | Two React copies in the workspace: kit hook components crash during SSR |
 | F-05 | Medium (security) | Fixed | `TotpReplayGuard` accepts an older TOTP code after a newer one was used |
-| F-06 | Medium | Fixed | `@pledgestack/secret` has no `default` export condition, so route loading fails at build |
+| F-06 | Medium | Fixed | `pledgestack/secret` has no `default` export condition, so route loading fails at build |
 | F-07 | Medium | Open | `pledge build` reports success after "Failed to load module" for a page |
 | F-08 | Medium | Open | Tracing: no config switch; app-initialised tracing exports DB spans but no HTTP spans |
 | F-09 | Medium | Workaround | An app page at `/health` is silently shadowed by the built-in probe |
@@ -82,7 +82,7 @@ Workaround: `examples/ops-console/Dockerfile` builds from the repository root, r
 
 `packages/cli` resolves `react@19.2.7`. `packages/kit` has a `react@^19` devDependency that the lockfile pins to **19.2.8**. A workspace app's kit import resolves through the kit package's own `node_modules`, so kit components run against a different React instance from the renderer. Hook-free components work, for example `<DataTable>`. Components with hooks crash during SSR.
 
-Repro: render `<ConfirmAction ...>` from `@pledgestack/kit/react` in a page. The result:
+Repro: render `<ConfirmAction ...>` from `pledgestack/kit/react` in a page. The result:
 
 ```
 TypeError: Cannot read properties of null (reading 'useId')
@@ -100,7 +100,7 @@ Repro: in step T use `code(T)`, then submit `code(T-1)`. It was accepted.
 
 Fix: the guard records the step the code *belongs to* and refuses that step and every earlier one (`packages/auth/src/totp.ts`). Test: `totp-replay.test.ts` (4 cases).
 
-## F-06: `@pledgestack/secret` exports only `import` (Medium, fixed)
+## F-06: `pledgestack/secret` exports only `import` (Medium, fixed)
 
 During `pledge build`, the route-module loader resolves with `require` conditions. The build printed:
 

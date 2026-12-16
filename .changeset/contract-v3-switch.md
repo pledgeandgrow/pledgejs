@@ -1,6 +1,4 @@
 ---
-"pledgestack-bundler-pledgepack": major
-"pledgestack-server": minor
 "pledgestack": minor
 ---
 

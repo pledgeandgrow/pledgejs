@@ -2,21 +2,21 @@
 
 The framework core: file-system route scanning and resolution, route tree and matching, SSR/SSG/RSC/PPR rendering pipeline, caches (fetch, ISR, persistent, remote), deployment helpers and small runtime helpers (response compression, token-bucket rate limiter, KV snapshot store).
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-core pledgestack-shared react react-dom
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack`. Requires Node.js >= 20.
 
 ## Usage
 
 ```ts
-import { scanAppDir, resolveRoutes, matchRoute } from 'pledgestack-core';
-import type { PledgeConfig } from 'pledgestack-shared';
+import { scanAppDir, resolveRoutes, matchRoute } from 'pledgestack';
+import type { PledgeConfig } from 'pledgestack';
 
 declare const config: PledgeConfig;
 const files = await scanAppDir('app');

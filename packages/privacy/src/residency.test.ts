@@ -3,7 +3,7 @@
  * database, file storage and job queue — and nothing in the other region.
  */
 import { describe, expect, it } from 'vitest';
-import { createQueue, memoryStorage, openSqlite, sql, type Database, type JobHandle, type Queue, type StorageDriver } from '@pledgestack/kit';
+import { createQueue, memoryStorage, openSqlite, sql, type Database, type JobHandle, type Queue, type StorageDriver } from 'pledgestack/kit';
 import { defineResidency, ResidencyError, type ResidentJobPayload } from './residency';
 
 interface RegionResources { db: Database; storage: StorageDriver; queue: Queue }

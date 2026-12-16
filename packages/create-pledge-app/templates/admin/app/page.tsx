@@ -1,5 +1,5 @@
-import { chartSeries } from '@pledgestack/kit/chart';
-import { loadJobsDashboard } from '@pledgestack/kit';
+import { chartSeries } from 'pledgestack/kit/chart';
+import { loadJobsDashboard } from 'pledgestack/kit';
 import SignupsChart from './SignupsChart.island';
 import { PLATFORM, queue, requireContext, tenants, users } from './lib/app';
 

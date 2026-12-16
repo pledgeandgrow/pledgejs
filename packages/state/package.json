@@ -1,6 +1,7 @@
 {
   "name": "pledgestack-state",
   "version": "0.2.0",
+  "private": true,
   "description": "State management for PledgeStack — store, URL state, cross-tab sync, forms, optimistic UI, debugging",
   "keywords": [
     "pledgestack",

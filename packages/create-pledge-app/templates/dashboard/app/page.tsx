@@ -1,4 +1,4 @@
-import { Money } from '@pledgestack/kit';
+import { Money } from 'pledgestack/kit';
 import { definePage, href } from 'pledgestack/client';
 import { getDb, orders, requireContext } from './lib/app';
 import { permissions } from './lib/permissions';

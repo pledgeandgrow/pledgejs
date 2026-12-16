@@ -1,6 +1,6 @@
 /** ROADMAP-2 goal 160: consent records with versioned policy text, kept as evidence. */
 import { describe, expect, it } from 'vitest';
-import { openSqlite } from '@pledgestack/kit';
+import { openSqlite } from 'pledgestack/kit';
 import { sha256Hex } from 'pledgestack-shared';
 import { ConsentManager } from './consent';
 import { consentEventsTableSql, createConsentLedger, memoryConsentStore, sqlConsentStore, type ConsentEventStore } from './consent-records';

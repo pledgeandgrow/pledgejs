@@ -424,7 +424,7 @@ export function generateDevEnv(template: Template, random: () => string = () => 
   ].join('\n') + '\n';
 }
 
-/** Starters that open SQLite through `@pledgestack/kit` need `node:sqlite`, unflagged since Node 22.13. */
+/** Starters that open SQLite through `pledgestack/kit` need `node:sqlite`, unflagged since Node 22.13. */
 const SQLITE_NODE_RANGE = '>=22.13.0';
 
 export function nodeSupportsSqlite(version = process.versions.node): boolean {
@@ -675,13 +675,8 @@ function toPackageName(input: string): string {
   return cleaned || 'my-pledge-app';
 }
 
-/** Starters built on the app toolkit (ROADMAP goals 83–85) also depend on `@pledgestack/kit` and `@pledgestack/secret`. */
+/** Starters built on the app toolkit (ROADMAP goals 83–85): they import `pledgestack/kit` and `pledgestack/secret`. */
 const TOOLKIT_STARTERS: ReadonlySet<string> = new Set(['dashboard', 'ecommerce', 'portal', 'admin']);
-
-export function starterDependencies(template: string | undefined, versions: { pledgestack: string }): Record<string, string> {
-  // @pledgestack/kit is versioned in lockstep with pledgestack (fixed changeset group).
-  return template && TOOLKIT_STARTERS.has(template) ? { '@pledgestack/kit': versions.pledgestack, '@pledgestack/secret': versions.pledgestack } : {};
-}
 
 export function generatePackageJson(
   name: string,
@@ -704,8 +699,9 @@ export function generatePackageJson(
       'react-dom': '^19.2.0',
       // The React renderer is bundled inside `pledgestack` — no separate
       // `pledgestack-renderer-*` package is published.
+      // So are the toolkit (`pledgestack/kit`), `pledgestack/secret` and
+      // `pledgestack/ui`: only pledgestack and pledgepack are on npm.
       pledgestack: versions.pledgestack,
-      ...starterDependencies(template, versions),
     },
     devDependencies: {
       pledgepack: versions.pledgepack,

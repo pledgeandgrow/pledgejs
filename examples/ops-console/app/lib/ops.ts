@@ -1,6 +1,6 @@
 import { defineAuth, type ResolvedAuth } from 'pledgestack/auth';
 import { flushTraces, initTracing, onShutdown } from 'pledgestack/server';
-import type { AuditLog, Database, FieldKeyring } from '@pledgestack/kit';
+import type { AuditLog, Database, FieldKeyring } from 'pledgestack/kit';
 import { openAuditLog, pruneAudit } from './audit';
 import { applyRetention } from './customers';
 import { databasePath, migrate, openDatabase } from './db';

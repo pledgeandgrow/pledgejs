@@ -1,4 +1,4 @@
-import { defineSchema, f } from '@pledgestack/kit';
+import { defineSchema, f } from 'pledgestack/kit';
 
 /** Members of a tenant. Email is PII: redacted in the audit log, never searchable. */
 export const User = defineSchema('users', {

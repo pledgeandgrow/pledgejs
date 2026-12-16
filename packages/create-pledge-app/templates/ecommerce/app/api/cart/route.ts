@@ -1,4 +1,4 @@
-import { action, defineSchema, f, formResponse, HttpError, httpErrorResponse } from '@pledgestack/kit';
+import { action, defineSchema, f, formResponse, HttpError, httpErrorResponse } from 'pledgestack/kit';
 import { cookies } from 'pledgestack/server';
 import { products, requireContext } from '../../lib/app';
 import { CART_COOKIE, parseCart, serializeCart } from '../../lib/cart';

@@ -85,10 +85,11 @@ export const SERVER_ONLY_MARKERS = [
   '@pledgestack/server',
   '@pledgestack/auth',
   '@pledgestack/secret',
+  'pledgestack/secret',
 ] as const;
 
 /** Import specifiers whose presence in a client graph is a secret leak (PP-SEC-001). */
-export const SECRET_MARKERS = ['@pledgestack/secret'] as const;
+export const SECRET_MARKERS = ['pledgestack/secret', '@pledgestack/secret'] as const;
 
 /** Client-visible env prefix. Everything else referenced from client code is PP-SEC-002. */
 export const PUBLIC_ENV_PREFIX = 'PUBLIC_';

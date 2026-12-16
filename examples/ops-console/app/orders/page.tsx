@@ -1,4 +1,4 @@
-import { DataTable } from '@pledgestack/kit/react';
+import { DataTable } from 'pledgestack/kit/react';
 import { requirePage } from '../lib/session';
 import { orderColumns, orderPage, ordersTable } from '../lib/tables';
 

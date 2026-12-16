@@ -1,4 +1,4 @@
-import { definePermissions } from '@pledgestack/kit';
+import { definePermissions } from 'pledgestack/kit';
 
 /**
  * Who may do what. Checked on the server in every page, route and action;

@@ -1,5 +1,5 @@
-import { loadTable } from '@pledgestack/kit';
-import { DataTable } from '@pledgestack/kit/react';
+import { loadTable } from 'pledgestack/kit';
+import { DataTable } from 'pledgestack/kit/react';
 import { definePage, href } from 'pledgestack/client';
 import { csrfToken, getDb, orders, requireContext } from '../lib/app';
 import { permissions } from '../lib/permissions';

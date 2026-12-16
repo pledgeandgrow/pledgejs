@@ -1,6 +1,4 @@
 ---
-"pledgestack-server": minor
-"pledgestack-shared": minor
 "pledgestack": minor
 ---
 

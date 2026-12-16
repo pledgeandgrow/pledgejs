@@ -1,8 +1,5 @@
 ---
 "pledgestack": minor
-"pledgestack-server": minor
-"pledgestack-bundler-pledgepack": patch
-"pledgestack-auth": minor
 "create-pledge-app": patch
 ---
 

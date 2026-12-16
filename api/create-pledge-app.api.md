@@ -177,11 +177,6 @@ function sanitizeTerminal(value: string): string;
 // scaffold
 function scaffold(options: CreateOptions): Promise<void>;
 
-// starterDependencies
-function starterDependencies(template: string | undefined, versions: {
-    pledgestack: string;
-}): Record<string, string>;
-
 // validateProjectName
 function validateProjectName(name: string): string | null;
 

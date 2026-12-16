@@ -2,20 +2,20 @@
 
 The PledgeStack HTTP runtime: request handler pipeline (routing, middleware, CORS, CSRF, security headers, rate limiting, ETag, compression, server actions), Node and edge servers, health/metrics endpoints, OG image rendering and observability hooks.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/server`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-server pledgestack-core pledgestack-shared
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack/server`. Requires Node.js >= 20.
 
 ## Usage
 
 ```ts
-import { startNodeServer } from 'pledgestack-server';
+import { startNodeServer } from 'pledgestack/server';
 
 startNodeServer({ config, port: 3000, hostname: '0.0.0.0', isDev: false });
 ```

@@ -3,7 +3,7 @@
  * `prevHash` (the previous entry's `hash`, or `GENESIS_HASH`) and `hash`
  * (sha256 over its canonical JSON without `hash`), so editing, deleting,
  * inserting or reordering an entry breaks verification. Isomorphic: shared
- * by `@pledgestack/kit` (writes) and `pledge audit verify-log` (checks).
+ * by `pledgestack/kit` (writes) and `pledge audit verify-log` (checks).
  */
 
 import { sha256Hex } from './crypto';

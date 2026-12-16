@@ -7,8 +7,7 @@
  * so a new starter is covered without editing this script):
  *   1. scaffold it with the packed create-pledge-app (as a user would),
  *   2. switch it to `security: 'strict'`,
- *   3. install the packed `pledgestack` CLI (plus @pledgestack/kit and
- *      @pledgestack/secret for the toolkit starters, from tarballs),
+ *   3. install the packed `pledgestack` CLI (the toolkit ships inside it),
  *   4. `pledge build` against the pledgepack binary, and
  *   5. check the build passed and every route's client JS (brotli, from
  *      pledgepack's manifest) is within its budget. Under strict mode an
@@ -128,13 +127,6 @@ async function main() {
     writeFileSync(cliPkgPath, cliPkgRaw);
   }
   tarballs.push(cliTgz);
-  // pnpm pack rewrites workspace:* to the packages' versions; the overrides
-  // below point those at the tarballs too, so nothing comes from the registry.
-  const workspaceTgz = {};
-  for (const [name, dir] of [['@pledgestack/kit', 'kit'], ['@pledgestack/secret', 'secret'], ['pledgestack-api', 'api'], ['pledgestack-auth', 'auth'], ['pledgestack-shared', 'shared']]) {
-    workspaceTgz[name] = pack(join(repoRoot, 'packages', dir), 'pnpm');
-    tarballs.push(workspaceTgz[name]);
-  }
 
   const results = [];
   try {
@@ -153,14 +145,9 @@ async function main() {
 
         const pkgPath = join(appDir, 'package.json');
         const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+        // The only framework package: the toolkit and secrets ship inside it.
         pkg.dependencies.pledgestack = fileSpec(cliTgz);
-        for (const dep of ['@pledgestack/kit', '@pledgestack/secret']) if (pkg.dependencies[dep]) pkg.dependencies[dep] = fileSpec(workspaceTgz[dep]);
         writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
-        // pnpm 10+ reads overrides from pnpm-workspace.yaml.
-        const wsPath = join(appDir, 'pnpm-workspace.yaml');
-        const ws = existsSync(wsPath) ? readFileSync(wsPath, 'utf8') : '';
-        const overrides = Object.entries(workspaceTgz).map(([n, t]) => `  '${n}': '${fileSpec(t)}'`).join('\n');
-        writeFileSync(wsPath, `${ws.trimEnd()}\noverrides:\n${overrides}\n`);
 
         await run('pnpm', ['install', '--prefer-offline', '--config.confirmModulesPurge=false'], appDir, { capture: true });
         const destDir = join(appDir, 'node_modules', 'pledgepack', 'bin', `${platform()}-${arch()}`);

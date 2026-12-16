@@ -1,4 +1,4 @@
-import { definePermissions } from '@pledgestack/kit';
+import { definePermissions } from 'pledgestack/kit';
 
 /**
  * Client users only ever see their own organisation (tenant scope); within

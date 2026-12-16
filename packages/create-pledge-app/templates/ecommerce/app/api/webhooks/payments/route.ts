@@ -1,5 +1,5 @@
-import { webhook } from '@pledgestack/kit';
-import { secretFromEnv } from '@pledgestack/secret';
+import { webhook } from 'pledgestack/kit';
+import { secretFromEnv } from 'pledgestack/secret';
 import { auditLog, orders, STORE } from '../../../lib/app';
 
 interface PaymentEvent {

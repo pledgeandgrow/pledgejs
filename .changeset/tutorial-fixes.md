@@ -1,6 +1,5 @@
 ---
 "pledgestack": patch
-"pledgestack-server": patch
 ---
 
 Fixes found by the docs tutorial (`docs/tutorial/admin-dashboard.md`):

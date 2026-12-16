@@ -2,20 +2,20 @@
 
 Accessibility utilities for React apps: a DOM audit with built-in WCAG-style rules, focus management (trap + restore), roving keyboard navigation, RTL/direction context and a translation-key extractor.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/a11y`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-a11y react react-dom
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack/a11y`. Requires Node.js >= 20.
 
 ## Usage
 
 ```tsx
-import { auditAccessibility, useFocusManagement, RtlProvider } from 'pledgestack-a11y';
+import { auditAccessibility, useFocusManagement, RtlProvider } from 'pledgestack/a11y';
 
 // In a test or dev tool (needs a DOM):
 const result = auditAccessibility(document);

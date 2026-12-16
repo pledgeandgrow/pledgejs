@@ -35,7 +35,7 @@ before you put an app that has a login on the internet.
 ## 3. Secrets
 
 - [ ] Secrets come from the environment or a secret manager, never from the
-      repository. Wrap them with `secretFromEnv()` from `@pledgestack/secret`:
+      repository. Wrap them with `secretFromEnv()` from `pledgestack/secret`:
       a `Secret` throws if it is stringified or serialised, and the build
       fails if one is reachable from client code.
 - [ ] Only variables prefixed `PUBLIC_` may be read by client code.

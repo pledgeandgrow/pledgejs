@@ -2,17 +2,13 @@
 
 PledgePack bundler adapter for PledgeStack: it runs the native `pledgepack` binary for production builds and the dev server.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. It ships inside [`pledgestack`](https://www.npmjs.com/package/pledgestack), which is what apps install.
 
 PledgePack is the default and the only production bundler. `pledge build` refuses `bundler: 'vite'`.
 
 ## Install
 
-```bash
-pnpm add pledgestack-bundler-pledgepack
-```
-
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations. It depends on the `pledgepack` package, whose postinstall script downloads the native binary. Allow that build script in pnpm (`allowBuilds`).
+Not installed on its own: it ships inside [`pledgestack`](https://www.npmjs.com/package/pledgestack).
 
 ## Usage
 

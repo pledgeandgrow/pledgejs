@@ -1,4 +1,4 @@
-import { defineSchema, f, type InferRow } from '@pledgestack/kit';
+import { defineSchema, f, type InferRow } from 'pledgestack/kit';
 
 /** One schema per resource: DB table, form fields, validation, API type and URL filters. */
 export const Order = defineSchema('orders', {

@@ -1,4 +1,4 @@
-import { action, decryptField, HttpError, sql, type AuditLog } from '@pledgestack/kit';
+import { action, decryptField, HttpError, sql, type AuditLog } from 'pledgestack/kit';
 import { markStepUp, type StepUpSession } from 'pledgestack/auth';
 import { eraseCustomer, getCustomer, gdprFor, grantReveal } from './customers';
 import { isFlagName, TENANT } from './flags';

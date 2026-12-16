@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sql } from '@pledgestack/kit';
+import { sql } from 'pledgestack/kit';
 import { applyRetention, customerView, eraseCustomer, gdprFor, getCustomer, grantReveal, hasReveal } from '../app/lib/customers';
 import { sqliteKvStore } from '../app/lib/kv-store';
 import { testDb, testKeyring } from './fixture';

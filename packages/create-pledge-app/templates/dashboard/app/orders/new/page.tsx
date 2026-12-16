@@ -1,5 +1,5 @@
-import { defineSearchParams, sp } from '@pledgestack/kit';
-import { Form } from '@pledgestack/kit/react';
+import { defineSearchParams, sp } from 'pledgestack/kit';
+import { Form } from 'pledgestack/kit/react';
 import { definePage, href } from 'pledgestack/client';
 import { csrfToken, requireContext } from '../../lib/app';
 import { permissions } from '../../lib/permissions';

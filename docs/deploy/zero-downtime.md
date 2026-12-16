@@ -16,7 +16,7 @@ hammering the balancer the whole time sees no failed request.
 | `/health` (liveness) and `/ready` (readiness) on the Node server | `pledge start` (goal 182) |
 | SIGTERM → `/ready` answers 503 → drain delay → listener closes → in-flight requests finish → `onShutdown` hooks (e.g. `queue.shutdown()`) → exit 0 | `startNodeServer`, `onShutdown()` from `pledgestack/server` |
 | `PLEDGE_SHUTDOWN_DRAIN_MS`: how long `/ready` is 503 before the listener closes | env |
-| Expand/contract migration check and a Postgres `lock_timeout` | `runMigrations` in `@pledgestack/kit` (goal 185) |
+| Expand/contract migration check and a Postgres `lock_timeout` | `runMigrations` in `pledgestack/kit` (goal 185) |
 | A multi-instance check of sessions, rate limits, caches and jobs | `pledge doctor` with `instances` or `PLEDGE_INSTANCES` (goal 184) |
 | Templates that wire all of the above | `pledge deploy init --target <t>` (goal 188) |
 

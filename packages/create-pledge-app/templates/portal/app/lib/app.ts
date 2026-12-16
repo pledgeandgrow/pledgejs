@@ -1,10 +1,10 @@
 import { cookies, csrfToken as issueFormCsrfToken } from 'pledgestack/server';
-import { secretFromEnv } from '@pledgestack/secret';
+import { secretFromEnv } from 'pledgestack/secret';
 import {
   createAuditLog, createMailer, createRepository, createUploader, devInbox, localDiskStorage,
   MemoryAuditSink, memoryStorage, openSqlite, runMigrations, tenantScope, UnauthorizedError,
   type Database, type StorageDriver, type TenantScope,
-} from '@pledgestack/kit';
+} from 'pledgestack/kit';
 import { inviteEmail } from './emails';
 import { Invite, Project, ProjectFile } from './schema';
 

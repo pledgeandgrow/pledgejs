@@ -1,4 +1,4 @@
-# Design: our own HTML renderer, Sprouts and `@pledgestack/ui`
+# Design: our own HTML renderer, Sprouts and `pledgestack/ui`
 
 Status: accepted 2026-12-14. Phase 1 is on `main`: `render: 'html'` is an
 opt-in (the `blog` starter uses it); phases 2 and 3 are not done.
@@ -25,7 +25,7 @@ with its whole ecosystem.
 | --- | --- | --- | --- |
 | Pages, layouts, error/not-found files | `pledgestack/html` (ours) | server | none |
 | **Sprouts** (interactive parts) | React by default (pluggable) | browser, optionally server-rendered first | only the sprouts on the page |
-| `@pledgestack/ui` components | `pledgestack/html` (most), sprouts (the interactive ones) | both | only for interactive ones |
+| `pledgestack/ui` components | `pledgestack/html` (most), sprouts (the interactive ones) | both | only for interactive ones |
 
 An app opts in with `render: 'html'` in `pledge.config.ts`. `render: 'react'`
 (today's behaviour, including RSC) stays the default until 1.0, then the
@@ -152,7 +152,7 @@ The bundler emits one browser entry per sprout, as it does for islands today
    strings, finite numbers, booleans, `null`, arrays and plain objects, and
    `Date` (sent as an ISO string). It throws, naming the prop path, on
    functions, class instances, `Map`/`Set`, `bigint`, symbols, cycles, and
-   any `@pledgestack/secret` value. A secret can never reach the browser
+   any `pledgestack/secret` value. A secret can never reach the browser
    through a sprout by accident.
 2. **Size limits.** Props over 64 KiB per sprout throw (configurable), so a
    page can't silently inline a whole table into HTML; a per-sprout
@@ -172,10 +172,10 @@ same `<pledge-sprout>` wrapper, so the same file works in both modes.
 config error (and a build error per page); use `'islands'` (sprouts only) or
 `'none'`.
 
-## Layer 3: `@pledgestack/ui`
+## Layer 3: `pledgestack/ui`
 
 Accessible, styled components for business apps, written for
-`pledgestack/html`, plus one stylesheet (`@pledgestack/ui/ui.css`, CSS custom
+`pledgestack/html`, plus one stylesheet (`pledgestack/ui.css`, CSS custom
 properties for theming, light and dark).
 
 - Phase 1, zero JavaScript (shipped): `Button`/`LinkButton`, `Card`,
@@ -199,7 +199,7 @@ widgets need no JavaScript at all.
 | `pledgestack-core` | `initRenderer` loads the HTML adapter when `render: 'html'` |
 | `pledgestack-bundler-pledgepack` | `*.sprout.tsx` entries (as islands); `render: 'html'` pages default to sprout-only hydration |
 | `pledgestack` (cli) | `pledgestack/html` export (+ `jsx-runtime`, `jsx-dev-runtime`) |
-| new `@pledgestack/ui` | components and `ui.css` |
+| new `pledgestack/ui` | components and `ui.css` |
 | `create-pledge-app` | starters move to `render: 'html'` one at a time (the scaffolded tsconfig sets `jsxImportSource` for them) |
 
 ## Migration of existing apps and starters
@@ -218,7 +218,7 @@ widgets need no JavaScript at all.
 
 1. **Done:** `pledgestack-html` (renderer + security tests), `sprout()` /
    `mountSprout()`, config switch and adapter, sprout entries, first
-   `@pledgestack/ui` components, the `blog` starter ported.
+   `pledgestack/ui` components, the `blog` starter ported.
 2. Streaming (`renderToReadableStream` flushing the shell first), per-sprout JS
    budget, interactive UI components, `definePage` from `pledgestack/html`
    once typed routes land, remaining starters.

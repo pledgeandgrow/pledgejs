@@ -1,4 +1,4 @@
-import { action, formResponse, httpErrorResponse } from '@pledgestack/kit';
+import { action, formResponse, httpErrorResponse } from 'pledgestack/kit';
 import { auditLog, PLATFORM, requireContext, seeOther, tenants } from '../../lib/app';
 import { permissions } from '../../lib/permissions';
 import { Tenant } from '../../lib/schema';

@@ -1,6 +1,7 @@
 {
   "name": "@pledgestack/kit",
   "version": "0.2.0",
+  "private": true,
   "description": "PledgeStack app toolkit: one schema for DB/form/API/URL, permissions, Form and DataTable, audit log, uploads, webhooks, Money, jobs, email, multi-tenancy, data layer and query cache",
   "keywords": [
     "pledgestack",

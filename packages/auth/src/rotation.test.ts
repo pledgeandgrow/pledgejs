@@ -2,7 +2,7 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileSecretSource, rotatingSecret, type RotatingSecret } from '@pledgestack/secret';
+import { fileSecretSource, rotatingSecret, type RotatingSecret } from 'pledgestack/secret';
 import { SessionManager, InMemorySecurityStore } from './index';
 
 /** ROADMAP-2 goal 148 — rotate the session key with live sessions, no restart. */

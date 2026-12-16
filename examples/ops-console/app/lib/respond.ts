@@ -1,4 +1,4 @@
-import { HttpError, httpErrorResponse, type ActionResult } from '@pledgestack/kit';
+import { HttpError, httpErrorResponse, type ActionResult } from 'pledgestack/kit';
 
 /**
  * Turns an action result into the response a plain HTML form expects: a

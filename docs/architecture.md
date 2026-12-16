@@ -33,7 +33,7 @@ pledgejs/
 │   ├── cli/             # CLI entrypoint (init, dev, build, start, verify, deploy, …)
 │   ├── renderer-react/  # React 19 renderer (SSR/RSC/streaming/PPR), render: 'react'
 │   ├── html/            # Own TSX → HTML page renderer + sprout rendering, render: 'html'
-│   ├── ui/              # @pledgestack/ui: zero-JS components + ui.css for html pages
+│   ├── ui/              # pledgestack/ui: zero-JS components + ui.css for html pages
 │   ├── bundler-pledgepack/  # Default bundler (PledgePack binary)
 │   ├── bundler-vite/        # Vite adapter (dev-only fallback until 2027-06-30; vite is the app's peer dep)
 │   ├── create-pledge-app/   # Project scaffolding

@@ -1,4 +1,4 @@
-import { csvResponse, formResponse, httpErrorResponse, loadTable, toCsv } from '@pledgestack/kit';
+import { csvResponse, formResponse, httpErrorResponse, loadTable, toCsv } from 'pledgestack/kit';
 import { createOrder } from '../../lib/actions';
 import { getDb, orders, requireContext } from '../../lib/app';
 import { permissions } from '../../lib/permissions';

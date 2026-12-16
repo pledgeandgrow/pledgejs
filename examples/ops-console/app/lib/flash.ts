@@ -1,4 +1,4 @@
-import { defineSearchParams, sp } from '@pledgestack/kit';
+import { defineSearchParams, sp } from 'pledgestack/kit';
 import { errorMessage } from './respond';
 
 /** Status/error codes the routes put in the URL after a form post. Unknown values are dropped. */

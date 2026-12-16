@@ -1,7 +1,7 @@
 import {
   createAuditLog, GENESIS_HASH, sql, verifyAuditChain,
   type AuditChainResult, type AuditEvent, type AuditLog, type AuditSink, type Database,
-} from '@pledgestack/kit';
+} from 'pledgestack/kit';
 
 /**
  * The audit log lives in the database: an append-only table whose rows are

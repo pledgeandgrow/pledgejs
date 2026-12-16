@@ -1,4 +1,4 @@
-import { definePermissions } from '@pledgestack/kit';
+import { definePermissions } from 'pledgestack/kit';
 
 /** Enforced on the server in every page and route; `can()` also hides what a role cannot use. */
 export const permissions = definePermissions({

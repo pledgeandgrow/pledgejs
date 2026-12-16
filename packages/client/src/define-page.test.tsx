@@ -7,7 +7,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import type { ReactElement } from 'react';
-import { defineSearchParams, sp } from '@pledgestack/kit';
+import { defineSearchParams, sp } from 'pledgestack/kit';
 import { withRawSearch } from 'pledgestack-shared';
 import { definePage, typedPageInfo } from './define-page';
 

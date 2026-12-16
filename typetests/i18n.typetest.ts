@@ -1,5 +1,5 @@
 /** i18n for apps (ROADMAP-2 goal 175): missing keys and parameters do not compile. */
-import { createI18n, defineMessages, type Translation } from '@pledgestack/kit';
+import { createI18n, defineMessages, type Translation } from 'pledgestack/kit';
 
 const en = defineMessages({
   'cart.items': { one: '{count} item', other: '{count} items' },

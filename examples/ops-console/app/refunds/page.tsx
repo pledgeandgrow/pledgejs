@@ -1,4 +1,4 @@
-import { defineSearchParams, sp } from '@pledgestack/kit';
+import { defineSearchParams, sp } from 'pledgestack/kit';
 import { flash } from '../lib/flash';
 import { permissions } from '../lib/permissions';
 import { listRefunds } from '../lib/refunds';

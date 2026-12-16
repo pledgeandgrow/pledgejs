@@ -1,4 +1,4 @@
-import { HttpError } from '@pledgestack/kit';
+import { HttpError } from 'pledgestack/kit';
 import { csrfToken } from '../../lib/app';
 import { testSession } from '../../lib/payments';
 

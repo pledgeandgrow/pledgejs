@@ -20,8 +20,8 @@ TypeScript; the only native piece is the external PledgePack bundler binary.
   dependency). `pnpm check:release` fails when a shipped file imports an
   undeclared package at load time.
 - `packages/*` — the library packages (server, core, client, shared, bundlers,
-  renderer-react, html, the `@pledgestack/kit` / `@pledgestack/ui` /
-  `@pledgestack/secret` packages, integrations, eslint plugin,
+  renderer-react, html, the `pledgestack/kit` / `pledgestack/ui` /
+  `pledgestack/secret` packages, integrations, eslint plugin,
   `create-pledge-app`). Every
   package is public; the core ones
   are released together at one version (see "Versioning & releasing"). Each library's `build`

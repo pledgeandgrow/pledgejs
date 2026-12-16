@@ -1,9 +1,5 @@
 ---
-"pledgestack-auth": minor
-"pledgestack-shared": minor
-"pledgestack-server": minor
-"pledgestack-client": patch
-"pledgestack-api": patch
+"pledgestack": minor
 ---
 
 Security fixes:

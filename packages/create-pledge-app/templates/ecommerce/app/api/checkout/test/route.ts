@@ -1,4 +1,4 @@
-import { CSRF_FIELD, HttpError, httpErrorResponse, verifyCsrf } from '@pledgestack/kit';
+import { CSRF_FIELD, HttpError, httpErrorResponse, verifyCsrf } from 'pledgestack/kit';
 import { completeTestCheckout } from '../../../lib/payments';
 
 /** The hosted test page's Pay / Cancel buttons. Test mode only. */

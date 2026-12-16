@@ -10297,3 +10297,3207 @@ namespace JSX {
 function jsxDEV(type: string | Component<never>, props: Record<string, unknown> | null, key?: unknown): HtmlNode;
 
 ```
+
+## `pledgestack/kit`
+
+```ts
+// Action
+interface Action<S extends AnySchema | undefined, R> {
+    readonly name: string;
+    readonly revalidate: readonly string[];
+    issueToken(): string;
+    run(input: unknown, ctx?: ActionContext): Promise<ActionResult<R>>;
+    handleRequest(request: Request, ctx?: ActionContext): Promise<ActionResult<R>>;
+    readonly __input?: ActionInput<S>;
+}
+
+// ActionContext
+interface ActionContext {
+    user?: (Actor & {
+        id?: string;
+    }) | null;
+    tenant?: TenantScope;
+    session?: StepUpSession | null;
+}
+
+// ActionDefinition
+interface ActionDefinition<S extends AnySchema | undefined, R, P extends string> {
+    name: string;
+    input?: S;
+    permission?: P;
+    permissions?: Permissions<P>;
+    revalidate?: string[];
+    replay?: ReplayProtection;
+    stepUp?: StepUpPolicy | true;
+    confirm?: string;
+    audit?: false | {
+        log?: AuditLog;
+        target?: (input: ActionInput<S>, result: R | undefined) => string | undefined;
+        before?: (input: ActionInput<S>, ctx: ActionContext) => Promise<Record<string, unknown> | null | undefined>;
+        after?: (result: R, input: ActionInput<S>) => Record<string, unknown> | null | undefined;
+    };
+}
+
+// ActionResult
+type ActionResult<R> = {
+    ok: true;
+    data: R;
+    revalidate: string[];
+    nextToken?: string;
+} | {
+    ok: false;
+    status: number;
+    error: string;
+    errors?: ValidationErrors;
+    values?: Record<string, string>;
+    nextToken?: string;
+    stepUp?: true;
+};
+
+// Actor
+interface Actor {
+    id?: string;
+    role?: string;
+    roles?: readonly string[];
+    permissions?: readonly string[];
+}
+
+// AnySchema
+type AnySchema = Schema<any>;
+
+// ApiClient
+type ApiClient<R extends Routes> = {
+    [K in keyof R]: (args: CallArgs<R[K]>) => Promise<Types<R[K]>['output']>;
+};
+
+// ApiError
+class ApiError extends Error {
+    readonly status: number;
+    readonly body: unknown;
+    constructor(status: number, body: unknown);
+}
+
+// ApiHandlerInput
+interface ApiHandlerInput<P extends string, B, Q> {
+    body: BodyOf<B>;
+    query: QueryOf<Q>;
+    params: {
+        [K in ParamNames<P>]: string;
+    };
+    request: Request;
+}
+
+// ApiManifest
+type ApiManifest<R extends Routes> = {
+    [K in keyof R]: {
+        method: HttpMethod;
+        path: string;
+    };
+};
+
+// ApiRoute
+interface ApiRoute<P extends `/${string}` = `/${string}`, B = unknown, Q = unknown, O = unknown> {
+    readonly def: ApiRouteDef<P, B, Q, O>;
+    handle: (request: Request, ctx?: {
+        params?: Record<string, string>;
+    }) => Promise<Response>;
+    readonly __types?: {
+        body: Wire<BodyOf<B>>;
+        query: Partial<QueryOf<Q>>;
+        params: {
+            [K in ParamNames<P>]: string;
+        };
+        output: Wire<OutputOf<O>>;
+    };
+}
+
+// ApiRouteDef
+interface ApiRouteDef<P extends `/${string}`, B, Q, O> {
+    method: HttpMethod;
+    path: P;
+    summary?: string;
+    body?: B;
+    query?: Q;
+    output: O;
+    status?: number;
+    tags?: string[];
+}
+
+// AuditChainResult
+interface AuditChainResult {
+    ok: boolean;
+    count: number;
+    brokenAt?: number;
+    reason?: string;
+}
+
+// AuditEvent
+interface AuditEvent {
+    seq: number;
+    at: string;
+    actor: string | null;
+    tenant?: string;
+    action: string;
+    target?: string;
+    outcome: 'success' | 'denied' | 'invalid' | 'error';
+    diff?: Record<string, {
+        from: unknown;
+        to: unknown;
+    }>;
+    meta?: Record<string, unknown>;
+    prevHash?: string;
+    hash?: string;
+}
+
+// AuditLog
+interface AuditLog {
+    record(event: Omit<AuditEvent, 'seq' | 'at'> & {
+        pii?: readonly string[];
+    }): Promise<AuditEvent>;
+    readonly sinks: readonly AuditSink[];
+}
+
+// AuditLogOptions
+interface AuditLogOptions {
+    sinks?: AuditSink[];
+    now?: () => Date;
+    chain?: boolean;
+    resume?: {
+        hash: string;
+        seq: number;
+    };
+}
+
+// AuditSink
+interface AuditSink {
+    write(event: AuditEvent): void | Promise<void>;
+}
+
+// AwsCommandCtor
+type AwsCommandCtor = new (input: Record<string, unknown>) => unknown;
+
+// AwsKmsLike
+interface AwsKmsLike {
+    send(command: unknown): Promise<{
+        CiphertextBlob?: Uint8Array;
+        Plaintext?: Uint8Array;
+    }>;
+}
+
+// AzureCryptoLike
+interface AzureCryptoLike {
+    wrapKey(algorithm: string, key: Uint8Array): Promise<{
+        result: Uint8Array;
+    }>;
+    unwrapKey(algorithm: string, encryptedKey: Uint8Array): Promise<{
+        result: Uint8Array;
+    }>;
+}
+
+// CONFIRM_FIELD
+const CONFIRM_FIELD = "_confirm";
+
+// CSRF_COOKIE
+const CSRF_COOKIE = "__pledge_csrf";
+
+// CSRF_FIELD
+const CSRF_FIELD = "_csrf";
+
+// CSRF_HEADER
+const CSRF_HEADER = "x-pledge-csrf";
+
+// CSRF_HOST_COOKIE
+const CSRF_HOST_COOKIE = "__Host-pledge_csrf";
+
+// ChunkStore
+interface ChunkStore {
+    create(session: UploadSession): Promise<void>;
+    get(id: string): Promise<UploadSession | null>;
+    append(id: string, bytes: Uint8Array): Promise<UploadSession>;
+    read(id: string): Promise<Uint8Array>;
+    delete(id: string): Promise<void>;
+}
+
+// CursorError
+class CursorError extends Error {
+    readonly status = 400;
+    constructor(message?: string);
+}
+
+// CursorPageInfo
+type CursorPageInfo = {
+    mode: 'cursor';
+    pageSize: number;
+    total: number;
+    nextCursor: string | null;
+    hasNext: boolean;
+};
+
+// DashboardJob
+interface DashboardJob {
+    id: string;
+    name: string;
+    status: JobRecord['status'];
+    attempts: number;
+    maxAttempts: number;
+    lastError?: string;
+    runAt: number;
+    updatedAt?: number;
+}
+
+// Database
+interface Database {
+    readonly dialect: SqlDialect;
+    query<T = Record<string, unknown>>(q: SqlQuery): Promise<T[]>;
+    execute(q: SqlQuery): Promise<{
+        rowsAffected: number;
+    }>;
+    exec(script: string): Promise<void>;
+    transaction<T>(fn: (tx: Database) => Promise<T>): Promise<T>;
+    close(): Promise<void>;
+}
+
+// DeliveryAttempt
+interface DeliveryAttempt {
+    deliveryId: string;
+    endpointId: string;
+    eventType: string;
+    attempt: number;
+    at: number;
+    ok: boolean;
+    status?: number;
+    durationMs: number;
+    error?: string;
+}
+
+// DeliveryLogStore
+interface DeliveryLogStore {
+    append(attempt: DeliveryAttempt): Promise<void>;
+    list(endpointId: string, limit?: number): Promise<DeliveryAttempt[]>;
+}
+
+// EmailMessage
+interface EmailMessage {
+    id: string;
+    from: string;
+    to: string[];
+    subject: string;
+    text: string;
+    html?: string;
+    template?: string;
+}
+
+// EmailPreview
+interface EmailPreview {
+    name: string;
+    subject: string;
+    text: string;
+    html?: string;
+}
+
+// EmailTemplate
+interface EmailTemplate<P> {
+    subject: (props: P) => string;
+    text: (props: P) => string;
+    html?: (props: P) => string;
+    preview?: unknown;
+}
+
+// EmailTransport
+interface EmailTransport {
+    send(message: EmailMessage): Promise<void>;
+}
+
+// ExchangeRate
+interface ExchangeRate {
+    from: string;
+    to: string;
+    rate: string;
+}
+
+// FIELD_CIPHER_PREFIX
+const FIELD_CIPHER_PREFIX = "pfe1";
+
+// FORM_FETCH_HEADER
+const FORM_FETCH_HEADER = "x-pledge-form";
+
+// Field
+class Field<T, O extends boolean = false, G extends boolean = false> {
+    readonly __type: T;
+    readonly __optional: O;
+    readonly __generated: G;
+    readonly config: Readonly<FieldConfig>;
+    constructor(config: FieldConfig);
+    optional(): Field<T, true, G>;
+    pii(): Field<T, O, G>;
+    encrypted(): Field<T, O, G>;
+    label(label: string): Field<T, O, G>;
+    default(value: T): Field<T, true, G>;
+    check(raw: unknown): FieldResult<T>;
+    checkString(raw: string | undefined): FieldResult<T>;
+}
+
+// FieldConfig
+interface FieldConfig {
+    kind: FieldKind;
+    optional: boolean;
+    generated: boolean;
+    pii: boolean;
+    encrypted?: boolean;
+    label?: string;
+    defaultValue?: unknown;
+    min?: number;
+    max?: number;
+    pattern?: RegExp;
+    values?: readonly string[];
+    currency?: string;
+    shape?: Record<string, Field<unknown, boolean, boolean>>;
+    item?: Field<unknown, boolean, boolean>;
+}
+
+// FieldDecryptionError
+class FieldDecryptionError extends Error {
+    constructor(message: string);
+}
+
+// FieldKeyring
+interface FieldKeyring {
+    currentKeyId(): string | Promise<string>;
+    key(id: string): Uint8Array | Promise<Uint8Array>;
+}
+
+// FieldKind
+type FieldKind = 'id' | 'string' | 'text' | 'email' | 'url' | 'int' | 'number' | 'boolean' | 'date' | 'enum' | 'money' | 'object' | 'array';
+
+// FieldPath
+type FieldPath<T, D extends number = 4> = [
+    D
+] extends [
+    never
+] ? never : T extends readonly (infer U)[] ? `${number}` | (U extends Money | Date ? never : U extends object ? `${number}.${FieldPath<U, Prev[D]>}` : never) : T extends Money | Date ? never : T extends object ? {
+    [K in keyof T & string]-?: K | (NonNullable<T[K]> extends Money | Date ? never : NonNullable<T[K]> extends object ? `${K}.${FieldPath<NonNullable<T[K]>, Prev[D]>}` : never);
+}[keyof T & string] : never;
+
+// FieldResult
+type FieldResult<T> = {
+    ok: true;
+    value: T;
+} | {
+    ok: false;
+    error: string;
+};
+
+// FlagContext
+interface FlagContext {
+    tenant?: TenantScope | string | null;
+    user?: {
+        role?: string;
+        roles?: readonly string[];
+    } | null;
+}
+
+// FlagDefinition
+interface FlagDefinition {
+    description?: string;
+    default?: boolean;
+}
+
+// FlagRule
+interface FlagRule {
+    flag: string;
+    tenant?: string;
+    role?: string;
+    enabled: boolean;
+}
+
+// FlagStore
+interface FlagStore {
+    rules(flag: string): Promise<FlagRule[]>;
+    set(rule: FlagRule): Promise<void>;
+    remove(rule: Omit<FlagRule, 'enabled'>): Promise<void>;
+}
+
+// Flags
+interface Flags<N extends string> {
+    readonly names: readonly N[];
+    isEnabled(flag: N, ctx: FlagContext): Promise<boolean>;
+    clientFlags(ctx: FlagContext): Promise<N[]>;
+    set(flag: N, scope: {
+        tenant?: string;
+        role?: string;
+    }, enabled: boolean): Promise<void>;
+    clear(flag: N, scope: {
+        tenant?: string;
+        role?: string;
+    }): Promise<void>;
+    assert(flag: N, ctx: FlagContext): Promise<void>;
+    guard<C extends FlagContext, A extends unknown[], R>(flag: N, handler: (ctx: C, ...args: A) => R | Promise<R>): (ctx: C, ...args: A) => Promise<R>;
+}
+
+// ForbiddenError
+class ForbiddenError extends HttpError {
+    readonly permission: string;
+    constructor(permission: string);
+}
+
+// FormFieldDescriptor
+interface FormFieldDescriptor {
+    name: string;
+    label: string;
+    input: 'text' | 'textarea' | 'email' | 'url' | 'number' | 'checkbox' | 'select' | 'date';
+    required: boolean;
+    pii: boolean;
+    min?: number;
+    max?: number;
+    minLength?: number;
+    maxLength?: number;
+    step?: string;
+    options?: readonly string[];
+    inputMode?: 'decimal' | 'numeric';
+    currency?: string;
+    defaultValue?: string;
+}
+
+// FrameworkActionAuditEvent
+interface FrameworkActionAuditEvent {
+    actionId: string;
+    kind: 'server-fn' | 'action' | 'unknown';
+    clientIdentifier: string;
+    ok: boolean;
+    status: number;
+    durationMs: number;
+}
+
+// GENESIS_HASH
+const GENESIS_HASH: string;
+
+// GLOBAL_SCOPE
+const GLOBAL_SCOPE: GlobalScope;
+
+// GcpKmsLike
+interface GcpKmsLike {
+    encrypt(req: {
+        name: string;
+        plaintext: Uint8Array;
+        additionalAuthenticatedData?: Uint8Array;
+    }): Promise<[
+        {
+            ciphertext?: Uint8Array | string | null;
+        },
+        ...unknown[]
+    ]>;
+    decrypt(req: {
+        name: string;
+        ciphertext: Uint8Array;
+        additionalAuthenticatedData?: Uint8Array;
+    }): Promise<[
+        {
+            plaintext?: Uint8Array | string | null;
+        },
+        ...unknown[]
+    ]>;
+}
+
+// GlobalScope
+interface GlobalScope {
+    readonly [GLOBAL_BRAND]: true;
+}
+
+// HttpError
+class HttpError extends Error {
+    readonly status: number;
+    constructor(status: number, message: string);
+    toResponse(): Response;
+}
+
+// I18nOptions
+interface I18nOptions<L extends string, Base extends Messages> {
+    source: NoInfer<L>;
+    messages: {
+        readonly [K in L]: Translation<Base>;
+    };
+    fallback?: NoInfer<L>;
+    timeZone?: string;
+}
+
+// IdempotencyStore
+interface IdempotencyStore {
+    claim(id: string, ttlSeconds: number): Promise<boolean>;
+    release(id: string): Promise<void>;
+}
+
+// IncomingFile
+interface IncomingFile {
+    name?: string;
+    type?: string;
+    bytes: Uint8Array;
+}
+
+// InferInput
+type InferInput<S> = S extends Schema<infer F> ? Simplify<{
+    [K in keyof F as IsGenerated<F[K]> extends true ? never : IsOptional<F[K]> extends true ? never : K]: ValueOf<F[K]>;
+} & {
+    [K in keyof F as IsGenerated<F[K]> extends true ? never : IsOptional<F[K]> extends true ? K : never]?: ValueOf<F[K]>;
+}> : never;
+
+// InferOutput
+type InferOutput<S> = S extends Schema<infer F> ? NestedInput<F> : never;
+
+// InferRow
+type InferRow<S> = S extends Schema<infer F> ? Simplify<{
+    [K in keyof F]: IsOptional<F[K]> extends true ? ValueOf<F[K]> | undefined : ValueOf<F[K]>;
+}> : never;
+
+// InferSearchParams
+type InferSearchParams<S extends Spec> = {
+    [K in keyof S]: S[K] extends SearchParam<infer T> ? T : never;
+};
+
+// InvoiceInput
+interface InvoiceInput {
+    number: string;
+    issueDate: string;
+    dueDate?: string;
+    seller: InvoiceParty;
+    buyer: InvoiceParty;
+    currency: string;
+    lines: InvoiceLine[];
+    tax?: TaxOptions;
+    notes?: string[];
+    separators?: {
+        decimal: string;
+        group: string;
+    };
+}
+
+// InvoiceLine
+interface InvoiceLine extends TaxLineInput {
+    description: string;
+}
+
+// InvoiceParty
+interface InvoiceParty {
+    name: string;
+    address?: string[];
+    taxId?: string;
+    email?: string;
+}
+
+// JobBackend
+interface JobBackend {
+    push(job: JobRecord): Promise<void>;
+    claimDue(now: number, limit: number): Promise<JobRecord[]>;
+    complete(id: string): Promise<void>;
+    fail(id: string, error: string, retryAt: number | null): Promise<void>;
+    get(id: string): Promise<JobRecord | undefined>;
+    list?(filter?: JobListFilter): Promise<JobRecord[]>;
+    retry?(id: string, now: number): Promise<boolean>;
+}
+
+// JobHandle
+interface JobHandle<P> {
+    readonly name: string;
+    enqueue(payload: P, opts?: {
+        delayMs?: number;
+    }): Promise<string>;
+}
+
+// JobListFilter
+interface JobListFilter {
+    status?: readonly JobRecord['status'][];
+    name?: string;
+    limit?: number;
+}
+
+// JobRecord
+interface JobRecord {
+    id: string;
+    name: string;
+    payload: unknown;
+    attempts: number;
+    maxAttempts: number;
+    runAt: number;
+    status: 'pending' | 'running' | 'done' | 'failed';
+    lastError?: string;
+    createdAt?: number;
+    updatedAt?: number;
+    traceparent?: string;
+}
+
+// JobRetryInput
+const JobRetryInput: import("src/kit").Schema<{
+    id: import("src/kit").Field<string, false, false>;
+}>;
+
+// JobsDashboardData
+interface JobsDashboardData {
+    counts: {
+        pending: number;
+        running: number;
+        retrying: number;
+        failed: number;
+        done: number;
+    };
+    deadLetters: DashboardJob[];
+    retrying: DashboardJob[];
+    running: DashboardJob[];
+    recent: DashboardJob[];
+}
+
+// KmsClient
+interface KmsClient {
+    readonly name: string;
+    wrap(dataKey: Uint8Array): Promise<Uint8Array>;
+    unwrap(wrapped: Uint8Array): Promise<Uint8Array>;
+}
+
+// ListOptions
+interface ListOptions {
+    page?: number;
+    pageSize?: number;
+    sort?: string;
+    dir?: 'asc' | 'desc';
+    filters?: Record<string, unknown>;
+    q?: string;
+    searchFields?: string[];
+    cursor?: string;
+    count?: boolean;
+}
+
+// ListResult
+interface ListResult<Row> {
+    rows: Row[];
+    total: number;
+    page: number;
+    pageSize: number;
+    nextCursor?: string | null;
+}
+
+// MAX_ARRAY_ITEMS
+const MAX_ARRAY_ITEMS = 1000;
+
+// MAX_EXPORT_ROWS
+const MAX_EXPORT_ROWS = 10000;
+
+// MAX_PAGE_SIZE
+const MAX_PAGE_SIZE = 200;
+
+// MAX_STREAM_EXPORT_ROWS
+const MAX_STREAM_EXPORT_ROWS = 1000000;
+
+// MIGRATIONS_TABLE
+const MIGRATIONS_TABLE = "pledge_migrations";
+
+// MailerOptions
+interface MailerOptions<T extends Record<string, EmailTemplate<never>>> {
+    from: string;
+    transport: EmailTransport;
+    templates: T;
+    queue?: Queue;
+    retry?: {
+        attempts?: number;
+        baseDelayMs?: number;
+    };
+}
+
+// MemoryAuditSink
+class MemoryAuditSink implements AuditSink {
+    readonly events: AuditEvent[];
+    constructor(max?: number);
+    write(event: AuditEvent): void;
+    clear(): void;
+}
+
+// Message
+type Message = string | PluralMessage;
+
+// MessageParams
+type MessageParams<M> = M extends string ? [
+    Placeholders<M>
+] extends [
+    never
+] ? undefined : Record<Placeholders<M>, string | number> : {
+    count: number;
+} & Record<Exclude<Placeholders<PluralText<M>>, 'count'>, string | number>;
+
+// Messages
+type Messages = Record<string, Message>;
+
+// Migration
+interface Migration {
+    id: string;
+    sql: string;
+}
+
+// MigrationFinding
+interface MigrationFinding {
+    migration: string;
+    kind: MigrationFindingKind;
+    target: string;
+    statement: string;
+    message: string;
+}
+
+// MigrationFindingKind
+type MigrationFindingKind = 'drop-column' | 'drop-table' | 'rename' | 'alter-type' | 'truncate';
+
+// MigrationResult
+interface MigrationResult {
+    applied: string[];
+    skipped: string[];
+}
+
+// Money
+class Money {
+    readonly minor: bigint;
+    readonly currency: string;
+    private constructor();
+    static fromMinor(minor: bigint | number, currency: string): Money;
+    static of(amount: string, currency: string): Money;
+    static zero(currency: string): Money;
+    static isMoney(v: unknown): v is Money;
+    add(other: Money): Money;
+    sub(other: Money): Money;
+    mul(factor: bigint | number): Money;
+    negate(): Money;
+    allocate(ratios: Array<bigint | number>): Money[];
+    compare(other: Money): -1 | 0 | 1;
+    equals(other: Money): boolean;
+    isZero(): boolean;
+    isNegative(): boolean;
+    toDecimal(): string;
+    format(locale?: string): string;
+    toString(): string;
+    toJSON(): {
+        amount: string;
+        currency: string;
+    };
+}
+
+// MoneyError
+class MoneyError extends Error {
+    constructor(message: string);
+}
+
+// Notification
+interface Notification {
+    id: string;
+    tenantId: string;
+    userId: string;
+    type: string;
+    title: string;
+    body?: string;
+    link?: string;
+    permission?: string;
+    createdAt: number;
+    readAt: number | null;
+    emailedAt: number | null;
+}
+
+// NotificationReader
+interface NotificationReader {
+    user: {
+        id?: string;
+    } | null | undefined;
+    tenant: TenantScope | undefined;
+}
+
+// NotificationRecipient
+interface NotificationRecipient extends Actor {
+    id: string;
+    email?: string;
+    emailOptOut?: boolean;
+}
+
+// NotificationStore
+interface NotificationStore {
+    add(n: Notification): Promise<void>;
+    list(tenantId: string, userId: string, opts?: {
+        unreadOnly?: boolean;
+        limit?: number;
+    }): Promise<Notification[]>;
+    unreadCount(tenantId: string, userId: string): Promise<number>;
+    markRead(tenantId: string, userId: string, id: string, now: number): Promise<boolean>;
+    markAllRead(tenantId: string, userId: string, now: number): Promise<number>;
+    dueForEmail(before: number, limit: number): Promise<Notification[]>;
+    markEmailed(id: string, now: number): Promise<void>;
+}
+
+// Notifications
+type Notifications = ReturnType<typeof createNotifications>;
+
+// NotificationsOptions
+interface NotificationsOptions<P extends string> {
+    store?: NotificationStore;
+    resolveUser: (tenantId: string, userId: string) => Promise<NotificationRecipient | null>;
+    permissions?: Permissions<P>;
+    sendEmail?: (to: string, notification: Notification) => Promise<void>;
+    emailAfterMs?: number;
+    now?: () => number;
+}
+
+// NotifyInput
+interface NotifyInput<P extends string> {
+    tenant: TenantScope;
+    to: readonly string[];
+    type: string;
+    title: string;
+    body?: string;
+    link?: string;
+    permission?: P;
+}
+
+// NumberParamOpts
+interface NumberParamOpts {
+    min?: number;
+    max?: number;
+}
+
+// OffsetPageInfo
+type OffsetPageInfo = {
+    mode: 'offset';
+    page: number;
+    pageSize: number;
+    total: number;
+    pageCount: number;
+    hasNext: boolean;
+    hasPrev: boolean;
+};
+
+// OptimisticUpdate
+interface OptimisticUpdate<T = unknown> {
+    key: QueryKey;
+    update: (current: T | undefined) => T;
+}
+
+// OwnedDataCollector
+interface OwnedDataCollector {
+    name: string;
+    canDelete: boolean;
+    retentionReason?: string;
+    export(userId: string): Promise<OwnedDataRecord[]>;
+    delete(userId: string): Promise<number>;
+}
+
+// OwnedDataRecord
+interface OwnedDataRecord {
+    source: string;
+    id: string;
+    data: Record<string, unknown>;
+    collectedAt: number;
+}
+
+// Page
+interface Page<T> {
+    items: T[];
+    pageInfo: PageInfo;
+}
+
+// PageInfo
+type PageInfo = OffsetPageInfo | CursorPageInfo;
+
+// PageRequest
+type PageRequest = {
+    page: number;
+    pageSize: number;
+    cursor?: undefined;
+} | {
+    cursor: string;
+    pageSize: number;
+    page?: undefined;
+};
+
+// PagedOutput
+interface PagedOutput<I> {
+    readonly kind: 'page';
+    readonly item: I;
+    readonly mode: 'offset' | 'cursor';
+}
+
+// ParseResult
+type ParseResult<T> = {
+    ok: true;
+    value: T;
+} | {
+    ok: false;
+    errors: ValidationErrors;
+};
+
+// PdfColumn
+interface PdfColumn {
+    label: string;
+    width: number;
+    align?: 'left' | 'right';
+}
+
+// PdfDocument
+class PdfDocument {
+    readonly meta: PdfMeta;
+    readonly size: {
+        width: number;
+        height: number;
+    };
+    readonly pages: PdfPage[];
+    constructor(meta?: PdfMeta, size?: {
+        width: number;
+        height: number;
+    });
+    addPage(): PdfPage;
+    toBytes(): Uint8Array;
+}
+
+// PdfFont
+type PdfFont = 'regular' | 'bold';
+
+// PdfMeta
+interface PdfMeta {
+    title?: string;
+    author?: string;
+    subject?: string;
+    createdAt?: Date;
+}
+
+// PdfPage
+class PdfPage {
+    readonly width: number;
+    readonly height: number;
+    readonly ops: string[];
+    constructor(width: number, height: number);
+    text(x: number, y: number, text: string, opts?: {
+        size?: number;
+        font?: PdfFont;
+        align?: 'left' | 'right' | 'center';
+        color?: [
+            number,
+            number,
+            number
+        ];
+    }): this;
+    line(x1: number, y1: number, x2: number, y2: number, width?: number): this;
+    rect(x: number, y: number, w: number, h: number, fill: [
+        number,
+        number,
+        number
+    ]): this;
+}
+
+// Permissions
+interface Permissions<P extends string> {
+    grantsFor(actor: Actor | null | undefined): string[];
+    can(actor: Actor | null | undefined, permission: P): boolean;
+    assert(actor: Actor | null | undefined, permission: P): void;
+    guard<C extends {
+        user?: Actor | null;
+    }, A extends unknown[], R>(permission: P, handler: (ctx: C, ...args: A) => R | Promise<R>): (ctx: C, ...args: A) => Promise<R>;
+    clientGrants(actor: Actor | null | undefined): string[];
+}
+
+// PermissionsConfig
+interface PermissionsConfig<P extends string> {
+    permissions?: readonly P[];
+    roles: Record<string, readonly (P | `${string}.*` | '*')[]>;
+}
+
+// PgPoolLike
+interface PgPoolLike extends PgQueryable {
+    connect(): Promise<PgQueryable & {
+        release(): void;
+    }>;
+    end?(): Promise<void>;
+}
+
+// PgQueryable
+interface PgQueryable {
+    query(text: string, values?: unknown[]): Promise<{
+        rows: unknown[];
+        rowCount?: number | null;
+    }>;
+}
+
+// PluralMessage
+interface PluralMessage {
+    zero?: string;
+    one?: string;
+    two?: string;
+    few?: string;
+    many?: string;
+    other: string;
+}
+
+// QueryClient
+interface QueryClient {
+    fetchQuery<T>(key: QueryKey, fn: () => Promise<T>, opts?: QueryOptions): Promise<T>;
+    getQueryData<T>(key: QueryKey): T | undefined;
+    setQueryData<T>(key: QueryKey, data: T, opts?: QueryOptions): void;
+    isStale(key: QueryKey, opts?: QueryOptions): boolean;
+    invalidate(prefix: QueryKey): number;
+    invalidateTags(tags: readonly string[]): number;
+    applyActionResult(result: {
+        ok?: boolean;
+        revalidate?: readonly string[];
+    } | null | undefined): number;
+    isFetching(key: QueryKey): boolean;
+    focus(): number;
+    mutate<R>(updates: readonly OptimisticUpdate<any>[], mutation: () => Promise<R>): Promise<R>;
+    subscribe(key: QueryKey, listener: () => void): () => void;
+    clear(): void;
+}
+
+// QueryKey
+type QueryKey = readonly unknown[];
+
+// QueryOptions
+interface QueryOptions {
+    staleTime?: number;
+    tags?: readonly string[];
+}
+
+// Queue
+type Queue = ReturnType<typeof createQueue>;
+
+// QueueOptions
+interface QueueOptions {
+    backend?: JobBackend;
+    now?: () => number;
+    batchSize?: number;
+    pollMs?: number;
+    onError?: (job: JobRecord, error: unknown) => void;
+}
+
+// REDACTED
+const REDACTED = "[REDACTED]";
+
+// Realtime
+interface Realtime<C extends string> {
+    route: {
+        onOpen(ws: RealtimeSocket): Promise<void>;
+        onMessage(ws: RealtimeSocket, msg: {
+            type: 'text' | 'binary';
+            data: string | ArrayBuffer;
+        }): void;
+        onClose(ws: RealtimeSocket): void;
+    };
+    publish(scope: TenantScope | null, channel: C, data: unknown): number;
+    subscriberCount(scope: TenantScope | null, channel: C): number;
+}
+
+// RealtimeConnection
+interface RealtimeConnection {
+    subscribe(channel: string, onMessage: (data: unknown) => void, onError?: (code: string) => void): () => void;
+    ready(channel: string): Promise<void>;
+    close(): void;
+}
+
+// RealtimeIdentity
+interface RealtimeIdentity {
+    user: Actor & {
+        id: string;
+    };
+    tenant?: TenantScope;
+}
+
+// RealtimeOptions
+interface RealtimeOptions<P extends string, C extends string> {
+    authenticate: (req: {
+        headers: Record<string, string>;
+        query: Record<string, string>;
+    }) => RealtimeIdentity | null | Promise<RealtimeIdentity | null>;
+    permissions?: Permissions<P>;
+    channels: Record<C, RealtimeChannel<P>>;
+    maxSubscriptions?: number;
+    maxMessageLength?: number;
+}
+
+// RealtimeSocket
+interface RealtimeSocket {
+    id: string;
+    send(data: string): void;
+    close(code?: number, reason?: string): void;
+    meta: {
+        url: URL;
+        headers: Record<string, string>;
+        query: Record<string, string>;
+    };
+}
+
+// ReplayProtection
+interface ReplayProtection {
+    secret?: string;
+    ttlMs?: number;
+    store?: ReplayStore;
+    now?: () => number;
+}
+
+// ReplayStore
+interface ReplayStore {
+    consume(id: string, expiresAt: number): boolean | Promise<boolean>;
+}
+
+// Repository
+interface Repository<S extends AnySchema> {
+    readonly schema: S;
+    list(scope: Scope, opts?: ListOptions): Promise<ListResult<InferRow<S>>>;
+    get(scope: Scope, id: string): Promise<InferRow<S> | null>;
+    create(scope: Scope, input: InferInput<S>): Promise<InferRow<S>>;
+    update(scope: Scope, id: string, patch: Partial<InferInput<S>>): Promise<InferRow<S> | null>;
+    remove(scope: Scope, id: string): Promise<boolean>;
+}
+
+// RepositoryOptions
+interface RepositoryOptions {
+    keyring?: FieldKeyring;
+}
+
+// ResumableOptions
+interface ResumableOptions {
+    uploader: ReturnType<typeof createUploader>;
+    store?: ChunkStore;
+    maxBytes?: number;
+    maxChunkBytes?: number;
+    chunkSize?: number;
+    ttlMs?: number;
+    basePath?: string;
+    now?: () => number;
+}
+
+// RetryPolicy
+interface RetryPolicy {
+    attempts?: number;
+    baseDelayMs?: number;
+    factor?: number;
+    maxDelayMs?: number;
+}
+
+// RoundingMode
+type RoundingMode = 'half-even' | 'half-up' | 'half-down' | 'up' | 'down';
+
+// RoundingRule
+interface RoundingRule {
+    mode: RoundingMode;
+    increment?: number;
+}
+
+// RunMigrationsOptions
+interface RunMigrationsOptions {
+    now?: () => Date;
+    safety?: 'error' | 'off';
+    lockTimeoutMs?: number;
+}
+
+// SCIM_ENTERPRISE_USER
+const SCIM_ENTERPRISE_USER = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User";
+
+// SCIM_ERROR
+const SCIM_ERROR = "urn:ietf:params:scim:api:messages:2.0:Error";
+
+// SCIM_GROUP
+const SCIM_GROUP = "urn:ietf:params:scim:schemas:core:2.0:Group";
+
+// SCIM_LIST
+const SCIM_LIST = "urn:ietf:params:scim:api:messages:2.0:ListResponse";
+
+// SCIM_PATCH
+const SCIM_PATCH = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
+
+// SCIM_USER
+const SCIM_USER = "urn:ietf:params:scim:schemas:core:2.0:User";
+
+// SUBMISSION_FIELD
+const SUBMISSION_FIELD = "_submission";
+
+// ScheduleInfo
+interface ScheduleInfo {
+    name: string;
+    cron: string;
+    job: string;
+    next: number;
+}
+
+// ScheduleStore
+interface ScheduleStore {
+    claim(name: string, slot: number, now: number): Promise<boolean>;
+}
+
+// Scheduler
+type Scheduler = ReturnType<typeof createScheduler>;
+
+// SchedulerOptions
+interface SchedulerOptions {
+    queue: Queue;
+    store: ScheduleStore;
+    now?: () => number;
+    timezone?: string;
+    pollMs?: number;
+}
+
+// Schema
+class Schema<F extends Fields = Fields> {
+    readonly name: string;
+    readonly fields: F;
+    readonly options: SchemaOptions;
+    constructor(name: string, fields: F, options?: SchemaOptions);
+    get fieldNames(): Array<keyof F & string>;
+    get piiFields(): string[];
+    get encryptedFields(): string[];
+    get primaryKey(): string | undefined;
+    parse(input: unknown, opts?: {
+        partial?: boolean;
+        includeGenerated?: boolean;
+    }): ParseResult<InferInput<Schema<F>>>;
+    parseForm(data: FormData | URLSearchParams | Record<string, string | undefined>, opts?: {
+        partial?: boolean;
+    }): ParseResult<InferInput<Schema<F>>>;
+    formFields(): FormFieldDescriptor[];
+    createTableSql(dialect: SqlDialect): string;
+    toRow(value: Record<string, unknown>, dialect: SqlDialect): Record<string, unknown>;
+    fromRow(row: Record<string, unknown>): InferRow<Schema<F>>;
+    searchParams<K extends keyof F & string>(keys: readonly K[]): SearchParamsDef<Record<K, SearchParam<string | number | undefined>>>;
+}
+
+// SchemaDataCollectorOptions
+interface SchemaDataCollectorOptions {
+    ownerColumn?: string;
+    name?: string;
+    canDelete?: boolean;
+    retentionReason?: string;
+    mode?: 'delete' | 'anonymize';
+    keyring?: FieldKeyring;
+}
+
+// SchemaOptions
+interface SchemaOptions {
+    tenantColumn?: string;
+    ownerColumn?: string;
+}
+
+// ScimError
+class ScimError extends Error {
+    readonly status: number;
+    readonly scimType?: string | undefined;
+    constructor(status: number, message: string, scimType?: string | undefined);
+}
+
+// ScimEvent
+interface ScimEvent {
+    tenantId: string;
+    type: 'User' | 'Group';
+    action: 'created' | 'updated' | 'deleted';
+    id: string;
+    resource?: Json;
+}
+
+// ScimFilter
+type ScimFilter = {
+    op: 'and' | 'or';
+    left: ScimFilter;
+    right: ScimFilter;
+} | {
+    op: 'not';
+    filter: ScimFilter;
+} | {
+    op: 'pr';
+    path: string;
+} | {
+    op: 'eq' | 'ne' | 'co' | 'sw' | 'ew' | 'gt' | 'ge' | 'lt' | 'le';
+    path: string;
+    value: string | number | boolean | null;
+} | {
+    op: 'group';
+    path: string;
+    filter: ScimFilter;
+};
+
+// ScimResource
+interface ScimResource {
+    id: string;
+    data: Json;
+    created: number;
+    lastModified: number;
+    version: number;
+}
+
+// ScimServer
+type ScimServer = ReturnType<typeof createScimServer>;
+
+// ScimServerOptions
+interface ScimServerOptions {
+    store?: ScimStore;
+    tokens: Record<string, readonly string[]> | ((tokenHash: string) => Promise<string | null>);
+    baseUrl: string;
+    onChange?: (event: ScimEvent) => Promise<void> | void;
+    maxResults?: number;
+    maxBodyBytes?: number;
+    now?: () => number;
+}
+
+// ScimStore
+interface ScimStore {
+    list(tenantId: string, type: 'User' | 'Group'): Promise<ScimResource[]>;
+    get(tenantId: string, type: 'User' | 'Group', id: string): Promise<ScimResource | undefined>;
+    put(tenantId: string, type: 'User' | 'Group', resource: ScimResource): Promise<void>;
+    remove(tenantId: string, type: 'User' | 'Group', id: string): Promise<boolean>;
+}
+
+// Scope
+type Scope = TenantScope | GlobalScope;
+
+// SearchInput
+type SearchInput = URLSearchParams | string | Record<string, string | string[] | undefined>;
+
+// SearchParam
+interface SearchParam<T> {
+    readonly kind: 'string' | 'int' | 'number' | 'boolean' | 'enum' | 'date' | 'array';
+    decode(raw: string[]): T | undefined;
+    encode(value: T): string[];
+    readonly fallback: T;
+    readonly meta?: {
+        values?: readonly string[];
+        item?: SearchParam<unknown>;
+        min?: number;
+        max?: number;
+        optional?: boolean;
+    };
+    optional(): SearchParam<T | undefined>;
+    default(value: NonNullable<T>): SearchParam<NonNullable<T>>;
+}
+
+// SearchParamIssue
+interface SearchParamIssue {
+    key: string;
+    received: string[];
+    expected: SearchParam<unknown>['kind'];
+}
+
+// SearchParamsDef
+interface SearchParamsDef<S extends Spec> {
+    readonly spec: S;
+    parse(input: SearchInput): InferSearchParams<S>;
+    serialize(values: Partial<InferSearchParams<S>>): string;
+    href(pathname: string, values: Partial<InferSearchParams<S>>): string;
+    merge(current: InferSearchParams<S>, patch: Partial<InferSearchParams<S>>): InferSearchParams<S>;
+    validate(input: SearchInput): SearchParamsResult<InferSearchParams<S>>;
+    parseOrThrow(input: SearchInput): InferSearchParams<S>;
+}
+
+// SearchParamsError
+class SearchParamsError extends Error {
+    readonly issues: SearchParamIssue[];
+    readonly status = 400;
+    constructor(issues: SearchParamIssue[]);
+    toResponse(): Response;
+}
+
+// SearchParamsResult
+type SearchParamsResult<T> = {
+    ok: true;
+    value: T;
+} | {
+    ok: false;
+    issues: SearchParamIssue[];
+};
+
+// SmtpClient
+interface SmtpClient {
+    sendMail(msg: {
+        from: string;
+        to: string;
+        subject: string;
+        text: string;
+        html?: string;
+        messageId?: string;
+    }): Promise<unknown>;
+}
+
+// SniffedType
+type SniffedType = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | 'application/pdf';
+
+// SqlDialect
+type SqlDialect = 'postgres' | 'sqlite';
+
+// SqlJobBackendOptions
+interface SqlJobBackendOptions {
+    leaseMs?: number;
+    now?: () => number;
+}
+
+// SqlQuery
+interface SqlQuery {
+    readonly [SQL_QUERY]: true;
+    readonly parts: readonly SqlPart[];
+    readonly text: string;
+    readonly values: unknown[];
+    compile(dialect: SqlDialect): CompiledSql;
+    toSqlite(): CompiledSql;
+    toMysql(): CompiledSql;
+    toPostgres(): CompiledSql;
+}
+
+// SqlQueryError
+class SqlQueryError extends Error {
+    constructor(message: string);
+}
+
+// SqliteLike
+interface SqliteLike {
+    prepare(sql: string): SqliteStatementLike;
+    exec(sql: string): void;
+    close?(): void;
+}
+
+// SqliteStatementLike
+interface SqliteStatementLike {
+    all(...params: unknown[]): unknown[];
+    run(...params: unknown[]): {
+        changes: number | bigint;
+    };
+}
+
+// StorageDriver
+interface StorageDriver {
+    put(key: string, bytes: Uint8Array, meta: {
+        contentType: SniffedType;
+    }): Promise<void>;
+    get(key: string): Promise<{
+        bytes: Uint8Array;
+        contentType: SniffedType;
+    } | null>;
+    delete(key: string): Promise<void>;
+}
+
+// StoredObject
+interface StoredObject {
+    key: string;
+    contentType: SniffedType;
+    size: number;
+}
+
+// TableColumn
+interface TableColumn {
+    key: string;
+    label: string;
+    sortable?: boolean;
+}
+
+// TableParams
+type TableParams = ReturnType<typeof tableParams>;
+
+// TableState
+type TableState = InferSearchParams<TableParams['spec']>;
+
+// TaxAmounts
+interface TaxAmounts {
+    net: Money;
+    tax: Money;
+    gross: Money;
+}
+
+// TaxLine
+interface TaxLine extends TaxAmounts {
+    taxRate: string;
+}
+
+// TaxLineInput
+interface TaxLineInput {
+    unitPrice: Money;
+    quantity: number | bigint;
+    taxRate: string;
+    discount?: Money;
+}
+
+// TaxOptions
+interface TaxOptions {
+    mode?: 'perLine' | 'perTotal';
+    pricesIncludeTax?: boolean;
+    rounding?: RoundingRule;
+}
+
+// TaxTotals
+interface TaxTotals extends TaxAmounts {
+    currency: string;
+    lines: TaxLine[];
+    byRate: Array<{
+        rate: string;
+    } & TaxAmounts>;
+}
+
+// TenantScope
+interface TenantScope {
+    readonly tenantId: string;
+    readonly [TENANT_BRAND]: true;
+}
+
+// TenantScopeError
+class TenantScopeError extends Error {
+    constructor(message: string);
+}
+
+// Translation
+type Translation<Base extends Messages> = {
+    readonly [K in keyof Base]: Base[K] extends string ? string : PluralMessage;
+};
+
+// Translator
+interface Translator<Base extends Messages> {
+    readonly locale: string;
+    <K extends keyof Base & string>(key: K, ...args: Args<Base[K]>): string;
+    number(value: number | bigint, options?: Intl.NumberFormatOptions): string;
+    percent(value: number, options?: Intl.NumberFormatOptions): string;
+    date(value: Date | number, options?: Intl.DateTimeFormatOptions): string;
+    money(value: Money, options?: {
+        display?: 'symbol' | 'code' | 'name';
+    }): string;
+    relative(value: number, unit: Intl.RelativeTimeFormatUnit): string;
+    list(items: readonly string[], type?: 'conjunction' | 'disjunction'): string;
+}
+
+// TypedErrors
+type TypedErrors<S> = Partial<Record<FieldPath<InferInput<S>> | '_', string>>;
+
+// UnauthorizedError
+class UnauthorizedError extends HttpError {
+    constructor();
+}
+
+// UnsafeMigrationError
+class UnsafeMigrationError extends Error {
+    readonly findings: MigrationFinding[];
+    constructor(findings: MigrationFinding[]);
+}
+
+// UploadError
+class UploadError extends Error {
+    readonly code: 'too_large' | 'empty' | 'unsupported_type' | 'type_mismatch' | 'not_allowed';
+    readonly status: number;
+    constructor(code: UploadError['code'], message: string);
+}
+
+// UploadFailedError
+class UploadFailedError extends Error {
+    readonly status: number;
+    readonly code?: string | undefined;
+    constructor(status: number, message: string, code?: string | undefined);
+}
+
+// UploadFileOptions
+interface UploadFileOptions {
+    endpoint?: string;
+    chunkSize?: number;
+    onProgress?: (p: UploadProgress) => void;
+    signal?: AbortSignal;
+    storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+    headers?: Record<string, string>;
+    fetch?: typeof fetch;
+}
+
+// UploadOptions
+interface UploadOptions {
+    storage: StorageDriver;
+    maxBytes?: number;
+    allow?: SniffedType[];
+    prefix?: string;
+}
+
+// UploadProgress
+interface UploadProgress {
+    sent: number;
+    total: number;
+}
+
+// UploadSession
+interface UploadSession {
+    id: string;
+    owner: string;
+    size: number;
+    name?: string;
+    type?: string;
+    offset: number;
+    expiresAt: number;
+}
+
+// ValidationErrors
+type ValidationErrors = Record<string, string>;
+
+// WebhookEndpoint
+interface WebhookEndpoint {
+    id: string;
+    tenantId: string;
+    url: string;
+    events: string[];
+    secret: string;
+    enabled: boolean;
+    createdAt: number;
+}
+
+// WebhookEndpointStore
+interface WebhookEndpointStore {
+    add(endpoint: WebhookEndpoint): Promise<void>;
+    get(id: string): Promise<WebhookEndpoint | undefined>;
+    list(tenantId: string): Promise<WebhookEndpoint[]>;
+    update(id: string, patch: Partial<Pick<WebhookEndpoint, 'enabled' | 'events' | 'secret'>>): Promise<void>;
+    remove(id: string): Promise<void>;
+}
+
+// WebhookError
+class WebhookError extends Error {
+    readonly status: number;
+    constructor(message: string, status?: number);
+}
+
+// WebhookEvent
+interface WebhookEvent<T = unknown> {
+    id: string;
+    type: string;
+    payload: T;
+    timestamp: number;
+}
+
+// WebhookOptions
+interface WebhookOptions {
+    secret: string;
+    toleranceSeconds?: number;
+    store?: IdempotencyStore;
+    idempotencyTtlSeconds?: number;
+    maxBytes?: number;
+    now?: () => number;
+}
+
+// WebhookScheme
+interface WebhookScheme {
+    verify(rawBody: string, headers: Headers, secret: string): number;
+    identify(payload: unknown, headers: Headers): {
+        id: string;
+        type: string;
+    };
+}
+
+// WebhookSender
+type WebhookSender = ReturnType<typeof createWebhookSender>;
+
+// WebhookSenderOptions
+interface WebhookSenderOptions {
+    queue: Queue;
+    endpoints?: WebhookEndpointStore;
+    log?: DeliveryLogStore;
+    fetch?: typeof fetch;
+    retry?: RetryPolicy;
+    timeoutMs?: number;
+    now?: () => number;
+    allowInsecureLocalhost?: boolean;
+    userAgent?: string;
+}
+
+// Wire
+type Wire<T> = T extends Money ? string : T extends Date ? string : T extends readonly (infer U)[] ? Wire<U>[] : T extends object ? {
+    [K in keyof T]: Wire<T[K]>;
+} : T;
+
+// WrappedKeyStore
+interface WrappedKeyStore {
+    get(id: string): Promise<string | null> | string | null;
+    put(id: string, wrappedB64: string): Promise<void> | void;
+}
+
+// action
+function action<S extends AnySchema | undefined, R, P extends string = string>(def: ActionDefinition<S, R, P>, handler: (input: ActionInput<S>, ctx: ActionContext) => Promise<R> | R): Action<S, R>;
+
+// actionAuditHook
+function actionAuditHook(log?: AuditLog, opts?: {
+    actor?: () => string | null;
+}): (event: FrameworkActionAuditEvent) => void;
+
+// addTax
+function addTax(net: Money, rate: string, rule?: RoundingRule): TaxAmounts;
+
+// apiManifest
+function apiManifest<R extends Routes>(routes: R): ApiManifest<R>;
+
+// apiRoute
+function apiRoute<const P extends `/${string}`, B extends AnySchema | AnyField | undefined = undefined, Q extends AnyQuery | undefined = undefined, O extends AnySchema | AnyField | PagedOutput<AnySchema | AnyField> | 'empty' = 'empty'>(def: ApiRouteDef<P, B, Q, O>, handler: (input: ApiHandlerInput<P, B, Q>) => Promise<OutputOf<O>> | OutputOf<O>): ApiRoute<P, B, Q, O>;
+
+// applyScimPatch
+function applyScimPatch(type: 'User' | 'Group', data: Json, body: Json): Json;
+
+// auditDiff
+function auditDiff(before: Record<string, unknown> | null | undefined, after: Record<string, unknown> | null | undefined, pii?: readonly string[]): Record<string, {
+    from: unknown;
+    to: unknown;
+}>;
+
+// auditEntryHash
+function auditEntryHash(entry: object): string;
+
+// awsKms
+function awsKms(opts: {
+    client: AwsKmsLike;
+    keyId: string;
+    EncryptCommand: AwsCommandCtor;
+    DecryptCommand: AwsCommandCtor;
+}): KmsClient;
+
+// azureKeyVault
+function azureKeyVault(opts: {
+    client: AzureCryptoLike;
+    algorithm?: 'RSA-OAEP-256' | 'RSA-OAEP' | 'A256KW';
+}): KmsClient;
+
+// backoffDelay
+function backoffDelay(attempt: number, policy?: RetryPolicy): number;
+
+// cashRounding
+function cashRounding(currency: string): RoundingRule;
+
+// checkMigrationSafety
+function checkMigrationSafety(migrations: readonly Migration[], opts?: {
+    applied?: Iterable<string>;
+}): MigrationFinding[];
+
+// computeTax
+function computeTax(lines: readonly TaxLineInput[], currency: string, options?: TaxOptions): TaxTotals;
+
+// connectRealtime
+function connectRealtime(url: string, opts?: {
+    WebSocket?: typeof WebSocket;
+    origin?: string;
+}): RealtimeConnection;
+
+// convert
+function convert(money: Money, rate: ExchangeRate, rule?: RoundingRule): Money;
+
+// convertAll
+function convertAll(amounts: readonly Money[], rate: ExchangeRate, rule?: RoundingRule): {
+    amounts: Money[];
+    total: Money;
+};
+
+// createApiClient
+function createApiClient<R extends Routes>(manifest: ApiManifest<R>, opts?: {
+    baseUrl?: string;
+    fetch?: typeof fetch;
+    headers?: Record<string, string>;
+}): ApiClient<R>;
+
+// createAuditLog
+function createAuditLog(options?: AuditLogOptions): AuditLog;
+
+// createCan
+function createCan(grants: readonly string[]): (permission: string) => boolean;
+
+// createI18n
+function createI18n<const Base extends Messages, L extends string>(base: Base, options: I18nOptions<L, Base>): {
+    locales: L[];
+    source: L;
+    resolve: (requested: string | null | undefined) => L;
+    negotiate: (acceptLanguage: string | null | undefined) => L;
+    translator: (requested?: string | null) => Translator<Base>;
+};
+
+// createMailer
+function createMailer<T extends Record<string, EmailTemplate<never>>>(options: MailerOptions<T>): {
+    render: <K extends keyof T & string>(template: K, to: string | string[], props: PropsOf<T[K]>) => EmailMessage;
+    email<K extends keyof T & string>(template: K, to: string | string[], props: PropsOf<T[K]>): Promise<string>;
+};
+
+// createNotifications
+function createNotifications<P extends string = string>(options: NotificationsOptions<P>): {
+    store: NotificationStore;
+    notify(input: NotifyInput<P>): Promise<{
+        delivered: string[];
+        skipped: string[];
+    }>;
+    inbox(r: NotificationReader, opts?: {
+        unreadOnly?: boolean;
+        limit?: number;
+    }): Promise<{
+        items: Notification[];
+        unread: number;
+    }>;
+    markRead(r: NotificationReader, id: string): Promise<boolean>;
+    markAllRead(r: NotificationReader): Promise<number>;
+    sendEmailFallback(limit?: number): Promise<number>;
+};
+
+// createQueryClient
+function createQueryClient(options?: {
+    now?: () => number;
+}): QueryClient;
+
+// createQueue
+function createQueue(options?: QueueOptions): {
+    backend: JobBackend;
+    job<P>(name: string, handler: (payload: P, job: JobRecord) => Promise<void> | void, policy?: RetryPolicy): JobHandle<P>;
+    tick(): Promise<number>;
+    list(filter?: JobListFilter): Promise<JobRecord[]>;
+    retry(id: string): Promise<boolean>;
+    names(): string[];
+    drain(): Promise<void>;
+    start(): void;
+    stop(): void;
+    shutdown(): Promise<void>;
+};
+
+// createRealtime
+function createRealtime<P extends string, const C extends string>(options: RealtimeOptions<P, C>): Realtime<C>;
+
+// createRepository
+function createRepository<S extends AnySchema>(db: Database, schema: S, options?: RepositoryOptions): Repository<S>;
+
+// createResumableUploads
+function createResumableUploads(options: ResumableOptions): {
+    store: ChunkStore;
+    handle(request: Request, ctx: {
+        owner: string;
+    }): Promise<Response>;
+};
+
+// createScheduler
+function createScheduler(options: SchedulerOptions): {
+    schedule<P>(name: string, cron: string, job: JobHandle<P>, payload?: P | ((slot: number) => P)): void;
+    tick(): Promise<number>;
+    list(): ScheduleInfo[];
+    start(): void;
+    stop(): void;
+};
+
+// createScimServer
+function createScimServer(options: ScimServerOptions): {
+    store: ScimStore;
+    handle(request: Request): Promise<Response>;
+};
+
+// createScimToken
+function createScimToken(): {
+    token: string;
+    hash: string;
+};
+
+// createUploader
+function createUploader(options: UploadOptions): {
+    accept(input: IncomingFile | Blob): Promise<StoredObject>;
+};
+
+// createWebhookSender
+function createWebhookSender(options: WebhookSenderOptions): {
+    endpoints: WebhookEndpointStore;
+    log: DeliveryLogStore;
+    addEndpoint(input: {
+        tenantId: string;
+        url: string;
+        events: string[];
+    }): Promise<WebhookEndpoint>;
+    rotateSecret(endpointId: string): Promise<string>;
+    send(tenantId: string, type: string, data: unknown): Promise<string[]>;
+    deliveries(endpointId: string, limit?: number): Promise<DeliveryAttempt[]>;
+};
+
+// csvResponse
+function csvResponse(csv: string, filename: string): Response;
+
+// csvStream
+function csvStream(columns: readonly TableColumn[], rows: RowSource): ReadableStream<Uint8Array>;
+
+// currencyExponent
+function currencyExponent(currency: string): number;
+
+// cursorParams
+function cursorParams(opts?: {
+    pageSize?: number;
+    maxPageSize?: number;
+}): {
+    cursor: import("src/kit").SearchParam<string>;
+    pageSize: import("src/kit").SearchParam<number>;
+};
+
+// decryptField
+function decryptField(keyring: FieldKeyring, table: string, column: string, stored: string): Promise<string>;
+
+// defineEmail
+function defineEmail<P>(template: EmailTemplate<P> & {
+    preview?: P;
+}): EmailTemplate<P>;
+
+// defineFlags
+function defineFlags<const N extends string>(definitions: Record<N, FlagDefinition>, options?: {
+    store?: FlagStore;
+}): Flags<N>;
+
+// defineMessages
+function defineMessages<const M extends Messages>(messages: M): M;
+
+// definePermissions
+function definePermissions<const P extends string>(config: PermissionsConfig<P>): Permissions<P>;
+
+// defineSchema
+function defineSchema<F extends Fields>(name: string, fields: F, options?: SchemaOptions): Schema<F>;
+
+// defineSearchParams
+function defineSearchParams<S extends Spec>(spec: S): SearchParamsDef<S>;
+
+// destructiveStatements
+function destructiveStatements(m: Migration): Array<Omit<MigrationFinding, 'message'>>;
+
+// devInbox
+function devInbox(): {
+    messages: EmailMessage[];
+    send(message: EmailMessage): Promise<void>;
+    clear(): void;
+    route(): () => Promise<Response>;
+};
+
+// divRound
+function divRound(num: bigint, den: bigint, mode: RoundingMode): bigint;
+
+// downloadHandler
+function downloadHandler(storage: StorageDriver, opts: {
+    secret: string;
+    basePath?: string;
+}): (request: Request) => Promise<Response>;
+
+// drawTable
+function drawTable(doc: PdfDocument, page: PdfPage, y: number, columns: readonly PdfColumn[], rows: readonly string[][], opts?: {
+    size?: number;
+    rowHeight?: number;
+}): {
+    page: PdfPage;
+    y: number;
+};
+
+// emailPreviewRoute
+function emailPreviewRoute(templates: Record<string, EmailTemplate<never>>, opts?: {
+    basePath?: string;
+}): (request: Request) => Promise<Response>;
+
+// encryptField
+function encryptField(keyring: FieldKeyring, table: string, column: string, plaintext: string): Promise<string>;
+
+// ensureJobTables
+function ensureJobTables(db: Database): Promise<void>;
+
+// escapeHtml
+function escapeHtml(s: string): string;
+
+// exchangeRates
+function exchangeRates(rates: readonly ExchangeRate[]): {
+    rate(from: string, to: string): ExchangeRate;
+    convert(money: Money, to: string, rule?: RoundingRule): Money;
+};
+
+// exportResponse
+function exportResponse(format: 'csv' | 'xlsx', columns: readonly TableColumn[], rows: RowSource, filename: string): Response;
+
+// exportRows
+function exportRows<S extends AnySchema>(repo: Repository<S>, scope: Scope, state: Pick<TableState, 'sort' | 'dir' | 'q'>, opts?: {
+    searchFields?: string[];
+    filters?: Record<string, unknown>;
+    maxRows?: number;
+    pageSize?: number;
+}): AsyncGenerator<Record<string, unknown>>;
+
+// extractTax
+function extractTax(gross: Money, rate: string, rule?: RoundingRule): TaxAmounts;
+
+// f
+const f: {
+    id: () => Field<string, false, true>;
+    string: (o?: StringOpts) => Field<string, false, false>;
+    text: (o?: StringOpts) => Field<string, false, false>;
+    email: () => Field<string, false, false>;
+    url: () => Field<string, false, false>;
+    int: (o?: NumberOpts) => Field<number, false, false>;
+    number: (o?: NumberOpts) => Field<number, false, false>;
+    boolean: () => Field<boolean, false, false>;
+    date: () => Field<Date, false, false>;
+    enum: <const V extends readonly string[]>(values: V) => Field<V[number], false, false>;
+    money: (currency: string) => Field<Money, false, false>;
+    object: <S extends Fields>(shape: S) => Field<{
+        [K_1 in keyof S as IsOptional<S[K_1]> extends true ? never : K_1]: ValueOf<S[K_1]>;
+    } & {
+        [K_2 in keyof S as IsOptional<S[K_2]> extends true ? K_2 : never]?: ValueOf<S[K_2]> | undefined;
+    } extends infer T ? {
+        [K in keyof T]: T[K];
+    } : never, false, false>;
+    array: <I extends Field<unknown, boolean, boolean>>(item: I, o?: {
+        min?: number;
+        max?: number;
+    }) => Field<ValueOf<I>[], false, false>;
+};
+
+// fieldJsonSchema
+function fieldJsonSchema(field: AnyField): JsonSchema;
+
+// fieldKeyId
+function fieldKeyId(stored: string): string | null;
+
+// fileTransport
+function fileTransport(dir: string): EmailTransport;
+
+// fitText
+function fitText(text: string, width: number, size: number, font?: PdfFont): string;
+
+// formResponse
+function formResponse<R>(result: ActionResult<R>, request: Request, opts?: {
+    redirectTo?: string;
+}): Response | null;
+
+// formatAmount
+function formatAmount(m: Money, sep?: {
+    decimal: string;
+    group: string;
+}): string;
+
+// formatCell
+function formatCell(v: unknown): string;
+
+// gcpKms
+function gcpKms(opts: {
+    client: GcpKmsLike;
+    keyName: string;
+}): KmsClient;
+
+// genericHmacScheme
+const genericHmacScheme: WebhookScheme;
+
+// genericSignatureHeaders
+function genericSignatureHeaders(id: string, rawBody: string, secret: string, timestampSeconds: number): Record<string, string>;
+
+// getDefaultAuditLog
+function getDefaultAuditLog(): AuditLog;
+
+// getDefaultQueue
+function getDefaultQueue(): Queue;
+
+// hashKey
+function hashKey(key: QueryKey): string;
+
+// hashScimToken
+function hashScimToken(token: string): string;
+
+// html
+function html(strings: TemplateStringsArray, ...values: unknown[]): string;
+
+// httpErrorResponse
+function httpErrorResponse(error: unknown): Response;
+
+// isEncryptedValue
+function isEncryptedValue(v: unknown): v is string;
+
+// isTenantScope
+function isTenantScope(v: unknown): v is TenantScope;
+
+// isValidStorageKey
+function isValidStorageKey(key: unknown): key is string;
+
+// issueActionToken
+function issueActionToken(actionName: string, opts?: ReplayProtection): string;
+
+// issueCsrfToken
+function issueCsrfToken(request?: Request): {
+    token: string;
+    setCookie: string;
+};
+
+// job
+function job<P>(name: string, handler: (payload: P, job: JobRecord) => Promise<void> | void, policy?: RetryPolicy): JobHandle<P>;
+
+// jobRetryAction
+function jobRetryAction<P extends string>(options: {
+    queue: Queue;
+    permissions: Permissions<P>;
+    permission: P;
+    audit?: AuditLog;
+}): Action<typeof JobRetryInput, {
+    id: string;
+    retried: true;
+}>;
+
+// jsonlAuditSink
+function jsonlAuditSink(path: string): AuditSink;
+
+// kmsFieldKeyring
+function kmsFieldKeyring(kms: KmsClient, store: WrappedKeyStore): FieldKeyring & {
+    rotate(): Promise<string>;
+};
+
+// loadJobsDashboard
+function loadJobsDashboard(queue: Queue, opts?: {
+    limit?: number;
+}): Promise<JobsDashboardData>;
+
+// loadMigrations
+function loadMigrations(dir: string): Migration[];
+
+// loadTable
+function loadTable<S extends AnySchema>(repo: Repository<S>, scope: Scope, state: TableState, opts?: {
+    searchFields?: string[];
+    filters?: Record<string, unknown>;
+}): Promise<{
+    rows: Record<string, unknown>[];
+    total: number;
+    pageInfo: OffsetPageInfo;
+}>;
+
+// localDiskStorage
+function localDiskStorage(root: string): StorageDriver & {
+    pathFor(key: string): string;
+};
+
+// matchesScimFilter
+function matchesScimFilter(resource: Json, f: ScimFilter): boolean;
+
+// memoryChunkStore
+function memoryChunkStore(): ChunkStore & {
+    readonly sessions: Map<string, {
+        session: UploadSession;
+        parts: Uint8Array[];
+    }>;
+};
+
+// memoryDeliveryLog
+function memoryDeliveryLog(perEndpoint?: number): DeliveryLogStore;
+
+// memoryFlagStore
+function memoryFlagStore(): FlagStore & {
+    readonly all: FlagRule[];
+};
+
+// memoryIdempotencyStore
+function memoryIdempotencyStore(now?: () => number): IdempotencyStore & {
+    size(): number;
+};
+
+// memoryJobBackend
+function memoryJobBackend(): JobBackend & {
+    readonly jobs: Map<string, JobRecord>;
+};
+
+// memoryNotificationStore
+function memoryNotificationStore(max?: number): NotificationStore & {
+    readonly all: Notification[];
+};
+
+// memoryReplayStore
+function memoryReplayStore(max?: number): ReplayStore;
+
+// memoryScheduleStore
+function memoryScheduleStore(): ScheduleStore & {
+    readonly claims: Map<string, number>;
+};
+
+// memoryScimStore
+function memoryScimStore(): ScimStore;
+
+// memoryStorage
+function memoryStorage(): StorageDriver & {
+    readonly objects: Map<string, Uint8Array>;
+};
+
+// memoryWebhookEndpointStore
+function memoryWebhookEndpointStore(): WebhookEndpointStore;
+
+// memoryWrappedKeyStore
+function memoryWrappedKeyStore(): WrappedKeyStore & {
+    readonly entries: Map<string, string>;
+};
+
+// migrationChecksum
+function migrationChecksum(sql: string): string;
+
+// multiplyRate
+function multiplyRate(money: Money, rate: string, rule?: RoundingRule): Money;
+
+// notificationEmail
+const notificationEmail: import("src/kit").EmailTemplate<{
+    appName: string;
+    title: string;
+    body?: string;
+    url?: string;
+}>;
+
+// offsetPageInfo
+function offsetPageInfo(page: number, pageSize: number, total: number): OffsetPageInfo;
+
+// openApiDocument
+function openApiDocument(routes: Routes, info: {
+    title: string;
+    version: string;
+    description?: string;
+}): Record<string, unknown>;
+
+// openPostgres
+function openPostgres(connectionString: string): Promise<Database>;
+
+// openSqlite
+function openSqlite(path?: string): Promise<Database>;
+
+// pageHref
+function pageHref(info: PageInfo, search: string | URLSearchParams, to: 'next' | 'prev' | 'first' | number): string | null;
+
+// pageParams
+function pageParams(opts?: {
+    pageSize?: number;
+    maxPageSize?: number;
+}): {
+    page: import("src/kit").SearchParam<number>;
+    pageSize: import("src/kit").SearchParam<number>;
+};
+
+// paged
+function paged<I extends AnySchema | AnyField>(item: I, mode?: 'offset' | 'cursor'): PagedOutput<I>;
+
+// paginate
+function paginate<S extends AnySchema>(repo: Repository<S>, scope: Scope, request: PageRequest, opts?: Omit<ListOptions, 'page' | 'pageSize' | 'cursor' | 'count'>): Promise<Page<InferRow<S>>>;
+
+// paginateAll
+function paginateAll<S extends AnySchema>(repo: Repository<S>, scope: Scope, opts?: Omit<ListOptions, 'page' | 'pageSize' | 'cursor' | 'count'> & {
+    pageSize?: number;
+}): AsyncGenerator<InferRow<S>>;
+
+// parseCookies
+function parseCookies(header: string | null | undefined): Record<string, string>;
+
+// parseMoney
+function parseMoney(raw: unknown, currency: string): Money;
+
+// parseRate
+function parseRate(rate: string): {
+    num: bigint;
+    den: bigint;
+};
+
+// parseScimFilter
+function parseScimFilter(input: string): ScimFilter;
+
+// pdfResponse
+function pdfResponse(bytes: Uint8Array, filename: string): Response;
+
+// permissionMatches
+function permissionMatches(grant: string, perm: string): boolean;
+
+// postgresAdapter
+function postgresAdapter(client: PgQueryable | PgPoolLike): Database;
+
+// quoteIdent
+function quoteIdent(name: string): string;
+
+// readAuditLogFile
+function readAuditLogFile(path: string): AuditEvent[];
+
+// renderEmailPreviews
+function renderEmailPreviews(templates: Record<string, EmailTemplate<never>>): EmailPreview[];
+
+// renderInvoicePdf
+function renderInvoicePdf(invoice: InvoiceInput, meta?: PdfMeta): {
+    bytes: Uint8Array;
+    totals: TaxTotals;
+};
+
+// renderReportPdf
+function renderReportPdf(report: {
+    title: string;
+    subtitle?: string[];
+    columns: PdfColumn[];
+    rows: string[][];
+    meta?: PdfMeta;
+}): Uint8Array;
+
+// roundMoney
+function roundMoney(money: Money, rule?: RoundingRule): Money;
+
+// roundingRule
+function roundingRule(currency: string): RoundingRule;
+
+// runMigrations
+function runMigrations(db: Database, migrations: Migration[], opts?: RunMigrationsOptions): Promise<MigrationResult>;
+
+// schemaDataCollector
+function schemaDataCollector(db: Database, schema: AnySchema, options?: SchemaDataCollectorOptions): OwnedDataCollector;
+
+// setDefaultAuditLog
+function setDefaultAuditLog(log: AuditLog): void;
+
+// signDownloadUrl
+function signDownloadUrl(key: string, opts: {
+    secret: string;
+    expiresInSeconds?: number;
+    basePath?: string;
+    now?: number;
+}): string;
+
+// smtpTransport
+function smtpTransport(client: SmtpClient): EmailTransport;
+
+// sniffContentType
+function sniffContentType(bytes: Uint8Array): SniffedType | null;
+
+// sp
+const sp: {
+    string: (o?: {
+        max?: number;
+    }) => SearchParam<string>;
+    int: (o?: NumberParamOpts) => SearchParam<number>;
+    number: (o?: NumberParamOpts) => SearchParam<number>;
+    boolean: () => SearchParam<boolean>;
+    enum: <const V extends readonly string[]>(values: V) => SearchParam<V[number]>;
+    date: () => SearchParam<Date | undefined>;
+    array: <T>(item: SearchParam<T>) => SearchParam<T[]>;
+};
+
+// sql
+const sql: SqlTag;
+
+// sqlJobBackend
+function sqlJobBackend(db: Database, options?: SqlJobBackendOptions): JobBackend;
+
+// sqlScheduleStore
+function sqlScheduleStore(db: Database): ScheduleStore;
+
+// sqliteAdapter
+function sqliteAdapter(handle: SqliteLike): Database;
+
+// staticFieldKeyring
+function staticFieldKeyring(keys: Record<string, string | Uint8Array>, current: string): FieldKeyring;
+
+// stripeScheme
+const stripeScheme: WebhookScheme;
+
+// stripeSignatureHeader
+function stripeSignatureHeader(rawBody: string, secret: string, timestampSeconds: number): string;
+
+// tableParams
+function tableParams<const C extends readonly [
+    string,
+    ...string[]
+]>(sortable: C, opts?: {
+    defaultSort?: C[number];
+    defaultDir?: 'asc' | 'desc';
+    pageSize?: number;
+}): SearchParamsDef<{
+    sort: import("src/kit").SearchParam<C[number]>;
+    dir: import("src/kit").SearchParam<NonNullable<"desc" | "asc">>;
+    q: import("src/kit").SearchParam<string>;
+    format: import("src/kit").SearchParam<NonNullable<"html" | "csv" | "xlsx">>;
+    cols: import("src/kit").SearchParam<string[]>;
+    page: import("src/kit").SearchParam<number>;
+    pageSize: import("src/kit").SearchParam<number>;
+}>;
+
+// tenantScope
+function tenantScope(tenantId: string): TenantScope;
+
+// textWidth
+function textWidth(text: string, size: number, font?: PdfFont): number;
+
+// toCsv
+function toCsv(columns: readonly TableColumn[], rows: readonly Record<string, unknown>[]): string;
+
+// toSqlitePlaceholders
+function toSqlitePlaceholders(text: string): string;
+
+// unflattenForm
+function unflattenForm(entries: Iterable<[
+    string,
+    string
+]>, prefix: string): {
+    value: unknown;
+    tooMany: boolean;
+};
+
+// uploadFile
+function uploadFile<T = {
+    key: string;
+    contentType: string;
+    size: number;
+}>(file: Blob & {
+    name?: string;
+    type?: string;
+    lastModified?: number;
+}, options?: UploadFileOptions): Promise<T>;
+
+// validateEndpointUrl
+function validateEndpointUrl(raw: string, opts?: {
+    allowInsecureLocalhost?: boolean;
+}): string;
+
+// verifyActionToken
+function verifyActionToken(actionName: string, token: unknown, opts?: ReplayProtection): {
+    id: string;
+    exp: number;
+} | null;
+
+// verifyAuditChain
+function verifyAuditChain(entries: readonly object[], from?: string): AuditChainResult;
+
+// verifyCsrf
+function verifyCsrf(request: Request, submitted: unknown): boolean;
+
+// verifyDownloadUrl
+function verifyDownloadUrl(url: string | URL, opts: {
+    secret: string;
+    basePath?: string;
+    now?: number;
+}): string | null;
+
+// visibleColumns
+function visibleColumns<C extends TableColumn>(columns: readonly C[], state: {
+    cols?: readonly string[];
+}): C[];
+
+// webhook
+function webhook<T = unknown>(provider: 'stripe' | 'generic' | WebhookScheme, handler: (event: WebhookEvent<T>) => Promise<void> | void, options: WebhookOptions): (request: Request) => Promise<Response>;
+
+// winAnsi
+function winAnsi(text: string): number[];
+
+// xlsxStream
+function xlsxStream(columns: readonly TableColumn[], rows: RowSource): ReadableStream<Uint8Array>;
+
+```
+
+## `pledgestack/kit/react`
+
+```ts
+// CONFIRM_ARM_DELAY_MS
+const CONFIRM_ARM_DELAY_MS = 500;
+
+// Can
+function Can({ permission, children, fallback }: {
+    permission: string;
+    children?: ReactNode;
+    fallback?: ReactNode;
+}): import("react").JSX.Element;
+
+// ConfirmAction
+function ConfirmAction(props: ConfirmActionProps): import("react").JSX.Element;
+
+// ConfirmActionProps
+interface ConfirmActionProps {
+    action: string;
+    csrfToken: string;
+    submissionToken?: string;
+    phrase: string;
+    label: string;
+    children?: ReactNode;
+    error?: string;
+    className?: string;
+}
+
+// DataTable
+function DataTable<R extends Record<string, unknown>>(p: DataTableProps<R>): import("react").JSX.Element;
+
+// DataTableColumn
+interface DataTableColumn<R> extends TableColumn {
+    render?: (row: R) => ReactNode;
+}
+
+// DataTableProps
+interface DataTableProps<R extends Record<string, unknown>> {
+    columns: DataTableColumn<R>[];
+    rows: R[];
+    total: number;
+    pageInfo?: OffsetPageInfo;
+    state: TableState;
+    params: TableParams;
+    basePath: string;
+    rowKey?: keyof R & string;
+    caption?: string;
+    exportable?: boolean;
+    exportPath?: string;
+    searchable?: boolean;
+    columnPicker?: boolean;
+}
+
+// DropZone
+function DropZone(p: DropZoneProps): import("react").JSX.Element;
+
+// DropZoneProps
+interface DropZoneProps {
+    onFiles: (files: File[]) => void;
+    accept?: string;
+    multiple?: boolean;
+    label?: ReactNode;
+    className?: string;
+}
+
+// Form
+function Form(props: FormProps): import("react").JSX.Element;
+
+// FormProps
+interface FormProps {
+    action: string;
+    schema?: AnySchema;
+    fields?: FormFieldDescriptor[];
+    csrfToken: string;
+    submissionToken?: string;
+    errors?: ValidationErrors;
+    values?: Record<string, unknown>;
+    submitLabel?: string;
+    onSuccess?: (result: {
+        ok: true;
+        data: unknown;
+        revalidate: string[];
+    }) => void;
+    redirectTo?: string;
+    optimistic?: (values: Record<string, string>) => readonly OptimisticUpdate<any>[];
+    children?: ReactNode;
+    className?: string;
+}
+
+// JobsDashboard
+function JobsDashboard(props: JobsDashboardProps): import("react").JSX.Element;
+
+// JobsDashboardProps
+interface JobsDashboardProps {
+    data: JobsDashboardData;
+    retryAction: string;
+    csrfToken: string;
+    formatTime?: (ms: number) => string;
+}
+
+// Loader
+interface Loader<A, T> {
+    readonly name: string;
+    key(args: A): QueryKey;
+    readonly options: QueryOptions;
+    load(args: A): Promise<T>;
+    fetch(client: QueryClient, args: A): Promise<T>;
+}
+
+// NotificationBell
+function NotificationBell({ items, unread, markReadAction, csrfToken }: NotificationBellProps): import("react").JSX.Element;
+
+// NotificationBellProps
+interface NotificationBellProps {
+    items: readonly Notification[];
+    unread: number;
+    markReadAction: string;
+    csrfToken: string;
+}
+
+// PermissionsProvider
+function PermissionsProvider({ grants, children }: {
+    grants: readonly string[];
+    children?: ReactNode;
+}): import("react").JSX.Element;
+
+// QueryClientProvider
+function QueryClientProvider({ client, children }: {
+    client: QueryClient;
+    children?: ReactNode;
+}): import("react").JSX.Element;
+
+// UseQueryOptions
+interface UseQueryOptions<T> extends QueryOptions {
+    initialData?: T;
+    refetchOnWindowFocus?: boolean;
+}
+
+// VirtualList
+function VirtualList<T>(p: VirtualListProps<T>): import("react").JSX.Element;
+
+// VirtualListProps
+interface VirtualListProps<T> {
+    items: readonly T[];
+    rowHeight: number;
+    height: number;
+    overscan?: number;
+    renderRow: (item: T, index: number) => ReactNode;
+    getKey?: (item: T, index: number) => string | number;
+    label?: string;
+    className?: string;
+}
+
+// defineLoader
+function defineLoader<A, T>(name: string, load: (args: A) => Promise<T>, options?: QueryOptions): Loader<A, T>;
+
+// errorAt
+function errorAt(errors: ValidationErrors | undefined, ...path: Array<string | number>): string | undefined;
+
+// fieldName
+function fieldName(...path: Array<string | number>): string;
+
+// useCan
+function useCan(): (permission: string) => boolean;
+
+// useFieldArray
+function useFieldArray<T>(initial?: readonly T[]): {
+    rows: {
+        key: string;
+        value: T;
+    }[];
+    append: (value: T) => void;
+    remove: (index: number) => void;
+    move: (from: number, to: number) => void;
+    update: (index: number, value: T) => void;
+};
+
+// useLoader
+function useLoader<A, T>(loader: Loader<A, T>, args: A, opts?: Omit<UseQueryOptions<T>, 'tags' | 'staleTime'>): {
+    data: T | undefined;
+    error: unknown;
+    isLoading: boolean;
+    isFetching: boolean;
+};
+
+// useOptimisticMutation
+function useOptimisticMutation<V, R>(mutation: (vars: V) => Promise<R>, updates: (vars: V) => readonly OptimisticUpdate<any>[]): {
+    mutate: (vars: V) => Promise<R | undefined>;
+    pending: boolean;
+    error: unknown;
+};
+
+// useQuery
+function useQuery<T>(key: QueryKey, fn: () => Promise<T>, opts?: UseQueryOptions<T>): {
+    data: T | undefined;
+    error: unknown;
+    isLoading: boolean;
+    isFetching: boolean;
+};
+
+// useQueryClient
+function useQueryClient(): QueryClient;
+
+// useSearchParams
+function useSearchParams<S extends Record<string, SearchParam<unknown>>>(def: SearchParamsDef<S>, initial?: InferSearchParams<S>): [
+    InferSearchParams<S>,
+    (patch: Partial<InferSearchParams<S>>, opts?: {
+        replace?: boolean;
+    }) => void
+];
+
+// useUpload
+function useUpload<T = {
+    key: string;
+    contentType: string;
+    size: number;
+}>(options?: Omit<UploadFileOptions, 'onProgress' | 'signal'>): {
+    upload: (file: File) => Promise<T | null>;
+    resume: () => Promise<T | null>;
+    cancel: () => void | undefined;
+    progress: UploadProgress | null;
+    percent: number;
+    result: T | null;
+    error: unknown;
+    pending: boolean;
+};
+
+// virtualWindow
+function virtualWindow(opts: {
+    count: number;
+    rowHeight: number;
+    viewportHeight: number;
+    scrollTop: number;
+    overscan?: number;
+}): {
+    start: number;
+    end: number;
+    offsetTop: number;
+    totalHeight: number;
+};
+
+```
+
+## `pledgestack/kit/chart`
+
+```ts
+// Chart
+function Chart(props: ChartProps): import("react").JSX.Element;
+
+// ChartPoint
+interface ChartPoint {
+    x: string;
+    y: number;
+    label?: string;
+}
+
+// ChartProps
+interface ChartProps {
+    title: string;
+    kind?: 'bar' | 'line';
+    series: ChartSeries[];
+    valueLabel?: string;
+    format?: Intl.NumberFormatOptions;
+    locale?: string;
+    width?: number;
+    height?: number;
+    id?: string;
+}
+
+// ChartSeries
+interface ChartSeries {
+    name: string;
+    points: ChartPoint[];
+}
+
+// chartSeries
+function chartSeries<R extends Record<string, unknown>>(rows: readonly R[], opts: {
+    name: string;
+    x: keyof R & string;
+    y: keyof R & string;
+}): ChartSeries;
+
+// chartSummary
+function chartSummary(props: ChartProps, fmt?: (n: number) => string): string;
+
+```
+
+## `pledgestack/secret`
+
+```ts
+// RotatingSecret
+class RotatingSecret {
+    private constructor();
+    static create(source: SecretSource, opts?: RotatingSecretOptions): Promise<RotatingSecret>;
+    current(): Secret<string>;
+    accepted(): Secret<string>[];
+    reload(): Promise<boolean>;
+    keyring(): {
+        current(): string;
+        previous(): string[];
+    };
+    stop(): void;
+}
+
+// RotatingSecretOptions
+interface RotatingSecretOptions {
+    label?: string;
+    refreshMs?: number;
+    overlapMs?: number;
+    now?: () => number;
+    onRotate?: (info: {
+        label: string;
+        previous: number;
+    }) => void;
+}
+
+// Secret
+class Secret<T = string> {
+    constructor(value: T, label?: string);
+    reveal(): T;
+    map<U>(fn: (value: T) => U): Secret<U>;
+    equals(other: Secret<T> | T): boolean;
+    toString(): never;
+    toJSON(): never;
+    valueOf(): never;
+    [Symbol.toPrimitive](): never;
+    [INSPECT](): string;
+    get [Symbol.toStringTag](): string;
+}
+
+// SecretLeakError
+class SecretLeakError extends Error {
+    constructor(label: string, how: string);
+}
+
+// SecretSource
+type SecretSource = () => string | Promise<string>;
+
+// envSecretSource
+function envSecretSource(name: string, env?: Record<string, string | undefined>): SecretSource;
+
+// fileSecretSource
+function fileSecretSource(path: string): SecretSource;
+
+// isSecret
+function isSecret(value: unknown): value is Secret<unknown>;
+
+// redactSecrets
+function redactSecrets(value: unknown, seen?: WeakSet<object>): unknown;
+
+// rotatingSecret
+function rotatingSecret(source: SecretSource, opts?: RotatingSecretOptions): Promise<RotatingSecret>;
+
+// secret
+function secret<T>(value: T, label?: string): Secret<T>;
+
+// secretFromEnv
+function secretFromEnv(name: string, env?: Record<string, string | undefined>): Secret<string>;
+
+```
+
+## `pledgestack/ui`
+
+```ts
+// Alert
+function Alert({ tone, title, class: extra, children, ...rest }: AlertProps): import("../../html/src/index").HtmlNode;
+
+// AlertProps
+interface AlertProps extends Attrs {
+    tone?: Tone;
+    title?: Child;
+}
+
+// Badge
+function Badge({ tone, class: extra, children, ...rest }: BadgeProps): import("../../html/src/index").HtmlNode;
+
+// BadgeProps
+interface BadgeProps extends Attrs {
+    tone?: Tone;
+}
+
+// Button
+function Button({ variant, size, type, class: extra, children, ...rest }: ButtonProps): import("../../html/src/index").HtmlNode;
+
+// ButtonProps
+interface ButtonProps extends Attrs {
+    variant?: Variant;
+    size?: Size;
+    type?: 'button' | 'submit' | 'reset';
+}
+
+// Card
+function Card({ title, level, actions, footer, id, class: extra, children, ...rest }: CardProps): import("../../html/src/index").HtmlNode;
+
+// CardProps
+interface CardProps extends Attrs {
+    title?: Child;
+    level?: 2 | 3 | 4;
+    actions?: Child;
+    footer?: Child;
+}
+
+// Checkbox
+function Checkbox({ name, label, hint, error, id, checked, value, class: extra, ...rest }: CheckboxProps): import("../../html/src/index").HtmlNode;
+
+// CheckboxProps
+interface CheckboxProps extends Attrs, Omit<FieldShared, 'required'> {
+    checked?: boolean;
+    value?: string;
+}
+
+// Column
+interface Column<T> {
+    header: Child;
+    cell: keyof T | ((row: T) => Child);
+    align?: 'start' | 'end' | 'center';
+    rowHeader?: boolean;
+}
+
+// Disclosure
+function Disclosure({ summary, open, class: extra, children, ...rest }: Attrs & {
+    summary: Child;
+    open?: boolean;
+}): import("../../html/src/index").HtmlNode;
+
+// Input
+function Input({ name, label, hint, error, required, id, type, class: extra, ...rest }: InputProps): import("../../html/src/index").HtmlNode;
+
+// InputProps
+interface InputProps extends Attrs, FieldShared {
+    type?: 'text' | 'email' | 'password' | 'number' | 'tel' | 'url' | 'search' | 'date' | 'datetime-local' | 'time' | 'month';
+    value?: string | number;
+    placeholder?: string;
+    autocomplete?: string;
+}
+
+// LinkButton
+function LinkButton({ href, variant, size, class: extra, children, ...rest }: LinkButtonProps): import("../../html/src/index").HtmlNode;
+
+// LinkButtonProps
+interface LinkButtonProps extends Attrs {
+    href: string;
+    variant?: Variant;
+    size?: Size;
+}
+
+// Nav
+function Nav({ items, label, orientation, class: extra, ...rest }: NavProps): import("../../html/src/index").HtmlNode;
+
+// NavItem
+interface NavItem {
+    href: string;
+    label: Child;
+    current?: boolean;
+}
+
+// NavProps
+interface NavProps extends Attrs {
+    items: readonly NavItem[];
+    label: string;
+    orientation?: 'horizontal' | 'vertical';
+}
+
+// PageHeader
+function PageHeader({ title, description, actions, eyebrow, class: extra, ...rest }: PageHeaderProps): import("../../html/src/index").HtmlNode;
+
+// PageHeaderProps
+interface PageHeaderProps extends Attrs {
+    title: Child;
+    description?: Child;
+    actions?: Child;
+    eyebrow?: Child;
+}
+
+// Pagination
+function Pagination({ page, pageCount, href, label, class: extra, ...rest }: PaginationProps): import("../../html/src/index").HtmlNode | null;
+
+// PaginationProps
+interface PaginationProps extends Attrs {
+    page: number;
+    pageCount: number;
+    href: (page: number) => string;
+    label?: string;
+}
+
+// Select
+function Select({ name, label, hint, error, required, id, options, value, placeholder, class: extra, ...rest }: SelectProps): import("../../html/src/index").HtmlNode;
+
+// SelectOption
+interface SelectOption {
+    value: string;
+    label: string;
+    disabled?: boolean;
+}
+
+// SelectProps
+interface SelectProps extends Attrs, FieldShared {
+    options: readonly SelectOption[];
+    value?: string;
+    placeholder?: string;
+}
+
+// Size
+type Size = 'sm' | 'md' | 'lg';
+
+// SkipLink
+function SkipLink({ href, children }: {
+    href?: string;
+    children?: Child;
+}): import("../../html/src/index").HtmlNode;
+
+// Stack
+function Stack({ gap, direction, align, justify, wrap, as: Tag, class: extra, children, ...rest }: StackProps): import("../../html/src/index").HtmlNode;
+
+// StackProps
+interface StackProps extends Attrs {
+    gap?: 'none' | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+    direction?: 'row' | 'column';
+    align?: 'start' | 'center' | 'end' | 'stretch' | 'baseline';
+    justify?: 'start' | 'center' | 'end' | 'between';
+    wrap?: boolean;
+    as?: 'div' | 'section' | 'ul' | 'ol' | 'nav' | 'header' | 'footer' | 'main';
+}
+
+// Table
+function Table<T>({ caption, captionHidden, columns, rows, empty, class: extra, ...rest }: TableProps<T>): import("../../html/src/index").HtmlNode;
+
+// TableProps
+interface TableProps<T> extends Attrs {
+    caption: Child;
+    captionHidden?: boolean;
+    columns: readonly Column<T>[];
+    rows: readonly T[];
+    empty?: Child;
+}
+
+// Textarea
+function Textarea({ name, label, hint, error, required, id, value, rows, class: extra, ...rest }: TextareaProps): import("../../html/src/index").HtmlNode;
+
+// TextareaProps
+interface TextareaProps extends Attrs, FieldShared {
+    value?: string;
+    rows?: number;
+    placeholder?: string;
+}
+
+// Tone
+type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+
+// Variant
+type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
+
+// VisuallyHidden
+function VisuallyHidden({ children }: {
+    children?: Child;
+}): import("../../html/src/index").HtmlNode;
+
+// cx
+function cx(...names: (string | false | null | undefined)[]): string;
+
+// paginationWindow
+function paginationWindow(page: number, pageCount: number): (number | 'gap')[];
+
+```
+
+## `pledgestack/mdx`
+
+```ts
+// MDXPageMeta
+interface MDXPageMeta {
+    title?: string;
+    description?: string;
+    date?: string;
+    tags?: string[];
+    draft?: boolean;
+}
+
+// MDXPageProps
+interface MDXPageProps {
+    [key: string]: unknown;
+}
+
+// MDXPluginOptions
+interface MDXPluginOptions {
+    extensions?: string[];
+    provider?: string;
+    frontmatter?: boolean;
+    remarkPlugins?: string[];
+    rehypePlugins?: string[];
+}
+
+// extractFrontmatter
+function extractFrontmatter(source: string): {
+    frontmatter: Record<string, unknown>;
+    content: string;
+};
+
+// isMDXFile
+function isMDXFile(filePath: string, extensions?: string[]): boolean;
+
+// mdxPlugin
+function mdxPlugin(options?: MDXPluginOptions): PledgePlugin;
+
+```
+
+## `pledgestack/content`
+
+```ts
+// BodyRenderer
+type BodyRenderer = (body: string, filePath: string) => string;
+
+// CollectionConfig
+interface CollectionConfig<S extends SchemaDefinition = SchemaDefinition> {
+    directory: string;
+    schema: S;
+    extensions?: string[];
+    recursive?: boolean;
+}
+
+// ContentEntry
+interface ContentEntry<S extends SchemaDefinition = SchemaDefinition> {
+    id: string;
+    data: InferSchema<S>;
+    body: string;
+    renderedBody?: string;
+    filePath: string;
+    slug: string;
+}
+
+// ContentPluginOptions
+interface ContentPluginOptions {
+    collections: Record<string, CollectionConfig>;
+}
+
+// InferFieldType
+type InferFieldType<F extends SchemaField> = F extends `${infer T}?` ? T extends SchemaType ? T extends 'string' ? string | undefined : T extends 'number' ? number | undefined : T extends 'boolean' ? boolean | undefined : T extends 'date' ? Date | undefined : T extends 'array' ? unknown[] | undefined : T extends 'object' ? Record<string, unknown> | undefined : unknown | undefined : unknown | undefined : F extends 'string' ? string : F extends 'number' ? number : F extends 'boolean' ? boolean : F extends 'date' ? Date : F extends 'array' ? unknown[] : F extends 'object' ? Record<string, unknown> : unknown;
+
+// InferSchema
+type InferSchema<S extends SchemaDefinition> = {
+    [K in keyof S]: InferFieldType<S[K]>;
+};
+
+// MdxComponentFn
+type MdxComponentFn = (props: MdxComponentProps, children: string) => string;
+
+// MdxComponentProps
+type MdxComponentProps = Record<string, unknown>;
+
+// SchemaDefinition
+type SchemaDefinition = Record<string, SchemaField>;
+
+// SchemaField
+type SchemaField = SchemaType | `${SchemaType}?`;
+
+// SchemaType
+type SchemaType = 'string' | 'number' | 'boolean' | 'date' | 'array' | 'object';
+
+// ValidationError
+interface ValidationError {
+    field: string;
+    message: string;
+    expected: string;
+    actual: string;
+}
+
+// compileMdx
+function compileMdx(source: string): string;
+
+// contentPlugin
+function contentPlugin(options: ContentPluginOptions): PledgePlugin;
+
+// getAllCollectionNames
+function getAllCollectionNames(): string[];
+
+// getCollection
+function getCollection<S extends SchemaDefinition = SchemaDefinition>(name: string): ContentEntry<S>[];
+
+// getCollectionCached
+function getCollectionCached<S extends SchemaDefinition = SchemaDefinition>(name: string, rootDir?: string): ContentEntry<S>[];
+
+// getEntry
+function getEntry<S extends SchemaDefinition = SchemaDefinition>(name: string, id: string): ContentEntry<S> | null;
+
+// isCacheStale
+function isCacheStale(name: string, rootDir: string): boolean;
+
+// loadCollection
+function loadCollection<S extends SchemaDefinition>(name: string, config: CollectionConfig<S>, rootDir: string): ContentEntry<S>[];
+
+// parseFrontmatter
+function parseFrontmatter(raw: string): {
+    data: Record<string, unknown>;
+    body: string;
+};
+
+// query
+function query<S extends SchemaDefinition>(entries: ContentEntry<S>[]): ContentQuery<S>;
+
+// registerMdxComponents
+function registerMdxComponents(components: Record<string, MdxComponentFn>): void;
+
+// renderBody
+function renderBody<S extends SchemaDefinition>(entry: ContentEntry<S>): string;
+
+// renderMarkdown
+function renderMarkdown(md: string): string;
+
+// setBodyRenderer
+function setBodyRenderer(renderer: BodyRenderer): void;
+
+// validateEntry
+function validateEntry(data: Record<string, unknown>, schema: SchemaDefinition): {
+    valid: boolean;
+    errors: ValidationError[];
+};
+
+```
+
+## `pledgestack/eslint-plugin`
+
+```ts
+// ESCAPE_HATCH_PATTERNS
+const ESCAPE_HATCH_PATTERNS: readonly EscapeHatchPattern[];
+
+// findUnjustifiedEscapeHatches
+function findUnjustifiedEscapeHatches(source: string): UnjustifiedHatch[];
+
+// hasClientDirective
+function hasClientDirective(source: string): boolean;
+
+// pledgePlugin (alias of plugin)
+const plugin: {
+    readonly rules: {
+        readonly 'no-default-export-in-page': Rule.RuleModule;
+        readonly 'no-default-export-in-layout': Rule.RuleModule;
+        readonly 'no-async-in-client-component': Rule.RuleModule;
+        readonly 'no-use-client-in-server': Rule.RuleModule;
+        readonly 'no-eval': Rule.RuleModule;
+        readonly 'no-implied-eval': Rule.RuleModule;
+        readonly 'no-new-func': Rule.RuleModule;
+        readonly 'no-dangerously-set-inner-html': Rule.RuleModule;
+        readonly 'no-unsafe-fetch': Rule.RuleModule;
+        readonly 'no-secrets-in-client': Rule.RuleModule;
+        readonly 'require-safety-comment': Rule.RuleModule;
+        readonly 'no-unvalidated-input': Rule.RuleModule;
+    };
+};
+
+```

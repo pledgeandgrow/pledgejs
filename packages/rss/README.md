@@ -1,18 +1,12 @@
 # pledgestack-rss
 
-Generates RSS 2.0, Atom 1.0 and JSON Feed 1.1 documents for PledgeStack apps (experimental, outside the core release group).
+Generates RSS 2.0, Atom 1.0 and JSON Feed 1.1 documents for PledgeStack apps.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs).
-
-> **Status:** experimental, outside the core release group. Published, but versioned independently of the core `pledgestack` packages and not covered by the core compatibility promise. `pledgestack/rss` no longer re-exports it: install this package directly.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. It ships inside [`pledgestack`](https://www.npmjs.com/package/pledgestack), which is what apps install.
 
 ## Install
 
-```bash
-pnpm add pledgestack-rss
-```
-
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Not installed on its own: it ships inside [`pledgestack`](https://www.npmjs.com/package/pledgestack).
 
 ## Usage
 

@@ -1,4 +1,4 @@
-import { createRepository, GLOBAL_SCOPE, loadTable, tableParams, type Database, type FieldKeyring, type TableColumn, type TableState } from '@pledgestack/kit';
+import { createRepository, GLOBAL_SCOPE, loadTable, tableParams, type Database, type FieldKeyring, type TableColumn, type TableState } from 'pledgestack/kit';
 import { customerView, type CustomerView } from './customers';
 import { Customer, Order, type CustomerRow } from './schema';
 

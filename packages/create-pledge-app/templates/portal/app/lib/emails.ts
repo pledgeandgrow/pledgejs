@@ -1,4 +1,4 @@
-import { defineEmail } from '@pledgestack/kit';
+import { defineEmail } from 'pledgestack/kit';
 
 /** Client invitation. `preview` is the sample data for previews and the snapshot test. */
 export const inviteEmail = defineEmail<{ org: string; url: string }>({

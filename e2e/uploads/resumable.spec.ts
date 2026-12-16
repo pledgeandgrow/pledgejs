@@ -18,7 +18,7 @@ const root = resolve(__dirname, '../..').replace(/\\/g, '/');
 const PAGE_ENTRY = `
 import { createElement as h, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { DropZone, useUpload } from '@pledgestack/kit/react';
+import { DropZone, useUpload } from 'pledgestack/kit/react';
 function App() {
   const u = useUpload({ endpoint: '/uploads' });
   const [log, setLog] = useState([]);
@@ -47,7 +47,7 @@ test.beforeAll(async () => {
     stdin: { contents: PAGE_ENTRY, resolveDir: `${root}/packages/kit`, loader: 'js' },
     bundle: true, format: 'iife', write: false, minify: true, logLevel: 'silent',
     define: { 'process.env.NODE_ENV': '"production"' },
-    alias: { '@pledgestack/kit/react': `${root}/packages/kit/src/react.tsx` },
+    alias: { 'pledgestack/kit/react': `${root}/packages/kit/src/react.tsx` },
     jsx: 'automatic',
   });
   const js = bundle.outputFiles[0].text;

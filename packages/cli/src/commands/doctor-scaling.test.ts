@@ -45,8 +45,8 @@ const errors = (d: Diagnostic[]) => d.filter((x) => x.level === 'error' && x.cat
 describe('goal 184: horizontal scaling checklist', () => {
   it('fails a multi-instance config that uses process memory for sessions, rate limits, caches and jobs', () => {
     const root = app({
-      'lib/jobs.ts': "import { createQueue } from '@pledgestack/kit';\nexport const queue = createQueue();\n",
-      'lib/webhooks.ts': "import { memoryIdempotencyStore } from '@pledgestack/kit';\nexport const seen = memoryIdempotencyStore();\n",
+      'lib/jobs.ts': "import { createQueue } from 'pledgestack/kit';\nexport const queue = createQueue();\n",
+      'lib/webhooks.ts': "import { memoryIdempotencyStore } from 'pledgestack/kit';\nexport const seen = memoryIdempotencyStore();\n",
     });
     const d: Diagnostic[] = [];
     checkHorizontalScaling(config(root, { instances: 3, session: { secret: 'x'.repeat(40), store: 'memory' } as never }), d, { env: {} });
@@ -58,7 +58,7 @@ describe('goal 184: horizontal scaling checklist', () => {
   });
 
   it('`pledge doctor` exits 1 on that config', async () => {
-    const root = app({ 'lib/jobs.ts': "import { createQueue } from '@pledgestack/kit';\nexport const queue = createQueue({ pollMs: 500 });\n" });
+    const root = app({ 'lib/jobs.ts': "import { createQueue } from 'pledgestack/kit';\nexport const queue = createQueue({ pollMs: 500 });\n" });
     const exit = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
     vi.spyOn(console, 'log').mockImplementation(() => {});
     await expect(doctorCommand(config(root, { instances: 2, rateLimit: { store: shared } as never }))).rejects.toThrow('exit 1');
@@ -69,7 +69,7 @@ describe('goal 184: horizontal scaling checklist', () => {
 
   it('passes when every store is shared', () => {
     const root = app({
-      'lib/jobs.ts': "import { createQueue, sqlJobBackend, sqlScheduleStore } from '@pledgestack/kit';\n// memoryJobBackend() is for tests only\nexport const queue = createQueue({ backend: sqlJobBackend(db), pollMs: 500 });\n",
+      'lib/jobs.ts': "import { createQueue, sqlJobBackend, sqlScheduleStore } from 'pledgestack/kit';\n// memoryJobBackend() is for tests only\nexport const queue = createQueue({ backend: sqlJobBackend(db), pollMs: 500 });\n",
     });
     const d: Diagnostic[] = [];
     checkHorizontalScaling(config(root, { instances: 4, session: { secret: 'x'.repeat(40), store: 'redis' } as never, rateLimit: { store: shared } as never }), d, { env: {} });

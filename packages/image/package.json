@@ -1,6 +1,7 @@
 {
   "name": "pledgestack-image",
   "version": "0.2.0",
+  "private": true,
   "description": "Image optimization component for PledgeStack — responsive srcset, WebP/AVIF, blur placeholders",
   "keywords": [
     "pledgestack"

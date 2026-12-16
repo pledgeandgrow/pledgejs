@@ -1,4 +1,4 @@
-import { Money } from '@pledgestack/kit';
+import { Money } from 'pledgestack/kit';
 import type { ProductRow } from './schema';
 
 /**

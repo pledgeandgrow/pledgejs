@@ -1,4 +1,4 @@
-import { HttpError } from '@pledgestack/kit';
+import { HttpError } from 'pledgestack/kit';
 import { cookies } from 'pledgestack/server';
 import { orders, requireContext } from '../../lib/app';
 import { ORDERS_COOKIE, parseOrderIds } from '../../lib/orders';

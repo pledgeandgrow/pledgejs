@@ -1,11 +1,13 @@
-# @pledgestack/ui
+# pledgestack/ui
 
 Accessible components for PledgeStack business apps. They render to plain
 HTML and CSS on the server through `pledgestack-html`; nothing ships to the
 browser as JavaScript.
 
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/ui`.
+
 ```bash
-pnpm add @pledgestack/ui
+pnpm add pledgestack/ui
 ```
 
 The components return `pledgestack-html` nodes, so use them in an app with
@@ -14,8 +16,8 @@ The components return `pledgestack-html` nodes, so use them in an app with
 Import the styles once, for example in the root layout:
 
 ```tsx
-import '@pledgestack/ui/ui.css';
-import { Button, Card, PageHeader, Table } from '@pledgestack/ui';
+import 'pledgestack/ui.css';
+import { Button, Card, PageHeader, Table } from 'pledgestack/ui';
 ```
 
 ## Components

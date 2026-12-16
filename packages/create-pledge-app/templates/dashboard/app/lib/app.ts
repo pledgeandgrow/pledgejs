@@ -2,7 +2,7 @@ import { cookies, csrfToken as issueFormCsrfToken } from 'pledgestack/server';
 import {
   createAuditLog, createRepository, MemoryAuditSink, Money, openSqlite, runMigrations,
   tenantScope, UnauthorizedError, type Database, type TenantScope,
-} from '@pledgestack/kit';
+} from 'pledgestack/kit';
 import { Order } from './schema';
 
 /** Audit log: every action() records actor, action, target and a PII-redacted diff here. */
@@ -14,7 +14,7 @@ let ready: Promise<Database> | undefined;
 /**
  * SQLite via Node's built-in node:sqlite (Node >= 22.5) — set SQLITE_PATH to
  * persist. For Postgres: `openPostgres(secretFromEnv('DATABASE_URL').reveal())`
- * (from `@pledgestack/secret`) and add `pg`.
+ * (from `pledgestack/secret`) and add `pg`.
  */
 export function getDb(): Promise<Database> {
   ready ??= (async () => {

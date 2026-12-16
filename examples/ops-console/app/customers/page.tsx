@@ -1,4 +1,4 @@
-import { DataTable } from '@pledgestack/kit/react';
+import { DataTable } from 'pledgestack/kit/react';
 import { TENANT } from '../lib/flags';
 import { requirePage } from '../lib/session';
 import { customerColumns, customerPage, customersTable } from '../lib/tables';

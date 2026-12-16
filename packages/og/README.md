@@ -2,22 +2,21 @@
 
 Generates OpenGraph images from a JSX tree in PledgeStack routes, plus OG and Twitter Card meta tags.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/og`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-og react
-pnpm add sharp   # optional: needed to rasterize PNGs
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack/og`. Requires Node.js >= 20.
 
 ## Usage
 
 ```tsx
 // app/api/og/route.tsx
-import { ImageResponse } from 'pledgestack-og';
+import { ImageResponse } from 'pledgestack/og';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);

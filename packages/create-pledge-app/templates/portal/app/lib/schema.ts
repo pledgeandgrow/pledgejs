@@ -1,4 +1,4 @@
-import { defineSchema, f, type InferRow } from '@pledgestack/kit';
+import { defineSchema, f, type InferRow } from 'pledgestack/kit';
 
 /** Each client organisation is a tenant: every query is scoped to it. */
 export const Project = defineSchema('projects', {

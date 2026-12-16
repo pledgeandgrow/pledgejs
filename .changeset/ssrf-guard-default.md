@@ -1,7 +1,4 @@
 ---
-"pledgestack-server": minor
-"pledgestack-auth": patch
-"pledgestack-shared": minor
 "pledgestack": minor
 ---
 

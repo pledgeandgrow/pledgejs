@@ -51,7 +51,7 @@ so a typo can't silently become the project name.
 - **portal**: client portal with per-client projects, invites, uploads and signed downloads
 - **admin**: users, roles, tenants, audit log, settings, jobs and notifications
 
-`dashboard`, `ecommerce`, `portal` and `admin` are built on `@pledgestack/kit`
+`dashboard`, `ecommerce`, `portal` and `admin` are built on `pledgestack/kit`
 and store data with `node:sqlite`, so they need Node 22.13 or newer.
 
 ## What gets generated

@@ -1,4 +1,4 @@
-import { HttpError } from '@pledgestack/kit';
+import { HttpError } from 'pledgestack/kit';
 import { TENANT } from '../../lib/flags';
 import { flash } from '../../lib/flash';
 import { isId } from '../../lib/paths';

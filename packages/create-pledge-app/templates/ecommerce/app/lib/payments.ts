@@ -1,5 +1,5 @@
-import { stripeSignatureHeader, type Money } from '@pledgestack/kit';
-import { secretFromEnv } from '@pledgestack/secret';
+import { stripeSignatureHeader, type Money } from 'pledgestack/kit';
+import { secretFromEnv } from 'pledgestack/secret';
 
 /** Provider-agnostic: implement with your PSP's SDK (Stripe, Adyen, Mollie…). */
 export interface PaymentProvider {

@@ -1644,7 +1644,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         if (pending._notFoundCalled) {
           return await renderNotFoundResponse(context, req.url.pathname, security, cspNonce);
         }
-        // A page that refuses the request with an HTTP error (`@pledgestack/kit`'s
+        // A page that refuses the request with an HTTP error (`pledgestack/kit`'s
         // `permissions.assert()` → ForbiddenError, `requireContext()` →
         // UnauthorizedError, `new HttpError(404, …)`, or anything with the
         // HttpError shape) answers with that 4xx, not a 500. An unrelated error
@@ -2132,7 +2132,7 @@ export function parseCookies(headers: Record<string, string>): Record<string, st
 
 /**
  * The 4xx status of an HTTP error thrown while rendering a page, or null.
- * Recognises `@pledgestack/kit`'s HttpError family by name (the kit is not a
+ * Recognises `pledgestack/kit`'s HttpError family by name (the kit is not a
  * dependency of the server), with an integer status from 400 to 499.
  */
 function clientErrorStatus(err: unknown): number | null {

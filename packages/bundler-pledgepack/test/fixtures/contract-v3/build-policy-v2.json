@@ -17,7 +17,7 @@
     "externals": { "auto": true, "always": ["sharp", "better-sqlite3"] }
   },
   "server_only": {
-    "markers": ["server-only", "@pledgestack/server", "@pledgestack/auth", "@pledgestack/secret"],
+    "markers": ["server-only", "@pledgestack/server", "@pledgestack/auth", "pledgestack/secret"],
     "patterns": ["**/*.server.ts", "**/*.server.tsx", "app/**/actions.ts"]
   },
   "capabilities": {
@@ -31,7 +31,7 @@
   },
   "js_budgets": { "measure": "brotli", "default": 90000, "routes": { "/orders": 130000 } },
   "csp": { "inline_scripts": "forbid", "trusted_types_policies": ["pledge"], "strict_dynamic": false },
-  "secrets": { "markers": ["@pledgestack/secret"], "public_env_prefix": "PUBLIC_", "scan_output": true },
+  "secrets": { "markers": ["pledgestack/secret"], "public_env_prefix": "PUBLIC_", "scan_output": true },
   "integrity": { "node_modules": "warn" },
   "dev": { "live_diagnostics": true, "allowed_hosts": ["localhost", "127.0.0.1"], "fast_refresh": true },
   "sri": "sha384",

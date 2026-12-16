@@ -92,12 +92,6 @@ importers:
 
   examples/ops-console:
     dependencies:
-      '@pledgestack/kit':
-        specifier: workspace:*
-        version: link:../../packages/kit
-      '@pledgestack/secret':
-        specifier: workspace:*
-        version: link:../../packages/secret
       pledgestack:
         specifier: workspace:*
         version: link:../../packages/cli
@@ -251,6 +245,9 @@ importers:
       create-pledge-app:
         specifier: workspace:*
         version: link:../create-pledge-app
+      eslint:
+        specifier: '>=9.0.0'
+        version: 9.39.5(jiti@2.7.0)
       jiti:
         specifier: ^2.4.0
         version: 2.7.0
@@ -270,6 +267,15 @@ importers:
         specifier: ^4.0.0
         version: 4.3.2
     devDependencies:
+      '@pledgestack/kit':
+        specifier: workspace:*
+        version: link:../kit
+      '@pledgestack/secret':
+        specifier: workspace:*
+        version: link:../secret
+      '@pledgestack/ui':
+        specifier: workspace:*
+        version: link:../ui
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.1
@@ -297,12 +303,18 @@ importers:
       pledgestack-client:
         specifier: workspace:*
         version: link:../client
+      pledgestack-content:
+        specifier: workspace:*
+        version: link:../content
       pledgestack-core:
         specifier: workspace:*
         version: link:../core
       pledgestack-deploy:
         specifier: workspace:*
         version: link:../deploy
+      pledgestack-eslint-plugin:
+        specifier: workspace:*
+        version: link:../eslint-plugin-pledge
       pledgestack-font:
         specifier: workspace:*
         version: link:../font
@@ -312,6 +324,9 @@ importers:
       pledgestack-image:
         specifier: workspace:*
         version: link:../image
+      pledgestack-mdx:
+        specifier: workspace:*
+        version: link:../mdx
       pledgestack-og:
         specifier: workspace:*
         version: link:../og

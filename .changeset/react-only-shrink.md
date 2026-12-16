@@ -1,17 +1,6 @@
 ---
 "pledgestack": minor
-"pledgestack-shared": minor
-"pledgestack-core": minor
-"pledgestack-server": minor
-"pledgestack-client": minor
-"pledgestack-ws": minor
-"pledgestack-renderer-react": minor
-"pledgestack-bundler-pledgepack": minor
-"pledgestack-bundler-vite": minor
 "create-pledge-app": minor
-"pledgestack-rss": patch
-"pledgestack-mdx": patch
-"pledgestack-content": patch
 ---
 
 **Breaking (0.x minor): PledgeStack is now React only, plain TypeScript, with a smaller CLI.**

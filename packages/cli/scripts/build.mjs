@@ -31,6 +31,16 @@ const entryPoints = [
   { in: join(srcDir, 'html.ts'), out: 'html' },
   { in: join(srcDir, 'html-jsx-runtime.ts'), out: 'html-jsx-runtime' },
   { in: join(srcDir, 'html-jsx-dev-runtime.ts'), out: 'html-jsx-dev-runtime' },
+  // Add-ons that apps import directly. They ship inside this package only:
+  // the workspace packages behind them are private (never published).
+  { in: join(srcDir, 'kit.ts'), out: 'kit' },
+  { in: join(srcDir, 'kit-react.ts'), out: 'kit-react' },
+  { in: join(srcDir, 'kit-chart.ts'), out: 'kit-chart' },
+  { in: join(srcDir, 'secret.ts'), out: 'secret' },
+  { in: join(srcDir, 'ui.ts'), out: 'ui' },
+  { in: join(srcDir, 'mdx.ts'), out: 'mdx' },
+  { in: join(srcDir, 'content.ts'), out: 'content' },
+  { in: join(srcDir, 'eslint-plugin.ts'), out: 'eslint-plugin' },
 ];
 
 const commonOptions = {
@@ -48,6 +58,10 @@ const commonOptions = {
     'react-dom',
     'react/jsx-runtime',
     'react-dom/client',
+    // Peers of pledgestack/eslint-plugin, present in any app that lints.
+    'eslint',
+    'typescript-eslint',
+    'ioredis',
     'react-server-dom-webpack',
     'esbuild',
     // Loaded lazily by the vite bundler adapter (`await import('vite')`), from
@@ -84,7 +98,7 @@ const commonOptions = {
     'pledgestack-client': join(__dirname, '..', '..', 'client', 'src', 'index.ts'),
     'pledgestack-auth': join(__dirname, '..', '..', 'auth', 'src', 'index.ts'),
     'pledgestack-state': join(__dirname, '..', '..', 'state', 'src', 'index.ts'),
-    'pledgestack-api': join(__dirname, '..', '..', 'api', 'src', 'index.ts'),
+    'pledgestack-api': join(__dirname, '..', '..', 'api', 'src'),
     'pledgestack-a11y': join(__dirname, '..', '..', 'a11y', 'src', 'index.ts'),
     'pledgestack-overlay': join(__dirname, '..', '..', 'overlay', 'src', 'index.ts'),
     'pledgestack-seo': join(__dirname, '..', '..', 'seo', 'src', 'index.ts'),
@@ -105,6 +119,13 @@ const commonOptions = {
     // Bundler adapters — inlined so they work without separate npm packages
     'pledgestack-bundler-pledgepack': join(__dirname, '..', '..', 'bundler-pledgepack', 'src', 'index.ts'),
     'pledgestack-bundler-vite': join(__dirname, '..', '..', 'bundler-vite', 'src', 'index.ts'),
+    // Directories, so subpaths resolve: @pledgestack/kit/react -> src/react.tsx.
+    '@pledgestack/kit': join(__dirname, '..', '..', 'kit', 'src'),
+    '@pledgestack/secret': join(__dirname, '..', '..', 'secret', 'src', 'index.ts'),
+    '@pledgestack/ui': join(__dirname, '..', '..', 'ui', 'src', 'index.ts'),
+    'pledgestack-mdx': join(__dirname, '..', '..', 'mdx', 'src', 'index.ts'),
+    'pledgestack-content': join(__dirname, '..', '..', 'content', 'src', 'index.ts'),
+    'pledgestack-eslint-plugin': join(__dirname, '..', '..', 'eslint-plugin-pledge', 'src', 'index.ts'),
   },
 };
 
@@ -137,6 +158,10 @@ async function main() {
 
   // Make the declarations consumable: relative workspace imports + entry .d.ts files.
   finalizeTypes(outDir, entryPoints.map((e) => e.out));
+
+  // pledgestack/ui.css: the stylesheet the ui components' classes come from.
+  const { copyFile } = await import('node:fs/promises');
+  await copyFile(join(__dirname, '..', '..', 'ui', 'ui.css'), join(outDir, 'ui.css'));
 
   console.log('Build complete.');
 }

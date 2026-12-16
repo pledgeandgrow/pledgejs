@@ -3,7 +3,7 @@ import {
   createAuditLog, createNotifications, createQueue, createRepository, defineFlags, MemoryAuditSink,
   memoryJobBackend, memoryNotificationStore, openSqlite, runMigrations, sql, tenantScope, UnauthorizedError,
   type Database, type TenantScope,
-} from '@pledgestack/kit';
+} from 'pledgestack/kit';
 import { permissions, type Role } from './permissions';
 import { Settings, Tenant, User } from './schema';
 

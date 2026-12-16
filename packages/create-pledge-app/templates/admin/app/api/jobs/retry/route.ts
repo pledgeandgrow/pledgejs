@@ -1,4 +1,4 @@
-import { formResponse, httpErrorResponse, jobRetryAction } from '@pledgestack/kit';
+import { formResponse, httpErrorResponse, jobRetryAction } from 'pledgestack/kit';
 import { auditLog, queue, requireContext, seeOther } from '../../../lib/app';
 import { permissions } from '../../../lib/permissions';
 

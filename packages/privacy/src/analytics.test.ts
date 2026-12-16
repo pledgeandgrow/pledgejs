@@ -1,6 +1,6 @@
 /** ROADMAP-2 goal 162: anonymous analytics — cookieless, no IP, aggregated counts only. */
 import { describe, expect, it } from 'vitest';
-import { openSqlite, sql } from '@pledgestack/kit';
+import { openSqlite, sql } from 'pledgestack/kit';
 import {
   analyticsReferrer, analyticsTableSql, createAnonymousAnalytics, memoryAnalyticsStore, normalizeAnalyticsPath, sqlAnalyticsStore, trackPageview,
 } from './analytics';

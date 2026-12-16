@@ -2,20 +2,20 @@
 
 Builds font loading markup for PledgeStack: Google Fonts links or local `@font-face` rules, `font-display`, preload tags and size-adjusted fallbacks.
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). Most applications only need the [`pledgestack`](https://www.npmjs.com/package/pledgestack) package, which bundles this functionality; install this package directly when composing pieces yourself.
+> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/font`.
 
 ## Install
 
 ```bash
-pnpm add pledgestack-font react
+pnpm add pledgestack
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations.
+Then import from `pledgestack/font`. Requires Node.js >= 20.
 
 ## Usage
 
 ```ts
-import { resolveFont } from 'pledgestack-font';
+import { resolveFont } from 'pledgestack/font';
 
 const inter = resolveFont({ family: 'Inter', src: 'Inter', weights: [400, 700] });
 

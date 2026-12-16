@@ -1,6 +1,7 @@
 {
   "name": "pledgestack-client",
   "version": "0.2.0",
+  "private": true,
   "description": "Client-side hydration and routing runtime for PledgeStack",
   "keywords": [
     "pledgestack",

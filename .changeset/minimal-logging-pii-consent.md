@@ -1,9 +1,5 @@
 ---
-"pledgestack-shared": minor
-"pledgestack-server": minor
-"pledgestack-client": minor
-"pledgestack-privacy": minor
-"@pledgestack/kit": minor
+"pledgestack": minor
 ---
 
 Minimal logging, no analytics by default, PII marking (ROADMAP goals 58–60):

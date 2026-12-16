@@ -1,6 +1,7 @@
 {
   "name": "pledgestack-core",
   "version": "0.2.0",
+  "private": true,
   "description": "Core framework for PledgeStack — routing, rendering, and build pipeline",
   "keywords": [
     "pledgestack",

@@ -11,7 +11,7 @@ your own resources.
 
 ## 1. One schema per resource
 
-`defineSchema` from `@pledgestack/kit` describes a table once. The same
+`defineSchema` from `pledgestack/kit` describes a table once. The same
 definition gives the database row type, form fields, server validation, the
 API type and the URL filters. Mark personal data with `.pii()`: it is redacted
 in logs and the audit log, and covered by GDPR export and deletion.

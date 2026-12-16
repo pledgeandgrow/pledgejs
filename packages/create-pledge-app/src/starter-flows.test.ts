@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { issueCsrfToken, stripeSignatureHeader } from '@pledgestack/kit';
+import { issueCsrfToken, stripeSignatureHeader } from 'pledgestack/kit';
 
 // The starters read cookies through pledgestack/server; a mutable jar stands in.
 const jar: Record<string, string> = {};
@@ -94,7 +94,7 @@ describe('client portal starter (ROADMAP goal 85)', () => {
     const fileRoute = await import('../templates/portal/app/files/[...key]/route');
     const invites = await import('../templates/portal/app/api/invites/route');
     const { repos, inbox, requireContext, downloadSecret } = await import('../templates/portal/app/lib/app');
-    const { signDownloadUrl } = await import('@pledgestack/kit');
+    const { signDownloadUrl } = await import('pledgestack/kit');
 
     const acme = await requireContext();
     const { projects, files } = await repos();

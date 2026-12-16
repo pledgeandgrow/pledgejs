@@ -1,9 +1,4 @@
 ---
-"pledgestack-shared": minor
-"pledgestack-server": minor
-"pledgestack-api": minor
-"pledgestack-auth": minor
-"pledgestack-core": minor
 "pledgestack": minor
 ---
 
