@@ -26,7 +26,7 @@ function tempProject(): string {
 function typecheck(root: string, files: string[]): string[] {
   const stub = join(root, '.stubs', 'pledgestack-server.d.ts');
   mkdirSync(join(root, '.stubs'), { recursive: true });
-  writeFileSync(stub, `export declare function cookies(setter?: (jar: { set(name: string, value: string, o?: Record<string, unknown>): void }) => void): Promise<Record<string, string>> & Record<string, string>;\nexport declare function csrfToken(): string;\n`);
+  writeFileSync(stub, `export declare function cookies(setter?: (jar: { set(name: string, value: string, o?: Record<string, unknown>): void }) => void): Promise<Record<string, string>> & Record<string, string>;\nexport declare function csrfToken(): string;\nexport declare function clientIp(): string | undefined;\n`);
   const types = join(REPO, 'packages/kit/node_modules/@types');
   const program = ts.createProgram(files.map((f) => join(root, f)), {
     strict: true,
@@ -46,6 +46,7 @@ function typecheck(root: string, files: string[]): string[] {
       'pledgestack/kit/react': [join(REPO, 'packages/kit/src/react.tsx')],
       'pledgestack/auth': [join(REPO, 'packages/auth/src/index.ts')],
       'pledgestack/server': [stub],
+      'pledgestack/client': [join(REPO, 'packages/client/src/index.ts')],
       'pledgestack-shared': [join(REPO, 'packages/shared/src/index.ts')],
       vitest: [join(REPO, 'node_modules/vitest/dist/index.d.ts')],
       react: [join(types, 'react/index.d.ts')],
@@ -137,28 +138,33 @@ describe('pledge add resource (ROADMAP goal 81)', () => {
 });
 
 describe('pledge add auth / payments (ROADMAP goal 82)', () => {
-  it('auth: defineAuth presets, users table, CSRF-checked login with lockout, session lookup', () => {
+  it('auth: defineAuth presets, users table, a hardened login with lockout, session lookup', () => {
     const files = generateAuth({ existing: ['migrations/0001_create_orders.sql'] });
     const byPath = Object.fromEntries(files.map((f) => [f.path, f.contents]));
     expect(byPath['app/lib/auth.ts']).toMatch(/defineAuth\(\{[\s\S]*mfa: true,[\s\S]*passkeys: true,[\s\S]*passwordReset/);
-    expect(byPath['app/api/auth/login/route.ts']).toContain('verifyCsrf(request');
-    expect(byPath['app/api/auth/login/route.ts']).toContain('lockout?.recordFailure');
-    expect(byPath['app/api/auth/login/route.ts']).toContain('DUMMY_HASH');
+    // action() checks CSRF; protect: 'strict' adds the form token, honeypot, timing, proof of work and limits.
+    expect(byPath['app/lib/login.ts']).toContain("action(\n  { name: 'auth.login', input: Login, protect: 'strict' }");
+    expect(byPath['app/lib/login.ts']).toContain('lockout?.recordFailure');
+    expect(byPath['app/lib/login.ts']).toContain('DUMMY_HASH');
+    expect(byPath['app/api/auth/login/route.ts']).toContain('signIn.handleRequest(request, { ip: clientIp() })');
+    expect(byPath['app/login/page.tsx']).toContain('signIn.issueGuard({ csrfToken: csrf, ip: clientIp() })');
+    expect(byPath['app/login/page.tsx']).toContain('<GuardFields guard={guard} />');
     expect(byPath['migrations/0002_create_users.sql']).toContain('"email" TEXT NOT NULL UNIQUE');
     expect(byPath['app/lib/session.ts']).not.toContain(STUB_MARKER);
   });
 
-  it('auth: no top-level await, and the login page ships no client JS (strict builds, registry bundles)', () => {
+  it('auth: no top-level await, and the login page ships only the guard island (strict builds, registry bundles)', () => {
     const byPath = Object.fromEntries(generateAuth().map((f) => [f.path, f.contents]));
     // A top-level await in a shared server module left `auth` undefined in the
     // login route of a pledgepack build (found by docs/tutorial).
-    for (const path of ['app/lib/auth.ts', 'app/lib/session.ts', 'app/api/auth/login/route.ts', 'app/api/auth/logout/route.ts']) {
+    for (const path of ['app/lib/auth.ts', 'app/lib/session.ts', 'app/lib/login.ts', 'app/api/auth/login/route.ts', 'app/api/auth/logout/route.ts']) {
       expect(byPath[path], path).not.toMatch(/^\S.*\bawait\b/m);
     }
     expect(byPath['app/lib/auth.ts']).toContain('export function getAuth(): Promise<ResolvedAuth>');
     // Without it the login route became a client route and a strict build refused
     // the server-only env reads it reaches (PP-SEC-002).
-    expect(byPath['app/login/page.tsx']).toContain("export const hydration = 'none';");
+    expect(byPath['app/login/page.tsx']).toContain("export const hydration = 'islands';");
+    expect(byPath['app/login/GuardFields.island.tsx']).toContain("island('GuardFields', GuardFields)");
   });
 
   it('payments: Money totals, provider-agnostic checkout action and a verified idempotent webhook', () => {

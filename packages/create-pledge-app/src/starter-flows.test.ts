@@ -8,6 +8,7 @@ vi.mock('pledgestack/server', () => ({
     if (setter) setter({ set: (n, v) => { jar[n] = v; } });
     return Promise.resolve(jar);
   },
+  clientIp: () => '203.0.113.9',
 }));
 afterEach(() => { for (const k of Object.keys(jar)) delete jar[k]; vi.unstubAllEnvs(); });
 
@@ -93,6 +94,7 @@ describe('client portal starter (ROADMAP goal 85)', () => {
     const uploadRoute = await import('../templates/portal/app/api/projects/[id]/files/route');
     const fileRoute = await import('../templates/portal/app/files/[...key]/route');
     const invites = await import('../templates/portal/app/api/invites/route');
+    const { sendInvite } = await import('../templates/portal/app/lib/invites');
     const { repos, inbox, requireContext, downloadSecret } = await import('../templates/portal/app/lib/app');
     const { signDownloadUrl } = await import('pledgestack/kit');
 
@@ -121,11 +123,20 @@ describe('client portal starter (ROADMAP goal 85)', () => {
     expect(ok.headers.get('x-content-type-options')).toBe('nosniff');
     expect((await fileRoute.GET(new Request(`http://localhost/files/${stored.storage_key}`))).status).toBe(403);
 
-    // Invites: member role cannot invite; admin can, and the mail lands in the dev inbox.
-    jar.demo_role = 'member';
+    // Invites: a hardened form. Member role cannot invite; admin can, and the mail lands in the dev inbox.
+    const guardFor = async (userId: string) => (await sendInvite.issueGuard({ csrfToken: token, userId, ip: '203.0.113.9' })).token;
+    const [asMember, asAdmin] = [await guardFor('acme-member'), await guardFor('acme-client_admin')];
+    await new Promise((r) => setTimeout(r, 900)); // the default preset's minimum fill time
+    const invite = (guard: string, extra: Record<string, string> = {}) =>
+      invites.POST(post('/api/invites', { _guard: guard, email: 'new@example.com', role: 'member', ...extra }, token));
     expect((await invites.POST(post('/api/invites', { email: 'new@example.com', role: 'member' }, token))).status).toBe(403);
+    jar.demo_role = 'member';
+    expect((await invite(asMember)).status).toBe(403);
     delete jar.demo_role;
-    expect((await invites.POST(post('/api/invites', { email: 'new@example.com', role: 'member' }, token))).status).toBe(200);
+    expect((await invite(asAdmin)).status).toBe(200);
     expect(inbox.messages.at(-1)).toMatchObject({ to: ['new@example.com'] });
+    // The token was used; a replay is refused, and so is a field the form does not have.
+    expect((await invite(asAdmin)).status).toBe(403);
+    expect((await invite(await guardFor('acme-client_admin'), { tenant_id: 'globex' })).status).toBe(403);
   });
 });

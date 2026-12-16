@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { PledgeRequest } from 'pledgestack-shared';
-import { CookieJar, draftMode, setRequestContext, signCookieValue } from './server-utils';
+import { clientIp, CookieJar, draftMode, runWithRequestContext, setRequestContext, signCookieValue } from './server-utils';
 
 function req(cookies: Record<string, string>): PledgeRequest {
   return {
@@ -38,6 +38,13 @@ describe('draftMode', () => {
     draftMode().enable();
     const c = (r as unknown as { _responseCookies?: Record<string, string> })._responseCookies;
     expect(c?.__pledge_draft).toContain('__pledge_draft=');
+  });
+});
+
+describe('clientIp', () => {
+  it('returns the IP the handler resolved for this request', () => {
+    expect(runWithRequestContext({ ...req({}), ip: '203.0.113.9' }, () => clientIp())).toBe('203.0.113.9');
+    expect(runWithRequestContext(req({}), () => clientIp())).toBeUndefined();
   });
 });
 

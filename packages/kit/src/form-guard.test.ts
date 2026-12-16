@@ -4,16 +4,16 @@ import { createElement } from 'react';
 import { action } from './action';
 import { createAuditLog, MemoryAuditSink } from './audit';
 import { CSRF_FIELD, CSRF_HOST_COOKIE, GUARD_FIELD, POW_FIELD } from './constants';
-import { difficultyFor, GUARD_ERROR, memoryGuardStore, type FormGuard, type FormProtection } from './form-guard';
+import { difficultyFor, GUARD_ERROR, memoryGuardStore, redisGuardStore, type FormGuard, type FormProtection, type GuardStore, type RedisGuardClient } from './form-guard';
 import { checkPow, leadingZeroBits, sha256, solvePow } from './pow';
-import { Form } from './react';
+import { Form, GuardFields } from './react';
 import { defineSchema, f } from './schema';
 import { createHash } from 'node:crypto';
 
 const CSRF = 'c'.repeat(43);
 const Contact = defineSchema('contacts', { name: f.string({ min: 2 }), message: f.text() });
 
-function setup(protect: Omit<FormProtection, 'now' | 'store'> = {}) {
+function setup(protect: Omit<FormProtection, 'now' | 'store'> = {}, store?: (now: () => number) => GuardStore) {
   let clock = 1_000_000;
   const sink = new MemoryAuditSink();
   const sent: unknown[] = [];
@@ -21,7 +21,7 @@ function setup(protect: Omit<FormProtection, 'now' | 'store'> = {}) {
     {
       name: 'contact.send',
       input: Contact,
-      protect: { secret: 's'.repeat(32), powBits: 4, ...protect, now: () => clock, store: memoryGuardStore({ now: () => clock }) },
+      protect: { secret: 's'.repeat(32), powBits: 4, ...protect, now: () => clock, store: store ? store(() => clock) : memoryGuardStore({ now: () => clock }) },
       audit: { log: createAuditLog({ sinks: [sink] }) },
     },
     (input) => {
@@ -204,5 +204,69 @@ describe('<Form guard>', () => {
     expect(honeypot).toContain(`name="${guard.honeypot}"`);
     expect(honeypot).toContain('tabindex="-1"');
     expect(honeypot).toMatch(/autocomplete="off"/i);
+  });
+});
+
+/** Fake Redis that runs the store's three scripts by their commands (SET NX PX, INCR + PEXPIRE, GET). */
+function fakeRedis(now: () => number): RedisGuardClient & { data: Map<string, { v: number; exp: number }> } {
+  const data = new Map<string, { v: number; exp: number }>();
+  const live = (k: string) => {
+    const e = data.get(k);
+    if (e && e.exp <= now()) data.delete(k);
+    return data.get(k);
+  };
+  return {
+    data,
+    async eval(script, [key], [arg]) {
+      if (script.includes("'NX'")) {
+        if (live(key)) return 0;
+        data.set(key, { v: 1, exp: now() + Number(arg) });
+        return 1;
+      }
+      if (script.includes("'INCR'")) {
+        const e = live(key) ?? { v: 0, exp: now() + Number(arg) };
+        e.v++;
+        data.set(key, e);
+        return e.v;
+      }
+      if (script.includes("'GET'")) return live(key)?.v ?? 0;
+      throw new Error(`unexpected script: ${script}`);
+    },
+  };
+}
+
+describe('redisGuardStore', () => {
+  it('shares used tokens and failures across instances', async () => {
+    let redis: ReturnType<typeof fakeRedis> | undefined;
+    const store = (now: () => number) => redisGuardStore({ client: (redis ??= fakeRedis(now)), now });
+    const a = setup({}, store);
+    const guard = await a.issue();
+    a.tick(3000);
+    const req = await post(guard);
+    expect(await a.contact.handleRequest(req.clone(), { ip: '203.0.113.9' })).toMatchObject({ ok: true });
+    // Instance B: same secret, same Redis.
+    const b = setup({}, store);
+    b.tick(3000);
+    expect(await b.contact.handleRequest(req, { ip: '203.0.113.9' })).toMatchObject({ ok: false, status: 403 });
+    expect(b.sink.events.at(-1)?.meta).toMatchObject({ guard: 'replayed' });
+    expect([...redis!.data.keys()].some((k) => k.startsWith('pledge:fg:used|'))).toBe(true);
+    expect([...redis!.data.keys()].some((k) => k.startsWith('pledge:fg:fail|contact.send|ip|'))).toBe(true);
+  });
+
+  it('is marked shared, and refuses a client without eval', async () => {
+    expect(redisGuardStore({ client: { eval: async () => 1 } }).shared).toBe(true);
+    expect(memoryGuardStore().shared).toBe(false);
+    await expect(redisGuardStore({ client: {} }).incr('k', 1000)).rejects.toThrow(/eval/);
+  });
+});
+
+describe('<GuardFields> for plain forms', () => {
+  it('renders the token, an empty answer field and the honeypot', async () => {
+    const t = setup();
+    const guard = await t.issue();
+    const html = renderToStaticMarkup(createElement('form', { method: 'post' }, createElement(GuardFields, { guard })));
+    expect(html).toContain(`name="${GUARD_FIELD}"`);
+    expect(html).toContain(`name="${POW_FIELD}" value=""`);
+    expect(html).toContain(`name="${guard.honeypot}"`);
   });
 });

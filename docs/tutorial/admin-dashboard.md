@@ -48,8 +48,9 @@ npx pledge add auth
 ```
 
 This writes a password sign-in: `app/login/page.tsx`, the
-`/api/auth/login` and `/api/auth/logout` routes, `app/lib/auth.ts` (auth as
-configuration), `app/lib/session.ts` and a `users` table migration.
+`/api/auth/login` and `/api/auth/logout` routes, `app/lib/login.ts` (the
+sign-in action), `app/lib/auth.ts` (auth as configuration),
+`app/lib/session.ts` and a `users` table migration.
 
 PledgeStack does not have a `migrate` command yet, so add a small script
 that applies the migrations and creates a user. Save it as
@@ -192,7 +193,12 @@ npx pledge dev
   ([`lockout.test.ts`](../../packages/auth/src/lockout.test.ts)), and the
   starter's rate limit applies to every sign-in attempt, like every other
   `POST`.
-- The login form carries a CSRF token, and works without JavaScript.
+- The login form is a [hardened form](../guides/hardened-forms.md)
+  (`protect: 'strict'`). It carries a CSRF token and a signed single-use form
+  token, has a honeypot and a minimum fill time, and the browser solves a
+  small proof-of-work puzzle before it posts; the puzzle gets harder for an
+  IP after failures. That puzzle is the page's only JavaScript (the
+  `GuardFields` island).
 - The session cookie is signed (HMAC-SHA256), `HttpOnly` and `SameSite`,
   gets the `__Host-` prefix over HTTPS, and is recorded server-side, so
   signing out really revokes it

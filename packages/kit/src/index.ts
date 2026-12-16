@@ -32,8 +32,8 @@ export {
   type Action, type ActionContext, type ActionDefinition, type ActionResult,
 } from './action';
 export {
-  memoryGuardStore, difficultyFor, honeypotName, GUARD_ERROR, RATE_LIMIT_ERROR,
-  type FormGuard, type FormProtection, type GuardStore, type GuardRefusal, type IssueGuardInput, type ProtectPreset,
+  memoryGuardStore, redisGuardStore, difficultyFor, honeypotName, GUARD_ERROR, RATE_LIMIT_ERROR,
+  type FormGuard, type FormProtection, type GuardStore, type RedisGuardClient, type GuardRefusal, type IssueGuardInput, type ProtectPreset,
 } from './form-guard';
 export { solvePow, checkPow } from './pow';
 export {

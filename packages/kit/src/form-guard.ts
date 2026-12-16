@@ -57,13 +57,15 @@ export interface FormProtection {
   rateLimit?: { perIp?: number; perAccount?: number; windowMs?: number };
   /** Failures (refusals, 401/403) before a lockout; window and lockout length. */
   lockout?: { failures?: number; windowMs?: number };
-  /** Used tokens and counters; the default is in memory (one instance). Use a shared store when `instances > 1`. */
+  /** Used tokens and counters; the default is in memory (one instance). Use `redisGuardStore` with more than one instance. */
   store?: GuardStore;
   now?: () => number;
 }
 
 /** Storage for used tokens and windowed counters. */
 export interface GuardStore {
+  /** True when every instance sees the same data (Redis). The memory store is not shared. */
+  readonly shared?: boolean;
   /** Records `id` as used until `expiresAt`; resolves false when it was already used. */
   consume(id: string, expiresAt: number): boolean | Promise<boolean>;
   /** Adds one to `key` for a fixed window of `windowMs`; resolves the count in the current window. */
@@ -85,6 +87,7 @@ export function memoryGuardStore(opts: { max?: number; now?: () => number } = {}
     while (m.size >= max) m.delete(m.keys().next().value as string);
   };
   return {
+    shared: false,
     consume(id, expiresAt) {
       prune(used, (exp) => exp);
       if (used.has(id)) return false;
@@ -107,6 +110,49 @@ export function memoryGuardStore(opts: { max?: number; now?: () => number } = {}
       return hit && hit.resetAt > now() ? hit.count : 0;
     },
   };
+}
+
+/**
+ * A Redis client that runs Lua: `eval(script, keys, args)`. The
+ * `ioredisClient()` and `nodeRedisClient()` adapters from pledgestack/server
+ * return one, so the rate limiter and forms can share a connection.
+ */
+export interface RedisGuardClient {
+  eval?(script: string, keys: string[], args: string[]): Promise<unknown>;
+}
+
+const CONSUME_LUA = `if redis.call('SET', KEYS[1], '1', 'PX', ARGV[1], 'NX') then return 1 end
+return 0`;
+const INCR_LUA = `local n = redis.call('INCR', KEYS[1])
+if n == 1 or redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
+return n`;
+const GET_LUA = `return tonumber(redis.call('GET', KEYS[1]) or '0')`;
+
+/**
+ * Guard store on Redis, for apps with more than one instance: used tokens and
+ * counters are seen by all of them. Each operation is one atomic script.
+ * When Redis fails, the error propagates and the submission is refused.
+ */
+export function redisGuardStore(options: { client: RedisGuardClient; prefix?: string; now?: () => number }): GuardStore {
+  const prefix = options.prefix ?? 'pledge:fg:';
+  const now = options.now ?? Date.now;
+  const run = async (script: string, key: string, args: string[] = []): Promise<number> => {
+    if (!options.client.eval) throw new Error('redisGuardStore needs a client with eval (use ioredisClient() or nodeRedisClient())');
+    return Number(await options.client.eval(script, [`${prefix}${key}`], args));
+  };
+  return {
+    shared: true,
+    consume: async (id, expiresAt) => (await run(CONSUME_LUA, `used|${id}`, [String(Math.max(1000, expiresAt - now()))])) === 1,
+    incr: (key, windowMs) => run(INCR_LUA, key, [String(Math.max(1, Math.round(windowMs)))]),
+    get: (key) => run(GET_LUA, key),
+  };
+}
+
+const warned = new Set<string>();
+function warnOnce(key: string, message: string): void {
+  if (warned.has(key)) return;
+  warned.add(key);
+  console.warn(`[pledgestack] ${message}`);
 }
 
 interface Resolved {
@@ -135,14 +181,21 @@ const PRESETS: Record<ProtectPreset, Omit<Resolved, 'preset' | 'secret' | 'store
 
 let processKey: string | null = null;
 function guardSecret(opt?: string): string {
-  const env = typeof process !== 'undefined' ? process.env.PLEDGE_SECRET ?? process.env.SESSION_SECRET : undefined;
-  return opt ?? env ?? (processKey ??= randomBytes(32).toString('hex'));
+  const env = typeof process !== 'undefined' ? process.env.PLEDGE_SECRET ?? process.env.SESSION_SECRET ?? process.env.PLEDGE_SESSION_SECRET : undefined;
+  if (opt ?? env) return (opt ?? env)!;
+  if (process.env.NODE_ENV === 'production') {
+    warnOnce('secret', 'hardened forms sign their tokens with a per-process key: tokens stop working after a restart and on other instances. Set PLEDGE_SECRET.');
+  }
+  return (processKey ??= randomBytes(32).toString('hex'));
 }
 
 export function resolveProtection(p: FormProtection | ProtectPreset | true): Resolved {
   const o: FormProtection = p === true ? {} : typeof p === 'string' ? { preset: p } : p;
   const preset = o.preset ?? 'default';
   const base = PRESETS[preset];
+  if (!o.store && process.env.NODE_ENV === 'production' && process.env.PLEDGE_ALLOW_PROCESS_RATE_LIMIT !== '1') {
+    warnOnce('store', 'hardened forms keep used tokens and counters in this process: with several instances, limits multiply and a token can be replayed on another instance. Pass protect.store (redisGuardStore) or set PLEDGE_ALLOW_PROCESS_RATE_LIMIT=1 for a single instance.');
+  }
   return {
     preset,
     secret: guardSecret(o.secret),
@@ -171,6 +224,8 @@ export interface FormGuard {
   difficulty: number;
   /** Whether the form may be posted without JavaScript (no puzzle solved). */
   noScript: boolean;
+  /** The minimum fill time: `<Form>` and `<GuardFields>` hold an earlier submit until it has passed. */
+  minFillMs: number;
 }
 
 interface TokenPayload {
@@ -252,6 +307,7 @@ export async function issueGuard(r: Resolved, action: string, schemaFields: read
     challenge: payload.i,
     difficulty: payload.d,
     noScript: r.allowNoScript && recent === 0,
+    minFillMs: r.minFillMs,
   };
 }
 

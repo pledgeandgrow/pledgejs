@@ -53,15 +53,21 @@ const guard = await sendMessage.issueGuard({ csrfToken: 'the-csrf-token-of-this-
 console.log(guard.difficulty); // 12
 ```
 
-In a route handler, pass the client IP, resolved through `trustedProxies`,
-with `sendMessage.handleRequest(request, { user, ip: req.ip })`. Without
-`ip`, only the per-account limits apply.
+Pass the client IP, resolved through `trustedProxies`, both when the page
+issues the guard and when the route checks it: `clientIp()` from
+`pledgestack/server` returns it in pages and route handlers alike
+(`sendMessage.handleRequest(request, { user, ip: clientIp() })`). Without
+it, only the per-account limits apply, and an IP with recent failures is
+not given a harder puzzle.
 
 Use the same `secret` (or `PLEDGE_SECRET`) on every instance. When the app
-runs more than one instance, give `store` a shared implementation of the
-`GuardStore` interface (Redis, for example), so that used tokens and
-counters are visible to all of them. The default `memoryGuardStore()` only
-works for a single process.
+runs more than one instance, pass `store: redisGuardStore({ client })`, so
+that used tokens and counters are visible to all of them. `client` is the
+same adapter the rate limiter uses (`ioredisClient(redis)` or
+`nodeRedisClient(redis)` from `pledgestack/server`). The default
+`memoryGuardStore()` only works for a single process; in production it
+prints a warning unless `PLEDGE_ALLOW_PROCESS_RATE_LIMIT=1` says the app
+runs as one instance.
 
 ## Page
 
@@ -80,10 +86,21 @@ export const ContactPage = () => (
 ```
 
 `<Form guard>` renders the token and the honeypot. On submit, it solves the
-puzzle before sending. After each post, the response carries `nextGuard`, so
+puzzle and, if the person was faster than the minimum fill time (a
+password manager, for example), waits out the rest before sending, so
+people are never refused as bots. After each post, the response carries `nextGuard`, so
 the next submit works without a reload. The honeypot uses the `hidden`
 attribute, `aria-hidden` and `tabindex="-1"`, so screen readers and keyboard
 users never reach it.
+
+### Plain HTML forms
+
+A form that posts without `<Form>`, such as the sign-in page that
+`pledge add auth` generates, renders `<GuardFields guard={guard} />` inside
+its `<form>`, from an island so it runs in the browser. It renders the
+same hidden fields, and on submit it solves the puzzle, fills in the
+answer and submits the form again. That island is the sign-in page's only
+JavaScript.
 
 ## Uploads
 

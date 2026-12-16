@@ -34,6 +34,7 @@
  * Prints the time each step took and the total.
  */
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -160,9 +161,25 @@ async function page(c, path, mustContain = [], mustNotContain = []) {
   return html;
 }
 
+/**
+ * What the sign-in page's GuardFields island does in a browser: solve the
+ * proof-of-work puzzle (its challenge and difficulty are in the signed form
+ * token) and wait out the minimum fill time (`protect: 'strict'`, 1.5 s).
+ */
+async function solveGuard(fields) {
+  const payload = JSON.parse(Buffer.from(String(fields._guard ?? '').split('.')[0], 'base64url').toString('utf8'));
+  let nonce = 0;
+  const zeroBits = (d) => { let n = 0; for (const b of d) { if (b === 0) { n += 8; continue; } return n + Math.clz32(b) - 24; } return n; };
+  while (payload.d > 0 && zeroBits(createHash('sha256').update(`pledge-pow|${payload.i}|${nonce}`).digest()) < payload.d) nonce++;
+  await new Promise((r) => setTimeout(r, 1600));
+  return { ...fields, _pow: payload.d > 0 ? String(nonce) : '' };
+}
+
 async function signIn(c, email, password) {
   const html = await page(c, '/login', ['Sign in']);
-  const res = await expectStatus(c.post('/api/auth/login', { ...hiddenFields(html, '/api/auth/login'), email, password }), 303, `sign in as ${email}`);
+  const fields = hiddenFields(html, '/api/auth/login');
+  if (!fields._guard) fail('the sign-in form has no _guard field (pledge add auth generates a hardened form)');
+  const res = await expectStatus(c.post('/api/auth/login', { ...(await solveGuard(fields)), email, password }), 303, `sign in as ${email}`);
   if (res.headers.get('location') !== '/') fail(`sign in as ${email}: redirected to ${res.headers.get('location')}`);
   if (![...c.jar.keys()].some((k) => /pledge_session$/.test(k))) fail('no session cookie after sign-in');
 }
@@ -186,6 +203,11 @@ async function checkProduction(base, passwords) {
   const anon = client(base);
   await expectStatus(anon.get('/orders'), 401, 'signed out: GET /orders');
   await expectStatus(anon.get('/api/orders'), 401, 'signed out: GET /api/orders');
+  // The sign-in is a hardened form: a bot that posts the right password at once, without the puzzle, is refused.
+  const loginForm = hiddenFields(await page(anon, '/login', ['Sign in']), '/api/auth/login');
+  const bot = await expectStatus(anon.post('/api/auth/login', { ...loginForm, email: 'ada@acme.example', password: passwords['ada@acme.example'] }), 303, 'bot sign-in (no puzzle, too fast)');
+  if (bot.headers.get('location') !== '/login?error=1' && !bot.headers.get('location')?.endsWith('/login?error=1')) fail(`bot sign-in: redirected to ${bot.headers.get('location')}`);
+  if ([...anon.jar.keys()].some((k) => /pledge_session$/.test(k))) fail('bot sign-in got a session cookie');
 
   const ada = client(base);
   await signIn(ada, 'ada@acme.example', passwords['ada@acme.example']);

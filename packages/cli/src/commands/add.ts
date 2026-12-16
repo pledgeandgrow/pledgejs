@@ -571,7 +571,7 @@ describe('${name}', () => {
   ];
 }
 
-/** `pledge add auth` — defineAuth presets, users table, login/logout routes, session lookup. */
+/** `pledge add auth` — defineAuth presets, users table, a hardened login form, logout, session lookup. */
 export function generateAuth(opts: GenerateOptions = {}): GeneratedFile[] {
   const appDir = (opts.appDir ?? 'app').replace(/\/+$/, '');
   const migration = nextMigrationId(opts.existing ?? [], 'create_users');
@@ -643,35 +643,56 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 `,
     },
     {
-      path: `${appDir}/api/auth/login/route.ts`,
-      contents: `import { defineSchema, f, GLOBAL_SCOPE, createRepository, verifyCsrf } from 'pledgestack/kit';
-import { getDb } from '../../../lib/app-context';
-import { getAuth } from '../../../lib/auth';
-import { User } from '../../../lib/users';
+      path: `${appDir}/lib/login.ts`,
+      contents: `import { action, createRepository, defineSchema, f, GLOBAL_SCOPE, HttpError, UnauthorizedError } from 'pledgestack/kit';
+import { getDb } from './app-context';
+import { getAuth } from './auth';
+import { User } from './users';
 
 const Login = defineSchema('login', { email: f.email().pii(), password: f.string({ max: 1024 }).pii() });
 /** Compared against when the email is unknown, so timing does not reveal which accounts exist. */
 let DUMMY_HASH: Promise<string> | undefined;
 
+/**
+ * Password sign-in as a hardened form (\`protect: 'strict'\`): a signed
+ * single-use form token, a honeypot, a minimum fill time, a proof-of-work
+ * puzzle that gets harder after failures, per-IP limits and lockouts. Every
+ * refusal is audited with its reason. The per-account lockout below still
+ * counts wrong passwords across IPs.
+ */
+export const signIn = action(
+  { name: 'auth.login', input: Login, protect: 'strict' },
+  async ({ email, password }) => {
+    const auth = await getAuth();
+    DUMMY_HASH ??= auth.password!.hash('pledge-timing-equalizer');
+    if (await auth.lockout?.isLocked(email)) throw new HttpError(429, 'locked');
+    const users = createRepository(await getDb(), User);
+    const [user] = (await users.list(GLOBAL_SCOPE, { filters: { email }, pageSize: 1 })).rows;
+    // Always run a full hash comparison so response time does not reveal whether the email exists.
+    const ok = await auth.password!.verify(password, user?.password_hash ?? await DUMMY_HASH);
+    if (!user || !ok) {
+      await auth.lockout?.recordFailure(email);
+      throw new UnauthorizedError();
+    }
+    await auth.lockout?.recordSuccess(email);
+    return { userId: user.id, role: user.role, tenantId: user.tenant_id };
+  },
+);
+`,
+    },
+    {
+      path: `${appDir}/api/auth/login/route.ts`,
+      contents: `import { clientIp } from 'pledgestack/server';
+import { getAuth } from '../../../lib/auth';
+import { signIn } from '../../../lib/login';
+
 export async function POST(request: Request) {
-  const auth = await getAuth();
-  DUMMY_HASH ??= auth.password!.hash('pledge-timing-equalizer');
-  const form = await request.formData();
-  if (!verifyCsrf(request, form.get('_csrf'))) return new Response('Forbidden', { status: 403 });
-  const parsed = Login.parseForm(form);
-  if (!parsed.ok) return Response.redirect(new URL('/login?error=1', request.url), 303);
-  const { email, password } = parsed.value;
-  if (await auth.lockout?.isLocked(email)) return Response.redirect(new URL('/login?error=locked', request.url), 303);
-  const users = createRepository(await getDb(), User);
-  const [user] = (await users.list(GLOBAL_SCOPE, { filters: { email }, pageSize: 1 })).rows;
-  // Always run a full hash comparison so response time does not reveal whether the email exists.
-  const ok = await auth.password!.verify(password, user?.password_hash ?? await DUMMY_HASH);
-  if (!user || !ok) {
-    await auth.lockout?.recordFailure(email);
-    return Response.redirect(new URL('/login?error=1', request.url), 303);
+  const result = await signIn.handleRequest(request, { ip: clientIp() });
+  if (!result.ok) {
+    const error = result.status === 429 ? 'locked' : '1';
+    return Response.redirect(new URL('/login?error=' + error, request.url), 303);
   }
-  await auth.lockout?.recordSuccess(email);
-  const cookie = await auth.sessions.issueSessionCookie({ userId: user.id, role: user.role, tenantId: user.tenant_id });
+  const cookie = await (await getAuth()).sessions.issueSessionCookie(result.data);
   return new Response(null, { status: 303, headers: { location: '/', 'set-cookie': cookie } });
 }
 `,
@@ -690,20 +711,35 @@ export async function POST(request: Request) {
 `,
     },
     {
+      path: `${appDir}/login/GuardFields.island.tsx`,
+      contents: `import { island } from 'pledgestack/client';
+import { GuardFields } from 'pledgestack/kit/react';
+
+/** The page's only client JS: solves the sign-in puzzle on submit. */
+export default island('GuardFields', GuardFields);
+`,
+    },
+    {
       path: `${appDir}/login/page.tsx`,
-      contents: `import { csrfToken } from '../lib/app-context';
+      contents: `import { clientIp } from 'pledgestack/server';
+import { csrfToken } from '../lib/app-context';
+import { signIn } from '../lib/login';
+import GuardFields from './GuardFields.island';
 
-// Server-rendered: the form works without client JS (and ships none).
-export const hydration = 'none';
+// Server-rendered; only the GuardFields island hydrates.
+export const hydration = 'islands';
 
-/** Plain HTML form: works without JavaScript; the route checks CSRF, lockout and the password. */
+/** Plain HTML form; the island solves the anti-bot puzzle before it posts. */
 export default async function LoginPage({ searchParams }: { searchParams: Record<string, string> }) {
+  const csrf = await csrfToken();
+  const guard = await signIn.issueGuard({ csrfToken: csrf, ip: clientIp() });
   return (
     <main>
       <h1>Sign in</h1>
       {searchParams.error && <p role="alert">{searchParams.error === 'locked' ? 'Too many attempts — try again later.' : 'Wrong email or password.'}</p>}
       <form method="post" action="/api/auth/login">
-        <input type="hidden" name="_csrf" value={await csrfToken()} />
+        <input type="hidden" name="_csrf" value={csrf} />
+        <GuardFields guard={guard} />
         <label>Email <input name="email" type="email" autoComplete="username" required /></label>
         <label>Password <input name="password" type="password" autoComplete="current-password" required /></label>
         <button type="submit">Sign in</button>

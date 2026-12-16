@@ -81,7 +81,7 @@ describe('goal 164: PII flow report', () => {
     expect(has('templates/dashboard', 'orders.email', 'exports', 'api/orders/route.ts')).toBe(true);
     expect(has('templates/dashboard', 'orders.email', 'audit', 'lib/actions.ts')).toBe(true);
     expect(has('templates/ecommerce', 'checkout.email', 'audit', 'api/checkout/route.ts')).toBe(true);
-    expect(has('templates/portal', 'invites.email', 'email', 'api/invites/route.ts')).toBe(true);
+    expect(has('templates/portal', 'invites.email', 'email', 'lib/invites.ts')).toBe(true);
     for (const r of ev.piiFlows) for (const f of r.flows) expect(f.protection.length).toBeGreaterThan(10);
   });
 

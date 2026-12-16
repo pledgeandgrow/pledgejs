@@ -3981,6 +3981,9 @@ function clearSecurityWarnings(): void;
 // clearTransformCache
 function clearTransformCache(dir: string): Promise<void>;
 
+// clientIp
+function clientIp(): string | undefined;
+
 // compileMDX
 function compileMDX(source: string, moduleName: string): string;
 

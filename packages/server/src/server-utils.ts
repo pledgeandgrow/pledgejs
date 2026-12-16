@@ -160,6 +160,18 @@ export function csrfToken(): string {
 }
 
 /**
+ * The client IP of the current request, resolved through `trustedProxies`
+ * (the same value as `req.ip` in a route handler), or `undefined` when the
+ * runtime cannot tell. Hardened forms pass it to `issueGuard()` so that an
+ * IP with recent failures gets a harder puzzle.
+ */
+export function clientIp(): string | undefined {
+  const ctx = getRequest();
+  ctx._usedRequestData = true;
+  return ctx.ip;
+}
+
+/**
  * Reads or mutates headers for the current request.
  *
  * Reading: returns a readonly record of header name -> value.
