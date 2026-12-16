@@ -165,7 +165,9 @@ describe('SECURITY-100 #97: dependency hygiene', () => {
     const ws = read('pnpm-workspace.yaml');
     expect(ws).toMatch(/^minimumReleaseAge:\s*1440\s*$/m);
     const exclude = [...yamlBlock(ws, 'minimumReleaseAgeExclude').matchAll(/^\s+-\s*(\S+)/gm)].map((m) => m[1]);
-    expect(exclude).toEqual(['pledgepack@0.4.2']);
+    // Only our own bundler, pinned to the exact release the framework requires.
+    const range = JSON.parse(read('packages', 'cli', 'package.json')).dependencies.pledgepack as string;
+    expect(exclude).toEqual([`pledgepack@${range.replace(/^\^/, '')}`]);
   });
 
   it('audit.yml runs pnpm audit --audit-level=high on push, PR and a weekly schedule', () => {
@@ -317,11 +319,11 @@ describe('ROADMAP-2 goals 117, 124 and 151: dev-loop budgets and the audit diff 
 });
 
 describe('ROADMAP goal 92: the untested vscode-extension is removed, not left to rot', () => {
-  it('the package, its build exclusion and its typecheck entry are gone, and a changeset records the removal', () => {
+  it('the package, its build exclusion and its typecheck entry are gone, and the changelog records the removal', () => {
     expect(existsSync(join(repoRoot, 'packages', 'vscode-extension'))).toBe(false);
     expect(read('package.json')).not.toMatch(/pledgestack-vscode/);
     expect(read('scripts', 'typecheck-workspace.mjs')).not.toMatch(/vscode-extension/);
-    expect(read('.changeset', 'remove-vscode-extension.md')).toMatch(/\*\*Migration:\*\*/);
+    expect(read('packages', 'cli', 'CHANGELOG.md')).toMatch(/`pledgestack-vscode`[^\n]*\*\*Migration:\*\*/);
   });
 });
 

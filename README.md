@@ -257,7 +257,7 @@ app/
 
 ## Status and roadmap
 
-PledgeStack is pre-1.0. On npm, `pledgestack` is at **0.2.x**. The next minor (0.3) is a breaking change: React only, plain TypeScript, a smaller CLI ([migration notes](.changeset/react-only-shrink.md)).
+PledgeStack is pre-1.0. On npm, `pledgestack` is at **0.3.x**. 0.3 was a breaking change from 0.2: React only, plain TypeScript, a smaller CLI, and the add-ons moved into `pledgestack` subpaths ([release notes](packages/cli/CHANGELOG.md)).
 
 - **Live numbers:** tests, coverage per package and goal progress, generated from the repo, are in [docs/status/STATUS.md](docs/status/STATUS.md).
 - **Goals:** [ROADMAP.md](ROADMAP.md) · [ROADMAP-2.md](ROADMAP-2.md)

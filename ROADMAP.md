@@ -38,7 +38,7 @@ Generated from commit `working tree` on 2026-12-16.
 
 Recorded per VISION.md while carrying out the "decide" goals:
 
-- **UI runtime (21–23):** React only. Vue, Solid, Svelte and PSX are removed; apps stay on 0.2.x or port (`.changeset/react-only-shrink.md`).
+- **UI runtime (21–23):** React only. Vue, Solid, Svelte and PSX are removed; apps stay on 0.2.x or port (`packages/cli/CHANGELOG.md`, 0.3.0).
 - **Native code (26):** no unshipped Rust in the framework; all speed work lives in pledgepack.
 - **Content packages (28):** `seo` and `sitemap` stay core; `rss`, `mdx`, `content` are experimental, outside the release group.
 - **`bundler-vite` (29):** dev-only fallback until 2027-06-30; `pledge build` refuses it.
@@ -112,7 +112,7 @@ The state the goals below started from. Current figures are in the generated blo
 
 ## B. Shrink to the vision (21–32)
 
-21. [x] **Remove `renderer-vue`.** React is the only UI runtime. Changeset with migration note. *Verified:* package removed; `shared/src/config.test.ts` rejects other frameworks with a migration message; `.changeset/react-only-shrink.md`.
+21. [x] **Remove `renderer-vue`.** React is the only UI runtime. Changeset with migration note. *Verified:* package removed; `shared/src/config.test.ts` rejects other frameworks with a migration message; the 0.3.0 entry in `packages/cli/CHANGELOG.md`.
 22. [x] **Remove `renderer-solid`.** *Verified:* as 21.
 23. [x] **Remove `renderer-svelte`.** *Verified:* as 21.
 24. [x] **Remove PSX integration stubs.** The 15 wrappers in `psx/integrations.ts` and their fallbacks. *Verified:* `core/src/psx` deleted; `repo-invariants.test.ts` (SECURITY-100 #91/#92).

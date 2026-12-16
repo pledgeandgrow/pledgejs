@@ -1,6 +1,6 @@
 {
   "name": "pledgestack",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "The secure React framework for apps with a login: file-based routing, SSR, server actions, auth, forms and permissions",
   "keywords": [
     "pledgestack",
@@ -196,7 +196,7 @@
   },
   "dependencies": {
     "create-pledge-app": "workspace:*",
-    "pledgepack": "^0.4.2",
+    "pledgepack": "^0.5.0",
     "jiti": "^2.4.0",
     "tailwindcss": "^4.0.0",
     "@tailwindcss/postcss": "^4.0.0",

@@ -39,11 +39,11 @@ Generated from commit `working tree` on 2026-12-16.
 | `pledgestack-auth` | 0.2.0 | no | 34 | 39 | 88.85 | 79.78 |
 | `pledgestack-bundler-pledgepack` | 0.2.0 | no | 10 | 13 | 87.33 | 77.88 |
 | `pledgestack-bundler-vite` | 0.2.0 | no | 1 | 1 | 93.98 | 74.55 |
-| `pledgestack` | 0.2.0 | yes | 59 | 34 | 60.15 | 59.9 |
+| `pledgestack` | 0.3.0 | yes | 59 | 34 | 60.15 | 59.9 |
 | `pledgestack-client` | 0.2.0 | no | 30 | 25 | 94.7 | 81.98 |
 | `pledgestack-content` | 0.2.0 | no | 1 | 1 | 97.47 | 87.1 |
 | `pledgestack-core` | 0.2.0 | no | 47 | 23 | 41.69 | 31.23 |
-| `create-pledge-app` | 0.1.8 | yes | 1 | 7 | 87.45 | 77.87 |
+| `create-pledge-app` | 0.2.0 | yes | 1 | 7 | 87.45 | 77.87 |
 | `pledgestack-deploy` | 0.2.0 | no | 1 | 3 | 82.73 | 54.9 |
 | `pledgestack-eslint-plugin` | 0.2.0 | no | 3 | 3 | 94.71 | 79.53 |
 | `pledgestack-font` | 0.2.0 | no | 1 | 3 | 74.24 | 76.56 |

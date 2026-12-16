@@ -1,5 +1,297 @@
 # pledgestack
 
+## 0.3.0
+
+### Removed
+
+- The private `pledgestack-vscode` editor extension (ROADMAP goal 92). It was never published, had no tests and its "Create Server Action" command overwrote `actions.ts` with the typed name unescaped. **Migration:** nothing to do for apps; if you installed a locally built `.vsix`, uninstall it.
+
+### Minor Changes
+
+- 9219573: Account-takeover protections: `CredentialStuffingDetector` (many accounts or many failures from one source), `checkBreachedPassword` / `validateNewPassword` (Have I Been Pwned k-anonymity range check, on by default, `breachedCheck: false` to opt out) and `NewDeviceNotifier` (one notice per unseen device, HMAC-only storage, truncated IP).
+- 348fbd0: New package `pledgestack/kit` — the app toolkit (ROADMAP section E): `defineSchema`/`f` (one schema → DB table, row/input types, API + form validation, form fields, URL params), `Money` (bigint minor units, floats rejected), `definePermissions` (`can`, `guard` → 403), `action()` (CSRF, double-submit guard, permission, validation, automatic audit, `revalidate` tags), `createAuditLog` (PII redacted, pluggable sinks), `defineSearchParams`/`sp`, uploads (magic-byte sniffing, contained local-disk driver, signed download URLs), `webhook()` (Stripe + generic HMAC, replay window, idempotency), `createQueue`/`job()` (retries, backoff, durable backend interface), `createMailer` (templates, queue, dev inbox, SMTP interface), multi-tenancy (`tenantScope`, scoped `createRepository`), Postgres/SQLite adapters with a checksummed migrations runner, and `createQueryClient`. React components (`<Form>`, `<DataTable>`, `<Can>`, `useQuery`) live in `pledgestack/kit/react`.
+- 0d673d9: `pledge audit --diff <git-ref>` reports only what a change adds against that ref — new unsafe sinks, capabilities (a widened capability list counts), relaxed CSP sources and security opt-outs — and exits 1 when an addition has no `// SAFETY:` reason. `--markdown` prints it as a pull-request comment, `--output <file>` writes it, and `pledge audit [dir]` now takes the app directory (ROADMAP-2 goal 151).
+- 4c27e59: Auth presets (ROADMAP goal 66): `defineAuth({ providers, mfa, passkeys, passwordReset, lockout })` resolves configuration into the existing session, OAuth (Google/GitHub/Microsoft endpoint presets or custom OIDC), TOTP-with-replay-guard, WebAuthn and lockout pieces, with https-only provider URLs. New `passwordResetTokens()` issues signed, expiring reset tokens that become invalid once the password changes.
+- b30f975: Codemods (ROADMAP goal 88):
+
+  - `pledge upgrade` now applies breaking-change codemods to `pledge.config.*`
+    when the upgrade crosses the release that introduced them (never to app
+    source). `--check` lists them; `--skip-codemods` skips them. The first one,
+    `react-only-config` (0.3.0), removes `cargo`, `framework: 'pledge'` and
+    removed bundlers (`rollup`/`turbopack`/`rsbuild`/`webpack`), and flags
+    `framework: 'vue' | 'solid' | 'svelte'` with a TODO.
+  - The Next.js migration codemods now emit imports that exist
+    (`pledgestack/client`, `pledgestack/server`, `pledgestack/image`,
+    `pledgestack/font` instead of `pledge/*` and `pledgestack/router`), and no
+    longer produce invalid code: `next-dynamic-to-lazy` balanced its parens,
+    `api-routes-to-route-handlers` makes `GET` async for `await req.json()`,
+    `getStaticPaths` becomes a working `generateStaticParams`, and
+    `getStaticProps` is kept as a data function instead of being deleted.
+  - Removed `use-client-to-pledge-client`: it rewrote React's standard
+    `'use client'` into a directive nothing in PledgeStack reads. Keep
+    `'use client'`.
+
+- cc09330: Destructive actions resist clickjacking: `action({ confirm: 'delete acme' })` requires the typed phrase in `_confirm` (428 otherwise) and refuses submissions from framed documents (`Sec-Fetch-Dest: iframe|frame|embed|object`, 403). `<ConfirmAction>` (`pledgestack-kit/react`) renders the phrase field, stays disabled when framed, and arms its button only 500 ms after the phrase matches. Without JS the form still posts and the server checks it.
+- b379837: CONTRACT-V3 groundwork: with pledgepack >= 0.5.0 the build generates one client entry per route and per `*.island.tsx` component plus a shared runtime, writes build policy v2, validates route manifest v3, and the server injects each page's own `modulepreload` and module scripts (with SRI) instead of the single `client.js` bundle. Pages can opt into `export const hydration = 'islands' | 'none'` (or set `hydration` in the config); a page with no entries ships no JavaScript. New client helpers `island()`, `mountIsland()` and `hydrateRouteEntry()`. Older pledgepack binaries keep the v2 path.
+- c41d79f: Builds now require pledgepack >= 0.5.0 (CONTRACT-V3). pledgepack builds the served client (one entry per route and per island, shared and vendor chunks, `.br`/`.gz` siblings) and the server modules; the esbuild `client.js` hydration bundle is removed. Pages load exactly their own chunks with `modulepreload` and SRI on every render path, including streamed and prerendered HTML, and JS budgets count brotli bytes (default 100 kB, see docs/guides/js-budgets.md). Diagnostics v2 (file, line, column, code frame) are printed. `pledgestack-server` exports `./route-assets`.
+- 9365b3f: CSP and Trusted Types violation reports are normalized (both report formats, query strings stripped), grouped and summarized by `pledge doctor` (ROADMAP-2 goal 144). New `isolationHeaders` config: COEP `credentialless` under `security: 'strict'`, and each of COOP, CORP, COEP and Permissions-Policy can be changed or turned off (goal 145).
+- 13b6ec8: DataTable: column visibility in the URL (`cols`) with a no-JS column picker, and streamed CSV and XLSX exports (`exportRows`, `csvStream`, `xlsxStream`, `exportResponse`) that page the repository as the file is sent, so 100k-row exports do not load the table into memory.
+- 66e9de5: Deploy targets (ROADMAP-2 goal 188): `pledge deploy init --target node|docker|procfile|render|fly|helm [--force]` writes a hardened systemd unit, the distroless Docker files, a Procfile, a Render Blueprint, a fly.toml or a Helm chart (non-root, read-only root filesystem, no capabilities, `/health` + `/ready` probes, SIGTERM with a 30 s grace period). `shutdownNodeServer(server)` in `pledgestack-server` starts the same graceful shutdown as SIGTERM for one server (rolling deploys, tests).
+- 3c73c5f: `pledge dev` regenerates the route types when pages are added, renamed or removed (`watchRouteTypes`), so typed `<Link>`s see new routes without a restart. Fixes the generated `RouteMap`, whose template-literal keys made `__pledge_route_types.d.ts` a syntax error.
+- 88f50db: `pledge dev` runs on pledgepack's CONTRACT-V3 §6 dev server: it writes policy v2 (live diagnostics, Fast Refresh, `dev.allowed_hosts`) and loads each page's generated entries from `.pledge/gen/client/` as in production. React Fast Refresh keeps component state across edits (React development builds in the dev import map; pledgepack's reload for its own diagnostics file is filtered out of the HMR socket). A new dev overlay shows build errors, live policy diagnostics (every PP-* family), server errors and server-action errors with `file:line:column`, a code frame and a link to `docs/diagnostics.md`. Dev SSR now transforms a page's whole local import graph (extensionless relative imports, index files, CSS and asset imports) with a Node module hook instead of only the route module, and maps server errors to source lines.
+- ccaec0e: `pledge dev` renders pages with modules transformed by pledgepack (its `/__pledge_ssr/` endpoint) instead of esbuild, and **esbuild is no longer installed with `pledgestack`** (ROADMAP-2 goal 109). Apps on the `vite` bundler, or on a pledgepack older than the endpoint, keep working when esbuild is installed in the app (`pnpm add -D esbuild`); without it `pledge dev` says to update pledgepack.
+- 0d673d9: `pledge dev` starts faster and can serve https (ROADMAP-2 goals 117 and 121).
+
+  - The Node dev server now opens its port while pledgepack starts; requests wait for the bundler (`startNodeServer({ bundlerReady })`, a failed start answers 503), the dev SSR module hook and esbuild are warmed meanwhile, and the bundler readiness probe polls every 25 ms instead of 200 ms.
+  - `pledge dev --https` serves over TLS with a self-signed certificate generated at startup with `node:crypto` (ECDSA P-256, 30 days, for localhost, 127.0.0.1, ::1 and the dev hostname), cached in `.pledge/dev-https/`. No download, no `openssl`, nothing added to a trust store; no HSTS from the dev server. `Secure` and `__Host-` cookies work as in production.
+  - `SessionManager#sessionToken(cookieHeader)` and `sessionCookieName` read the session cookie under the name the manager issues (`__Host-pledge_session` when Secure). The saas starter's session route used a hard-coded `__pledge_session` and never found its own `__Host-` cookie; it now uses `sessionToken()`.
+  - New `pledgestack/config` entry: `defineConfig` without the CLI. The saas starter's config imports it, so its session route (which imports the config) no longer pulls the CLI barrel into the server graph.
+
+- de65f2e: Devtools Security panel in `pledge dev` (ROADMAP-2 goal 122, ROADMAP goal 86). The dev overlay adds a "Security" button (or Alt+Shift+S) that opens a panel listing every route with the capabilities it uses, is granted and is not granted, the permissions it checks, the inputs it validates, and the JS it ships against its budget. The current page is highlighted, and warnings are shown for ungranted capabilities, over-budget JS, and data reads without a permission check. The data is served by `pledge dev` at `/__pledge__/security-panel.json` and is never served outside dev. It comes from the new optional `BundlerAdapter#securityPanel()`, which pledgepack implements with `devSecurityPanel()`: it uses the dev build policy, plus the last build's manifest when there is one, and otherwise the declared `export const capabilities`.
+- f98df45: `pledge doctor --fix` applies safe automatic fixes: creates a missing `app/`, root page or root layout, sets `compilerOptions.jsx`, and adds `.env*` to `.gitignore`. The root-page check no longer mistakes the root layout for the page.
+- 9bf9a6f: `pledge doctor` enforces the horizontal-scaling checklist (ROADMAP-2 goal 184): with `instances` above 1 in pledge.config (or `PLEDGE_INSTANCES`), sessions in the `memory` store, per-process rate limits, and in-process caches and jobs in app code (`createQueue()` without a backend, `memoryReplayStore()`, `memoryIdempotencyStore()`, `memoryScheduleStore()`, …) are errors and the command exits 1.
+- 4b33c34: `pledge doctor` covers the vision (ROADMAP goal 89): declared vs default capabilities (bare `net`, package defaults, broad grants), secrets (secret-looking `PUBLIC_`/`PLEDGE_PUBLIC_` variables are an error; raw `process.env` secret reads suggest `secretFromEnv()`), CSP and every `unsafe` opt-out, session mode (revocable store vs stateless/memory), installed pledgepack vs `MIN_PLEDGEPACK_VERSION`, and the shared rate-limit store in production.
+- 74de671: Field-level encryption (ROADMAP-2 goal 150): `.encrypted()` on text fields, `createRepository(db, schema, { keyring })` encrypts at rest with the key id stored next to the data, `staticFieldKeyring` and `kmsFieldKeyring` (envelope encryption). KMS adapters `awsKms`, `gcpKms` and `azureKeyVault` (goal 149) take the SDK client you already use.
+- bcb22c1: Forms work without JavaScript (ROADMAP goal 63): the server-action endpoint accepts plain `application/x-www-form-urlencoded` / `multipart/form-data` posts. The action id travels in the `$pledge_action` field, a double-submit CSRF token (`_csrf` field == `__pledge_csrf` cookie) is required on top of the origin check, the action receives the submitted `FormData`, and success answers `303` to `$pledge_redirect` (or the same-origin Referer) — Post/Redirect/Get. New `actionForm(action, { csrfToken, redirectTo })` returns the form's `action`, `method` and hidden fields. JSON RPC calls are unchanged; other content types still get 415.
+- 5caa87a: `pledge docker` generates a hardened image (ROADMAP-2 goal 181): a distroless Node runtime (`gcr.io/distroless/nodejs22-debian12:nonroot`, no shell or package manager) running as uid 65532 with root-owned app files, dev dependencies pruned, an exec-form healthcheck through the image's own Node, and an exec-form `pledge start` (signals reach the app, so graceful shutdown works). `pledge docker compose` runs it with `read_only: true`, a `noexec` `/tmp` tmpfs, `cap_drop: [ALL]` and `no-new-privileges`. New `pledge docker check` statically checks `Dockerfile` and the compose file for these properties. A custom `startCommand` (a shell string) uses the alpine runtime as a non-root user. The builder stage now enables Corepack, so pnpm/yarn installs work.
+- 648ae6d: Security defaults (ROADMAP goals 53 and 77):
+
+  - **The CSRF cookie is `__Host-pledge_csrf` whenever it is Secure** (https, or `NODE_ENV=production` behind a TLS-terminating proxy), so a sibling subdomain can no longer plant or shadow it. Plain-HTTP development keeps `__pledge_csrf`. On a Secure request only the `__Host-` name is read. New helpers: `csrfCookieName`, `readCsrfCookie`, `csrfCookieSecure` and `FORM_CSRF_HOST_COOKIE` (shared), `csrfToken()` (`pledgestack/server`, issues or reuses the token for forms), `CSRF_HOST_COOKIE` (kit). `issueCsrfToken(request)` and `csrfCookie(token, { secure })` pick the name from the request. **Upgrading:** forms rendered before the upgrade carry a token for the old cookie name; users reload the page once. Apps that read `__pledge_csrf` themselves should call `csrfToken()` or `verifyCsrf(request, token)` instead.
+  - **`pledge start` refuses the per-process rate-limit store in production** under every security profile, not only `security: 'strict'`. Set `rateLimit.store` to a shared store (`redisRateLimitStore`), or `rateLimit.allowPerProcessStore: true` when the app runs as one instance. The starters and `pledge init` set the opt-in.
+
+- 4547331: The action-endpoint token cookie is now `__Host-pledge_at` whenever it is issued with `Secure` (https requests, and every request under `NODE_ENV=production`): `Secure`, `Path=/`, no `Domain`, so a sibling subdomain cannot plant or shadow it. On those requests only the `__Host-` name is accepted. Plain-HTTP, non-production servers keep the plain `pledge_at` name. Browsers that still hold an old `pledge_at` cookie get one 403 on their next action call until they load a page (ROADMAP goal 53, SECURITY-100 #23).
+- a08fd69: `render: 'html'`: pages and layouts render with PledgeStack's own renderer (`pledgestack/html`), with no React on the server and no JavaScript in the page. Interactive parts are **sprouts** (`*.sprout.tsx`, `sprout()` from `pledgestack/client`): server-rendered, they grow into React components in the browser on `grow="load" | "visible" | "idle" | "interaction" | "media"`. Sprout props are checked JSON (functions, class instances, cycles and `Secret` values are refused; 64 KiB limit). The renderer escapes text and attributes, refuses inline handlers and invalid names, blocks `javascript:` URLs and accepts unescaped markup only as `SafeHtml`. New `pledgestack/ui` kit: zero-JavaScript accessible components (Button, Input, Select, Table, Pagination, Nav, Card, Alert…) and `ui.css`. The blog starter uses `render: 'html'`. Design: docs/design/html-renderer-and-sprouts.md.
+- 42ffff9: Hydration mismatches show in the dev overlay with the component, the server and client values, and the file (`reportRecoverableError`, `parseHydrationError`).
+- 6916994: Incident tooling (ROADMAP-2 goal 190): `pledge sessions revoke --all` writes a global session epoch to the shared session store (every instance's `verifySessionAsync` rejects sessions issued before it; `revokeAllSessions()` in `pledgestack-auth`), `pledge sessions revoke --user <id>` revokes one user's sessions, `pledge auth rotate-secret --revoke-all` prints the incident rotation recipe that drops the leaked secret, and `pledge maintenance on [--message] | off | status` puts every Node server instance that reads the maintenance file (`PLEDGE_MAINTENANCE_FILE`, default `.pledge-maintenance.json`; or `PLEDGE_MAINTENANCE=1`) into a 503 page with `Retry-After`, while `/health` and `/ready` keep answering.
+- 02a9a89: Per-page JS budget report (ROADMAP goal 79): `jsBudgetReport`/`jsBudgetReportFromManifest`/`formatJsBudgetReport` measure each route's `js_bytes` from the v2 manifest against `jsBudgets` (default `DEFAULT_JS_BUDGET`, exact or `/*` prefix routes); `pledge build` prints the table. `pledgestack/kit` gets framework capability grants (`db`, `env`, `fs`).
+- 745f847: App toolkit (ROADMAP-2 goals 169–179): in-app notifications with read state, permission-aware delivery and an email fallback (`createNotifications`, `<NotificationBell>`); cron schedules that run once per cluster (`createScheduler`, `sqlScheduleStore`) on a durable SQL job backend (`sqlJobBackend`); a jobs dashboard with dead letters and a retry action (`loadJobsDashboard`, `jobRetryAction`, `<JobsDashboard>`); email template previews with sample data (`defineEmail({ preview })`, `renderEmailPreviews`, `emailPreviewRoute`); signed, retried outbound webhooks with a per-endpoint delivery log (`createWebhookSender`); feature flags per tenant and role (`defineFlags`); typed i18n with plurals and locale formatting (`createI18n`); tax and multi-currency helpers on `Money` (`computeTax`, `convertAll`, rounding rules per currency); deterministic invoice and report PDFs (`renderInvoicePdf`, `renderReportPdf`); a SCIM 2.0 provisioning server (`createScimServer`); and accessible charts (`pledgestack/kit/chart`). `pledgestack-api` exports `cronNextDelay` / `isStandardCron` for kit schedules.
+- 0bec763: GDPR operations on the kit data layer (ROADMAP goal 61): `defineSchema(..., { ownerColumn })` names the data subject's column and `schemaDataCollector(db, schema, { mode, canDelete, retentionReason })` is a `GDPRManager` (pledgestack-privacy) data source — export returns typed, JSON-safe rows; deletion deletes owned rows or, with `mode: 'anonymize'`, nulls the optional `.pii()` columns; legal holds are exported but kept.
+- d14e48a: Data layer: `defineLoader()` / `useLoader()` (cached by key, de-duplicated, stale-while-revalidate with `isFetching`, refetch on window focus past `staleTime`); query tags, so an action's `revalidate: ['orders']` refreshes every loader tagged `orders`; optimistic updates with rollback via `queryClient.mutate()`, `<Form optimistic>` and `useOptimisticMutation()`. `action()` also accepts FormData from another realm.
+- 4e9f475: Nested and array fields: `f.object()` and `f.array()` in schemas (stored as JSON), forms posting `items.0.sku` / `items[0][sku]`, errors per path typed by `TypedErrors<typeof Schema>`, and `useFieldArray()` / `fieldName()` / `errorAt()` for line items and addresses.
+- 51d389e: Pagination primitives: `paginate()` (offset or keyset cursor), `paginateAll()`, `pageParams()` / `cursorParams()` and `pageHref()`, used by `loadTable`/`<DataTable>`, the streaming exports and `apiRoute({ output: paged(Schema) })`. Repositories support `cursor` paging (`CursorError` on a bad cursor) and break sort ties by the primary key.
+- ec40e13: Real-time subscriptions: `createRealtime()` gives a WebSocket route whose subscriptions are authenticated on every subscribe, permission-checked per channel and bound to the session's tenant; `publish(scope, channel, data)` reaches only that tenant. Browser client `connectRealtime()`.
+- 1a0de44: Resumable uploads: `createResumableUploads()` (server) and `uploadFile()` (browser) upload in chunks with progress and continue from the server's offset after an interruption; the complete file is still sniffed and size-checked by `createUploader()`. `<DropZone>` and `useUpload()` in `pledgestack/kit/react`.
+- 7148b5a: Typed API routes: `apiRoute()` declares a route's body, query and output with kit schemas (validated, 422/400 on bad input), `createApiClient<typeof api>(apiManifest(api))` gives a typed client, and `openApiDocument()` generates an OpenAPI 3.1 document from the same definitions. Search params now carry metadata for OpenAPI.
+- c6bf021: `<VirtualList>` and `virtualWindow()` in `pledgestack/kit/react`: render only the visible rows of large client-side datasets (50k rows mount and scroll well within a frame).
+- b071cea: `<Link>` prefetch now also preloads the target route's module chunks (on hover/focus or when visible), within a budget (`setPrefetchBudget`) and never on data-saver or 2g connections.
+- 35759fb: Linux sandbox profile (ROADMAP goal 48): `pledge start --sandbox` (or `sandbox: 'landlock'` in the config) builds a Landlock/seccomp profile from the declared capabilities — read-only app and system paths, writable paths only for `fs:write:*` grants, the listen port as the only TCP bind, outbound TCP ports from `net:<host>`/`db` grants — and re-runs the server under `landrun` (Landlock fs + net rules) or `bwrap`. On non-Linux hosts or without a launcher it refuses to start instead of running unsandboxed. New `osSandboxProfile`, `osSandboxCommand`, `detectOsSandboxLauncher`, `systemdProperties`.
+- dc1c59d: Log scrubbing by default (ROADMAP-2 goal 163): `scrubSensitiveText` / `scrubError` replace emails, tokens, keys, passwords and JWTs and truncate IP addresses in free text; the framework logger, error reports, trace spans (names, attributes, URL query values) and the request handler's server-error logs use them. Privacy-preserving error reports (goal 166): `reportError` and the new `reportRequestError` send the request without body, cookies, credentials or query values unless allowlisted with `initErrorTracking({ allow: { body, cookies, headers, query } })`; the request handler reports unhandled errors through it.
+- c806520: Server bundles from pledgepack (ROADMAP-2 goal 109): `.mdx` routes are now pledgepack server entries too. pledgejs compiles each one to plain JS under `.pledge/gen/server/` and lists that file in the build policy, so a CONTRACT-V3 production build no longer runs esbuild for any server module. `compileMDX` moves to `pledgestack-shared` (still re-exported from `pledgestack-server`); the bundler adapter exports `writeGeneratedServerModule`.
+- f8efe43: Minimal logging, no analytics by default, PII marking (ROADMAP goals 58–60):
+
+  - The framework logger truncates client IPs (IPv4 /24, IPv6 /48) by default, drops them with `logging.ip: 'omit'`, and logs full addresses only with `unsafe.fullIpLogging: true` (reported as an opt-out). User identifiers (`userId`, `email`, `username`, …) are redacted — correlate with request IDs. `actionAudit` events carry the truncated address. New `truncateIp`, `ipForLog`, `applyLoggingPrivacy`.
+  - `WebVitalsMonitor` and client error telemetry send nothing unless an endpoint **and** a passing `consent()` check are configured (breaking for apps that relied on `endpoint` alone: add `consent`).
+  - `pii(value)` marks personal data (pledgestack-shared, re-exported by pledgestack-privacy): it serialises as `[PII]`, is redacted by the framework logger, `PIIRedactor`, error telemetry and the kit audit log, and `createThirdPartySender` / `assertPiiConsent` refuse to send it without consent. `markPiiFields(row, schema.piiFields)` marks a kit schema's PII columns.
+
+- fbc8ac0: `pledgestack` is the only framework package on npm. The app toolkit and the
+  other add-ons ship inside it as subpaths: `pledgestack/kit` (with
+  `pledgestack/kit/react` and `pledgestack/kit/chart`), `pledgestack/secret`,
+  `pledgestack/ui` (styles: `pledgestack/ui.css`), `pledgestack/mdx`,
+  `pledgestack/content` and `pledgestack/eslint-plugin`. Replace
+  `@pledgestack/kit`, `@pledgestack/secret`, `@pledgestack/ui`,
+  `pledgestack-mdx`, `pledgestack-content` and `pledgestack-eslint-plugin`
+  imports with those, and drop the packages from `package.json`. Toolkit
+  starters from `create-pledge-app` now depend on `pledgestack` alone.
+- 8df334b: Operations (ROADMAP-2 goals 182, 183). Graceful shutdown: the Node server answers `/ready` with 503 as soon as SIGTERM/SIGINT arrives (`/health` stays the liveness probe and no longer double-encodes its JSON), keeps serving for `shutdownDrainMs` / `PLEDGE_SHUTDOWN_DRAIN_MS`, closes idle keep-alive sockets, lets in-flight requests finish, then runs `onShutdown` hooks (`startNodeServer({ onShutdown })` or the process-wide `onShutdown(fn)`); kit queues get `queue.shutdown()`, which stops polling and waits for running jobs. OpenTelemetry: kit actions, every DB query (statement text only, never bound values) and jobs are spans in the request's trace (`traceSpan` hooks in `pledgestack-shared`, registered by `initTracing`); a job continues the trace it was enqueued in (`traceparent` on the job record); incoming W3C `traceparent` headers are continued; `exporter` accepts a function receiving the OTLP/JSON export request (an in-process collector), and exports now carry span kinds and the instrumentation scope.
+- 30ed7cd: `pledge start` now limits server `fetch` / `http(s).request` to the hosts granted in the matched route's own capabilities (manifest `routes[].capabilities`), not the union over the whole app. A route reaching another route's host gets an `EgressDeniedError` naming the route. Routes with a bare `net` grant stay unrestricted; `unsafe.egress: false` turns it off.
+- dc968c2: `pledge add` generators (ROADMAP goals 81–82): `pledge add resource <name> [field:type…]` scaffolds a tenant-scoped schema, permissions, table page (DataTable + CSV export route), form page, actions and a numbered migration; `pledge add auth` adds `defineAuth` presets, a users table, a CSRF-checked login with lockout and a session lookup; `pledge add payments [stripe|generic]` adds Money totals, a provider-agnostic checkout action and a verified, idempotent payment webhook. Existing files are never overwritten (only `pledge:stub` placeholders).
+- 6023e59: `pledge audit` and `pledge qualify` (ROADMAP goals 49–50).
+
+  - `pledge audit [--json]` lists every security escape hatch in `app/`,
+    `lib/`, `src/` and `components/` — `dangerouslySetInnerHTML`,
+    `unsafeHtml`/`unsafeSql`/`unsafeUrl`/`unsafePath`/`unsafeUnwrap`, raw SQL
+    string queries, DOM HTML sinks, relaxed CSP sources, granted capabilities —
+    plus security opt-outs in `pledge.config.*`. Each needs a
+    `// SAFETY: <reason>` comment on the same or the previous line; the command
+    exits 1 if any is unjustified.
+  - `pledge qualify [--run]` emits JSON evidence
+    (`{ framework, version, generatedAt, rules: [{ id, title, test, status }] }`)
+    from the exploit-class table in `docs/security.md`, running the listed
+    vitest files in the framework repo (or with `--run`).
+  - New ESLint rule `pledge/require-safety-comment` reports the same
+    unjustified escape hatches as `pledge audit`.
+
+- b590e9f: Privacy by default (ROADMAP goals 56, 57, 62):
+
+  - `pledge build` scans the client output (HTML/CSS/JS) and warns for every external origin the browser would contact (`findExternalOrigins`, `scanBuildForExternalOrigins`); the default CSP keeps every directive on `'self'`.
+  - Identifying headers (`X-Powered-By`, `Server`, `X-AspNet-Version`, `X-Runtime`, `X-Generator`, `X-PledgeStack-*`, …) are stripped from every response, even with `securityHeaders: false` (`stripIdentifyingHeaders`). The OG image route no longer sends `X-PledgeStack-OG-Renderer`.
+  - New `onionLocation` config (validated v3 `.onion` URL): HTML responses over HTTPS carry `Onion-Location` for the same path.
+  - New config keys `logging.ip`, `sandbox` and `unsafe.fullIpLogging` (used by the minimal-logging and Linux-sandbox features).
+
+- dc1c59d: Privacy toolkit (ROADMAP-2 goals 159–162, 165): `defineRetention` / `runRetention` / `scheduleRetention` (per-table retention that deletes or anonymises `.pii()` columns on a job schedule), `createConsentLedger` (append-only, hash-chained consent records with the versioned policy text as evidence; memory and SQL stores), `createDsarWorkflow` + `dsarHandler` (access and deletion requests tracked from submission to completion, identity verified by a code sent to the address on file, single-use export download), `createAnonymousAnalytics` (cookieless, first-party, aggregated counts only — no IP, user agent or visitor id) and `defineResidency` (tenants pinned to a region use only that region's database, storage and queue).
+- 23e3465: Streamed pages (routes with `loading.tsx`) are progressive again: the shell is sent as soon as it is ready and each slow Suspense section streams in when it resolves. Before, the React renderer waited for the whole page and then dropped the last boundaries, so slow sections never appeared. React's streamed inline scripts carry the CSP nonce.
+- dc1c59d: `pledge qualify` evidence now includes `piiFlows` (ROADMAP-2 goal 164): for every `.pii()` schema field, where it can flow — logs, analytics, exports, the audit log, email and outbound requests — with the protection the framework applies on each path.
+- 3b6afe5: **Breaking (0.x minor): PledgeStack is now React only, plain TypeScript, with a smaller CLI.**
+
+  Migration notes:
+
+  - **Vue, Solid, Svelte.** `pledgestack-renderer-vue`, `-solid` and `-svelte`
+    are gone, together with their `create-pledge-app` starters and `.vue` /
+    `.svelte` transforms. `framework` accepts only `'react'`; any other value
+    fails config validation with a migration message. Stay on `pledgestack`
+    0.2.x, or port the app to React.
+  - **PSX / `.psx` / Rust backend.** `framework: 'pledge'`, the `pledge` template,
+    `.psx` / `.ps` files, `config.cargo`, `packages/core/native` (the optional
+    native addons) and the PSX VS Code extension are removed. There is no
+    replacement: move Rust code behind an HTTP service, or compile it to WASM
+    and load it from TypeScript. `useRustQuery` and the other `rust-*` client
+    hooks are gone. Runtime helpers are plain TypeScript (`compressResponse`,
+    `checkRateLimit`, `kvOpen`… now live in `pledgestack-core`); OG images
+    rasterize through the optional `sharp` package only.
+  - **CLI commands.** `pledge --help` now lists exactly: init, dev, build, start,
+    add, verify, doctor, upgrade, deploy, docker, auth, codemod, clean,
+    typecheck. Removed, with replacements:
+    `create` → `npm create pledge-app@latest`; `test` → `vitest run`;
+    `lint` → `eslint .` with `pledgestack-eslint-plugin`; `fmt` → your formatter;
+    `info` / `env-check` → `pledge doctor` (env is validated by `pledge dev` /
+    `pledge build` from `envSchema`); `check-routes` / `generate-route-types` →
+    run inside `pledge build`; `sync-aliases` → run by `pledge init` /
+    `pledge upgrade`; `content`, `search`, `docs`, `why`, `analyze`, `bench`,
+    `playground`, `storybook`, `remove`, `list`, `update` → no replacement
+    (use the upstream tools directly). `pledge add` is reserved for upcoming
+    generators; `pledge docker --optimized` and `pledge build --target` are gone.
+  - **rss / mdx / content.** `pledgestack-rss`, `pledgestack-mdx` and
+    `pledgestack-content` are experimental, outside the core release group:
+    still published, versioned on their own. `pledgestack/rss` and
+    `pledgestack/mdx` re-exports are removed — install the packages directly.
+  - **Vite.** `bundler: 'vite'` is a dev-only fallback until **2027-06-30**;
+    `pledge dev` warns once, `pledge build` keeps refusing it.
+  - **Deploy.** Node (`pledge start`) and Docker (`pledge docker`) are the
+    first-class targets; Cloudflare, Vercel and Netlify are optional
+    `pledge deploy` targets.
+
+- 31b1fba: `pledge add resource` now generates the whole resource (ROADMAP-2 goal 167): detail and edit pages, an update action, an item API route (update, delete) and a Vitest test file next to the schema, migration, list and new pages, permissions and create action. Generated pages are server-rendered (`hydration = 'none'`), and a generated resource builds with `security: 'strict'` and serves its pages under `pledge start` (`scripts/resource-e2e.mjs`). Fixes found on the way: `await cookies()` / `await headers()` no longer loop forever (the thenable re-adopted itself until the heap ran out); the request store is shared between the running server and the app's server bundle, so `cookies()` works in app code after `pledge build`; async server-component pages and `dynamic = 'force-dynamic'` pages are rendered per request instead of failing the prerender; `pledgestack` and `pledgestack/kit` exports gain a `default` condition so built server bundles can load them; the framework grants cover what `pledgestack/server` and the kit really use (`eval` for computed imports, esbuild, React's RSC client, kit `net` for outbound webhooks).
+- 2ef63f1: `pledge codemod retire-vite` moves a project off `bundler: 'vite'` (supported until 2027-06-30): it removes the setting from `pledge.config.*`, imports of the Vite adapter and its package.json entry. The `pledge dev` notice points to it and to `docs/guides/retire-vite.md`.
+- edf382a: Safe migrations (ROADMAP-2 goal 185): `runMigrations` refuses destructive statements (DROP COLUMN, DROP TABLE, RENAME, column type changes, TRUNCATE) unless an earlier migration, applied in an earlier deploy, announced the drop with `-- pledge:deprecate table.column` (expand/contract); `-- pledge:unsafe <reason>` accepts one explicitly and `safety: 'off'` skips the check. On Postgres each migration runs under `SET LOCAL lock_timeout` (`lockTimeoutMs`, default 5000). `checkMigrationSafety()` and `destructiveStatements()` are exported for CI checks.
+- 079e4d6: Search params: `def.validate()` / `def.parseOrThrow()` for API routes (a bad value is a `SearchParamsError` with a JSON 400 response), and `useSearchParams(def)` in `pledgestack/kit/react` to read and update the URL with the same definition the server uses.
+- c744949: Secret rotation without restart (ROADMAP-2 goal 148): `rotatingSecret(source, { refreshMs, overlapMs })` re-reads an env or file source, `accepted()` keeps replaced values valid through the overlap, and `SessionManager({ keyring: rotating.keyring() })` signs with the current key and verifies with every accepted one. `AuthConfig.secret` is optional when `keyring` is set.
+- 5f6962e: Devtools security panel data (ROADMAP goal 86): `securityPanelData({ routes, policy, facts })` returns, per route, the capabilities used/granted/ungranted, the permissions checked, the validated inputs and the shipped JS against its budget, with warnings; `collectRouteSecurityFacts`/`scanRouteSource` statically find `can`/`assert`/`guard`/`permission:` checks and schema/search-param/action/webhook validation in route files.
+- 319e247: Rate limiting with a shared store (ROADMAP goal 77): `rateLimit.store` (and `rateLimitMiddleware({ store })`) accepts a `RateLimitStoreLike`; `redisRateLimitStore({ client })` implements it over a minimal `{ eval?, incr, pexpire }` Redis client (atomic Lua fixed window, `ioredisClient`/`nodeRedisClient` adapters, fails closed). `pledge start` now checks `rateLimitStorePolicy`: the per-process memory store is refused in production under `security: 'strict'` and warned about under 'standard', unless `rateLimit.allowPerProcessStore: true` (or `PLEDGE_ALLOW_PROCESS_RATE_LIMIT=1`).
+- 06bccb4: SRI and CSP from one source (ROADMAP-2 goal 107): with a CONTRACT-V3 build, `computeAssetIntegrity` returns pledgepack's manifest integrity instead of hashing `rsc-client.js` / `client.js` / `client.css`; the React Server Components path's `rsc-client.js` tag is replaced by the page's own entries; pledgejs's generated client assets (and their fingerprinted copies) are no longer served or fingerprinted; and pledgejs's `client.css` link is dropped from production pages (a page's CSS is what it imports). Dev is unchanged.
+- c39559e: `pledge start` now installs an SSRF guard on the server's `fetch` by default (ROADMAP-2 goal 147): private, loopback and link-local addresses are refused after DNS resolution, the address is pinned for the connection and every redirect hop is re-checked. Configure internal services with `ssrf.allowHosts`; opt out with `unsafe.ssrfGuard: false` (reported). `createSafeFetch` now honours `AbortSignal` and refuses non-HTTP protocols before any DNS lookup.
+- fd30080: `pledge build` writes a sha256 integrity record of the whole build output (signed with `PLEDGE_BUILD_SIGN_KEY` when set), and `pledge start --verify` refuses to serve when any file changed, went missing or was planted. Strict mode verifies automatically when the record exists; `PLEDGE_BUILD_TRUSTED_KEYS` pins the signer.
+- 6c6ec02: Security depth (ROADMAP-2 goals 141–143, 156): step-up authentication (`checkStepUp`, `requireStepUp`, `markStepUp`, `action({ stepUp })`); `SessionManager.onPermissionsChanged(userId)` revokes every session of a user whose roles changed; the kit audit log is hash-chained by default (`prevHash`/`hash`, `jsonlAuditSink`, `verifyAuditChain`) and `pledge audit verify-log <file>` checks the chain; `action({ replay })` makes submission tokens single-use and expiring (replays get 409). Sessions now carry `iat`.
+- 6a9b11b: High-security positioning: `security: 'strict'` config profile and revocable/encrypted sessions.
+
+  - `pledge.config.ts` accepts `security: 'strict'` — hard-fails config resolution when a protection is explicitly disabled (`securityHeaders`, `csrf`, `bruteForceProtection`, `cspReportOnly`, `supplyChain: 'off'`, `rateLimit: false`), forces `supplyChain: 'strict'`, enables rate limiting by default, and closes the `PLEDGE_ALLOW_VITE_BUILD` escape hatch at `pledge build`.
+  - `SessionManager` (`pledgestack-auth`) gains real server-side revocation via `AuthConfig.store` (`issueSession`, `verifySessionAsync`, `getSessionAsync`, `revokeSession`, `revokeAllForUser`, `destroySession`, `regenerateSessionAsync`), zero-downtime signing-key rotation via `previousSecrets`, and AES-256-GCM encrypted session payloads via `encrypt: true`.
+  - `session` block in `pledge.config.ts` + `createSessionManager` (`pledgestack-auth`) build a config-driven `SessionManager` — resolves `PLEDGE_SESSION_SECRET`, `'memory'`/`'redis'`/custom stores.
+  - `rateLimit` accepts `methods: string[]` to scope limiting to those HTTP methods; strict mode uses mutations-only limits.
+  - `OAuthManager` accepts `requireEmailVerified: true` — rejects logins where the IdP reports `email_verified: false` (only when the claim is present).
+  - `SAMLConfig.signatureVerifier` delegates signature verification to an external XML-DSig library (fail-closed — no silent fallback to the built-in verifier).
+  - Scaffolded apps now include `public/.well-known/security.txt`; the `saas` template also ships a configured `session` block and a `GET/POST/DELETE /api/session` example showing issue/verify/revoke.
+  - `pledge serve`/`pledge preview` now emit the same default security headers as the Node server (frame-deny, Permissions-Policy, COOP/CORP, Origin-Agent-Cluster, X-Permitted-Cross-Domain-Policies).
+  - New `SECURITY.md` (disclosure policy) and `docs/security.md` (threat model, cryptographic policy, strict-mode deployment checklist).
+
+- 3cb4994: Security fixes:
+
+  - Signed tokens are bound to their purpose. Sessions, OAuth state and email-verification tokens share one secret; the HMAC now covers a purpose label, so a token minted for one use (an OAuth `state` copied from a login redirect, say) no longer verifies as a session cookie. Tokens signed by an older release no longer verify, so users sign in again after upgrading.
+  - `prefetchQuery` holds data per request on the server (`requestScoped`, new in `pledgestack-shared`) instead of one process-wide Map that put one visitor's prefetched data into later pages.
+  - `isSameSiteRequest(headers, { allowSameSite })` and `MIN_SESSION_SECRET_LENGTH` are exported.
+
+- ff2f539: Toolkit starters (ROADMAP goals 83–85): `dashboard` is now a working admin app (tenant-scoped orders table with URL state, CSV export, validated create form, role-gated refunds, audit log), `ecommerce` a store (server-priced cart, checkout with a pluggable payment provider, signed idempotent payment webhook, staff inventory table) and the new `portal` template a client portal (per-client tenancy, invites through a dev inbox, sniffed uploads, signed expiring downloads). Toolkit starters add `pledgestack/kit` to the generated `package.json`. `pledgestack/kit` adds `verifyCsrf(request, token)` for handlers that read multipart bodies themselves.
+- 079e4d6: Typed links: the generated route types register every page route, so `<Link href>` and `redirect()` accept only paths that match a real route with all params present (unknown routes and missing params are type errors). New `route('/blog/:slug', { slug })` builds hrefs from a pattern. New apps include `.pledge/__pledge_route_types.d.ts` in their tsconfig; without it any string is still accepted.
+- c250612: Typed routes, search params and loaders end to end (`docs/guides/typed-routes.md`). `definePage(pattern, { search, loader, component })` (from `pledgestack/client`) infers the component's `params` (from the route), `search` (the page's `defineSearchParams` schema, validated: invalid values become the defaults, unknown keys are dropped) and `data` (the loader's awaited return value) with no annotations. A page that exports its schema as `search` registers it in the generated route types (new global `PledgeStackRouteSearch`), so `href(pattern, { params, search, hash })` and `route()`'s query type-check the search params of every link to it; `useRouter().navigate()` now takes only real routes, like `<Link href>`. New `pledge typegen` writes `.pledge/__pledge_route_types.d.ts` without a build; `typegen`, `dev` and `build` fail on a `definePage()` pattern that is not its file's route. The server passes the raw query to typed pages, so repeated keys (`?status=a&status=b`) decode; async pages (server components or loaders) now render through the plain SSR path too (they used to suspend and fail without a `loading`/`error` file); typed pages with search params or a loader are not prerendered. The dashboard starter's pages use `definePage`, a typed `search` and loaders.
+- 5137387: Typed sinks (ROADMAP goals 34–37, 40).
+
+  - `SafeHtml`: the `html` tagged template escapes every interpolation;
+    `unsafeHtml(markup, justification)` is the audited escape hatch.
+    `PledgeResponse.html()` and `pledgestack-api`'s `html()` now accept only
+    `SafeHtml` (a raw string is a type error and throws at runtime).
+  - `SafeUrl`: `safeUrl(input, { base, allowedOrigins })` rejects
+    `javascript:`/`data:`, protocol-relative `//host`, backslashes and control
+    characters. `redirect()`, `PledgeResponse.redirect()`, `pledgestack-api`'s
+    `redirect()` and route-guard `redirectTo` take a `SafeUrl` or a same-origin
+    path literal (`'/login'`). `pledgestack-auth` adds `toSafeRedirectUrl()`.
+  - `sql` tagged template with `$n`/`?` placeholders, nested fragments,
+    `sql.identifier()`, `sql.join()` and `unsafeSql()`. Every built-in
+    `DatabaseAdapter` gains `query(sql\`...\`)`, which refuses strings.
+  - `SafePath`: `safePath(root, userPath)` (no `..`, absolute paths, drive
+    letters, NUL or symlink escapes). Static serving, the image optimizer,
+    SEO file reads and `handleUpload` resolve paths through it.
+  - `Untrusted<T>`: `req.input` (and `untrustedInput()` in server code) exposes
+    params, search params, headers, cookies and body as opaque values read via
+    `validate(schema, input)` (zod-like `safeParse`/`parse` or a predicate).
+
+  Migration: wrap HTML bodies in `html\`...\``(or`unsafeHtml`with a
+justification), pass redirect targets through`safeUrl()`unless they are
+same-origin path literals, and replace raw-string queries with`sql\`...\``.
+The raw `req.params`/`req.query`/`req.cookies` fields remain for now.
+
+- 118be46: `Untrusted<T>` at the type level (ROADMAP-2 goal 139). New `UntrustedRequest` type: a request without the raw `params`, `query`, `headers`, `cookies` and `body` fields, so handlers typed with it can only read inputs through `validate(schema, req.input.x)`. `defineApiRoute(handler, { validate })` now types its handler's request as `UntrustedRequest` (read the validated values from the second argument). New lint rule `pledge/no-unvalidated-input` reports the same reads — plus `req.url.searchParams` and property reads inside `req.input.*` — in handlers typed with `PledgeRequest`.
+- 23ed26d: `defineApiRoute(handler, { validate: { params, query, body, headers, cookies } })` now validates the declared request inputs (zod-like `safeParse`/`parse` schemas or type-guard predicates) before the handler runs and passes the typed values as the handler's second argument; a mismatch answers 400 `{ error: 'Invalid request', invalid: [...] }` without echoing schema issues or values. New `validateRequestInput()`. The raw `PledgeRequest` `params`/`query`/`headers`/`cookies`/`body` fields are marked `@deprecated` in favour of `req.input` (they keep working). ROADMAP goal 40.
+
+### Patch Changes
+
+- c99873b: New `admin` starter (ROADMAP-2 goal 168): users with role changes, a roles matrix, tenants, the audit log viewer, tenant settings with server-evaluated feature flags, the jobs dashboard with a retry button, the notification bell and email previews at `/dev/emails`, all on `pledgestack/kit`, building with `security: 'strict'`. The overview's sign-ups chart is the only client JS (an island). The portal starter's invite email moves to `app/lib/emails.ts` with preview data. Kit: `<Chart>` ids no longer come from `useId()` (they differed between the page render and the island hydrating on its own); pass `id` when one page shows two charts with the same title.
+- ab41219: `DEFAULT_CONFIG.rootDir` is read when the config resolves instead of when the module loads. The client bundle imports the shared barrel, and `process.cwd()` at load time stopped every page from hydrating in the browser ("process is not defined").
+- 4323092: The `pledge` CLI starts without esbuild installed again. Since esbuild became a dev dependency (goal 109), the CLI bundle still carried Vite, which imports esbuild at load time, so every command failed with `Cannot find package 'esbuild'`. Vite is now loaded from the app, only when `bundler: 'vite'` is set (it is the vite adapter's peer dependency).
+- 0a4b6a8: Fixes found while raising test coverage (ROADMAP goals 95 and 191):
+
+  - **auth:** `conditions.ipInRange('10.0.0.0/')` matched every address (an empty prefix length parsed as `/0`); a malformed prefix now never matches. `ApiKeyManager.rotate()` refuses an expired key instead of reviving it for the grace period, and never extends a key's life. `analyzeRegex` / `createSafeRegex` now flag nested quantifiers such as `(a+)+` and `(\w+\s?)*`.
+  - **server:** `verifySbomSignature` accepted a signature from any Sigstore identity. It now pins the signer (`signer` argument, or `PLEDGE_SBOM_SIGNER_IDENTITY` and `PLEDGE_SBOM_SIGNER_ISSUER`) and returns false without one, so `pledge deploy` under `security: 'strict'` needs those set when the build ships a signed SBOM. `verifySigstoreSignature`, which was a stub, no longer reports `verified: true`. Error-boundary stack sanitizing kept file paths and mangled function names; it now keeps the names and drops the paths. An empty `PLEDGE_SECRET` no longer hides `SESSION_SECRET`.
+  - **client:** selective hydration's viewport check shrank the viewport by `rootMargin` instead of growing it, so small visible islands waited for the observer. A failed queued mutation no longer also raises an unhandled rejection.
+
+- c3a39c8: `pledge dev`: a server error in the overlay shows its file, line and code frame again when the app's path reaches the server in another form than the stack trace's (a Windows 8.3 short name such as `C:\Users\RUNNER~1`, or a symlinked folder). Both are now compared as real paths.
+- 97c5f77: Dev overlay: after an edit fixes a page that failed on the server, the page reloads once the server renders it again, instead of reloading straight into the stale error and staying there.
+- b941aaf: `pledge dev` shares pledgepack's pre-bundled React (`node_modules/.pledge-deps/`, pledgepack handoff 5): the dev import map points `react`, its JSX runtimes and `react-refresh/runtime` at those files and loads `react-dom` with React external, so components no longer fail with "Invalid hook call".
+- 88f50db: Per-route egress scopes are now proven end to end against pledgepack's `net:<host>` capability detection (PP-167): a route reaches only the hosts pledgepack found for it.
+- 10dd481: `onPermissionsChanged`: a session issued in the same millisecond as the permission change is now refused too (the epoch comparison was `<`, so a same-millisecond session survived).
+- c23f513: Fix nested `layout.tsx` (e.g. `app/docs/layout.tsx`) dropping the root layout's
+  `<head>` (inline styles, meta tags). `getLayoutChain()` returns layouts
+  root-first, but the React renderer and the core render paths (SSR, streaming,
+  RSC, PPR, Rust SSR, not-found) wrapped the page in that same order, so the root
+  layout ended up innermost and the nested layout outermost. The root's `<html>`
+  document was then nested inside the nested layout's markup and its `<head>` was
+  never hoisted. Layouts are now wrapped innermost-first so the root layout is
+  outermost, matching the client router and the Vue/Solid/Svelte renderers.
+- b79ea85: Fix `window.__PLEDGE_ROUTE__` emitting empty `params` — the React renderer's
+  streaming, Rust-SSR, and RSC `wrapHtml` call sites never passed the matched
+  route's params, so client hydration rebuilt the element tree with `params: {}`
+  and dynamic routes rendered their not-found state after hydration. All call
+  sites now pass `{ params, searchParams, pattern }` like Vue/Solid/Svelte.
+- 9c361aa: Text fields refuse NUL characters (SQLite drivers truncated the stored value and Postgres rejects it). Found by the new tenant-isolation property test (ROADMAP-2 goal 140).
+- 36dcdd4: The production hydration bundle (`/__pledge__/client.js`) is now minified and built with `process.env.NODE_ENV = "production"`, so it no longer ships React's development build (1.25 MB → 253 kB on the default template).
+- 7c70994: A page that throws while `pledge build` prerenders it now fails the build with its URL, its file and the first app stack frame (`Prerendering "/boom" failed in app/boom/page.tsx: …`) instead of only the bare error message.
+- b79ea85: Removed the Rollup, Turbopack, Rsbuild and Webpack bundler adapters.
+  PledgePack is the default bundler and Vite remains as the pure-JS fallback
+  for environments where the native PledgePack binary cannot be installed.
+  `config.bundler` now accepts only `'pledgepack' | 'vite'` — configs using
+  `'rollup'`, `'turbopack'`, `'rsbuild'` or `'webpack'` fail validation with a
+  clear error. The removed `pledgestack-bundler-{rollup,turbopack,rsbuild,webpack}`
+  packages are no longer published; existing releases remain on npm.
+- 96fd06c: Two fixes found by the browser security suite (ROADMAP goal 93): HTML returned by a route handler is now buffered so its inline scripts are hashed into the CSP (it previously fell back to `script-src 'unsafe-inline'`), and the `pledge_at` action token issued on a page that sets the session/CSRF cookie for the first time is bound to those new cookie values, so the next form post or action call verifies.
+- ffabb29: Router: a root catch-all route (`app/[...slug]/page.tsx`, pattern `/*slug`)
+  now matches every path; it used to compile to a regex that required `//` and
+  matched only `/`. A trailing slash no longer leaks into catch-all params
+  (`/docs/a/b/` gives `rest: 'a/b'`, not `'a/b/'`). Both found by the new
+  router fuzz suite.
+- 318d423: Security: require `react-server-dom-webpack` >= 19.2.9 (fixes an unauthenticated remote code execution in React Server Components). The optional peer range of `pledgestack-renderer-react` is now `^19.2.9`, so apps can no longer resolve a vulnerable version through it. Development dependencies move to React 19.2.9 and sharp 0.35.5+ (librsvg advisory); the workspace now resolves a single React version.
+- ed11154: Export `dependencyReadPaths()` (read-only sandbox paths for dependencies outside the app) and `httpErrorStatus()` (the 4xx status of an HttpError-shaped error).
+- b4076ec: Starters pass `pledge doctor` with no warnings: they declare `capabilities` without a bare `net` grant, the toolkit starters read secrets with `secretFromEnv()` (and depend on `pledgestack/secret`). `pledge doctor` reports an in-memory session store as info in development and as a warning in production.
+- 53e35f8: Fixes found by the docs tutorial (`docs/tutorial/admin-dashboard.md`):
+
+  - `pledge add auth` no longer generates a top-level `await`: `app/lib/auth.ts` exports `getAuth()`, resolved on first use. With the old form a pledgepack registry build left `auth` undefined in the login route. The generated login page is `hydration = 'none'`, so a `security: 'strict'` build no longer refuses it for reading server-only env vars from client code (PP-SEC-002).
+  - A page that throws kit's `UnauthorizedError`, `ForbiddenError` or an `HttpError` with a 4xx status (`permissions.assert()`, `requireContext()`) now answers with that status (404 renders the not-found page) instead of a 500 "Render error". Other errors stay 500.
+
+- Updated dependencies [c99873b]
+- Updated dependencies [aaf4ff5]
+- Updated dependencies [a07b02d]
+- Updated dependencies [0d673d9]
+- Updated dependencies [648ae6d]
+- Updated dependencies [a08fd69]
+- Updated dependencies [fbc8ac0]
+- Updated dependencies [3b6afe5]
+- Updated dependencies [b79ea85]
+- Updated dependencies [6001054]
+- Updated dependencies [b4076ec]
+- Updated dependencies [5e341b6]
+- Updated dependencies [88f50db]
+- Updated dependencies [ff2f539]
+- Updated dependencies [079e4d6]
+- Updated dependencies [c250612]
+  - create-pledge-app@0.2.0
+
 ## 0.2.0
 
 ### Major Changes
@@ -9,7 +301,7 @@
 ### Patch Changes
 
 - Fix a batch of real bugs found by actually running the workspace's own typecheck across every package (previously the root `tsc --noEmit` and CI's "Typecheck" job only checked two small ambient `.d.ts` files, not the ~500 real source files under `packages/*/src` — `pnpm typecheck` now runs `tsc -b`/`tsc --noEmit` against every package via `scripts/typecheck-workspace.mjs`):
-  
+
   - RSC streaming (`renderRSCStream`) now actually delivers the flight payload progressively instead of generating it and discarding it in favor of plain SSR HTML.
   - The Rust SSR acceleration path in `pledgestack-renderer-react` now resolves `pledgestack-core`'s compiled `.node` addon via real module resolution instead of a relative path that pointed at a nonexistent location — it will actually engage once `packages/core/native/build.sh` is run.
   - `pledgestack-adapters`'s Cloudflare Workers adapter now calls `edge-security.ts`'s rate-limit/bot-detection/geo-restriction/CSP functions with their real signatures (it previously didn't even compile against them).
@@ -27,7 +319,7 @@
   crashed on `registry.setDefault('pledge')`, and the RSC path was gated on
   `=== 'react'`. `'pledge'` is now a valid config framework and resolves the
   React renderer adapter; `pledge storybook` treats it as React too.
-  
+
   Fix `pledge create` doing nothing: it spawned `create-pledge-app`'s library
   entry (`dist/index.js`, which only exports `createApp` — never calls it)
   instead of its bin entry, so it exited 0 without scaffolding. It now runs
@@ -35,12 +327,12 @@
   `pledgestack` package so the command works outside the monorepo, and
   `--install`/`--no-install` are forwarded (`--no-install` previously crashed
   with ERR_PARSE_ARGS_UNKNOWN_OPTION).
-  
+
   Fix dev servers serving stale SSR output after file edits: `startNodeServer`
   now watches the project root in dev and calls the request handler's
   `invalidate()` (previously unreachable dead code), so page/layout/API edits
   are picked up on the next request instead of requiring a restart.
-  
+
   Add missing React `key` props to list renders in the `default`, `pledge`,
   `dashboard`, and `ecommerce` templates (they logged "unique key prop"
   warnings in dev).
@@ -49,54 +341,54 @@
   separate `pledge search <query>` process always saw an empty index. The command
   now persists documents to `.pledge/search-index.json` after indexing and
   hydrates the index before querying.
-  
+
   Fix `pledge sync-aliases` clobbering `compilerOptions.paths`: generated aliases
   are now merged into existing mappings instead of replacing them (previously it
   erased unrelated workspace aliases such as `pledgestack-*` in a monorepo
   tsconfig).
-  
+
   Fix `pledge deploy` failing with "'pledge' is not recognized" when the CLI bin
   isn't on PATH (e.g. invoked via `node dist/bin.js`): the build step now
   re-invokes the running CLI through `process.execPath` + `process.argv[1]`.
-  
+
   Fix stale version reporting: `pledge info` reads the installed `pledgestack`
   package version (same as `--version`) instead of a hardcoded constant that had
   drifted to `0.1.10`; `PLEDGE_VERSION` is updated to match the release and
   `pnpm check:release` now fails if it drifts again; scaffolded health routes
   return `PLEDGE_VERSION` instead of a hardcoded `0.1.11`.
-  
+
   Fix `pledge doctor` false positives on a healthy scaffold: the `pledgestack`
   meta package now satisfies the core-dependency check, `not-found.tsx` grouped
   with a page/layout is detected via scanned file conventions (not only
   standalone `isNotFound` routes), and `.pledge/` must contain real build
   artifacts to count as a build.
-  
+
   Wire up `pledge env-check`: the command existed but was unreachable. It now
   validates `config.envSchema` (the same check `build`/`start`/`dev` run) so it
   can be used standalone in CI or before boot.
-  
+
   Fix `pledge why` printing `../../../../…` module paths: specifiers that escape
   the project root are anchored to the absolute path they point to.
-  
+
   Fix `pledge generate-route-types` emitting a duplicate `| '/'` in the
   `RoutePattern` union when `/` is already a route.
-  
+
   Fix `pledge init` printing "scripts and dependencies added" when no
   package.json exists — it now reports the skip honestly.
-  
+
   Fix `pledge list` reporting "No Rust crates installed" on the `pledge`
   template, which keeps its manifest at `server/Cargo.toml` with a plain
   `[dependencies]` section.
-  
+
   Improve UX: `check-routes`/`generate-route-types` print a friendly error when
   `app/` is missing instead of a raw ENOENT; `pledge bench` without `--psx`
   prints its hint without a misleading benchmark header; `pledge docs` scans the
   app directory and explains itself when zero declarations are found.
-  
+
   Make scaffolded apps track the release channel: `create-pledge-app` resolves
   the dist-tag matching its own version (`rc` for prereleases) before falling
   back to `latest`, so rc scaffolders install rc framework packages.
-  
+
   Add `PLEDGEPACK_BINARY` env var to `resolveBinary()`: point it at a
   locally-built or newer pledgepack binary when the published binary has a
   platform-specific bug (e.g. the `0.3.3` Windows `__pledge_router` resolution
