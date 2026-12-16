@@ -291,9 +291,9 @@ describe('ROADMAP-2 goals 117, 124 and 151: dev-loop budgets and the audit diff 
     expect(script).toMatch(/process\.exit(Code\s*=\s*1|\(1\))/);
   });
 
-  it('124: the test-duration job runs the fast loop with a 75 s budget, then the slow files', () => {
+  it('124: the test-duration job runs the fast loop with a 60 s budget, then the slow files', () => {
     const job = jobBlock(ci, 'test-duration');
-    expect(job).toMatch(/run:\s*node scripts\/test-loop\.mjs --budget 75000\s*$/m);
+    expect(job).toMatch(/run:\s*node scripts\/test-loop\.mjs --budget 60000\s*$/m);
     expect(job).toMatch(/run:\s*node scripts\/test-loop\.mjs --slow\s*$/m);
     expect(job).not.toMatch(/continue-on-error:\s*true/);
     expect(read('package.json')).toMatch(/"test":\s*"node scripts\/test-loop\.mjs"/);

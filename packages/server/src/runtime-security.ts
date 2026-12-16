@@ -308,7 +308,14 @@ export function nodePermissionArgs(input: PermissionInput): string[] | null {
  * monorepo app. Read-only: nothing here is ever writable.
  */
 export function dependencyReadPaths(rootDir: string): string[] {
-  const root = resolve(rootDir);
+  // The real path, like the package paths below: on macOS the temp dir is
+  // /var → /private/var, and a store under the root must still count as covered.
+  let root = resolve(rootDir);
+  try {
+    root = realpathSync(root);
+  } catch {
+    /* a missing root keeps its resolved path */
+  }
   const out = new Set<string>();
   const covered = (p: string) => [root, ...out].some((d) => {
     const rel = relative(d, p);
