@@ -13,7 +13,7 @@ const INCLUDE = ['packages/*/src/**/*.test.ts', 'packages/*/src/**/*.test.tsx'];
  * environment (jsdom). The check reads each file, so a new test that does
  * one of these is isolated without a list to maintain.
  */
-const NEEDS_ISOLATION = /vi\.(mock|doMock|unmock|stubGlobal|stubEnv|useFakeTimers|resetModules|spyOn)\(|process\.env(\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*(=[^=]|\?\?=)|delete process\.env|process\.exitCode\s*=[^=]|process\.chdir\(|globalThis(\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=[^=]|delete globalThis|Object\.(assign|defineProperty)\((globalThis|process\.env)|@vitest-environment/;
+const NEEDS_ISOLATION = /vi\.(mock|doMock|unmock|stubGlobal|stubEnv|useFakeTimers|resetModules|spyOn)\(|process\.env(\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*(=[^=]|\?\?=)|delete process\.env|process\.exitCode\s*=[^=]|process\.chdir\(|globalThis( as [^)]*\))?(\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=[^=]|\bglobal\.[A-Za-z_$][\w$]*\s*=[^=]|delete globalThis|Object\.(assign|defineProperty)\((globalThis|process\.env)|@vitest-environment/;
 
 function testFiles(dir: string, out: string[] = []): string[] {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
