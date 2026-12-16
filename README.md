@@ -74,6 +74,16 @@ export const permissions = definePermissions({
 });
 ```
 
+<!-- docs-example: compile-only — uses the dashboard template's database and repositories -->
+<!-- docs-example-setup
+import { createAuditLog, createRepository, defineSchema, definePermissions, f, type Database } from '@pledgestack/kit';
+const Order = defineSchema('orders', { id: f.id(), status: f.enum(['pending', 'paid', 'refunded'] as const) }, { tenantColumn: 'tenant_id' });
+const RefundInput = defineSchema('refund', { id: f.string({ max: 64 }) });
+const permissions = definePermissions({ permissions: ['orders.refund'], roles: { admin: ['*'] } });
+const auditLog = createAuditLog({ sinks: [] });
+declare const db: Database;
+const orders = (d: Database) => createRepository(d, Order);
+-->
 ```ts
 // app/lib/actions.ts
 import { action, HttpError } from '@pledgestack/kit';

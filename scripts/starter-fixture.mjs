@@ -145,6 +145,15 @@ export async function axe(page, selector) {
 /** Removes the scaffolded app unless --keep. */
 export function cleanup(dir, keep) {
   if (!dir) return;
-  if (keep) console.log(`kept ${dir}`);
-  else rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  if (keep) {
+    console.log(`kept ${dir}`);
+    return;
+  }
+  // A just-stopped server can still be writing its cache: retry, and never
+  // turn a passing run into a failure over a leftover temp folder.
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (e) {
+    console.warn(`warning: could not remove ${dir}: ${e?.code ?? e}`);
+  }
 }

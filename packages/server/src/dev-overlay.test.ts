@@ -128,8 +128,13 @@ describe('dev overlay (installDevOverlay)', () => {
       fetches.push(url);
       return { status: statuses.shift() ?? 200 } as Response;
     };
+    // Its own event target: overlays installed on the real window by earlier
+    // tests must not see these updates (one showing a server error would start
+    // its own retry loop against the real fetch and outlive this file).
+    const bus = new EventTarget();
     const win = new Proxy(window, {
       get(target, key) {
+        if (key === 'addEventListener' || key === 'removeEventListener' || key === 'dispatchEvent') return bus[key].bind(bus);
         if (key === 'location') return fakeLocation;
         if (key === 'fetch') return fakeFetch;
         if (key === 'setTimeout') return (fn: () => void) => setTimeout(fn, 0);
@@ -139,8 +144,8 @@ describe('dev overlay (installDevOverlay)', () => {
     }) as Window & typeof globalThis;
     installDevOverlay(win);
     expect(sections()[0].getAttribute('data-pledge-kind')).toBe('build');
-    emit('pledge:update', { kind: 'refresh', modules: ['app/components/Counter.tsx'] });
-    emit('pledge:hmr-success', null);
+    bus.dispatchEvent(new CustomEvent('pledge:update', { detail: { kind: 'refresh', modules: ['app/components/Counter.tsx'] } }));
+    bus.dispatchEvent(new CustomEvent('pledge:hmr-success', { detail: null }));
     await new Promise((r) => setTimeout(r, 50));
     expect(fetches).toEqual(['http://127.0.0.1:3000/', 'http://127.0.0.1:3000/', 'http://127.0.0.1:3000/']);
     expect(reloads).toBe(1);
