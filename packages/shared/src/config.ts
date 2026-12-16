@@ -243,8 +243,13 @@ export interface PledgeConfig {
    * Runtime outbound-network allowlist (ROADMAP goal 46). Hosts from route
    * `net:<host>` capabilities are always included. Enforced when every
    * grant is host-qualified or `enforce: true`.
+   *
+   * The allowlist covers `fetch`, `http(s)`, raw TCP/TLS sockets, UDP and
+   * DNS, so hosts the server reaches without HTTP (database, Redis, SMTP)
+   * belong in `allow` too, as `host` or `host:port`. `sockets: false`
+   * limits it to `fetch` and `http(s)` again.
    */
-  egress?: { allow?: string[]; enforce?: boolean };
+  egress?: { allow?: string[]; enforce?: boolean; sockets?: boolean };
   /**
    * ROADMAP-2 goal 147: the SSRF guard `pledge start` installs on the
    * server's `fetch` (on by default). Private, loopback and link-local

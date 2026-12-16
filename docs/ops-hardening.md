@@ -52,6 +52,13 @@ before you put an app that has a login on the internet.
       `pledge start` derives the egress allowlist and Node's `--permission`
       flags from them: the process can read only the app directory, write
       only declared paths, and reach only declared hosts.
+- [ ] List the hosts the server reaches without HTTP in `egress.allow`, as
+      `host` or `host:port`: the database, Redis, SMTP, a tracing collector.
+      The allowlist covers raw TCP and TLS sockets, UDP and DNS lookups as
+      well as `fetch`, so an undeclared one fails with `EgressDeniedError`.
+      Inside a request the matched route's own hosts apply, plus this list.
+      It is a guard inside the process, not a kernel boundary: for that, see
+      `pledge start --sandbox` below.
 - [ ] Run as an unprivileged user; the Docker image built by `pledge docker`
       does this.
 - [ ] On Linux, add `pledge start --sandbox` (or `sandbox: 'landlock'`) to

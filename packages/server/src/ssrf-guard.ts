@@ -81,7 +81,7 @@ export function installSsrfGuard(opts: SsrfGuardOptions = {}): () => void {
 
 export interface NetworkGuardsInput {
   capabilities: readonly string[];
-  egress?: { allow?: string[]; enforce?: boolean };
+  egress?: { allow?: string[]; enforce?: boolean; sockets?: boolean };
   ssrf?: SsrfGuardOptions;
   unsafe?: { egress?: false; ssrfGuard?: false };
   /** `host:port` the app itself listens on — server code may call its own API. */
@@ -107,7 +107,7 @@ export function installRuntimeNetworkGuards(input: NetworkGuardsInput): { ssrf: 
   // switches the global allowlist off: the union is then unrestricted.
   const perRoute = input.unsafe?.egress !== false && !!input.routes?.length && !!input.rootDir;
   if (egress.enforce || perRoute) {
-    restores.push(installEgressAllowlist({ allow: egress.enforce ? egress.allow : ['*'], onDeny: input.onDeny }));
+    restores.push(installEgressAllowlist({ allow: egress.enforce ? egress.allow : ['*'], onDeny: input.onDeny, sockets: input.egress?.sockets }));
   }
   if (perRoute) {
     restores.push(installRouteEgressScopes({ routes: input.routes!, rootDir: input.rootDir!, base: [...(input.egress?.allow ?? []), ...self] }));

@@ -19,6 +19,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setEgressScopeHook } from './egress-hook';
+import { installSocketEgress } from './egress-sockets';
 
 /** Thrown when server code reaches a host the app did not declare. */
 export class EgressDeniedError extends Error {
@@ -63,6 +64,11 @@ export function hostAllowed(host: string, port: string | number | undefined, all
 
 export interface EgressOptions {
   allow: readonly string[];
+  /**
+   * Also guard raw TCP/TLS sockets, UDP and DNS (default true), so a package
+   * cannot leave through `node:net`, `node:tls`, `node:dgram` or a DNS query.
+   */
+  sockets?: boolean;
   /** Called once per denied host (for logging). */
   onDeny?: (host: string) => void;
 }
@@ -97,7 +103,8 @@ function hostOf(input: unknown): { host: string; port?: string } | null {
 
 /**
  * Installs the allowlist on `globalThis.fetch`, `http.request/get` and
- * `https.request/get` (ESM named imports are re-synced). Idempotent: a second
+ * `https.request/get` (ESM named imports are re-synced), and, unless
+ * `sockets: false`, on raw sockets, UDP and DNS (egress-sockets.ts). Idempotent: a second
  * call replaces the allowlist. Returns an uninstaller (tests).
  */
 export function installEgressAllowlist(opts: EgressOptions): () => void {
@@ -152,6 +159,7 @@ export function installEgressAllowlist(opts: EgressOptions): () => void {
   };
   const restoreHttp = wrap(http, 'localhost');
   const restoreHttps = wrap(https, 'localhost');
+  const restoreSockets = opts.sockets === false ? () => undefined : installSocketEgress(check);
   syncBuiltinESMExports();
 
   installed = {
@@ -159,6 +167,7 @@ export function installEgressAllowlist(opts: EgressOptions): () => void {
       globalThis.fetch = origFetch;
       restoreHttp();
       restoreHttps();
+      restoreSockets();
       syncBuiltinESMExports();
     },
   };

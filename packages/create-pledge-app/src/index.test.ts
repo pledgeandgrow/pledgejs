@@ -115,6 +115,12 @@ describe('create-pledge-app scaffold', () => {
     expect(JSON.parse(await readFile(join(dir, 'tsconfig.json'), 'utf-8')).compilerOptions.jsx).toBe('react-jsx');
     expect(await readFile(join(dir, '.gitignore'), 'utf-8')).toContain('node_modules');
     expect(await readFile(join(dir, 'pnpm-workspace.yaml'), 'utf-8')).toContain('pledgepack');
+    // Supply chain: only two packages may run install scripts, and a release
+    // must be a day old before it is installed (the framework's own are exempt).
+    const workspace = await readFile(join(dir, 'pnpm-workspace.yaml'), 'utf-8');
+    expect(workspace).toMatch(/^minimumReleaseAge: 1440$/m);
+    expect(workspace).toMatch(/^minimumReleaseAgeExclude:\r?\n {2}- pledgestack\r?\n {2}- pledgepack\r?\n {2}- 'pledgestack-\*'\r?\n {2}- '@pledgestack\/\*'$/m);
+    expect(workspace.match(/^ {2}\S+: true$/gm)).toEqual(['  pledgepack: true', '  esbuild: true']);
   });
 
   it('pins to the latest published version when the registry answers', async () => {

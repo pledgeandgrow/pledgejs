@@ -528,7 +528,14 @@ export async function scaffold(options: CreateOptions): Promise<void> {
     // a manual `approve-builds` step, which would otherwise leave pledgepack's
     // postinstall-downloaded native binary missing and `pledge build` broken).
     "allowBuilds:\n  pledgepack: true\n  esbuild: true\n" +
-      "onlyBuiltDependencies:\n  - pledgepack\n  - esbuild\n",
+      "onlyBuiltDependencies:\n  - pledgepack\n  - esbuild\n" +
+      // A release must be a day old before it is installed: most malicious
+      // publishes are caught and removed within hours. PledgeStack's own
+      // packages are exempt so a new app can install the release it was
+      // scaffolded from. pnpm 10.16+; older pnpm ignores both keys.
+      "# Wait 24 hours (in minutes) before installing a newly published version.\n" +
+      "minimumReleaseAge: 1440\n" +
+      "minimumReleaseAgeExclude:\n  - pledgestack\n  - pledgepack\n  - 'pledgestack-*'\n  - '@pledgestack/*'\n",
   );
 
   let installed = false;
