@@ -5,14 +5,24 @@ Guidance for agentic coding tools working in this repo.
 ## Repo layout
 
 `pledgestack` is a pnpm monorepo for a React-only full-stack framework
-(file-based routing, SSR/SSG/ISR, RSC, API routes, server actions). The
-runtime is plain TypeScript; the only native piece is the external PledgePack
-bundler binary.
+(file-based routing, SSR/SSG/ISR, RSC, API routes, server actions). Pages
+render with React on the server (`render: 'react'`, the default) or with the
+framework's own TSX-to-HTML renderer (`render: 'html'`, `pledgestack-html`),
+where React runs only in sprouts (`*.sprout.tsx`, the interactive parts).
+Design: `docs/design/html-renderer-and-sprouts.md`. The runtime is plain
+TypeScript; the only native piece is the external PledgePack bundler binary.
 
 - `packages/cli` — the published `pledgestack` package (the `pledge` binary).
-  Everything it needs is bundled into it via esbuild, so it works on its own.
+  The workspace packages it needs are bundled into it via esbuild
+  (`packages/cli/scripts/build.mjs`), so it works on its own. esbuild and
+  Vite are not runtime dependencies: both stay external, and the CLI must
+  start without them (the `vite` adapter loads Vite from the app, its peer
+  dependency). `pnpm check:release` fails when a shipped file imports an
+  undeclared package at load time.
 - `packages/*` — the library packages (server, core, client, shared, bundlers,
-  renderer-react, integrations, eslint plugin, `create-pledge-app`). Every
+  renderer-react, html, the `@pledgestack/kit` / `@pledgestack/ui` /
+  `@pledgestack/secret` packages, integrations, eslint plugin,
+  `create-pledge-app`). Every
   package is public; the core ones
   are released together at one version (see "Versioning & releasing"). Each library's `build`
   is `tsc --build` (declarations only) + `scripts/bundle-package.mjs` (esbuild ESM).
@@ -33,10 +43,10 @@ Run from the repo root. Requires Node >= 20 and pnpm 11.13.1 (Corepack:
 | --- | --- |
 | `pnpm install` | Install the workspace. |
 | `pnpm typecheck` | Typecheck all packages (via `scripts/typecheck-workspace.mjs`). Requires `pnpm build:packages` first — composite project references resolve cross-package imports to `dist/*.d.ts` (TS6305 on a clean checkout). Should report "No type errors". |
-| `pnpm test` | Run the Vitest suite except the slow files in `test/slow-tests.json` (`scripts/test-loop.mjs`; fails when an unlisted file takes over 5 s). |
+| `pnpm test` | Run the Vitest suite except the slow files in `test/slow-tests.json` (`scripts/test-loop.mjs`; fails when an unlisted file takes over 5 s; CI also holds the run to 75 s). |
 | `pnpm test:slow` | Run only the slow test files. `pnpm test:coverage` runs everything. |
 | `pnpm lint` | Build the local ESLint plugin, then run ESLint on the repo. |
-| `pnpm build:packages` | Build `packages/cli` (bundles internal packages). |
+| `pnpm build:packages` | Run `build` in every package under `packages/` (the CLI bundle is `packages/cli/dist/bin.js`). |
 | `pnpm build` | Run `pledge build` for the app in the cwd. |
 
 To build + test from scratch:
@@ -81,7 +91,9 @@ it must stay out of the `fixed` group and is exempted in
 The repo is in normal (non-prerelease) mode: versions are `0.x.y`, published
 under the `latest` dist-tag. `pnpm check:release`
 (`scripts/check-release.mjs`) enforces metadata, versions, READMEs/CHANGELOGs,
-declared workspace dependencies and (with `--dist`) that built entry points exist.
+declared workspace dependencies and (with `--dist`) that built entry points exist
+and that shipped files import no undeclared package at load time (React is a
+known, listed exception for now).
 
 Release flow:
 
@@ -108,7 +120,7 @@ Contract: `pledgepack/docs/CONNECTION.md` (in the sibling pledgepack repo).
 
 - The dev-server transform fetch uses the configured host
   (`config.pledgepack.devServer.host`), not hardcoded `localhost` — this is what
-  makes `--host 0.0.0.0` / LAN dev work.
+  makes `--hostname 0.0.0.0` (`-H`) / LAN dev work.
 - Single-file transforms (TS/TSX/MDX) live in `packages/server/src/transform.ts`
   (`transformFile`); the pledgepack adapter delegates to it rather than
   duplicating the logic.
@@ -179,8 +191,12 @@ path. Full reasoning: `VISION.md`, `ROADMAP.md`, `../CONTRACT-V3.md`.
 
 ## Docker
 
-`Dockerfile` is a multi-stage build: it enables Corepack, copies the workspace
-manifests, builds the packages/CLI, installs production deps, and runs the CLI
-directly (`node packages/cli/dist/bin.js start`). `.dockerignore` keeps
-`node_modules`, `.git`, caches, and build output out of the build context.
-`Dockerfile.test` mirrors it for the test image.
+Both Dockerfiles at the root are multi-stage `node:20-alpine` builds.
+`Dockerfile.test` builds this workspace: it enables Corepack, installs from
+the workspace manifests, runs `pnpm build:packages` and
+`node packages/cli/dist/bin.js build`, installs production deps and runs
+`node .pledge/server.js` on port 8080. `Dockerfile` is the app-style image
+(`pnpm install`, `pledge build`, `npx pledge start` on port 3000, healthcheck
+on `/health`). `.dockerignore` keeps `node_modules`, `.git`, caches, and build
+output out of the build context. Apps get a hardened Dockerfile from
+`pledge docker`.

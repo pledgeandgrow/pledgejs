@@ -28,7 +28,7 @@ idempotency store.
 ## Catalogue and search
 
 Product pages are server-rendered; interactive pieces (cart, filters) are
-islands, and `pledge build` reports each page's JavaScript against its budget.
+islands (sprouts in a `render: 'html'` app), and `pledge build` reports each page's JavaScript against its budget.
 `seo` and `sitemap` generate metadata and the sitemap.
 
 ## Customer data

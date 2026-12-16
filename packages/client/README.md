@@ -31,9 +31,10 @@ export function Nav() {
 ## API
 
 - Entries: `pledgestack-client` (everything), `/router`, `/hydrate`.
-- Router: `RouterProvider`, `Link` (typed `href`; `prefetch` is `'intent'` by default, or `'render'`, `'visible'`, `'none'`), `useRouter()` (`pathname`, `params`, `query`, `navigate`, `refresh`, `back`, `forward`, `prefetch`), `route()` for typed hrefs, `resolveRouteElement`.
+- Router: `RouterProvider`, `Link` (typed `href`; `prefetch` is `'intent'` by default, or `'render'`, `'visible'`, `'none'`), `useRouter()` (`pathname`, `params`, `query`, `navigate`, `refresh`, `back`, `forward`, `prefetch`), `usePathname`, `useSearchParams`, `route()` / `href()` for typed hrefs, `definePage(pattern, def)` for typed pages, `resolveRouteElement`.
+- Sprouts: `sprout(name, Component, options?)` marks the default export of a `*.sprout.tsx` file as an interactive island (name = file name); `mountSprout` grows the instances on the page. A sprout also renders as an ordinary component inside a `render: 'react'` page.
 - Prefetch: `usePrefetch`, `prefetchRoute`, `isPrefetched`, `clearPrefetchCache`.
-- Hydration: `hydrate`, `initPledgeHydration`, `pledge()` islands, selective hydration, `parseHydrationError`.
+- Hydration: `hydrate`, `render`, `initPledgeHydration`, `pledge()` and `island()` islands, selective hydration, `parseHydrationError`.
 - Data: `useFetch`, `useSWR`, `useMutation`, `SWRConfigProvider`.
 - Forms and actions: `useFormAction`, `useOptimisticAction`, `useActionState`, `ActionStateForm`.
 - Offline: `useOnlineStatus`, `useOfflineMutation`, `syncOfflineMutations`, `registerServiceWorker`.

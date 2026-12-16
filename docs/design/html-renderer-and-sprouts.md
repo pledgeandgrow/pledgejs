@@ -1,6 +1,7 @@
 # Design: our own HTML renderer, Sprouts and `@pledgestack/ui`
 
-Status: accepted 2026-12-14, phase 1 in progress (branch `feat/html-renderer`).
+Status: accepted 2026-12-14. Phase 1 is on `main`: `render: 'html'` is an
+opt-in (the `blog` starter uses it); phases 2 and 3 are not done.
 
 ## Why
 
@@ -44,18 +45,17 @@ custom file format such as `.astro` needs its own language server).
 
 ```tsx
 // app/orders/page.tsx — renders on the server, ships no JavaScript
-import { definePage } from 'pledgestack/html';
 import OrdersTable from './OrdersTable.sprout';
 
-export default definePage('/orders', {
-  async loader() { return { rows: await orders.list() }; },
-  component: ({ data }) => (
+export default async function OrdersPage() {
+  const rows = await orders.list();
+  return (
     <main class="page">
       <h1>Orders</h1>
-      <OrdersTable rows={data.rows} grow="visible" />
+      <OrdersTable rows={rows} grow="visible" />
     </main>
-  ),
-});
+  );
+}
 ```
 
 What it supports:
@@ -81,14 +81,15 @@ passes `onClick={fn}` fails to render with a message that says so.
 ### Security rules (each one has a test)
 
 1. **Text is escaped**: `& < > " '` in text and attribute values.
-2. **Tag and attribute names are validated** (`[A-Za-z][A-Za-z0-9-:._]*`);
-   anything else throws, so spreading a user-controlled object cannot inject
+2. **Tag and attribute names are validated** (tags `[A-Za-z][A-Za-z0-9-]*`,
+   attributes `[A-Za-z_:][A-Za-z0-9_:.-]*`); anything else throws, so spreading a user-controlled object cannot inject
    attributes or break out of a tag.
 3. **No inline handlers**: `on*` attributes throw, whether the value is a
    function or a string. Inline JavaScript is also what a CSP forbids.
 4. **Dangerous URLs are neutralised**: a `javascript:`, `vbscript:` or
    non-image `data:` URL in `href`, `src`, `action`, `formaction`, `poster`,
-   `xlink:href`, `cite` or `background` becomes `about:blank#blocked`
+   `xlink:href`, `cite`, `background`, `data`, `manifest`, `ping` or
+   `codebase` becomes `about:blank#blocked`
    (React 19 does the same). Control characters and whitespace tricks
    (`java\tscript:`) are stripped before the check.
 5. **`<script>` and `<style>` content** is accepted only as a string with no
@@ -137,7 +138,9 @@ The server HTML inside is produced by the sprout's runtime (React's
 `react-dom/server` `renderToString` for React sprouts). That is the only React
 code on the server, it only renders props the server itself chose, and it
 never parses a request: no Flight, no server actions. `ssr: false` in the
-sprout options skips it (the browser renders it from scratch).
+sprout options skips it (the browser renders it from scratch). The options
+are `sprout(name, Component, { ssr, maxPropsBytes, runtime })`; the name must
+match `[A-Za-z][A-Za-z0-9_-]{0,63}`.
 
 The bundler emits one browser entry per sprout, as it does for islands today
 (`bundler-pledgepack/src/entries.ts`), and `mountSprout()` hydrates every
@@ -157,11 +160,17 @@ The bundler emits one browser entry per sprout, as it does for islands today
 3. **Only props.** A sprout gets nothing from the server except its props: no
    request, no session, no loader data it wasn't given.
 4. **Runtime-neutral.** `sprout()` records which runtime renders it
-   (`react` today). Preact, Solid or plain custom elements can be added as
-   runtimes without changing pages.
+   (`react` today). Other runtimes register with `registerSproutRuntime(name,
+   runtime)` from `pledgestack/html`, without changing pages.
 
 `*.island.tsx` / `island()` keep working and are treated as sprouts in
-`render: 'html'` apps; the docs and starters use sprouts.
+`render: 'html'` apps; the docs and starters use sprouts. In a
+`render: 'react'` app a sprout is an ordinary React component that writes the
+same `<pledge-sprout>` wrapper, so the same file works in both modes.
+
+`render: 'html'` pages have no whole-page hydration: `hydration: 'full'` is a
+config error (and a build error per page); use `'islands'` (sprouts only) or
+`'none'`.
 
 ## Layer 3: `@pledgestack/ui`
 
@@ -169,10 +178,11 @@ Accessible, styled components for business apps, written for
 `pledgestack/html`, plus one stylesheet (`@pledgestack/ui/ui.css`, CSS custom
 properties for theming, light and dark).
 
-- Phase 1, zero JavaScript: `Button`/`LinkButton`, `Card`, `Badge`, `Alert`,
-  `Stack`, `PageHeader`, `Field` (label, hint, error wired with `aria-*`),
-  `Input`, `Select`, `Textarea`, `Table` (with caption and empty state),
-  `Pagination` (links), `Nav`.
+- Phase 1, zero JavaScript (shipped): `Button`/`LinkButton`, `Card`,
+  `Badge`, `Alert`, `Stack`, `PageHeader`, `Input`, `Select`, `Textarea`,
+  `Checkbox` (each with label, hint and error wired with `aria-*`), `Table`
+  (with caption and empty state), `Pagination` (links, `paginationWindow`),
+  `Nav`, `SkipLink`, `VisuallyHidden`, `Disclosure` (`<details>`), and `cx`.
 - Phase 2, sprouts: `Dialog`, `Menu`, `Tabs`, `Toast`, `Combobox`,
   `DataTable` (sorting and filtering in the browser).
 
@@ -183,14 +193,14 @@ widgets need no JavaScript at all.
 
 | Package | Change |
 | --- | --- |
-| new `pledgestack-html` | JSX runtime, `renderToHtml`, `raw`, `definePage`, sprout rendering hook, the `RendererAdapter` for `render: 'html'` |
+| new `pledgestack-html` | JSX runtime (`jsx-runtime`, `jsx-dev-runtime`), `renderToHtml`, `html` / `unsafeHtml`, `sanitizeUrl`, `registerSproutRuntime`, the `RendererAdapter` for `render: 'html'` (`pledgestack-html/adapter`, `createHtmlRenderer`) |
 | `pledgestack-client` | `sprout()`, `mountSprout()` with `grow` strategies |
 | `pledgestack-shared` | `render?: 'react' \| 'html'` in the config |
 | `pledgestack-core` | `initRenderer` loads the HTML adapter when `render: 'html'` |
 | `pledgestack-bundler-pledgepack` | `*.sprout.tsx` entries (as islands); `render: 'html'` pages default to sprout-only hydration |
 | `pledgestack` (cli) | `pledgestack/html` export (+ `jsx-runtime`, `jsx-dev-runtime`) |
 | new `@pledgestack/ui` | components and `ui.css` |
-| `create-pledge-app` | starters move to `render: 'html'` one at a time |
+| `create-pledge-app` | starters move to `render: 'html'` one at a time (the scaffolded tsconfig sets `jsxImportSource` for them) |
 
 ## Migration of existing apps and starters
 
@@ -206,7 +216,7 @@ widgets need no JavaScript at all.
 
 ## Phases
 
-1. **Now:** `pledgestack-html` (renderer + security tests), `sprout()` /
+1. **Done:** `pledgestack-html` (renderer + security tests), `sprout()` /
    `mountSprout()`, config switch and adapter, sprout entries, first
    `@pledgestack/ui` components, the `blog` starter ported.
 2. Streaming (`renderToReadableStream` flushing the shell first), per-sprout JS
@@ -218,9 +228,10 @@ widgets need no JavaScript at all.
 ## Compiling pages
 
 `render: 'html'` pages compile with `jsxImportSource: 'pledgestack/html'`
-(the starter tsconfig sets it; the dev SSR loader and the Vite path pass it
-for every file except `*.sprout.*`); sprouts carry a `/** @jsxImportSource
-react */` pragma, which every compiler honours.
+(the starter tsconfig sets it; the dev SSR loader, pledgepack's dev SSR
+endpoint and the Vite path pass it for every file except `*.sprout.*`);
+sprouts carry a `/** @jsxImportSource react */` pragma, which every compiler
+honours.
 
 **pledgepack follow-up:** pledgepack picks the JSX runtime from
 `config.framework` only (`crates/core/src/transform/js.rs`,
@@ -230,7 +241,7 @@ ships as more than a preview.
 
 ## Open questions
 
-- Should `render: 'html'` reject RSC config (`rsc: true`) outright, or ignore
-  it with a warning? Proposal: reject, with a message.
+- Decided: `render: 'html'` with `rsc: true` is a config error with a
+  message; without it, `rsc` defaults to `false`.
 - Sprout SSR default: on (no layout shift, works without JS) is proposed; a
   strict mode could turn server React off entirely (`sprouts: { ssr: false }`).

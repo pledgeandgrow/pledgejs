@@ -60,7 +60,7 @@ Edge security helpers, exported from the root entry:
 
 The Cloudflare adapter reads its security settings from the `PledgeConfig` you pass in. It runs them before it serves static assets from the `ASSETS` binding:
 
-- `rateLimit`: a per-IP token bucket (`{ maxTokens, refillRate }`, defaults 100 and 10).
+- `rateLimit`: per-IP (`cf-connecting-ip`) limiting configured as `{ maxTokens, refillRate }` (defaults 100 and 10), applied as a fixed window of `maxTokens` requests per `ceil(maxTokens / refillRate)` seconds.
 - `botDetection: true`: User-Agent heuristics.
 - `geoRestriction: { mode: 'block' | 'allow', countries, blockMessage? }`.
 - `csp`: when set, the adapter adds a `Content-Security-Policy` header built from it, unless the response already has one.

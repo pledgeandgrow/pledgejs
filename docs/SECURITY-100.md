@@ -183,7 +183,7 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     sessions are unaffected. `shared/src/config.ts`, test in `config.test.ts`.
 22. [ ] **Dedicated XML-DSig library for SAML.** The exclusive-C14N subset is
     documented fail-closed — swap to a maintained dsig lib for
-    highest-assurance SSO (documented open item in AUDIT-STATUS).
+    highest-assurance SSO (open item in `docs/status/STATUS.md`, known limitations).
     2026-12-12: `createXmlCryptoVerifier()` delegates to
     `@node-saml/xml-crypto` when installed (`auth/src/saml-delegation.test.ts`);
     making it the default needs the package in the lockfile (not there; no
@@ -372,8 +372,8 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
 53. [x] **Client action fetch hardening.** `credentials: 'same-origin'` is
     explicit on the action RPC fetch in `server/src/actions.ts` +
     `server-fn.ts`; endpoint is a fixed relative path (inherently
-    same-origin) and the token rides the HttpOnly `pledge_at` cookie —
-    never the querystring.
+    same-origin) and the token rides the HttpOnly `pledge_at` cookie
+    (`__Host-pledge_at` when Secure, goal 23) — never the querystring.
     Test: `server/src/request-pipeline-audit.test.ts`.
 54. [x] **`web-vitals`/telemetry client scrub.** `WebVitalsMonitor`'s
     reported route passes through `scrubbedRoute()` — only the path
@@ -384,7 +384,11 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     through the same POST endpoint with the `pledge_at` HttpOnly cookie +
     `Origin`/`Referer` fetch-metadata checks (B-12); there is no raw
     HTML-form submission path for actions, so parity holds by construction.
-    Test: `server/src/action-security.test.ts`.
+    Since ROADMAP goal 63 actions also accept no-JS form posts; those pass
+    the same origin check and also need the double-submit token (`_csrf`
+    field equal to the `__Host-pledge_csrf` / `__pledge_csrf` cookie, goal 23),
+    required even when the request carries no cookies.
+    Tests: `server/src/action-security.test.ts`, `server/src/forms-without-js.test.ts`.
 56. [x] **Client router URL validation.** `classifyNavigation` allows only
     `http:`/`https:` — `javascript:`/`data:`/`file:`/`vbscript:` and
     scheme-relative oddities are rejected at the boundary. Corpus tests
@@ -450,7 +454,7 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     Full sigstore signing + strict-path verify-on-deploy remains the ⇄
     PP-84 contract work.
     2026-12-11: the SBOM is deterministic and signed with Ed25519 when
-    `PLEDGE_SBOM_SIGN_KEY` is set (`sbom.json.sig` + `.pub`, ROADMAP goal 55).
+    `PLEDGE_SBOM_SIGN_KEY` is set (`bom.cdx.json.sig` + `.pub`, ROADMAP goal 55).
     Test: `server/src/sbom-signing.test.ts`.
 68. [x] **Doctor security checks.** `checkSecurityPosture` adds a Security
     category to `pledge doctor` (⇄ PP-91): `.env` files not gitignored,
@@ -534,8 +538,8 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     `route.zig` (CONTRACT-V3 §9); their method/param contract gets its own
     item when that design is accepted.
     Test: `repo-invariants.test.ts` (the PSX paths stay deleted).
-80. [x] **Native binary trust chain.** `MIN_PLEDGEPACK_VERSION = '0.4.2'`
-    in `binary-resolver.ts` — the npm-resolved package's version is read
+80. [x] **Native binary trust chain.** `MIN_PLEDGEPACK_VERSION` (`'0.5.0'`
+    since ROADMAP goal 19; it was `'0.4.2'`) in `binary-resolver.ts` — the npm-resolved package's version is read
     from its package.json and versions below the floor refuse to execute
     (tagged error propagates past the candidate-fallback catch).
     `PLEDGEPACK_BINARY` overrides carry their own trust path (warn +
@@ -577,7 +581,11 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     throughput is `limit × POPs`. For real global limiting the lockout
     counter is store-pluggable via `setBruteForceStore` /
     `session.store` (goal 29) — wire a Redis/KV-backed store for
-    multi-instance enforcement.
+    multi-instance enforcement. Since ROADMAP goal 77 the request and
+    action limiter also takes a shared `rateLimit.store`
+    (`redisRateLimitStore`), and `pledge start` refuses the per-process store
+    in production unless `rateLimit.allowPerProcessStore: true` declares a
+    single instance (`server/src/rate-limit-store.test.ts`).
     Test: `server/src/safety-net.test.ts` (shared-store lockout plumbing).
 87. [x] **Lambda cold-start secret handling — audit.** `adapters/lambda.ts`
     reads no env and stores no secrets — decryption/secrets-manager
@@ -632,8 +640,9 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     Test: `shared/src/repo-invariants.test.ts`.
 95. [x] **Coverage floors.** `scripts/check-coverage-floors.mjs` rolls
     `coverage-summary.json` up per package and enforces aggregate floors
-    for `server/` (58/55/60/60), `auth/` (55/50/46/58) and `api/`
-    (72/64/63/74) — vitest's glob thresholds are per-file, not per-package,
+    (statements/branches/functions/lines; 2026-12-15) for `server/`
+    (82/75/87/84), `auth/` (84/77/86/86), `api/` (72/65/64/75), `client/`
+    (89/79/86/92), `kit/` (90/83/92/94) and `secret/` (99/89/99/99) — vitest's glob thresholds are per-file, not per-package,
     hence the dedicated check; wired into `ci.yml` after `vitest --coverage`.
     Ratchet-style: set just below measured, raise only.
     Test: `shared/src/repo-invariants.test.ts`.

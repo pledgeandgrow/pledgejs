@@ -29,7 +29,7 @@ Generated from commit `working tree` on 2026-12-16.
 | `node scripts/contract-e2e.mjs` | 0 | ✓ contract e2e passed |
 
 **Tests:** 2373 passed · 0 failed · 6 skipped in 316 files.
-**Coverage (all packages):** lines 68.24% · branches 63.27% · statements 66.88% · functions 68.01%. Per package: [docs/status/STATUS.md](docs/status/STATUS.md).
+**Coverage (all packages):** lines 78.55% · branches 71.14% · statements 76.69% · functions 79.74%. Per package: [docs/status/STATUS.md](docs/status/STATUS.md).
 
 **Partial:** 19, 48, 54, 87, 90, 97, 100. **Open:** none.
 <!-- status:end -->
@@ -42,7 +42,7 @@ Recorded per VISION.md while carrying out the "decide" goals:
 - **Native code (26):** no unshipped Rust in the framework; all speed work lives in pledgepack.
 - **Content packages (28):** `seo` and `sitemap` stay core; `rss`, `mdx`, `content` are experimental, outside the release group.
 - **`bundler-vite` (29):** dev-only fallback until 2027-06-30; `pledge build` refuses it.
-- **CLI (30):** init, dev, build, start, add, audit, qualify, verify, doctor, upgrade, deploy, plus docker, auth, codemod, clean, typecheck.
+- **CLI (30):** init, dev, build, start, add, audit, qualify, verify, doctor, upgrade, deploy, plus docker, auth, codemod, clean, typecheck (since joined by typegen, and sessions and maintenance from ROADMAP-2 goal 190; `cli/src/help.ts`).
 - **Deploy (31):** Node and Docker first-class; managed platforms optional.
 - **`vscode-extension` (92):** removed rather than tested.
 - **`pledge start` (46–47):** the Node server is the default (it owns headers, CSP, egress and the permission sandbox); `--static` opts into pledgepack's static server.
@@ -50,10 +50,17 @@ Recorded per VISION.md while carrying out the "decide" goals:
 - **Trusted Types (38):** enforced by default through the `pledge` policy; dev adds `pledge#hmr`.
 - **Privacy (56–57, 59):** `img-src 'self' data: blob:`, `Referrer-Policy: no-referrer`, analytics off until a consent check is configured.
 - **Opt-outs (51):** only `unsafe.*` keys disable protections; each is logged at startup and refused under `security: 'strict'`.
-- **Rate limiting (77):** production without a shared store is an error under strict, a warning otherwise.
+- **Rate limiting (77):** production without a shared store is an error under every profile, unless `rateLimit.allowPerProcessStore: true` declares a single instance (then a warning); decided 2026-12-14, replacing "an error under strict, a warning otherwise".
 - **Release channels (87):** canary weekly, stable monthly, lts every 6 months (`docs/releasing.md`).
 
----|---|
+## Baseline (verified 2026-12-11, historical)
+
+The state the goals below started from. Current figures are in the generated block above.
+
+**Working**
+
+| Check | Result |
+|---|---|
 | `pnpm install --frozen-lockfile` | passes; pledgepack 0.4.2 binary downloaded and checksum-verified |
 | `pnpm build:packages` | passes (77s) |
 | `pnpm typecheck` | 0 errors |
@@ -194,7 +201,7 @@ Recorded per VISION.md while carrying out the "decide" goals:
 92. [x] **Tests for `vscode-extension`** or remove it. *Verified:* removed (untested); `repo-invariants.test.ts`.
 93. [x] **Browser e2e security suite.** Playwright tests proving CSP, Trusted Types, CSRF and cookie flags in a real browser. *Verified:* `e2e/security/security.spec.ts` (9 tests, passed locally on Chromium); CI job `e2e-security`.
 94. [x] **Fuzz the parsers.** Router, cookie, multipart, header and manifest parsers fuzzed in CI. *Verified:* `test/fuzz.ts` harness + router, cookie/header, multipart and manifest fuzz suites; CI job `fuzz` with `FUZZ_RUNS=20000`.
-95. [x] **Raise coverage floors.** From the measured baseline (goal 3) towards 70% lines on `server`, `auth`, `client`. *Verified:* floors ratcheted to the measured baseline in `vitest.config.ts` (`scripts/check-coverage-floors.mjs`). 2026-12-15 (full suite, Windows): lines server 86.98%, auth 88.85%, client 94.70% after a coverage pass (new `*.coverage.test.ts` files; client hooks, router, offline cache and hydration under jsdom). Floors raised to two points below in `scripts/check-coverage-floors.mjs`.
+95. [x] **Raise coverage floors.** From the measured baseline (goal 3) towards 70% lines on `server`, `auth`, `client`. *Verified:* floors ratcheted to the measured baseline in `scripts/check-coverage-floors.mjs` (CI, after `pnpm test:coverage`). 2026-12-15 (full suite, Windows): lines server 86.98%, auth 88.85%, client 94.70% after a coverage pass (new `*.coverage.test.ts` files; client hooks, router, offline cache and hydration under jsdom). Floors raised to two points below in `scripts/check-coverage-floors.mjs`.
 96. [x] **`pledge verify`.** Checks a deployed bundle matches a reproducible build from source. *Verified:* `cli/src/commands/verify.test.ts`; `verify-dist --against` exercised by `scripts/contract-e2e.mjs`. Real apps are byte-reproducible since the 2026-12-12 pledgepack fixes: on the scaffolded default template, `pledge verify` passes after a cold and a warm build (CONTRACT-NOTES 2026-12-12).
 97. [~] **Publish provenance.** npm `--provenance` for every package. *Verified:* `NPM_CONFIG_PROVENANCE: "true"` in `release.yml` (asserted in `repo-invariants.test.ts`). *Remaining:* an actual publish run; nothing is published from a development checkout.
 98. [x] **Security docs sync (SECURITY-100 #99).** `SECURITY.md`, `docs/security.md` and the exploit-class table agree, checked in CI. *Verified:* `scripts/check-exploit-table.mjs` keeps SECURITY.md and the exploit table in sync, in CI (`shared/src/exploit-table.test.ts`).

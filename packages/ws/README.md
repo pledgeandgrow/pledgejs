@@ -46,7 +46,7 @@ A route file under `app/ws/` whose default export has `onOpen`, `onMessage`, `on
 
 ## Notes
 
-Routes are registered by pathname through the `wsRoutes` option of `startNodeServer`. `websocketPlugin()` is exported but does nothing yet.
+The Node server resolves `app/ws/<name>/route.ts` on upgrade for `/ws/*` paths; the `wsRoutes` option of `startNodeServer` registers extra routes by pathname. The `ws` package (an optional peer of `pledgestack-server`) must be installed. `websocketPlugin()` is exported but does nothing yet.
 
 ## License
 

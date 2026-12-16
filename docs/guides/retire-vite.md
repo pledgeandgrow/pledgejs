@@ -22,14 +22,17 @@ The `retire-vite` codemod:
 - removes imports of `pledgestack-bundler-vite` / `@pledgestack/bundler-vite`;
 - removes the adapter from `package.json` dependencies.
 
-Other config is left alone. Running it again changes nothing.
+Other config is left alone, including a `vite` dependency in `package.json`
+(the adapter's peer dependency: the `pledgestack` CLI does not ship Vite).
+Remove it yourself if nothing else uses it. Running it again changes nothing.
 
 ## What changes in dev
 
 `pledge dev` then runs PledgePack's dev server. It loads the same
 generated client entries as `pledge build`, with Fast Refresh, the dev
-overlay and live diagnostics. You need the `pledgepack` package at
-0.5.0 or newer; `pledge doctor` checks this.
+overlay and live diagnostics. You need pledgepack 0.5.0 or newer;
+`pledge doctor` checks this. Until 0.5.0 is on npm, point
+`PLEDGEPACK_BINARY` at a local build of the `pledge` binary.
 
 Vite plugins have no PledgePack equivalent. If your project used one,
 move that step into a script that runs before `pledge dev` / `pledge build`.

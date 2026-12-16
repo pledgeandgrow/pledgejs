@@ -28,6 +28,7 @@ const match = matchRoute('/blog/hello', routes); // RouteMatch | null
 
 - Entries: `pledgestack-core` (everything), `/router`, `/render`, `/fs`.
 - Routing: `scanAppDir`, `resolveRoutes`, `matchRoute`, `detectRouteConflicts`, route types generation.
+- Renderer: `initRenderer(config)` picks the React adapter or, for `render: 'html'`, the factory registered with `registerHtmlRendererFactory` (falling back to `pledgestack-html/adapter`); `getRenderer`, `isHtmlRenderer`.
 - Rendering: streaming SSR, RSC flight payloads, PPR shells, static export, ISR cache (`revalidatePath`), OG image SVG rendering.
 - Runtime: `compressResponse`, `checkRateLimit` (per-process token bucket), `kvOpen`/`kvGet`/`kvSet` (Map + atomic JSON snapshot).
 

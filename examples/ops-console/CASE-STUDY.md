@@ -100,11 +100,11 @@ I recorded 28 items in [FRICTION.md](FRICTION.md): 4 high, 12 medium (one securi
 
 1. **F-01 (fixed):** `pledge start` crashed for any app inside the pnpm workspace because the permission sandbox could not read dependencies. The repo's own e2e scripts had been switching the sandbox off.
 2. **F-02 (fixed):** the documented `permissions.assert()` and `HttpError` pattern produced a 500 on pages, including the portal starter's 404.
-3. **F-04 (open):** the workspace resolves two React versions, so kit components with hooks (`<ConfirmAction>`) crash during SSR.
-4. **F-03 (open):** `pledge docker` cannot build a monorepo app and has no story for stateful apps.
+3. **F-04 (workaround):** the workspace resolves two React versions, so kit components with hooks (`<ConfirmAction>`) crash during SSR.
+4. **F-03 (workaround):** `pledge docker` cannot build a monorepo app and has no story for stateful apps.
 5. **F-05 (fixed, security):** the TOTP replay guard accepted an older code after a newer one.
 6. **F-08 (open):** tracing from app code exports DB spans but no request spans, contrary to the ops checklist.
-7. **F-11 (open):** SQL apps must hand-write their session, flag and audit stores.
+7. **F-11 (workaround):** SQL apps must hand-write their session, flag and audit stores.
 
 ## Deployment
 

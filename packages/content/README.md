@@ -39,8 +39,8 @@ const recent = query(getCollection('posts')).sort((a, b) => String(b.data.date).
 ## API
 
 - `contentPlugin({ collections })` — loads collections during `buildStart`.
-- `loadCollection`, `getCollection`, `getEntry`, `getAllCollectionNames`, `query(entries)` (chainable `filter` / `sort` / `skip` / `limit` / `toArray`).
-- `parseFrontmatter`, `validateEntry`, `renderMarkdown`, `compileMdx`, `registerMdxComponents`, `setBodyRenderer` (swap in a full MDX/Markdown compiler).
+- `loadCollection`, `getCollection`, `getCollectionCached` (reloads only when files changed; for dev), `isCacheStale`, `getEntry`, `getAllCollectionNames`, `query(entries)` (chainable `filter` / `sort` / `skip` / `limit` / `toArray`).
+- `parseFrontmatter`, `validateEntry`, `renderBody(entry)` (cached per entry), `renderMarkdown`, `compileMdx`, `registerMdxComponents`, `setBodyRenderer` (swap in a full MDX/Markdown compiler).
 
 ## Notes
 

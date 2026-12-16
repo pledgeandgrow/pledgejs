@@ -31,7 +31,7 @@ export const GET = defineApiRoute(
 
 - `defineApiRoute(handler, { validate, middleware, rateLimit })` — per-route input validation, middleware chain and a fixed-window rate limiter (keyed by the trusted-proxy-resolved client IP; bounded memory). `validate` takes zod-like schemas or type-guard predicates for `params`, `query`, `headers`, `cookies` and `body`; the handler receives the typed values as its second argument, and a mismatch answers 400 without echoing the values.
 - `validateRequestInput(req, spec)` — the same validation as a standalone function.
-- `json`, `html`, `text`, `csv`, `xml`, `binary`, `noContent`, `redirect`, `errorResponse` — typed response helpers (`binary` base64-encodes bodies).
+- `json`, `html`, `text`, `csv`, `xml`, `binary`, `noContent`, `redirect`, `errorResponse` — typed response helpers (`html` takes a `SafeHtml`, not a string; `binary` base64-encodes bodies).
 - `validateRequest`, `generateOpenAPI`, `apiVersion`, `handleUpload`, `createApiMiddleware`, `composeMiddleware`.
 - `sanitizeMongoQuery`, `stripOperators`, `sanitizeProjection`, `hasDangerousOperators` — strip `$where`-style operators and prototype-pollution keys (`__proto__`, `constructor`, `prototype`).
 - `QueryBuilder`, `sanitizeSqlInput`, `detectSqlInjection`, GraphQL depth/complexity/introspection guards, `safeJsonParse`, `sanitizeObject`.

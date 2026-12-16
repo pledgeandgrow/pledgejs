@@ -10,7 +10,7 @@ The PledgeStack app toolkit: schema, permissions, actions, forms, tables, audit 
 pnpm add @pledgestack/kit
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations. `react` is an optional peer dependency, needed only for `@pledgestack/kit/react`.
+Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations. `react` is an optional peer dependency, needed only for `@pledgestack/kit/react` and `@pledgestack/kit/chart`.
 
 ## Usage
 
@@ -59,8 +59,18 @@ export const refundOrder = action(
 | `createResumableUploads` / `uploadFile` | Chunked, resumable uploads and a client with progress |
 | `encryptField` / `kmsFieldKeyring` / `awsKms` / `gcpKms` / `azureKeyVault` | Field-level encryption with static or KMS-wrapped keys |
 | `schemaDataCollector` | Collects a user's records across schemas for data-subject requests |
+| `createScheduler` / `sqlScheduleStore` | Cron schedules that enqueue jobs |
+| `createWebhookSender` | Outgoing signed webhooks with per-tenant endpoints and a delivery log |
+| `createNotifications` / `defineEmail` / `notificationEmail` | In-app and email notifications |
+| `defineFlags` | Feature flags with a pluggable store |
+| `createI18n` / `defineMessages` | Typed messages and locale negotiation |
+| `createScimServer` / `createScimToken` | SCIM 2.0 user and group provisioning |
+| `computeTax` / `addTax` / `extractTax` / `convert` / `exchangeRates` | Tax, rounding and currency conversion on `Money` |
+| `renderInvoicePdf` / `renderReportPdf` / `PdfDocument` | Dependency-free PDF output |
 
-React components and hooks live in `@pledgestack/kit/react`: `Form`, `DataTable`, `VirtualList`, `ConfirmAction`, `DropZone`, `Can`, `PermissionsProvider`, `QueryClientProvider`, `useQuery`, `defineLoader`, `useLoader`, `useOptimisticMutation`, `useSearchParams`, `useUpload`, `useFieldArray`.
+React components and hooks live in `@pledgestack/kit/react`: `Form`, `DataTable`, `VirtualList`, `ConfirmAction`, `DropZone`, `Can`, `PermissionsProvider`, `QueryClientProvider`, `useQuery`, `defineLoader`, `useLoader`, `useOptimisticMutation`, `useSearchParams`, `useUpload`, `useFieldArray`, `useCan`, `JobsDashboard`, `NotificationBell`.
+
+`@pledgestack/kit/chart` exports an accessible SVG `Chart` (`kind: 'bar' | 'line'`) with `chartSeries` and `chartSummary`.
 
 ## Notes
 

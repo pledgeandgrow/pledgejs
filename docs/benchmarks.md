@@ -83,14 +83,19 @@ imports split, source maps written) came out the same for all three tools.
 
 ## Why, and what is being done
 
-- **Output format.** pledgepack's production output is a module registry:
-  every module is wrapped and registered with a small runtime, instead of
-  being scope-hoisted into plain ESM the way esbuild and Rollup do it
-  (pledgepack [STATUS](https://github.com/pledgeandgrow/pledgepack/blob/main/docs/STATUS.md#known-limitations),
-  "Output format"). Scope-hoisted output is pledgepack's ROADMAP goal 61,
-  **not started**: it needs per-chunk renaming of every top-level binding,
-  live-binding rewrites for cycles and a CommonJS fallback, and would ship
-  behind an opt-in until conformance tests run both formats side by side.
+- **Output format.** In the run above, pledgepack's production output was a
+  module registry: every module wrapped and registered with a small runtime,
+  instead of being scope-hoisted into plain ESM the way esbuild and Rollup do
+  it (pledgepack [STATUS](https://github.com/pledgeandgrow/pledgepack/blob/main/docs/STATUS.md#known-limitations),
+  "Output format"). Since 2026-12-15 pledgepack scope-hoists by default
+  (`build.scopeHoist`, pledgepack ROADMAP goal 61, **partial**): ES modules
+  of a chunk fold into one record; the registry stays for CommonJS, entries,
+  `import()` targets, cycles and links between chunks. pledgepack's own
+  measurement on this fixture at 2,000 modules, taken the way the harness
+  measures, is 15.4 KB brotli hoisted against 30.6 KB before (esbuild 13.7 KB); it is not a committed run of this
+  harness, so the tables above still show the registry output. On the
+  PledgeStack starters the gain is under 1%, because their client JS is React,
+  which is CommonJS.
 - **Parallelism.** On pledgepack's own 1,000-route, 10,000-module fixture,
   eight threads give a 1.64 times speedup, because the dependency scans and
   module resolution of the graph walk still run on one thread

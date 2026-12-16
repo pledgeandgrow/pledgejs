@@ -136,8 +136,9 @@ export interface PledgeConfig {
     store?: RateLimitStoreLike;
     /**
      * Accept the per-process memory store in production deliberately
-     * (single-instance deployments). Otherwise `pledge start` refuses it
-     * under `security: 'strict'` and warns under 'standard'.
+     * (single-instance deployments; `PLEDGE_ALLOW_PROCESS_RATE_LIMIT=1` does
+     * the same). Otherwise `pledge start` refuses it in production under
+     * every security profile; with it, `pledge start` only warns.
      */
     allowPerProcessStore?: boolean;
   };

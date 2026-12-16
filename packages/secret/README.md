@@ -29,7 +29,7 @@ const raw = stripeKey.reveal(); // the only way to read the value
 - `Secret<T>`: `reveal()`, `map(fn)` (result stays secret), `equals(other)` (constant-time). `toString`, `toJSON`, `valueOf` and primitive conversion throw `SecretLeakError`. Node's `inspect` prints `Secret(<label>)`.
 - `secret(value, label?)`, `isSecret(value)`, `secretFromEnv(name, env?)`.
 - `redactSecrets(value)`: a deep copy with every `Secret` replaced by `'[REDACTED]'`, for loggers and error reporters.
-- Rotation without restart: `rotatingSecret(source, options?)` returns a `RotatingSecret` with `current()`, `accepted()` (current plus values replaced less than `overlapMs` ago), `reload()`, `keyring()` and `stop()`. Sources: `envSecretSource(name)`, `fileSecretSource(path)`. Options: `label`, `refreshMs` (default 60 s), `overlapMs` (default 24 h), `onRotate`.
+- Rotation without restart: `await rotatingSecret(source, options?)` resolves to a `RotatingSecret` with `current()`, `accepted()` (current plus values replaced less than `overlapMs` ago), `reload()`, `keyring()` and `stop()`. Sources: `envSecretSource(name)`, `fileSecretSource(path)`. Options: `label`, `refreshMs` (default 60 s), `overlapMs` (default 24 h), `onRotate`.
 
 ## Notes
 

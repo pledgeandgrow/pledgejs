@@ -24,12 +24,16 @@ console.log(getRendererRegistry().list());
 
 ## API
 
-- `defineConfig`, `PledgeConfig`, config validation.
+- `defineConfig`, `resolveConfig`, `validateConfig`, `PledgeConfig`, `definePlugin`, `PluginRunner`.
 - `RendererAdapter`, `RendererRegistry`, `getRendererRegistry()`, `getLayoutChain()`.
 - `BundlerAdapter`, `BoundedLRUMap`, transform helpers.
 - `escapeHtml`, `escapeJsonForScript`, `applyScriptSecurity`, crypto helpers.
 - Typed sinks: `html`/`unsafeHtml` (`SafeHtml`), `safeUrl`/`unsafeUrl`, `sql`/`unsafeSql`, `safePath`/`unsafePath`, `route()` typed hrefs.
 - Untrusted input: `untrusted`, `validate`, `safeValidate`, `requestInput`, `InputValidationError`.
+- Sprouts: `SPROUT_TAG`, `GROW_STRATEGIES`, `DEFAULT_MAX_PROPS_BYTES`, `makeSproutInfo`, `serializeSproutProps`, `validateSproutName`, `SproutPropsError` (shared by `pledgestack-html` and `pledgestack-client`).
+- Personal data: `pii`, `revealPii`, `redactPii`, `isPii` and the other markers re-exported by `pledgestack-privacy`; `ipForLog`, `truncateIp`, `scrubError`.
+- CSRF form constants: `FORM_CSRF_FIELD` (`_csrf`), `FORM_CSRF_HOST_COOKIE` (`__Host-pledge_csrf`), `FORM_CSRF_COOKIE` (`__pledge_csrf`), `csrfCookieName(url)`, `readCsrfCookie`.
+- Audit log chain: `auditEntryHash`, `verifyAuditChain`, `parseAuditLogLines`.
 - `compileMDX` (MDX to JS, also re-exported from `pledgestack-server`).
 
 ## Notes

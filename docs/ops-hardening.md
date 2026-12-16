@@ -43,8 +43,11 @@ before you put an app that has a login on the internet.
       `session.store` (`'redis'` or your own store) so sessions are
       revocable; the default is a stateless signed cookie, and
       `security: 'strict'` refuses a session block without a shared store.
-- [ ] Use a shared rate-limit store (Redis) in production; the per-process
-      store is for development.
+- [ ] Use a shared rate-limit store in production
+      (`rateLimit: { store: redisRateLimitStore({ client }) }`). `pledge start`
+      refuses to run with the per-process store unless
+      `rateLimit.allowPerProcessStore: true` says the app is a single instance;
+      the starters set that opt-in, so remove it before you run more than one.
 
 ## 4. Least privilege and sandboxing
 

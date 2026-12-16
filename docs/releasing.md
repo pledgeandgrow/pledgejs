@@ -2,7 +2,9 @@
 
 PledgeStack is pre-1.0. All core packages share one version through the
 `fixed` group in `.changeset/config.json`; `pledgestack-rss`, `pledgestack-mdx`
-and `pledgestack-content` are experimental and released outside that group.
+and `pledgestack-content` are experimental and released outside that group,
+and `create-pledge-app` versions independently on its own npm line
+(`scripts/check-release.mjs` enforces both).
 
 ## Channels
 

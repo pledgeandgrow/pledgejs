@@ -29,11 +29,13 @@ if (!result.success) console.error(result.error);
 - `pledgepackAdapter` (also the default export): the `BundlerAdapter` from `pledgestack-shared`, with `build`, `startDevServer`, `transformFile` and `resolveProductionPath`. `transformFile` delegates `.ts`, `.tsx` and `.mdx` to `pledgestack-server`.
 - `resolveBinary()`, `runPledgepack(args)`, `pledgepackBinaryVersion()`, `MIN_PLEDGEPACK_VERSION`: find, check and run the native binary.
 - Manifest helpers: `validateManifestFile`, `validateRouteManifest`, `routeAssetsFromManifest`, `writeRouteAssets`, `manifestCapabilities`, `manifestCspSources`.
+- Contract v3 build inputs: `createBuildPolicyV2` / `writeBuildPolicyV2` (capabilities, secret markers, budgets), `planClientEntries` / `writeClientEntries` (the shared runtime, per-route hydration entries, and one entry per `*.island.tsx` or `*.sprout.tsx`), `collectServerEntryFiles`.
+- Diagnostics: `readDiagnostics`, `parseDiagnostics`, `formatDiagnostics`, `DIAGNOSTIC_CODES` (e.g. `PP-CAP-001`, `PP-SEC-001`), `PledgepackDiagnosticsError`.
 - Reports: `jsBudgetReport`, `formatJsBudgetReport`, `securityPanelData`.
 
 ## Notes
 
-The binary from npm must be `pledgepack` >= `MIN_PLEDGEPACK_VERSION` (0.5.0, the first release that speaks contract v3). Older versions are refused.
+The binary from npm must be `pledgepack` >= `MIN_PLEDGEPACK_VERSION` (0.5.0, the first release that speaks contract v3). Older versions are refused. The declared dependency range is still `^0.4.2`, so until `pledgepack` 0.5.0 is on npm, point `PLEDGEPACK_BINARY` at a 0.5.0+ binary.
 
 Set `PLEDGEPACK_BINARY=/path/to/pledge` to use a local or newer binary. A path that does not exist fails at once. Set `PLEDGEPACK_BINARY_SHA256` as well to have the adapter check the binary's digest before it runs it.
 

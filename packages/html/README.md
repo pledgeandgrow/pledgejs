@@ -5,6 +5,18 @@ files, rendered to HTML on the server **without React**. Interactive parts
 are **sprouts**: components that render on the server and grow into live
 React components in the browser. React runs only there.
 
+## Install
+
+Bundled in the `pledgestack` package as `pledgestack/html`. To use it on its own:
+
+```bash
+pnpm add pledgestack-html
+```
+
+Requires Node.js >= 20. ESM only. `react` and `react-dom` are optional peer dependencies, needed only for sprouts.
+
+## Usage
+
 Turn it on in `pledge.config.ts`:
 
 ```ts
@@ -71,4 +83,16 @@ Every rule throws or neutralises at render time:
 7. Sprout props must be plain JSON data: functions, class instances, cycles
    and `Secret` values are refused, and props over 64 KiB (configurable) are too.
 
+## API
+
+- `pledgestack-html`: `renderToHtml(node, { onSprout? })`, `Fragment`, `html` (tagged template returning `SafeHtml`), `unsafeHtml(markup, justification)`, `isSafeHtml`, `isHtmlNode`, `sanitizeUrl`, `BLOCKED_URL`, `registerSproutRuntime`, `GROW_STRATEGIES`, `HtmlRenderError`, `SproutPropsError`.
+- `pledgestack-html/jsx-runtime`, `pledgestack-html/jsx-dev-runtime`: the JSX runtimes (`jsx`, `jsxs`, `jsxDEV`, `Fragment`).
+- `pledgestack-html/adapter`: `createHtmlRenderer()` (the `RendererAdapter` that `pledgestack-core` loads for `render: 'html'`), `HtmlRendererAdapter`, `htmlDocument`.
+
+A sprout's `grow` prop is one of `'load'`, `'visible'`, `'idle'`, `'interaction'` or `'media'` (with `growMedia`). `sprout()` options: `ssr` (default `true`), `maxPropsBytes` (default 64 KiB).
+
 Design: [docs/design/html-renderer-and-sprouts.md](../../docs/design/html-renderer-and-sprouts.md).
+
+## License
+
+MIT

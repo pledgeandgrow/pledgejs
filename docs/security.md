@@ -14,9 +14,9 @@ The following are **on by default** for every app — no config required:
 | --- | --- | --- |
 | Security headers (nosniff, frame-deny, Referrer-Policy, Permissions-Policy, COOP/CORP, HSTS on HTTPS, …) | `packages/server/src/security-headers.ts` | `securityHeaders: true` |
 | Content-Security-Policy | same — nonce-based `script-src 'self' 'nonce-…' 'strict-dynamic'` when the handler stamps a nonce; restrictive fallback for ISR-cached HTML | built-in policy |
-| Same-origin CSRF checks on state-changing requests | `packages/server` handler + `pledgestack-auth/csrf` | `csrf: true` |
+| Same-origin CSRF checks on state-changing requests; double-submit token for no-JS form posts in a `__Host-pledge_csrf` cookie on Secure requests (`__pledge_csrf` on plain-HTTP dev; on a Secure request only the `__Host-` name is read), issued by `csrfToken()` from `pledgestack/server` | `packages/server` handler + `pledgestack-auth/csrf` (`csrf.test.ts`) | `csrf: true` |
 | Brute-force protection on auth endpoints (`/login`, `/auth/*`, `/signup`, `/reset*`, …) | server wiring (`auth-bruteforce-wiring.test.ts`) | `bruteForceProtection: true` |
-| Server-action RPC endpoint rate limiting | `packages/server/src/rate-limiter.ts` | always on unless `rateLimit: false` |
+| Server-action RPC endpoint rate limiting | `packages/server/src/rate-limiter.ts` | always on unless `rateLimit: false`; `pledge start` refuses the per-process store in production unless `rateLimit.store` is shared (`redisRateLimitStore`) or `rateLimit.allowPerProcessStore: true` declares one instance (`rate-limit-store.ts`) |
 | Trusted-proxy-aware client IP (`X-Forwarded-*` only honored from trusted peers) | `trustedProxies` config | private/loopback peers only |
 | Dotfile/`..` static-serving block; `/.well-known/` stays public | `packages/server/src/node.ts` | always |
 | BREACH mitigation: responses setting cookies skip compression | `compression` config docs | always |
@@ -228,6 +228,8 @@ compatibility but do NOT touch the store. With a store configured, use the
 - [ ] `security: 'strict'` in `pledge.config.ts`
 - [ ] `SessionManager` with `store`, `encrypt`, and `previousSecrets`
       rotation procedure documented
+- [ ] `rateLimit.store` set to a shared store (`redisRateLimitStore`) when
+      more than one instance runs
 - [ ] `trustedProxies` set to your ingress IPs (or client IPs are
       untrusted-network-derived)
 - [ ] `envSchema` declares every required secret (fails fast at boot)

@@ -8,6 +8,9 @@ browser as JavaScript.
 pnpm add @pledgestack/ui
 ```
 
+The components return `pledgestack-html` nodes, so use them in an app with
+`render: 'html'` (pages and layouts), not inside React sprouts.
+
 Import the styles once, for example in the root layout:
 
 ```tsx

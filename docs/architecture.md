@@ -31,9 +31,11 @@ pledgejs/
 │   ├── adapters/        # Edge bundle config (Cloudflare/Vercel/Deno/Lambda/Netlify)
 │   ├── deploy/          # Optional managed-platform deploy (Cloudflare/Vercel/Netlify)
 │   ├── cli/             # CLI entrypoint (init, dev, build, start, verify, deploy, …)
-│   ├── renderer-react/  # React 19 renderer (SSR/RSC/streaming/PPR)
+│   ├── renderer-react/  # React 19 renderer (SSR/RSC/streaming/PPR), render: 'react'
+│   ├── html/            # Own TSX → HTML page renderer + sprout rendering, render: 'html'
+│   ├── ui/              # @pledgestack/ui: zero-JS components + ui.css for html pages
 │   ├── bundler-pledgepack/  # Default bundler (PledgePack binary)
-│   ├── bundler-vite/        # Vite adapter (dev-only fallback until 2027-06-30)
+│   ├── bundler-vite/        # Vite adapter (dev-only fallback until 2027-06-30; vite is the app's peer dep)
 │   ├── create-pledge-app/   # Project scaffolding
 │   └── eslint-plugin-pledge/ # ESLint rules
 ├── docs/                # This documentation
@@ -52,7 +54,7 @@ pledgejs/
               ↑        ↑        ↑
     ┌─────────┼────┐   │   ┌────┘
     ↓    ↓    ↓    ↓   ↓   ↓
-  auth  api  ws  state  renderer-react
+  auth  api  ws  state  renderer-react  html → ui
   privacy  seo  og  rss  sitemap  image
   font  mdx  a11y  overlay  content  kit  secret
   adapters  deploy
@@ -61,12 +63,22 @@ pledgejs/
             cli (bundles everything via esbuild)
 ```
 
-The CLI package is the integration point — it bundles all packages via esbuild
-into a single distributable `pledgestack` npm package. The root `tsconfig.json`
-provides path aliases that resolve all `pledgestack-*` imports to source files
-for typechecking, so project references aren't needed for `tsc --noEmit -p`.
+The CLI package is the integration point — it bundles the workspace packages
+via esbuild into a single distributable `pledgestack` npm package. esbuild,
+Vite, React and the Tailwind/PostCSS toolchain stay external (see
+`packages/cli/scripts/build.mjs`); esbuild and Vite are not dependencies of
+the published CLI. The root `tsconfig.json` provides path aliases that resolve
+`pledgestack-*` and `@pledgestack/*` imports to source files for typechecking.
 
 ## Rendering Pipeline
+
+`initRenderer` (`packages/core/src/render/renderer-manager.ts`) picks the page
+renderer from `config.render`: `'react'` (default) uses `renderer-react`,
+`'html'` uses `pledgestack-html`'s `HtmlRendererAdapter`. The diagram below is
+the React path. The HTML path renders the page, its template and layouts with
+`renderToHtml()` (async components are awaited, no RSC, no streaming yet) and
+wraps each sprout's server HTML in `<pledge-sprout>`; the page loads only its
+sprouts' entries. See [design/html-renderer-and-sprouts.md](design/html-renderer-and-sprouts.md).
 
 ```
 Request → handler.ts
@@ -98,7 +110,7 @@ Request → handler.ts
 |------|-------------|------|
 | **SSR** | Server-side render to HTML via `renderToPipeableStream` | Default |
 | **SSG** | Static generation at build time via `generateStaticPages` | `output: 'export'` |
-| **RSC** | React Server Components via flight protocol | `rsc: true` (default) |
+| **RSC** | React Server Components via flight protocol | `rsc: true` (default; always off with `render: 'html'`) |
 | **Streaming** | Progressive HTML streaming with Suspense boundaries | Always (SSR uses streaming) |
 | **PPR** | Partial Prerendering — static shell + dynamic holes | `ppr: true` |
 | **ISR** | Incremental Static Regeneration with stale-while-revalidate | Route-level `revalidate` |
@@ -126,7 +138,8 @@ app/
 ├── (group)/page.tsx      → / (route group, no URL impact)
 ├── dashboard/@analytics/  → /dashboard (parallel route slot)
 ├── api/users/route.ts    → API route (not a page)
-└── ws/chat/route.ts       → WebSocket route
+├── ws/chat/route.ts       → WebSocket route
+└── orders/Table.sprout.tsx → not a route: a sprout, one browser entry each
 ```
 
 ### Route Specificity
@@ -147,7 +160,9 @@ beats `/blog/*rest` deterministically.
 | `head.tsx` | Head metadata |
 | `template.tsx` | Template wrapper (re-mounts on navigation) |
 | `route.ts` | API or WebSocket route |
-| `middleware.ts` | Request middleware |
+| `middleware.ts` | Request middleware (`app/middleware.ts` or at the project root) |
+| `opengraph-image.tsx` / `twitter-image.tsx` | Generated social image for the segment |
+| `*.island.tsx` / `*.sprout.tsx` | Interactive component with its own browser entry (`hydration: 'islands'`) |
 
 ## Server Functions
 
@@ -191,9 +206,11 @@ for production debugging. The build:
 
 `scripts/typecheck-workspace.mjs` runs `tsc --noEmit -p` against each leaf
 project. The root `tsconfig.json` path aliases resolve workspace imports to
-source files, so project references aren't needed. This avoids the `tsc -b`
-emit problem (which overwrites esbuild-bundled dist with tsc's extensionless
-ESM output that Node can't resolve).
+source files. This avoids the `tsc -b` emit problem (which overwrites
+esbuild-bundled dist with tsc's extensionless ESM output that Node can't
+resolve). The packages' own project `references` still apply, so an import
+into a referenced composite project resolves to its `dist/*.d.ts`: run
+`pnpm build:packages` before `pnpm typecheck` (TS6305 otherwise).
 
 ### Bundler Adapters
 
@@ -202,7 +219,7 @@ Two bundler adapters exist (`bundler` in `pledge.config.ts`):
 | Bundler | Build | Dev Server | Notes |
 |---------|-------|------------|-------|
 | PledgePack | Yes | Yes | Default; the only production bundler (native binary) |
-| Vite | No (`pledge build` refuses it) | Yes | Dev-only fallback until 2027-06-30; `pledge codemod retire-vite` removes it |
+| Vite | No (`pledge build` refuses it unless `PLEDGE_ALLOW_VITE_BUILD=1`) | Yes | Dev-only fallback until 2027-06-30; the app installs `vite`; `pledge codemod retire-vite` removes it |
 
 ## CI/CD
 
@@ -210,10 +227,13 @@ Two bundler adapters exist (`bundler` in `pledge.config.ts`):
 
 | Workflow | Purpose |
 |----------|---------|
-| `ci.yml` | Lint, typecheck, build verification, tests, e2e smoke |
+| `ci.yml` | Security-test check, build, typecheck, lint, `pnpm check:release`, security docs, generated-status check; tests with coverage floors; parser fuzzing; dev-startup and test-loop time budgets; `pledge audit --diff` |
 | `release.yml` | On push to `main`: build → typecheck → lint → test → `pnpm check:release` → Changesets action (Version Packages PR, or publish to npm) |
 | `audit.yml` | Dependency audit (`pnpm audit --audit-level=high`) |
 | `contract.yml` | Cross-repo contract check against the sibling `pledgepack` repo |
+| `quality.yml` | Cross-browser Playwright suite (security, a11y, client, uploads, perf), mutation score, docs examples, public API report, web vitals and load test |
+| `restore-drill.yml` | Weekly backup/restore drill (`scripts/restore-drill.mjs`, [deploy/backups.md](deploy/backups.md)) |
+| `soak.yml` | Weekly long-running load test with flat-memory check (`scripts/load-test.mjs --soak`) |
 
 ### Release Flow
 

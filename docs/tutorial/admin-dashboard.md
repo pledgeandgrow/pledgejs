@@ -230,11 +230,13 @@ const state = ordersTable.parse(searchParams);       // validated URL state
 and update, and `viewer` read only. The "New order" link is only rendered
 for roles that may create, and the server checks again on every request.
 
-> **Typed routes are coming.** `searchParams` is a plain
-> `Record<string, string>` today, validated by `ordersTable.parse()`. When
-> typed routes and search params land, the page will declare its search
-> schema once and receive typed values, and links to `/orders` will be
-> checked by the compiler. This step will change to show that.
+> **Typed routes.** The generated page reads `searchParams` as a plain
+> `Record<string, string>`, validated by `ordersTable.parse()`. PledgeStack
+> also has typed routes: a page written with `definePage()` from
+> `pledgestack/client` declares its search schema once, receives typed
+> values, and links to it are checked by the compiler (see
+> [typed routes](../guides/typed-routes.md)). `pledge add resource` does not
+> generate pages in that form yet.
 
 **Secured for you:**
 

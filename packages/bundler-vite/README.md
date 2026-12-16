@@ -12,7 +12,7 @@ Vite support ends on 2027-06-30. After that date the adapter may be removed. Ple
 pnpm add -D pledgestack-bundler-vite vite
 ```
 
-Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations. `vite` is a peer dependency.
+Requires Node.js >= 20. The package is ESM-only and ships TypeScript declarations. `vite` is a peer dependency. The `pledgestack` CLI bundles this adapter but not Vite: an app that sets `bundler: 'vite'` must install `vite` itself, which the adapter loads lazily.
 
 ## Usage
 

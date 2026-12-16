@@ -39,12 +39,13 @@ npx pledge dev
 | Template | What you get |
 |---|---|
 | `dashboard` | Admin app: orders table, forms, roles, refunds, audit log |
+| `admin` | Back office: users, roles, tenants, audit log, settings, jobs, notifications |
 | `portal` | Client portal: per-client projects, invites, uploads, signed downloads |
 | `ecommerce` | Shop: catalogue, cart, checkout, payment webhooks, admin |
 | `api` · `saas` · `default` | REST API with CRUD routes, a landing page, a single page |
-| `blog` · `portfolio` | Content starters (for content-only sites, Astro is the better fit) |
+| `blog` · `portfolio` | Content starters (for content-only sites, Astro is the better fit). `blog` uses the HTML renderer and a sprout (see [How it works](#how-it-works)) |
 
-`dashboard`, `portal` and `ecommerce` ship with `@pledgestack/kit` already wired up.
+`dashboard`, `admin`, `portal` and `ecommerce` ship with `@pledgestack/kit` already wired up (they open SQLite through `node:sqlite`, so they need Node 22.13 or newer).
 Already have a Next.js, Vite or CRA app? Run `npx pledge init` inside it.
 
 ## A taste
@@ -177,6 +178,8 @@ Guides: [dashboards](docs/guides/dashboards.md) · [portals](docs/guides/portals
 | `pledge doctor` | Check capabilities, secrets, CSP, sessions and the pledgepack version (`--fix` applies safe fixes) |
 | `pledge upgrade` · `codemod` | Upgrade, with codemods for breaking changes |
 | `pledge docker` · `deploy` | Self-host with Node or Docker; Cloudflare, Vercel and Netlify are optional |
+| `pledge typegen` | Write the typed-routes declaration (`.pledge/__pledge_route_types.d.ts`) without building |
+| `pledge sessions revoke` · `maintenance on\|off` | Incident response: revoke sessions in the shared store, put every instance in maintenance mode |
 | `pledge auth rotate-secret` · `clean` · `typecheck` | Maintenance |
 
 `pledge --help` prints this list. [`help.test.ts`](packages/cli/src/help.test.ts) keeps it in sync.
@@ -192,14 +195,15 @@ flowchart LR
   end
   subgraph run["pledge start (Node)"]
     direction TB
-    R["middleware · CSRF · session<br/>· permissions · egress"] --> H["React SSR · route.ts<br/>· server actions"]
+    R["middleware · CSRF · session<br/>· permissions · egress"] --> H["HTML or React SSR<br/>· route.ts · actions"]
   end
   M --> run
   B(("browser")) <--> run
 ```
 
 - **[pledgepack](https://github.com/pledgeandgrow/pledgepack)** is the build engine. pledgejs hands it a policy: client entries, secret markers, capability grants, JS budgets and CSP. pledgepack enforces the policy on the module graph and fails the build when it's broken. It writes a route manifest that `pledge start` validates before serving, signed with Ed25519 when you set a signing key.
-- **Pages ship as little JS as possible.** Hydration can be `full`, `islands` (only `*.island.tsx` components) or `none` (zero JS), per app or per page.
+- **Pages ship as little JS as possible.** Hydration can be `full`, `islands` (only `*.island.tsx` / `*.sprout.tsx` components) or `none` (zero JS), per app or per page.
+- **Two page renderers.** `render: 'react'` (the default) renders pages with React on the server, optionally with Server Components. `render: 'html'` renders pages with PledgeStack's own TSX-to-HTML renderer (`pledgestack/html`) and ships no page JavaScript. React runs only for *sprouts* (`*.sprout.tsx`, made with `sprout()` from `pledgestack/client`): interactive parts whose props are checked JSON, rendered to HTML on the server and made live in the browser when their `grow` condition (`load`, `visible`, `idle`, `interaction`, `media`) is met. Zero-JS components for these pages are in [`@pledgestack/ui`](packages/ui). Design: [docs/design/html-renderer-and-sprouts.md](docs/design/html-renderer-and-sprouts.md).
 - **The runtime is plain TypeScript on Node.** No native code runs in the server process. On Linux, `sandbox: 'landlock'` runs it in an OS sandbox built from the declared capabilities.
 
 More: [docs/architecture.md](docs/architecture.md) · Cross-repo contract: [`CONTRACT.md`](https://github.com/pledgeandgrow/pledgepack/blob/HEAD/docs/CONTRACT.md)
@@ -212,6 +216,7 @@ import { defineConfig } from 'pledgestack';
 
 export default defineConfig({
   security: 'strict',                          // 'standard' (default) | 'strict'
+  render: 'html',                              // 'react' (default) | 'html'
   hydration: 'islands',                        // 'full' | 'islands' | 'none'
   capabilities: { defaultApp: ['db', 'env', 'net:api.stripe.com'] },
   jsBudgets: { default: 90_000, routes: { '/orders': 130_000 } },
@@ -235,7 +240,8 @@ app/
 ├── orders/
 │   ├── page.tsx            /orders
 │   ├── [id]/page.tsx       /orders/:id
-│   └── Table.island.tsx    hydrated on its own with hydration: 'islands'
+│   ├── Table.island.tsx    hydrated on its own with hydration: 'islands'
+│   └── Filters.sprout.tsx  render: 'html' interactive part (React, in the browser)
 ├── api/orders/route.ts     /api/orders (GET, POST, …)
 ├── opengraph-image.tsx     OG image for /
 └── middleware.ts           runs before every route
@@ -247,7 +253,7 @@ app/
 
 - **Node.js ≥ 20.** `pledge start` uses Node's permission model on 22.13 and later.
 - **pledgepack ≥ 0.5.0** for production builds (contract v3). Until 0.5.0 is on npm, set `PLEDGEPACK_BINARY` to a local build.
-- Vite works as a dev-only fallback (`bundler: 'vite'`) until 2027-06-30. `pledge build` refuses it.
+- Vite works as a dev-only fallback (`bundler: 'vite'`) until 2027-06-30. `pledge build` refuses it. The CLI does not ship Vite or esbuild: install `vite` in the app to use it.
 
 ## Status and roadmap
 

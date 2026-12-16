@@ -80,7 +80,9 @@ before they are copied; a modified template aborts scaffolding.
 
 ## React only
 
-PledgeStack renders with React. The Vue, Solid and Svelte starters and the
+React is PledgeStack's only UI framework: pages render with React by default,
+or as plain HTML through `pledgestack-html` (`render: 'html'`, used by the
+`blog` template) with React only in sprouts. The Vue, Solid and Svelte starters and the
 `pledge` template (React + Rust backend via `.psx`) were removed in 0.3;
 `--framework vue|solid|svelte` and `--template pledge` exit with a migration
 message. Apps on those stacks can stay on create-pledge-app 0.1 /

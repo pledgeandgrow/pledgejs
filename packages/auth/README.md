@@ -45,7 +45,8 @@ All exports come from the package root (`pledgestack-auth`). There are no subpat
 
 **Sessions and passwords**
 
-- `SessionManager`, `createSessionManager`, `InMemorySecurityStore`, `createSecurityStore`
+- `SessionManager`, `createSessionManager`, `InMemorySecurityStore`, `createSecurityStore`, `resolveSessionStore`
+- `revokeAllSessions(store, ttlSeconds?)`: incident response; every `verifySessionAsync` sharing the store rejects sessions issued before now (used by `pledge sessions revoke --all`)
 - `hashPassword(password)` / `verifyPassword(password, stored)`: scrypt, stored as `scrypt$N$r$p$salt$hash`
 - `validatePasswordStrength`, `validateNewPassword`, `checkBreachedPassword`
 - `AccountLockoutManager`, `CredentialStuffingDetector`, `NewDeviceNotifier`, `truncateIp`

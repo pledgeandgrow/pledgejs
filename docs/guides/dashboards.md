@@ -62,6 +62,12 @@ Forms post without JavaScript (plain POST with a CSRF token, then a redirect),
 and with JavaScript the `<Form>` component adds pending state and a
 double-submit guard. Every action writes who changed what to the audit log.
 
+The form's token comes from `csrfToken()` in `pledgestack/server`: it reuses
+the request's CSRF cookie or sets a new one. The framework names the cookie:
+`__Host-pledge_csrf` on https and in production, `__pledge_csrf` on a
+plain-HTTP dev server. Use `csrfToken()` rather than setting the cookie
+yourself; the action check reads only the `__Host-` name on a secure request.
+
 ## 4. Tables with state in the URL
 
 `tableParams` + `loadTable` + `<DataTable>` give server-side pagination,

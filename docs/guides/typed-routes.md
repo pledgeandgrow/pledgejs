@@ -183,7 +183,7 @@ page's `search`, and the overview links to it with typed search params.
 
 Loaders are server code (they read the session, the database, secrets). A
 page with a loader is a server page: keep `export const hydration = 'none'`
-and put interactive parts in islands. Rendering one in the browser throws a
+and put interactive parts in islands (or sprouts, with `render: 'html'`). Rendering one in the browser throws a
 clear error rather than running the loader there. Pages with a loader or a
 search schema are rendered per request, never prerendered at build time.
 

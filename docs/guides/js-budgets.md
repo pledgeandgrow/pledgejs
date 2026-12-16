@@ -17,8 +17,8 @@ next to it:
   ✓ /          80.5 kB / 100.0 kB   81%  3 chunks  (brotli; raw 301.3 kB, gzip 93.5 kB)
 ```
 
-A page with `export const hydration = 'none'`, or `'islands'` and no island,
-loads nothing and counts 0.
+A page with `export const hydration = 'none'`, or `'islands'` and no island
+or sprout, loads nothing and counts 0.
 
 ## The default: 100 kB brotli
 
@@ -49,4 +49,7 @@ export default defineConfig({
 
 Pages that only need a few interactive widgets should use islands instead:
 `export const hydration = 'islands'` ships the runtime and the
-`*.island.tsx` components the page imports, nothing else.
+`*.island.tsx` / `*.sprout.tsx` components the page imports, nothing else.
+With `render: 'html'` this is how every page works: the page itself ships no
+JavaScript, only its sprouts do
+([design](../design/html-renderer-and-sprouts.md)).

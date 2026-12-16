@@ -177,7 +177,8 @@ enforced.
 
 - **Generators:** `pledge add resource orders` scaffolds schema, table,
   form, routes and permissions. Also `pledge add auth`, `pledge add payments`.
-- **Starters:** admin dashboard (flagship), shop, client portal. The older
+- **Starters:** admin dashboard (flagship, `dashboard` and the fuller
+  `admin` back office), shop, client portal. The older
   `default`, `blog`, `api`, `saas` and `portfolio` templates remain in
   `create-pledge-app` but are not a focus.
 - **Devtools overlay with a security panel:** each route's capabilities,
@@ -192,8 +193,12 @@ enforced.
 
 ## Architecture
 
-- **One UI runtime: React**, needed for server components. Server-rendered
-  pages with interactive islands.
+- **One UI runtime: React**, for interactive components. Pages render on the server,
+  either with React (`render: 'react'`, the default today, with Server
+  Components) or with PledgeStack's own TSX-to-HTML renderer
+  (`render: 'html'`, planned as the 1.0 default), where React runs only in
+  sprouts, the interactive parts. See
+  [docs/design/html-renderer-and-sprouts.md](docs/design/html-renderer-and-sprouts.md).
 - **PledgePack** (Rust + Zig) is the build engine. Its module graph is where
   capability, secret and server/client-boundary checks run.
 - **Self-hosting first.** Node server, Docker image, on-prem friendly. Edge

@@ -26,9 +26,10 @@ console.log(result);
 
 ## API
 
-- `deploy(config, options)` — builds provider config, then runs the provider CLI unless `dryRun`.
+- `deploy(config, options?)` — builds provider config, then runs the provider CLI unless `dryRun`. Options: `target` (`'cloudflare' | 'vercel' | 'netlify' | 'auto'`), `dryRun`, `project`, `branch`, `verbose`. Resolves to `{ success, target, url?, message, durationMs }`.
 - `detectTarget(config)` — picks a target from config and project files.
-- `cloudflareAdapter`, `vercelAdapter`, `netlifyAdapter`, `deployAdapters` — per-provider adapters.
+- `cloudflareAdapter`, `vercelAdapter`, `netlifyAdapter`, `deployAdapters` — per-provider adapters (`detect`, `deploy`, `generateConfig`).
+- `deployEnv(prefixes, extra?)` — the filtered environment passed to provider CLIs: base `PATH`/`HOME` plumbing plus variables with the named prefixes, never the full `process.env`.
 
 ## Notes
 

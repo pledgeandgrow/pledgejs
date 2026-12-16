@@ -26,12 +26,15 @@ const html = await adapter.renderToString(ctx);
 
 ## API
 
-- `ReactRendererAdapter` implements `RendererAdapter`: `renderToString`, `renderToStream`, `renderToReadableStream`, `renderNotFound`, `renderRSC`, `renderRSCStream`, `prerenderStaticShell`, `renderDynamicHoles`, `generateClientScript`.
-- `Link` — re-export of the client-side link component.
+- `ReactRendererAdapter` implements `RendererAdapter`: `renderToString`, `renderToStream`, `renderToReadableStream`, `renderNotFound`, `renderRSC`, `renderRSCStream`, `prerenderStaticShell`, `renderDynamicHoles`, `generateClientScript`, `generateRSCClientScript`. It handles `.tsx`, `.ts`, `.jsx` and `.js` route files.
+
+This is the only export. Use `Link` from `pledgestack-client` (or `pledgestack/client`).
 
 ## Notes
 
-Optional: `react-server-dom-webpack` for RSC. The `pledgestack` CLI already bundles this adapter.
+This adapter renders pages for `render: 'react'` (the default). Apps with `render: 'html'` use `pledgestack-html` instead and run React only in sprouts.
+
+`react-server-dom-webpack` is an optional peer dependency, needed for RSC. The `pledgestack` CLI already bundles this adapter.
 
 ## License
 
