@@ -63,8 +63,6 @@ function main() {
   const r = spawnSync(process.execPath, [vitest, ...vitestArgs({ slow, extra: [...extra, '--reporter=default', '--reporter=json', `--outputFile.json=${json}`] })], {
     cwd: ROOT,
     stdio: 'inherit',
-    // vitest.config.ts leaves the slow files out of every project for the fast set.
-    env: { ...process.env, PLEDGE_TEST_SET: slow ? 'slow' : 'fast' },
   });
   const wall = Math.round(performance.now() - started);
   let failed = r.status !== 0;

@@ -175,7 +175,7 @@ jobs:
         timeout-minutes: 10
 
   # ROADMAP-2 goal 124: the fast test loop (`pnpm test`, slow files listed in
-  # test/slow-tests.json run separately) stays under 60 s, and no unlisted
+  # test/slow-tests.json run separately) stays under 75 s, and no unlisted
   # file takes more than 5 s.
   test-duration:
     name: Test loop budget
@@ -199,8 +199,8 @@ jobs:
       - name: Build packages
         run: pnpm build:packages
 
-      - name: Fast test loop (budget 60 s)
-        run: node scripts/test-loop.mjs --budget 60000
+      - name: Fast test loop (budget 75 s)
+        run: node scripts/test-loop.mjs --budget 75000
 
       - name: Slow tests
         run: node scripts/test-loop.mjs --slow

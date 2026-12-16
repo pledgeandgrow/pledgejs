@@ -1,42 +1,11 @@
 import { defineConfig } from 'vitest/config';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
-
-const INCLUDE = ['packages/*/src/**/*.test.ts', 'packages/*/src/**/*.test.tsx'];
-
-/**
- * ROADMAP-2 goal 124: most test files share modules within a worker
- * (`isolate: false`), which removes most of the per-file import cost. A file
- * that touches global state runs isolated: module mocks, stubbed globals or
- * env, writes to process.env, process.exitCode or globalThis, spies (not
- * restored between files), the working directory, fake timers, or its own
- * environment (jsdom). The check reads each file, so a new test that does
- * one of these is isolated without a list to maintain.
- */
-const NEEDS_ISOLATION = /vi\.(mock|doMock|unmock|stubGlobal|stubEnv|useFakeTimers|resetModules|spyOn)\(|process\.env(\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*(=[^=]|\?\?=)|delete process\.env|process\.exitCode\s*=[^=]|process\.chdir\(|globalThis( as [^)]*\))?(\.[A-Za-z_$][\w$]*|\[[^\]]+\])\s*=[^=]|\bglobal\.[A-Za-z_$][\w$]*\s*=[^=]|delete globalThis|Object\.(assign|defineProperty)\((globalThis|process\.env)|@vitest-environment/;
-
-function testFiles(dir: string, out: string[] = []): string[] {
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    if (e.name === 'node_modules' || e.name === 'dist') continue;
-    const p = join(dir, e.name);
-    if (e.isDirectory()) testFiles(p, out);
-    else if (/\.test\.tsx?$/.test(e.name) && /[\\/]src[\\/]/.test(p)) out.push(relative(__dirname, p).split('\\').join('/'));
-  }
-  return out;
-}
-
-const isolatedFiles = testFiles(resolve(__dirname, 'packages')).filter((f) => NEEDS_ISOLATION.test(readFileSync(resolve(__dirname, f), 'utf8')));
-
-/** `pnpm test` (scripts/test-loop.mjs) leaves out the slow files; with projects, a CLI --exclude does not reach them. */
-const slowExcluded: string[] = process.env.PLEDGE_TEST_SET === 'fast'
-  ? (JSON.parse(readFileSync(resolve(__dirname, 'test/slow-tests.json'), 'utf8')) as { files: Array<{ file: string }> }).files.map((f) => f.file)
-  : [];
-
+import { resolve } from 'node:path';
 
 export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    include: ['packages/*/src/**/*.test.ts', 'packages/*/src/**/*.test.tsx'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'json-summary', 'html'],
@@ -54,10 +23,6 @@ export default defineConfig({
       },
     },
     testTimeout: 15000,
-    projects: [
-      { extends: true, test: { name: 'shared', include: INCLUDE, exclude: [...isolatedFiles, ...slowExcluded], isolate: false } },
-      { extends: true, test: { name: 'isolated', include: isolatedFiles.length ? isolatedFiles : ['__none__'], exclude: slowExcluded, isolate: true } },
-    ],
   },
   resolve: {
     alias: {
