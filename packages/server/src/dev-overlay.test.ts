@@ -7,7 +7,7 @@
  * e2e-smoke.mjs) proves the same against pledgepack's dev server.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -215,6 +215,21 @@ describe('devErrorPayload', () => {
       const verbatim = new Error('y');
       verbatim.stack = `Error: y\n    at P (\\\\?\\${join(root, 'app', 'boom', 'page.tsx')}:2:3)`;
       expect(devErrorPayload(verbatim, root).file).toBe('app/boom/page.tsx');
+    }
+  });
+
+  it('finds the frame when the root is named through a link or a short name (Windows CI: C:\\Users\\RUNNER~1)', () => {
+    // The stack names the real path; the root arrives in another form.
+    const link = `${root}-link`;
+    symlinkSync(root, link, 'junction');
+    try {
+      const err = new TypeError('boom');
+      err.stack = `TypeError: boom\n    at P (${join(root, 'app', 'boom', 'page.tsx')}:3:12)`;
+      const p = devErrorPayload(err, link);
+      expect(p.file).toBe('app/boom/page.tsx');
+      expect(p.frame).toContain('> 3 |');
+    } finally {
+      rmSync(link, { recursive: true, force: true });
     }
   });
 

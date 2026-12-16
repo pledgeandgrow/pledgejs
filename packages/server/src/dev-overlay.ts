@@ -17,7 +17,7 @@
  * its own body. It builds DOM nodes with textContent only (Trusted Types
  * safe, no innerHTML) and is never served outside dev.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -447,13 +447,26 @@ function stackLocation(frame: string): [string, string, string] | null {
 }
 
 /**
+ * `p` with symlinks and Windows 8.3 short names (`C:\Users\RUNNER~1`)
+ * resolved, or `p` itself when it does not exist. Stack traces name files by
+ * their real path, so the root must be compared in the same form.
+ */
+function realPath(p: string): string {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return p;
+  }
+}
+
+/**
  * The first stack frame inside the project (not node_modules, not
  * pledgejs's own transform cache), with a code frame read from disk.
  */
 export function devErrorPayload(err: unknown, rootDir: string): DevErrorPayload {
   const e = err instanceof Error ? err : new Error(String(err));
   const payload: DevErrorPayload = { message: `${e.name}: ${e.message}`, stack: e.stack };
-  const root = resolve(rootDir);
+  const root = realPath(resolve(rootDir));
   // A compile error from the dev SSR transform (esbuild) carries its location,
   // either as `errors[0].location` or, once it crossed the module-hook
   // thread, only in the message (`<file>:<line>:<col>: ERROR: <text>`).
@@ -461,7 +474,7 @@ export function devErrorPayload(err: unknown, rootDir: string): DevErrorPayload 
   const inMessage = /^(.+?):(\d+):(\d+): ERROR: (.+)$/m.exec(e.message);
   if (!loc?.location && inMessage) loc = { text: inMessage[4], location: { file: inMessage[1].trim(), line: Number(inMessage[2]), column: Number(inMessage[3]) } };
   if (loc?.location?.file && typeof loc.location.line === 'number') {
-    const abs = resolve(loc.location.file);
+    const abs = realPath(resolve(loc.location.file));
     const rel = relative(root, abs);
     const column = (loc.location.column ?? 0) + 1;
     return {
@@ -485,7 +498,7 @@ export function devErrorPayload(err: unknown, rootDir: string): DevErrorPayload 
     // pledgepack's source maps name Windows sources by verbatim path (`\\?\C:\…`).
     file = file.replace(/^\\\\\?\\/, '');
     if (!isAbsolute(file)) continue;
-    const abs = resolve(file);
+    const abs = realPath(resolve(file));
     const rel = relative(root, abs);
     if (!rel || rel.startsWith('..') || isAbsolute(rel)) continue;
     const parts = rel.split(sep);
