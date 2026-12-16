@@ -28,13 +28,18 @@ export {
 export {
   action, formResponse, issueCsrfToken, verifyCsrf, parseCookies,
   issueActionToken, verifyActionToken, memoryReplayStore, type ReplayProtection, type ReplayStore,
-  CSRF_COOKIE, CSRF_HOST_COOKIE, CSRF_FIELD, CSRF_HEADER, SUBMISSION_FIELD, CONFIRM_FIELD, FORM_FETCH_HEADER,
+  CSRF_COOKIE, CSRF_HOST_COOKIE, CSRF_FIELD, CSRF_HEADER, SUBMISSION_FIELD, CONFIRM_FIELD, FORM_FETCH_HEADER, GUARD_FIELD, POW_FIELD,
   type Action, type ActionContext, type ActionDefinition, type ActionResult,
 } from './action';
 export {
-  sniffContentType, createUploader, localDiskStorage, memoryStorage, isValidStorageKey,
+  memoryGuardStore, difficultyFor, honeypotName, GUARD_ERROR, RATE_LIMIT_ERROR,
+  type FormGuard, type FormProtection, type GuardStore, type GuardRefusal, type IssueGuardInput, type ProtectPreset,
+} from './form-guard';
+export { solvePow, checkPow } from './pow';
+export {
+  sniffContentType, createUploader, localDiskStorage, memoryStorage, isValidStorageKey, findActiveContent,
   signDownloadUrl, verifyDownloadUrl, downloadHandler, UploadError,
-  type SniffedType, type StorageDriver, type StoredObject, type UploadOptions, type IncomingFile,
+  type SniffedType, type StorageDriver, type StoredObject, type UploadOptions, type IncomingFile, type ScanResult,
 } from './uploads';
 export {
   webhook, stripeScheme, genericHmacScheme, memoryIdempotencyStore, stripeSignatureHeader, genericSignatureHeaders, WebhookError,

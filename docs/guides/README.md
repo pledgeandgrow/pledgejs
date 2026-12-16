@@ -11,7 +11,8 @@ that is tested in this repository.
 | [Shops](shops.md) | `ecommerce` | `packages/create-pledge-app/src/starter-flows.test.ts` |
 
 Across all starters: [typed routes, search params and loaders](typed-routes.md)
-and [JavaScript budgets](js-budgets.md). Step by step: the
+and [JavaScript budgets](js-budgets.md). Forms that face bots and spam:
+[hardened forms](hardened-forms.md). Step by step: the
 [admin dashboard tutorial](../tutorial/admin-dashboard.md) (`admin` starter).
 Pages without React on the server (`render: 'html'`, sprouts,
 `pledgestack/ui`): [design note](../design/html-renderer-and-sprouts.md).

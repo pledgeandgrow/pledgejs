@@ -223,6 +223,12 @@ compatibility but do NOT touch the store. With a store configured, use the
   `(userId, deviceId)` only. The notice carries the user agent and the IP
   truncated to /24 (IPv4) or /48 (IPv6).
 
+Forms add their own layers: `action({ protect })` with `<Form guard>`
+checks a signed single-use form token, a honeypot, a minimum fill time,
+proof of work that gets harder after failures, per-form rate limits and
+lockouts, and refuses fields outside the form. See
+[hardened forms](guides/hardened-forms.md).
+
 ## 6. Deployment checklist (high-security)
 
 - [ ] `security: 'strict'` in `pledge.config.ts`

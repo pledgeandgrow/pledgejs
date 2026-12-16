@@ -15,7 +15,9 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import { CONFIRM_FIELD, CSRF_FIELD, FORM_FETCH_HEADER, SUBMISSION_FIELD } from './constants';
+import { CONFIRM_FIELD, CSRF_FIELD, FORM_FETCH_HEADER, GUARD_FIELD, POW_FIELD, SUBMISSION_FIELD } from './constants';
+import type { FormGuard } from './form-guard';
+import { solvePow } from './pow';
 import { formatCell, visibleColumns, type TableColumn, type TableParams, type TableState } from './data-table';
 import { Money } from './money';
 import { createCan } from './permissions';
@@ -418,6 +420,9 @@ function nonce(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** Hidden fields the framework adds to a form; never user values. */
+const FRAMEWORK_FORM_FIELDS = new Set([CSRF_FIELD, SUBMISSION_FIELD, GUARD_FIELD, POW_FIELD]);
+
 export interface FormProps {
   /** POST target — the plain HTML form posts here when JS is off. */
   action: string;
@@ -428,6 +433,12 @@ export interface FormProps {
   csrfToken: string;
   /** One-time submission token (`myAction.issueToken()`) for actions declared with `replay` (goal 156). */
   submissionToken?: string;
+  /**
+   * Hardened form: the guard from `await myAction.issueGuard({ csrfToken, userId, ip })`
+   * for actions declared with `protect`. Renders the signed form token and a
+   * honeypot, and solves the proof-of-work puzzle before an enhanced submit.
+   */
+  guard?: FormGuard;
   /** Server validation errors from a previous (no-JS) post. */
   errors?: ValidationErrors;
   /** Values to re-fill after a failed post, or to edit an existing record. */
@@ -506,6 +517,7 @@ export function Form(props: FormProps) {
   const [errors, setErrors] = useState<ValidationErrors>(props.errors ?? {});
   const [pending, setPending] = useState(false);
   const [submission, setSubmission] = useState(() => props.submissionToken ?? nonce());
+  const [guard, setGuard] = useState<FormGuard | undefined>(props.guard);
   const inFlight = useRef(false);
   const queryClient = useContext(QueryContext);
 
@@ -519,9 +531,11 @@ export function Form(props: FormProps) {
     try {
       if (!props.action.startsWith('/') || props.action.startsWith('//')) throw new Error('Form action must be a same-origin path');
       const body = new FormData(e.currentTarget);
+      // A guarded form solves its puzzle just before sending (a few hundred ms at the default difficulty).
+      if (guard && guard.difficulty > 0) body.set(POW_FIELD, await solvePow(guard.challenge, guard.difficulty));
       type Result =
-        | { ok: true; data: unknown; revalidate: string[]; nextToken?: string }
-        | { ok: false; error: string; errors?: ValidationErrors; nextToken?: string };
+        | { ok: true; data: unknown; revalidate: string[]; nextToken?: string; nextGuard?: FormGuard }
+        | { ok: false; error: string; errors?: ValidationErrors; nextToken?: string; nextGuard?: FormGuard };
       const submit = async (): Promise<Result> => {
         // eslint-disable-next-line pledge/no-unsafe-fetch -- browser-side POST to a same-origin path checked above
         const res = await fetch(props.action, {
@@ -534,9 +548,10 @@ export function Form(props: FormProps) {
       };
       const optimistic = queryClient && props.optimistic;
       const result = optimistic
-        ? await queryClient.mutate(props.optimistic!(Object.fromEntries([...body.entries()].filter((kv): kv is [string, string] => typeof kv[1] === 'string' && kv[0] !== CSRF_FIELD && kv[0] !== SUBMISSION_FIELD))), submit)
+        ? await queryClient.mutate(props.optimistic!(Object.fromEntries([...body.entries()].filter((kv): kv is [string, string] => typeof kv[1] === 'string' && !FRAMEWORK_FORM_FIELDS.has(kv[0]) && kv[0] !== guard?.honeypot))), submit)
         : await submit();
       if (result.nextToken) setSubmission(result.nextToken);
+      if (result.nextGuard) setGuard(result.nextGuard);
       if (result.ok) {
         setErrors({});
         if (!result.nextToken) setSubmission(nonce());
@@ -559,6 +574,23 @@ export function Form(props: FormProps) {
     <form method="post" action={props.action} onSubmit={onSubmit} aria-busy={pending || undefined} className={props.className}>
       <input type="hidden" name={CSRF_FIELD} value={props.csrfToken} />
       <input type="hidden" name={SUBMISSION_FIELD} value={submission} suppressHydrationWarning readOnly />
+      {guard && (
+        <>
+          <input type="hidden" name={GUARD_FIELD} value={guard.token} suppressHydrationWarning readOnly />
+          {/* Honeypot: hidden from people and assistive tech, left empty by them; bots fill it. */}
+          <div hidden aria-hidden="true">
+            <label>
+              Leave this field empty
+              <input type="text" name={guard.honeypot} defaultValue="" tabIndex={-1} autoComplete="off" />
+            </label>
+          </div>
+          {guard.difficulty > 0 && !guard.noScript && (
+            <noscript>
+              <p role="alert">This form needs JavaScript to check that you are not a bot. Turn JavaScript on and reload the page.</p>
+            </noscript>
+          )}
+        </>
+      )}
       {formError && <p role="alert" id={`${baseId}-form-error`}>{formError}</p>}
       {fields.map((field) => {
         const id = `${baseId}-${field.name}`;

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
-  createUploader, downloadHandler, localDiskStorage, memoryStorage, signDownloadUrl, sniffContentType, UploadError, verifyDownloadUrl,
+  createUploader, downloadHandler, findActiveContent, localDiskStorage, memoryStorage, signDownloadUrl, sniffContentType, UploadError, verifyDownloadUrl,
 } from './uploads';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
@@ -79,5 +79,57 @@ describe('uploads (ROADMAP goal 71)', () => {
     expect(res.headers.get('content-type')).toBe('image/png');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     expect((await handler(new Request(`http://localhost/files/${key}`))).status).toBe(403);
+  });
+});
+
+describe('upload hardening: active content, scanner, quarantine', () => {
+  const enc = (t: string) => new TextEncoder().encode(t);
+  const concat = (a: Uint8Array, b: Uint8Array) => { const o = new Uint8Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
+
+  it('refuses PDFs that run code or carry files, including #xx-escaped names', async () => {
+    const up = createUploader({ storage: memoryStorage(), allow: ['application/pdf'] });
+    await expect(up.accept({ name: 'a.pdf', bytes: enc('%PDF-1.7\n<< /OpenAction << /S /JavaScript /JS (app.alert(1)) >> >>') })).rejects.toMatchObject({ code: 'active_content', status: 415 });
+    await expect(up.accept({ name: 'a.pdf', bytes: enc('%PDF-1.7\n<< /S /#4Caunch /F (cmd.exe) >>') })).rejects.toMatchObject({ code: 'active_content' });
+    await expect(up.accept({ name: 'a.pdf', bytes: enc('%PDF-1.7\n<< /Type /EmbeddedFile >>') })).rejects.toMatchObject({ code: 'active_content' });
+    expect((await up.accept({ name: 'a.pdf', bytes: PDF })).contentType).toBe('application/pdf');
+    const lax = createUploader({ storage: memoryStorage(), allow: ['application/pdf'], allowActivePdf: true });
+    await expect(lax.accept({ name: 'a.pdf', bytes: enc('%PDF-1.7 /JavaScript') })).resolves.toBeTruthy();
+  });
+
+  it('refuses polyglot images carrying HTML, script or PHP', async () => {
+    const up = createUploader({ storage: memoryStorage() });
+    await expect(up.accept({ name: 'a.png', bytes: concat(PNG, enc('<script>alert(1)</script>')) })).rejects.toMatchObject({ code: 'active_content' });
+    await expect(up.accept({ name: 'a.gif', bytes: concat(GIF, enc('<?php system($_GET[0]); ?>')) })).rejects.toMatchObject({ code: 'active_content' });
+    expect(findActiveContent(PNG, 'image/png')).toBeNull();
+  });
+
+  it('runs the scanner on a quarantined copy, stores only clean files, empties quarantine', async () => {
+    const storage = memoryStorage();
+    const quarantine = memoryStorage();
+    const seen: string[] = [];
+    const up = createUploader({
+      storage,
+      quarantine,
+      scan: ({ key, bytes }) => {
+        seen.push(key);
+        expect(quarantine.objects.has(key)).toBe(true);
+        expect(storage.objects.size).toBe(0);
+        return bytes.length > 12 ? { clean: false, reason: 'EICAR test signature' } : true;
+      },
+    });
+    await expect(up.accept({ name: 'a.png', bytes: concat(PNG, new Uint8Array(4)) })).rejects.toMatchObject({ code: 'infected', status: 422, message: 'EICAR test signature' });
+    expect(storage.objects.size).toBe(0);
+    const ok = await up.accept({ name: 'a.png', bytes: PNG });
+    expect(storage.objects.has(ok.key)).toBe(true);
+    expect(seen.every((k) => k.startsWith('quarantine/'))).toBe(true);
+    expect(quarantine.objects.size).toBe(0);
+  });
+
+  it('a scanner that throws refuses the file and still empties quarantine', async () => {
+    const storage = memoryStorage();
+    const quarantine = memoryStorage();
+    const up = createUploader({ storage, quarantine, scan: () => { throw new Error('scanner down'); } });
+    await expect(up.accept({ name: 'a.png', bytes: PNG })).rejects.toThrow('scanner down');
+    expect(storage.objects.size + quarantine.objects.size).toBe(0);
   });
 });

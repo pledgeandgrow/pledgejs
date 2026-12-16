@@ -12,6 +12,11 @@
  *   6. an audit event (actor, action, target, diff with PII redacted) —
  *      recorded for every outcome, on by default;
  *   7. `revalidate` tags returned to the client's query cache.
+ *
+ * With `protect`, a guarded form (form-guard.ts) is checked before all of
+ * these: rate limits and lockouts, a signed single-use form token bound to
+ * the browser, the user and the form's fields, a honeypot, a minimum fill
+ * time and proof of work.
  */
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -22,20 +27,38 @@ import { HttpError, type Actor, type Permissions } from './permissions';
 import type { AnySchema, InferInput, ValidationErrors } from './schema';
 import type { TenantScope } from './tenancy';
 
-import { CONFIRM_FIELD, CSRF_COOKIE, CSRF_HOST_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, SUBMISSION_FIELD } from './constants';
+import { CONFIRM_FIELD, CSRF_COOKIE, CSRF_HOST_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, GUARD_FIELD, POW_FIELD, SUBMISSION_FIELD } from './constants';
+import {
+  checkGuard,
+  GUARD_ERROR,
+  honeypotName,
+  issueGuard,
+  RATE_LIMIT_ERROR,
+  recordFailure,
+  resolveProtection,
+  type FormGuard,
+  type FormProtection,
+  type IssueGuardInput,
+  type ProtectPreset,
+} from './form-guard';
 
-export { CONFIRM_FIELD, CSRF_COOKIE, CSRF_HOST_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, SUBMISSION_FIELD };
+export { CONFIRM_FIELD, CSRF_COOKIE, CSRF_HOST_COOKIE, CSRF_FIELD, CSRF_HEADER, FORM_FETCH_HEADER, GUARD_FIELD, POW_FIELD, SUBMISSION_FIELD };
 
 export interface ActionContext {
   user?: (Actor & { id?: string }) | null;
   tenant?: TenantScope;
   /** The verified session — needed for `stepUp` (its `authAt` / `amr`). */
   session?: StepUpSession | null;
+  /**
+   * The client IP, resolved through `trustedProxies` (`req.ip` in a route
+   * handler). Guarded forms (`protect`) rate-limit and lock out per IP.
+   */
+  ip?: string;
 }
 
 export type ActionResult<R> =
-  | { ok: true; data: R; revalidate: string[]; nextToken?: string }
-  | { ok: false; status: number; error: string; errors?: ValidationErrors; values?: Record<string, string>; nextToken?: string; stepUp?: true };
+  | { ok: true; data: R; revalidate: string[]; nextToken?: string; nextGuard?: FormGuard }
+  | { ok: false; status: number; error: string; errors?: ValidationErrors; values?: Record<string, string>; nextToken?: string; nextGuard?: FormGuard; stepUp?: true; retryAfterMs?: number };
 
 export interface ActionDefinition<S extends AnySchema | undefined, R, P extends string> {
   name: string;
@@ -63,6 +86,16 @@ export interface ActionDefinition<S extends AnySchema | undefined, R, P extends 
    * embed|object`) is refused, so a clickjacked click cannot confirm it.
    */
   confirm?: string;
+  /**
+   * Hardened form (form-guard.ts): rate limits and lockouts per IP and
+   * account, a signed single-use form token bound to the browser, the user
+   * and the form's fields, a honeypot, a minimum fill time, adaptive proof of
+   * work, and refusal of any field the form was not issued for. Every
+   * refusal returns the same generic error; the audit log records why.
+   * Render the guard with `<Form guard={await myAction.issueGuard(…)}>`, and
+   * pass `ip: req.ip` in the context. Replaces `replay`.
+   */
+  protect?: FormProtection | ProtectPreset | true;
   /** Audit options; `false` disables (not recommended). */
   audit?:
     | false
@@ -145,6 +178,8 @@ export interface Action<S extends AnySchema | undefined, R> {
   readonly revalidate: readonly string[];
   /** One-time submission token (only meaningful with `replay`). */
   issueToken(): string;
+  /** A guard for `<Form guard>` (only for actions declared with `protect`). */
+  issueGuard(input: IssueGuardInput): Promise<FormGuard>;
   /** Runs with already-parsed input (JSON or object); no CSRF check — call from trusted server code. */
   run(input: unknown, ctx?: ActionContext): Promise<ActionResult<R>>;
   /** Runs from an HTTP request (form post or fetch): CSRF + double-submit guard first. */
@@ -208,10 +243,12 @@ class SubmissionGuard {
 const NONCE_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const MAX_FORM_BYTES = 1024 * 1024;
 
+const NOT_VALUES = new Set([CSRF_FIELD, SUBMISSION_FIELD, GUARD_FIELD, POW_FIELD]);
+
 function formValues(data: FormData): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of data.entries()) {
-    if (typeof v === 'string' && k !== CSRF_FIELD && k !== SUBMISSION_FIELD) out[k] = v;
+    if (typeof v === 'string' && !NOT_VALUES.has(k)) out[k] = v;
   }
   return out;
 }
@@ -233,7 +270,13 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
   if (def.permission && !def.permissions) {
     throw new Error(`action(${def.name}): "permission" needs "permissions" (definePermissions result)`);
   }
+  if (def.protect && def.replay) {
+    throw new Error(`action(${def.name}): "protect" already includes single-use tokens; remove "replay"`);
+  }
   const guard = new SubmissionGuard();
+  const protection = def.protect ? resolveProtection(def.protect) : null;
+  // Top-level fields a guarded form may post: the schema's, minus generated ones.
+  const schemaFields = def.input ? def.input.fieldNames.filter((k: string) => !def.input!.fields[k].config.generated) : [];
   const replay = def.replay ? { ...def.replay, store: def.replay.store ?? memoryReplayStore() } : null;
   const revalidate = [...(def.revalidate ?? [])];
   const auditOpts = def.audit === false ? null : def.audit ?? {};
@@ -245,6 +288,7 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
     input: ActionInput<S> | undefined,
     before: Record<string, unknown> | null | undefined,
     result?: R,
+    meta?: Record<string, unknown>,
   ): Promise<void> {
     if (!auditOpts) return;
     const log = auditOpts.log ?? getDefaultAuditLog();
@@ -268,6 +312,7 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
       outcome,
       diff,
       pii,
+      ...(meta ? { meta } : {}),
     });
   }
 
@@ -326,6 +371,10 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
     name: def.name,
     revalidate,
     issueToken: () => issueActionToken(def.name, def.replay ?? {}),
+    issueGuard(input) {
+      if (!protection) throw new Error(`action(${def.name}): issueGuard() needs "protect" on the action`);
+      return issueGuard(protection, def.name, schemaFields, input);
+    },
     run: (input, ctx = {}) => execute(input, ctx),
     async handleRequest(request, ctx = {}) {
       if (request.method !== 'POST') return { ok: false, status: 405, error: 'Method Not Allowed' };
@@ -337,6 +386,8 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
       let confirmed: string | undefined;
       let csrf: string | undefined = request.headers.get(CSRF_HEADER) ?? undefined;
       let values: Record<string, string> | undefined;
+      let posted: string[] = [];
+      let readField: (name: string) => string | undefined = () => undefined;
       try {
         if (type.includes('application/json')) {
           body = await request.json();
@@ -345,6 +396,8 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
             if (typeof b[CSRF_FIELD] === 'string') csrf ??= b[CSRF_FIELD] as string;
             if (typeof b[SUBMISSION_FIELD] === 'string') submitted = b[SUBMISSION_FIELD] as string;
             if (typeof b[CONFIRM_FIELD] === 'string') confirmed = b[CONFIRM_FIELD] as string;
+            posted = Object.keys(b);
+            readField = (name) => (typeof b[name] === 'string' ? (b[name] as string) : undefined);
           }
         } else {
           const data = await request.formData();
@@ -355,6 +408,11 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
           const cf = data.get(CONFIRM_FIELD);
           if (typeof cf === 'string') confirmed = cf;
           values = formValues(data);
+          posted = [...new Set(data.keys())];
+          readField = (name) => {
+            const v = data.get(name);
+            return typeof v === 'string' ? v : undefined;
+          };
           // Never echo PII back into a re-rendered form's markup by default.
           for (const k of pii) delete values[k];
           body = data;
@@ -363,7 +421,28 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
         return { ok: false, status: 400, error: 'Malformed body' };
       }
       const cookies = parseCookies(request.headers.get('cookie'));
-      if (!validateCsrfToken(readCsrfCookie(cookies, new URL(request.url)), csrf)) {
+      const csrfCookie = readCsrfCookie(cookies, new URL(request.url));
+      let guarded: { fields: string[] } | null = null;
+      if (protection) {
+        const check = await checkGuard(protection, {
+          action: def.name,
+          token: readField(GUARD_FIELD),
+          csrfCookie,
+          userId: ctx.user?.id,
+          ip: ctx.ip,
+          postedFields: posted,
+          readField,
+        });
+        if (!check.ok) {
+          await audit('denied', ctx, undefined, undefined, undefined, { guard: check.reason, ip: ctx.ip });
+          return check.status === 429
+            ? { ok: false, status: 429, error: RATE_LIMIT_ERROR, retryAfterMs: check.retryAfterMs }
+            : { ok: false, status: 403, error: GUARD_ERROR };
+        }
+        guarded = { fields: check.payload.f };
+        if (values) delete values[honeypotName(check.payload.f)];
+      }
+      if (!validateCsrfToken(csrfCookie, csrf)) {
         await audit('denied', ctx, undefined, undefined);
         return { ok: false, status: 403, error: 'Invalid CSRF token' };
       }
@@ -375,6 +454,16 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
         if (confirmed?.trim() !== def.confirm) {
           return { ok: false, status: 428, error: `Type "${def.confirm}" to confirm.`, errors: { [CONFIRM_FIELD]: `Type "${def.confirm}" to confirm.` } };
         }
+      }
+      if (protection && guarded) {
+        const result = await execute(body, ctx, values);
+        // Failed sign-ins and permission refusals feed lockouts and difficulty.
+        if (!result.ok && (result.status === 401 || result.status === 403)) await recordFailure(protection, def.name, ctx.ip, ctx.user?.id);
+        // The token is spent: hand out the next one for the same browser and form.
+        const nextGuard = csrfCookie
+          ? await issueGuard(protection, def.name, schemaFields, { csrfToken: csrfCookie, userId: ctx.user?.id, ip: ctx.ip, fields: guarded.fields })
+          : undefined;
+        return { ...result, nextGuard };
       }
       if (replay) {
         const tok = verifyActionToken(def.name, submitted, replay);

@@ -7,6 +7,12 @@
  * never trusted on their own: the bytes are sniffed, and a file whose magic
  * bytes disagree with what it claims to be is rejected (a `.png` that is
  * really HTML/SVG/PDF is the classic stored-XSS upload).
+ *
+ * Hardened forms add two more checks before a file is stored: active content
+ * (a PDF with JavaScript, launch actions or embedded files; an image that
+ * also carries HTML, script or PHP, a polyglot) is refused, and an optional
+ * scanner (`scan`, e.g. ClamAV) sees every file first, written to a
+ * separate quarantine store when one is given, and deleted from it after.
  */
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -39,16 +45,43 @@ export function sniffContentType(bytes: Uint8Array): SniffedType | null {
 }
 
 export class UploadError extends Error {
-  readonly code: 'too_large' | 'empty' | 'unsupported_type' | 'type_mismatch' | 'not_allowed';
+  readonly code: 'too_large' | 'empty' | 'unsupported_type' | 'type_mismatch' | 'not_allowed' | 'active_content' | 'infected';
   readonly status: number;
   constructor(code: UploadError['code'], message: string) {
     super(message);
     this.name = 'UploadError';
     this.code = code;
-    this.status = code === 'too_large' ? 413 : 415;
+    this.status = code === 'too_large' ? 413 : code === 'infected' ? 422 : 415;
     if (code === 'empty') this.status = 400;
   }
 }
+
+/** PDF names that run code or carry other files (after `#xx` escapes in names are decoded). */
+const PDF_ACTIVE = /\/(JavaScript|JS|Launch|EmbeddedFile|EmbeddedFiles|RichMedia|XFA|SubmitForm|ImportData)\b/;
+/**
+ * Markup or server code hidden in an image (a polyglot that a misconfigured
+ * server might run or render). Patterns long enough not to match random
+ * compressed image bytes by chance.
+ */
+const IMAGE_ACTIVE = /<\s*(script|html|body|svg|iframe|object|embed)\b|<\?php/i;
+
+/**
+ * Active content in an allowed file type, or `null`. A heuristic: compressed
+ * PDF object streams can still hide names, so use `scan` for real assurance.
+ */
+export function findActiveContent(bytes: Uint8Array, type: SniffedType): string | null {
+  const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1');
+  if (type === 'application/pdf') {
+    const decoded = text.replace(/#([0-9A-Fa-f]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
+    const m = PDF_ACTIVE.exec(decoded);
+    return m ? `PDF contains /${m[1]}` : null;
+  }
+  const m = IMAGE_ACTIVE.exec(text);
+  return m ? `image contains embedded markup or code (${m[0].trim().slice(0, 12)})` : null;
+}
+
+/** What a scanner reports: `true`/`{ clean: true }` to accept. */
+export type ScanResult = boolean | { clean: boolean; reason?: string };
 
 export interface StoredObject {
   key: string;
@@ -134,6 +167,18 @@ export interface UploadOptions {
   allow?: SniffedType[];
   /** Key prefix, e.g. a tenant or resource folder (`[a-z0-9]` segments). */
   prefix?: string;
+  /** Accept PDFs with JavaScript, launch actions or embedded files (default: refused). */
+  allowActivePdf?: boolean;
+  /**
+   * Virus or content scanner (e.g. ClamAV): runs on every file before it is
+   * stored; a file it does not report clean is refused with `infected`.
+   */
+  scan?: (file: { key: string; bytes: Uint8Array; contentType: SniffedType; name?: string }) => ScanResult | Promise<ScanResult>;
+  /**
+   * Where a file waits while `scan` runs (a scanner that reads from storage).
+   * The file is deleted from it after the scan, clean or not.
+   */
+  quarantine?: StorageDriver;
 }
 
 export interface IncomingFile {
@@ -177,7 +222,21 @@ export function createUploader(options: UploadOptions) {
       if (ext && !EXTENSIONS[sniffed].includes(ext)) {
         throw new UploadError('type_mismatch', `extension .${ext} does not match ${sniffed} content`);
       }
+      const active = sniffed === 'application/pdf' && options.allowActivePdf ? null : findActiveContent(file.bytes, sniffed);
+      if (active) throw new UploadError('active_content', active);
       const key = `${options.prefix ? `${options.prefix}/` : ''}${randomBytes(16).toString('hex')}.${EXTENSIONS[sniffed][0]}`;
+      if (options.scan) {
+        const qKey = `quarantine/${key}`;
+        if (options.quarantine) await options.quarantine.put(qKey, file.bytes, { contentType: sniffed });
+        let verdict: ScanResult;
+        try {
+          verdict = await options.scan({ key: options.quarantine ? qKey : key, bytes: file.bytes, contentType: sniffed, name: file.name });
+        } finally {
+          if (options.quarantine) await options.quarantine.delete(qKey);
+        }
+        const clean = typeof verdict === 'boolean' ? verdict : verdict.clean;
+        if (!clean) throw new UploadError('infected', typeof verdict === 'object' && verdict.reason ? verdict.reason : 'the file did not pass the scan');
+      }
       await options.storage.put(key, file.bytes, { contentType: sniffed });
       return { key, contentType: sniffed, size: file.bytes.byteLength };
     },
