@@ -13,7 +13,11 @@
  *     dependencies / peerDependencies / optionalDependencies (otherwise the
  *     published package would crash for consumers with "Cannot find package")
  *   - with `--dist`: every `exports` / `main` / `bin` / `types` target exists
- *     on disk (run after `pnpm build:packages`)
+ *     on disk (run after `pnpm build:packages`), and every package a shipped
+ *     .js file imports statically (at load time) is a Node built-in or is
+ *     declared: an undeclared one makes the package fail to load for
+ *     consumers (the CLI once bundled Vite, whose static `esbuild` import
+ *     broke every `pledge` command once esbuild became a dev dependency)
  *   - .changeset/config.json does not ignore any public package and lists them
  *     all in one `fixed` group
  *
@@ -22,10 +26,20 @@
  */
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { builtinModules } from 'node:module';
 import { join } from 'node:path';
 import ts from 'typescript';
 
 const ROOT = process.cwd();
+
+/**
+ * Known gap, not a pass: pledgestack-server (and the packages that bundle its
+ * chunks: adapters, bundler-pledgepack, sitemap) imports React at load time
+ * without declaring it. Every PledgeStack app installs React, so it loads;
+ * whether these packages declare it as a peer, or stop loading it at startup,
+ * is still to decide. Any other undeclared load-time import fails the check.
+ */
+const KNOWN_UNDECLARED_AT_LOAD = new Set(['react', 'react-dom']);
 const checkDist = process.argv.includes('--dist');
 const problems = [];
 const fail = (pkg, msg) => problems.push(`${pkg}: ${msg}`);
@@ -169,6 +183,10 @@ for (const { dir, path, json, isPublic } of packages) {
           if (e.isDirectory()) walk(p);
           else if (e.name.endsWith('.js')) {
             const text = readFileSync(p, 'utf8');
+            const undeclared = staticPackageImports(text).filter((n) => !declared.has(n) && n !== json.name && !KNOWN_UNDECLARED_AT_LOAD.has(n));
+            for (const name of new Set(undeclared)) {
+              fail(label, `${p.slice(path.length + 1)} imports "${name}" at load time but does not declare it in dependencies`);
+            }
             // TypeScript's scanner finds the real import/export/import() specifiers
             // and skips string and template-literal contents, so code that the CLI
             // generates for an app (`import { x } from './session'` inside a
@@ -185,6 +203,26 @@ for (const { dir, path, json, isPublic } of packages) {
       walk(distDir);
     }
   }
+}
+
+/**
+ * Packages a module imports with top-level `import` / `export … from`
+ * declarations (not `import()`), by package name; Node built-ins and
+ * relative or absolute specifiers are left out.
+ */
+function staticPackageImports(text) {
+  const sf = ts.createSourceFile('x.js', text, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
+  const out = [];
+  for (const st of sf.statements) {
+    const spec = (ts.isImportDeclaration(st) || ts.isExportDeclaration(st)) && st.moduleSpecifier;
+    if (!spec || !ts.isStringLiteral(spec)) continue;
+    const s = spec.text;
+    if (s.startsWith('.') || s.startsWith('/') || s.startsWith('node:') || /^[a-z]+:/i.test(s)) continue;
+    const name = s.startsWith('@') ? s.split('/').slice(0, 2).join('/') : s.split('/')[0];
+    if (builtinModules.includes(name)) continue;
+    out.push(name);
+  }
+  return out;
 }
 
 // --- version consistency ------------------------------------------------------

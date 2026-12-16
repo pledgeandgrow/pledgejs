@@ -58,7 +58,8 @@ export async function GET() {
 <img id="injected" src="/does-not-exist.png" onerror="window.__pwned = true">
 </body></html>\`;
   const headers = new Headers({ 'content-type': 'text/html; charset=utf-8' });
-  headers.append('set-cookie', '__pledge_csrf=' + token + '; Path=/; SameSite=Lax; HttpOnly');
+  // Served over HTTPS: the server reads only the __Host- cookie there (goal 53).
+  headers.append('set-cookie', '__Host-pledge_csrf=' + token + '; Path=/; Secure; SameSite=Lax; HttpOnly');
   return new Response(html, { headers });
 }
 `;

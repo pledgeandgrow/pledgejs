@@ -122,10 +122,10 @@ describe('SECURITY-100 #95: per-package coverage floors', () => {
   it('passes when server/auth/api aggregates sit above their floors', () => {
     const r = runFloors({
       total: file(90),
-      '/repo/packages/server/src/a.ts': file(80),
-      'C:\\repo\\packages\\auth\\src\\b.ts': file(80),
-      '/repo/packages/api/src/c.ts': file(80),
-      '/repo/packages/client/src/d.ts': file(80),
+      '/repo/packages/server/src/a.ts': file(99),
+      'C:\\repo\\packages\\auth\\src\\b.ts': file(99),
+      '/repo/packages/api/src/c.ts': file(99),
+      '/repo/packages/client/src/d.ts': file(99),
       '/repo/packages/kit/src/e.ts': file(100),
       '/repo/packages/secret/src/f.ts': file(100),
     });

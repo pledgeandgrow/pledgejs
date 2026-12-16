@@ -161,10 +161,12 @@ try {
     const newRes = await local(`/orders/new`);
     expectStatus(newRes, 200, 'GET /orders/new', log);
     const setCookie = newRes.headers.get('set-cookie') ?? '';
-    const csrf = /__pledge_csrf=([a-f0-9]{64})/.exec(setCookie)?.[1];
+    // `__Host-pledge_csrf` on a Secure request (production counts as one,
+    // behind a TLS proxy), `__pledge_csrf` on plain-HTTP dev.
+    const [, csrfName, csrf] = /(__Host-pledge_csrf|__pledge_csrf)=([a-f0-9]{64})/.exec(setCookie) ?? [];
     const newHtml = await newRes.text();
     if (!csrf || !newHtml.includes(csrf)) fail(`GET /orders/new: no CSRF cookie + field (set-cookie: ${setCookie})`);
-    cookie = `__pledge_csrf=${csrf}`;
+    cookie = `${csrfName}=${csrf}`;
     const form = (fields) => new URLSearchParams({ _csrf: csrf, ...fields });
     const post = (path, body) => local(`${path}`, { method: 'POST', redirect: 'manual', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded', origin: base }, body });
 

@@ -1031,6 +1031,12 @@ interface SafeUrlOptions {
 // SameOriginPath
 type SameOriginPath = `/${string}`;
 
+// SbomSigner
+interface SbomSigner {
+    identity: string;
+    issuer: string;
+}
+
 // SecretScanFinding
 interface SecretScanFinding {
     file: string;
@@ -2284,7 +2290,7 @@ function verifyProvenance(attestation: ProvenanceAttestation): {
 function verifySbomEd25519(sbomPath: string, trustedPublicKeyHex: string): boolean;
 
 // verifySbomSignature
-function verifySbomSignature(sbomPath: string): boolean;
+function verifySbomSignature(sbomPath: string, signer?: SbomSigner): boolean;
 
 // verifySigstoreSignature
 function verifySigstoreSignature(packageName: string, version: string): SigstoreVerifyResult;

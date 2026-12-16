@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14",
+  "generatedAt": "2026-12-16",
   "commit": null,
   "packages": [
     {
@@ -31,8 +31,8 @@
       "name": "pledgestack-auth",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 33,
-      "testFiles": 29
+      "sourceFiles": 34,
+      "testFiles": 39
     },
     {
       "dir": "bundler-pledgepack",
@@ -55,7 +55,7 @@
       "name": "pledgestack",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 48,
+      "sourceFiles": 51,
       "testFiles": 34
     },
     {
@@ -63,8 +63,8 @@
       "name": "pledgestack-client",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 29,
-      "testFiles": 17
+      "sourceFiles": 30,
+      "testFiles": 25
     },
     {
       "dir": "content",
@@ -88,7 +88,7 @@
       "version": "0.1.8",
       "private": false,
       "sourceFiles": 1,
-      "testFiles": 5
+      "testFiles": 7
     },
     {
       "dir": "deploy",
@@ -112,7 +112,15 @@
       "version": "0.2.0",
       "private": false,
       "sourceFiles": 1,
-      "testFiles": 2
+      "testFiles": 3
+    },
+    {
+      "dir": "html",
+      "name": "pledgestack-html",
+      "version": "0.2.0",
+      "private": false,
+      "sourceFiles": 8,
+      "testFiles": 3
     },
     {
       "dir": "image",
@@ -200,15 +208,15 @@
       "version": "0.2.0",
       "private": false,
       "sourceFiles": 57,
-      "testFiles": 74
+      "testFiles": 91
     },
     {
       "dir": "shared",
       "name": "pledgestack-shared",
       "version": "0.2.0",
       "private": false,
-      "sourceFiles": 24,
-      "testFiles": 22
+      "sourceFiles": 27,
+      "testFiles": 23
     },
     {
       "dir": "sitemap",
@@ -227,6 +235,14 @@
       "testFiles": 2
     },
     {
+      "dir": "ui",
+      "name": "@pledgestack/ui",
+      "version": "0.2.0",
+      "private": false,
+      "sourceFiles": 2,
+      "testFiles": 1
+    },
+    {
       "dir": "ws",
       "name": "pledgestack-ws",
       "version": "0.2.0",
@@ -236,28 +252,25 @@
     }
   ],
   "roadmap": {
-    "done": 90,
-    "partial": 10,
+    "done": 93,
+    "partial": 7,
     "open": 0,
     "total": 100,
     "partialIds": [
       19,
       48,
-      53,
       54,
-      77,
       87,
       90,
-      95,
       97,
       100
     ],
     "openIds": []
   },
   "security100": {
-    "done": 97,
+    "done": 98,
     "partial": 1,
-    "open": 2,
+    "open": 1,
     "total": 100,
     "partialIds": [
       100

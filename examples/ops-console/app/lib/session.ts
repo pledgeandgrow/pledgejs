@@ -1,6 +1,6 @@
-import { cookies, redirect } from 'pledgestack/server';
+import { cookies, csrfToken as issueFormCsrfToken, redirect } from 'pledgestack/server';
 import { checkStepUp, type StepUpSession } from 'pledgestack/auth';
-import { issueCsrfToken, sql, CSRF_COOKIE, UnauthorizedError, ForbiddenError } from '@pledgestack/kit';
+import { sql, UnauthorizedError, ForbiddenError } from '@pledgestack/kit';
 import { getOps, type Ops } from './ops';
 import { permissions, type Permission } from './permissions';
 import type { Role } from './schema';
@@ -87,14 +87,14 @@ export function stepUpRemaining(ctx: RequestContext, now = Date.now()): number {
   return Math.max(0, Math.floor((at + 300_000 - now) / 1000));
 }
 
-/** CSRF token for forms (double-submit cookie, set on first use). */
+/**
+ * CSRF token for forms (double-submit cookie, set on first use). The
+ * framework names the cookie: `__Host-pledge_csrf` on a Secure request
+ * (https, or production behind a TLS proxy), which is the only name the
+ * action check reads there.
+ */
 export async function csrfToken(): Promise<string> {
-  const jar = await cookies();
-  const existing = jar[CSRF_COOKIE];
-  if (typeof existing === 'string' && /^[a-f0-9]{64}$/.test(existing)) return existing;
-  const { token } = issueCsrfToken();
-  cookies((c) => c.set(CSRF_COOKIE, token, { path: '/', sameSite: 'strict', httpOnly: true }));
-  return token;
+  return issueFormCsrfToken();
 }
 
 /** 303 to a same-origin path after a form post. */

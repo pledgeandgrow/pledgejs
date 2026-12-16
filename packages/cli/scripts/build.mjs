@@ -50,6 +50,10 @@ const commonOptions = {
     'react-dom/client',
     'react-server-dom-webpack',
     'esbuild',
+    // Loaded lazily by the vite bundler adapter (`await import('vite')`), from
+    // the app (its peer dependency). Bundled, its static `esbuild` imports
+    // would make the CLI fail to start without esbuild (goal 109).
+    'vite',
     'jiti',
     'tailwindcss',
     '@tailwindcss/postcss',

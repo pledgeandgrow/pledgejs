@@ -7,9 +7,9 @@
 
 ## Summary
 
-Generated from commit `working tree` on 2026-12-14.
+Generated from commit `working tree` on 2026-12-16.
 
-**Goals:** 90 done · 10 partial · 0 open (of 100). SECURITY-100: 97 done · 1 partial · 2 open.
+**Goals:** 93 done · 7 partial · 0 open (of 100). SECURITY-100: 98 done · 1 partial · 1 open.
 
 | Command | Exit | Result |
 |---|---|---|
@@ -27,7 +27,7 @@ Generated from commit `working tree` on 2026-12-14.
 **Tests:** 2373 passed · 0 failed · 6 skipped in 316 files.
 **Coverage (all packages):** lines 68.24% · branches 63.27% · statements 66.88% · functions 68.01%. Per package: [docs/status/STATUS.md](#coverage-by-package).
 
-**Partial:** 19, 48, 53, 54, 77, 87, 90, 95, 97, 100. **Open:** none.
+**Partial:** 19, 48, 54, 87, 90, 97, 100. **Open:** none.
 
 ## Packages
 
@@ -36,17 +36,18 @@ Generated from commit `working tree` on 2026-12-14.
 | `pledgestack-a11y` | 0.2.0 | yes | 6 | 2 | 86.71 | 76.43 |
 | `pledgestack-adapters` | 0.2.0 | yes | 7 | 6 | 55.95 | 39.53 |
 | `pledgestack-api` | 0.2.0 | yes | 15 | 13 | 77.49 | 68.2 |
-| `pledgestack-auth` | 0.2.0 | yes | 33 | 29 | 66.62 | 59.79 |
+| `pledgestack-auth` | 0.2.0 | yes | 34 | 39 | 66.62 | 59.79 |
 | `pledgestack-bundler-pledgepack` | 0.2.0 | yes | 10 | 13 | 87.37 | 77.72 |
 | `pledgestack-bundler-vite` | 0.2.0 | yes | 1 | 1 | 93.98 | 76.47 |
-| `pledgestack` | 0.2.0 | yes | 48 | 34 | 60.75 | 60.03 |
-| `pledgestack-client` | 0.2.0 | yes | 29 | 17 | 30.55 | 31.34 |
+| `pledgestack` | 0.2.0 | yes | 51 | 34 | 60.75 | 60.03 |
+| `pledgestack-client` | 0.2.0 | yes | 30 | 25 | 30.55 | 31.34 |
 | `pledgestack-content` | 0.2.0 | yes | 1 | 1 | 97.47 | 87.1 |
 | `pledgestack-core` | 0.2.0 | yes | 47 | 23 | 39.69 | 30.61 |
-| `create-pledge-app` | 0.1.8 | yes | 1 | 5 | 73.51 | 72.22 |
+| `create-pledge-app` | 0.1.8 | yes | 1 | 7 | 73.51 | 72.22 |
 | `pledgestack-deploy` | 0.2.0 | yes | 1 | 3 | 82.73 | 54.9 |
 | `pledgestack-eslint-plugin` | 0.2.0 | yes | 3 | 3 | 94.71 | 79.53 |
-| `pledgestack-font` | 0.2.0 | yes | 1 | 2 | 69.09 | 70.45 |
+| `pledgestack-font` | 0.2.0 | yes | 1 | 3 | 69.09 | 70.45 |
+| `pledgestack-html` | 0.2.0 | yes | 8 | 3 | — | — |
 | `pledgestack-image` | 0.2.0 | yes | 3 | 1 | 100 | 97.78 |
 | `@pledgestack/kit` | 0.2.0 | yes | 42 | 46 | 94.38 | 83.78 |
 | `pledgestack-mdx` | 0.2.0 | yes | 1 | 1 | 68.97 | 46.67 |
@@ -57,13 +58,14 @@ Generated from commit `working tree` on 2026-12-14.
 | `pledgestack-rss` | 0.2.0 | yes | 1 | 2 | 70.59 | 59.72 |
 | `@pledgestack/secret` | 0.2.0 | yes | 1 | 2 | 100 | 90.63 |
 | `pledgestack-seo` | 0.2.0 | yes | 4 | 1 | 25 | 20 |
-| `pledgestack-server` | 0.2.0 | yes | 57 | 74 | 74.41 | 66.45 |
-| `pledgestack-shared` | 0.2.0 | yes | 24 | 21 | 86.05 | 77.1 |
+| `pledgestack-server` | 0.2.0 | yes | 57 | 91 | 74.41 | 66.45 |
+| `pledgestack-shared` | 0.2.0 | yes | 27 | 23 | 86.05 | 77.1 |
 | `pledgestack-sitemap` | 0.2.0 | yes | 1 | 1 | 68.52 | 79.25 |
 | `pledgestack-state` | 0.2.0 | yes | 10 | 2 | 42.46 | 39.31 |
+| `@pledgestack/ui` | 0.2.0 | yes | 2 | 1 | — | — |
 | `pledgestack-ws` | 0.2.0 | yes | 2 | 1 | 45 | 36.49 |
 
-29 packages, 377 source files, 316 test files under packages/*/src.
+31 packages, 395 source files, 360 test files under packages/*/src.
 
 ## Coverage by package
 
@@ -118,11 +120,8 @@ Every limitation is a ROADMAP goal that is not `[x]`; partial goals state what r
 
 - 19. [~] **Pin the pledgepack version deliberately.** Bump to the release that fixes pledgepack's HTML-injection bug; record the minimum in `binary-resolver.ts`. *Verified:* `MIN_PLEDGEPACK_VERSION = 0.5.0` in `bundler-pledgepack/src/binary-resolver.ts` (`binary-resolver.test.ts`). *Remaining:* pledgepack 0.5.0 is not on npm yet, so the package.json ranges stay `^0.4.2` (CONTRACT-NOTES 2026-12-11); bump them when it is published.
 - 48. [~] **Linux sandbox profile.** Optional Landlock/seccomp profile for `pledge start` (Fid's `os_sandbox` model). *Verified:* `server/src/os-sandbox.test.ts`, `cli/src/commands/start-sandbox.test.ts` (profile, landrun/bwrap commands, refusal off Linux). *Remaining:* a Linux CI run under landrun/bwrap; the seccomp syscall list is recorded but not compiled or enforced.
-- 53. [~] **`__Host-` cookie prefix everywhere (SECURITY-100 #23).** *Verified:* `__Host-pledge_session` whenever Secure + `Path=/` + no Domain (`auth/src/session.test.ts`); since 2026-12-12 the action token is `__Host-pledge_at` on every Secure request (https, or `NODE_ENV=production` behind a TLS-terminating proxy), and only that name is accepted there (`server/src/action-security.test.ts` "uses __Host-pledge_at (Secure, Path=/, no Domain) on https and accepts only that name there", "… under NODE_ENV=production even behind a TLS-terminating proxy"; browser: `e2e/security/security.spec.ts` "Cookie flags"); plain-HTTP dev keeps `pledge_at`. *Remaining:* the double-submit CSRF cookie `__pledge_csrf` keeps its plain name: it is set and read by kit, auth `csrf.ts`, shared `FORM_CSRF_COOKIE`, the server handler, `pledge add` templates and the starters, so renaming it is a cross-package change with its own migration.
 - 54. [~] **SAML XML-DSig library (SECURITY-100 #22).** Replace the C14N subset with a maintained implementation, or drop SAML until it is done. *Verified:* `createXmlCryptoVerifier()` delegates to `@node-saml/xml-crypto`, fail-closed (`auth/src/saml-delegation.test.ts`). *Remaining:* make the maintained verifier the default and drop the built-in C14N subset. Blocked here (2026-12-12): `@node-saml/xml-crypto` is not in `pnpm-lock.yaml` nor in the local pnpm store, and adding it means a registry download plus its dependency review (xml-crypto, @xmldom/xmldom, xpath), which this pass may not do.
-- 77. [~] **Rate limiting with a shared store.** Redis-backed by default in production; the per-process fallback is dev-only. *Verified:* `server/src/rate-limit-store.test.ts` (Redis store, Lua script). *Remaining:* the per-process store is refused in production only under `security: 'strict'`; under the standard profile `pledge start` warns. Re-checked 2026-12-12: refusing it by default would stop `pledge start` for the default template and every starter (none configures Redis; `scripts/e2e-smoke.mjs` and `scripts/starters-build.mjs` start or build them as shipped), so the default stays until the starters ship a shared store or an explicit single-instance opt-in.
 - 87. [~] **Release channels.** `canary` weekly, `stable` monthly, `lts` for sensitive-data users; documented support windows. *Verified:* policy and support windows in `docs/releasing.md`; provenance env in `release.yml`. *Remaining:* needs published releases: dist-tags `canary`/`lts`, the weekly canary workflow, channel selection in `pledge upgrade`.
-- 90. [~] **Docs site rewrite.** Guides for dashboards, portals and shops; no blog tutorials. *Verified:* guides for dashboards, portals and shops in `docs/guides/`, links checked by `repo-invariants.test.ts`. *Remaining:* building and deploying the docs site.
-- 95. [~] **Raise coverage floors.** From the measured baseline (goal 3) towards 70% lines on `server`, `auth`, `client`. *Verified:* floors ratcheted to the measured baseline in `vitest.config.ts` (`scripts/check-coverage-floors.mjs`). *Remaining:* reach 70% lines on server, auth and client (current figures in STATUS.md). 2026-12-12: measured lines server 73.05%, auth 65.81%, client 28.88% (full suite, Windows); server is past 70% lines. Floors raised to two points below the measured figures (server 68/63/70/71, auth 61/56/53/63, client 26/28/21/26 statements/branches/functions/lines; `scripts/check-coverage-floors.mjs`). Left: auth (~66%) and client (~29%) to 70% lines; client needs a jsdom test pass over its hydration and router modules.
+- 90. [~] **Docs site rewrite.** Guides for dashboards, portals and shops; no blog tutorials. *Verified:* guides for dashboards, portals and shops in `docs/guides/`, links checked by `repo-invariants.test.ts`. The docs site (`site/`) is built with PledgeStack from that Markdown (static export, strict profile, no client JS): `pnpm site:build` (`site/scripts/build.mjs`, which runs `gen-content.mjs` and `check-site.mjs`: every page written, every link and anchor resolves, no scripts or inline styles, CSP on every page) and `site/scripts/browser-check.mjs` (every page in Chromium, no console errors, axe WCAG 2.1 AA) in CI's `docs-site` job. The tutorial `docs/tutorial/admin-dashboard.md` runs end to end in the same job (`scripts/tutorial-e2e.mjs`: every command and code block, HTTP and browser checks, `pledge audit`, `tsc`); the security overview and the benchmark page (tables checked against the committed raw JSON) by `shared/src/docs-site.test.ts`. *Remaining:* deploying the site (no host chosen).
 - 97. [~] **Publish provenance.** npm `--provenance` for every package. *Verified:* `NPM_CONFIG_PROVENANCE: "true"` in `release.yml` (asserted in `repo-invariants.test.ts`). *Remaining:* an actual publish run; nothing is published from a development checkout.
 - 100. [~] **External security review (SECURITY-100 #100).** Independent review of `auth`, `server` and the secure core, with findings published. *Verified:* review scope in `docs/security-review-scope.md`. *Remaining:* commissioning an independent reviewer and publishing the findings (people, not code).

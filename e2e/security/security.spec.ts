@@ -143,11 +143,15 @@ test.describe('Cookie flags', () => {
     expect(actionToken!.httpOnly).toBe(true);
     expect(actionToken!.sameSite).toBe('Lax');
     expect(actionToken!.path).toBe('/');
-    const csrf = cookies.find((c) => c.name === '__pledge_csrf');
-    expect(csrf?.sameSite).toBe('Lax');
+    // Over HTTPS the CSRF cookie is __Host- (goal 53): Secure, no Domain, Path=/.
+    const csrf = cookies.find((c) => c.name === '__Host-pledge_csrf');
+    expect(csrf, '__Host-pledge_csrf cookie').toBeDefined();
+    expect(csrf!.secure).toBe(true);
+    expect(csrf!.sameSite).toBe('Lax');
+    expect(cookies.find((c) => c.name === '__pledge_csrf')).toBeUndefined();
     const visible = await page.evaluate(() => document.cookie);
     expect(visible).not.toContain('pledge_at');
-    expect(visible).not.toContain('__pledge_csrf');
+    expect(visible).not.toContain('pledge_csrf');
   });
 });
 
