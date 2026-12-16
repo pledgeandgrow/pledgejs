@@ -93,6 +93,24 @@ const overlayItems = (page) =>
     })),
   ));
 
+/**
+ * Wait until the overlay shows an item of `kind` and return it (null on
+ * timeout). Showing and reading are two steps, and the page can reload
+ * between them (Fast Refresh falls back to a reload when an edit's import is
+ * refused): the new page's overlay is empty until its socket replays the
+ * diagnostics, so an empty read means wait again, not a failed check.
+ */
+async function overlayItem(page, kind, timeout = 20_000) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    const shown = await waitFor(page, (k) => !!document.querySelector(`#__pledge_dev_overlay__ [data-pledge-kind="${k}"]`), kind, Math.max(1, end - Date.now()));
+    if (!shown) return null;
+    const item = (await overlayItems(page)).find((i) => i.kind === kind);
+    if (item) return item;
+  }
+  return null;
+}
+
 async function waitFor(page, fn, arg, timeout = 20_000) {
   const end = Date.now() + timeout;
   for (;;) {
@@ -155,9 +173,7 @@ export async function runDevChecks(appDir, origin) {
 
     // 118: a build error shows in the overlay with a code frame and docs link.
     writeFileSync(counterPath, original.replace('return (', 'return (\n    <div>>>'));
-    const buildShown = await waitFor(page, () => !!document.querySelector('#__pledge_dev_overlay__ [data-pledge-kind="build"]'));
-    const buildItems = buildShown ? await overlayItems(page) : [];
-    const build = buildItems.find((i) => i.kind === 'build');
+    const build = await overlayItem(page, 'build');
     record(
       '118 overlay: build error with location, code frame and docs link',
       !!build && /Counter\.tsx/.test(build.location ?? '') && !!build.frame && /#build-errors$/.test(build.docs ?? ''),
@@ -169,9 +185,7 @@ export async function runDevChecks(appDir, origin) {
 
     // 119: a policy violation appears as you type (live diagnostics).
     writeFileSync(counterPath, original.replace("import { useState } from 'react';", "import { useState } from 'react';\nimport { internalToken } from './internal.server';\nconsole.log(internalToken.length);"));
-    const diagShown = await waitFor(page, () => !!document.querySelector('#__pledge_dev_overlay__ [data-pledge-kind="diagnostic"]'), null, 30_000);
-    const diagItems = diagShown ? await overlayItems(page) : [];
-    const diag = diagItems.find((i) => i.kind === 'diagnostic');
+    const diag = await overlayItem(page, 'diagnostic', 30_000);
     record(
       '119 live diagnostics: a server-only import from client code shows in the overlay',
       !!diag && /^PP-BND-00\d$/.test(diag.code ?? '') && /#pp-bnd-00\d$/.test(diag.docs ?? ''),
@@ -184,9 +198,7 @@ export async function runDevChecks(appDir, origin) {
     // 118: a server error shows its source location and code frame.
     const boom = await browser.newPage();
     const res = await boom.goto(`${origin}/boom`, { waitUntil: 'networkidle' });
-    const serverShown = await waitFor(boom, () => !!document.querySelector('#__pledge_dev_overlay__ [data-pledge-kind="server"]'), null, 10_000);
-    const serverItems = serverShown ? await overlayItems(boom) : [];
-    const server = serverItems.find((i) => i.kind === 'server');
+    const server = await overlayItem(boom, 'server', 10_000);
     record(
       '118 overlay: server error with file:line and code frame',
       res?.status() === 500 && !!server && /app\/boom\/page\.tsx:\d+/.test(server.location ?? '') && /data\.items/.test(server.frame ?? '') && /#server-errors$/.test(server.docs ?? ''),
