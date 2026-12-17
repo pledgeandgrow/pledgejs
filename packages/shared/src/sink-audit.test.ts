@@ -35,6 +35,11 @@ const SINK_ALLOWLIST: readonly Allowed[] = [
     reason: 'pledgestack-html renderer: the only write is assertSafeHtml(__html), which throws on anything but SafeHtml (html`` or unsafeHtml with a justification); tested in render.test.tsx rule 6',
   },
   {
+    file: 'packages/client/src/vanilla.ts',
+    line: /attrs\.dangerouslySetInnerHTML = \{ __html: reactPageMarkup\(/,
+    reason: 'vanilla sprout inside a React-rendered page (server render only): reactPageMarkup accepts only SafeHtml (html`` / unsafeHtml) or text it escapes with escapeHtml, and throws on anything else; tested in vanilla.test.ts and sprout.test.ts',
+  },
+  {
     file: 'packages/client/src/navigation.ts',
     line: /return root\.innerHTML;/,
     reason: 'read of already-sanitized markup (sanitizeNavigationMarkup), not a write sink',

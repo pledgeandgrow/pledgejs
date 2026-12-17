@@ -12,6 +12,8 @@ vi.mock('react-dom/client', () => ({
 }));
 
 import { mountSprout, sprout, whenReady } from './sprout';
+import { vanillaSprout } from './vanilla';
+import { html } from 'pledgestack-shared';
 
 const Hello = sprout('Hello', ({ who }: { who: string }) => createElement('b', null, `hi ${who}`));
 
@@ -105,5 +107,11 @@ describe('sprout() inside a React-rendered page', () => {
   it('writes the same wrapper pledgestack-html writes', () => {
     const out = renderToString(createElement(Hello, { who: 'r', grow: 'idle' }));
     expect(out).toBe('<pledge-sprout data-sprout="Hello" data-grow="idle" data-props="{&quot;who&quot;:&quot;r&quot;}"><b>hi r</b></pledge-sprout>');
+  });
+
+  it('renders vanilla sprouts too, with the same wrapper and escaped markup', () => {
+    const Tag = vanillaSprout('Tag', { render: ({ t }: { t: string }) => html`<i>${t}</i>`, grow() {} });
+    const out = renderToString(createElement('main', null, createElement(Tag as never, { t: '<x>', grow: 'load' })));
+    expect(out).toBe('<main><pledge-sprout data-sprout="Tag" data-grow="load" data-props="{&quot;t&quot;:&quot;&lt;x&gt;&quot;}"><i>&lt;x&gt;</i></pledge-sprout></main>');
   });
 });

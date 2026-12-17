@@ -6,8 +6,13 @@
  * The React runtime only calls `react-dom/server`'s `renderToString` on props
  * the server itself chose. It never reads a request: no Server Components
  * (Flight) payloads, no server actions.
+ *
+ * The `vanilla` runtime (`vanillaSprout()` from `pledgestack/sprout`) is
+ * built in too: its `render(props)` result goes through this package's own
+ * renderer, so the same escaping and URL rules apply to it as to pages.
  */
 import type { SproutInfo } from 'pledgestack-shared';
+import { renderToHtml } from './render';
 
 export interface SproutRuntime {
   /** Renders `component` with `props` to an HTML string. */
@@ -21,6 +26,14 @@ export function registerSproutRuntime(name: string, runtime: SproutRuntime): voi
   if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new Error(`registerSproutRuntime: invalid name ${JSON.stringify(name)}`);
   runtimes.set(name, runtime);
 }
+
+const vanillaRuntime: SproutRuntime = {
+  renderToString(component, props) {
+    const render = (component as { render?: (p: Record<string, unknown>) => unknown }).render;
+    if (typeof render !== 'function') throw new Error('vanilla sprout has no render function (give it one, or ssr: false)');
+    return renderToHtml(render(props) as never);
+  },
+};
 
 let reactRuntime: Promise<SproutRuntime> | undefined;
 
@@ -45,7 +58,7 @@ function loadReactRuntime(): Promise<SproutRuntime> {
 
 /** Server HTML for one sprout instance. */
 export async function renderSproutHtml(info: SproutInfo, props: Record<string, unknown>): Promise<string> {
-  const runtime = runtimes.get(info.runtime) ?? (info.runtime === 'react' ? await loadReactRuntime() : undefined);
+  const runtime = runtimes.get(info.runtime) ?? (info.runtime === 'react' ? await loadReactRuntime() : info.runtime === 'vanilla' ? vanillaRuntime : undefined);
   if (!runtime) throw new Error(`sprout ${info.name}: no sprout runtime named ${JSON.stringify(info.runtime)} is registered`);
   return runtime.renderToString(info.component, props);
 }

@@ -128,6 +128,9 @@ describe('planClientEntries', () => {
     expect(byFile['app/about/page.tsx']).toMatchObject({ hydration: 'islands', entries: [] });
     expect(plan.entries.map((e) => e.id)).not.toContain('route:/orders');
     expect(plan.files['.pledge/gen/client/islands/Total.tsx']).toContain('mountSprout("Total", Sprout)');
+    // The sprout runtime without React; html pages' runtime entry imports nothing.
+    expect(plan.files['.pledge/gen/client/islands/Total.tsx']).toContain('import { mountSprout } from "pledgestack/sprout";');
+    expect(plan.files['.pledge/gen/client/runtime.tsx']).not.toMatch(/\bimport\b/);
   });
 
   it("refuses hydration 'full' on render: 'html' pages", () => {

@@ -29,6 +29,7 @@ const entryPoints = [
   { in: join(srcDir, 'server-only.ts'), out: 'server-only' },
   { in: join(srcDir, 'config.ts'), out: 'config' },
   { in: join(srcDir, 'html.ts'), out: 'html' },
+  { in: join(srcDir, 'sprout.ts'), out: 'sprout' },
   { in: join(srcDir, 'html-jsx-runtime.ts'), out: 'html-jsx-runtime' },
   { in: join(srcDir, 'html-jsx-dev-runtime.ts'), out: 'html-jsx-dev-runtime' },
   // Add-ons that apps import directly. They ship inside this package only:
@@ -95,7 +96,8 @@ const commonOptions = {
     'pledgestack-shared': join(__dirname, '..', '..', 'shared', 'src', 'index.ts'),
     'pledgestack-core': join(__dirname, '..', '..', 'core', 'src', 'index.ts'),
     'pledgestack-server': join(__dirname, '..', '..', 'server', 'src', 'index.ts'),
-    'pledgestack-client': join(__dirname, '..', '..', 'client', 'src', 'index.ts'),
+    // The src directory so subpaths resolve too: pledgestack-client/sprouts → src/sprouts.ts.
+    'pledgestack-client': join(__dirname, '..', '..', 'client', 'src'),
     'pledgestack-auth': join(__dirname, '..', '..', 'auth', 'src', 'index.ts'),
     'pledgestack-state': join(__dirname, '..', '..', 'state', 'src', 'index.ts'),
     'pledgestack-api': join(__dirname, '..', '..', 'api', 'src'),

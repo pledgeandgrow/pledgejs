@@ -160,8 +160,10 @@ The bundler emits one browser entry per sprout, as it does for islands today
 3. **Only props.** A sprout gets nothing from the server except its props: no
    request, no session, no loader data it wasn't given.
 4. **Runtime-neutral.** `sprout()` records which runtime renders it
-   (`react` today). Other runtimes register with `registerSproutRuntime(name,
-   runtime)` from `pledgestack/html`, without changing pages.
+   (`react`, or `vanilla` for `vanillaSprout()`). Other runtimes register
+   with `registerSproutRuntime(name, runtime)` from `pledgestack/html` and
+   `registerSproutAdapter(name, adapter)` in the browser, without changing
+   pages (see "Sprout adapters" below).
 
 `*.island.tsx` / `island()` keep working and are treated as sprouts in
 `render: 'html'` apps; the docs and starters use sprouts. In a
@@ -171,6 +173,62 @@ same `<pledge-sprout>` wrapper, so the same file works in both modes.
 `render: 'html'` pages have no whole-page hydration: `hydration: 'full'` is a
 config error (and a build error per page); use `'islands'` (sprouts only) or
 `'none'`.
+
+### Sprout adapters (sprouts without React)
+
+Growing a sprout in the browser is split in two:
+
+- **`pledgestack/sprout`** has no React. It finds `<pledge-sprout>`
+  elements, reads their props, waits for the `grow` condition and hands each
+  instance to the **adapter** of the sprout's runtime. Generated sprout
+  entries import `mountSprout` from here.
+- **Adapters** do the growing. `sprout()` from `pledgestack/client`
+  registers the `react` adapter (hydrate, or render with `ssr: false`);
+  `vanillaSprout()` from `pledgestack/sprout` registers `vanilla`. Other
+  runtimes call `registerSproutAdapter(name, { grow })` in the browser and
+  `registerSproutRuntime(name, …)` from `pledgestack/html` on the server.
+
+So a page whose sprouts are all vanilla downloads no framework, and
+`render: 'html'` pages no longer load React in their runtime entry: React
+reaches the browser only with a React sprout.
+
+```ts
+// app/Counter.sprout.ts
+import { html, vanillaSprout } from 'pledgestack/sprout';
+
+export default vanillaSprout('Counter', {
+  // Server HTML, rendered by pledgestack/html with all of its rules.
+  render: ({ start }: { start: number }) => html`<button type="button">Clicked ${start} times</button>`,
+  // Browser: attach to that HTML when the grow condition is met.
+  grow(el, { start }) {
+    const button = el.querySelector('button')!;
+    let n = start;
+    button.addEventListener('click', () => { button.textContent = `Clicked ${++n} times`; });
+  },
+});
+```
+
+- `render` returns an `html` template result, a string (escaped as text) or
+  `pledgestack/html` JSX; it runs through the page renderer, so text is
+  escaped and dangerous URLs are blocked exactly as in pages. Import `html`
+  from `pledgestack/sprout`: the sprout file is also bundled for the browser,
+  and `pledgestack/html` (the server renderer) would bring React's server
+  renderer with it.
+- When React renders the page (a `render: 'react'` app, or today's
+  pledgepack production builds, which compile pages for React until
+  pledgepack reads `jsxImportSource`), the vanilla sprout writes the same
+  wrapper through the `createElement` the React side registers
+  (`setSproutCreateElement` in `pledgestack-shared`); `render` must then
+  return an `html` template result or a string. Without
+  `render`, `ssr` is off and `grow` builds the DOM itself (`hydrated: false`).
+- Props get the same checks and size limit as React sprouts.
+- A **web component** is a vanilla sprout whose `grow` defines the element
+  (`customElements.define`) and puts it in `el`.
+- Errors thrown by `grow` are reported per instance; the other instances
+  still grow.
+- The adapter registry lives on `globalThis` under a registered symbol,
+  because the published `pledgestack` package bundles `pledgestack/client`
+  and `pledgestack/sprout` separately.
 
 ## Layer 3: `pledgestack/ui`
 
@@ -194,11 +252,11 @@ widgets need no JavaScript at all.
 | Package | Change |
 | --- | --- |
 | new `pledgestack-html` | JSX runtime (`jsx-runtime`, `jsx-dev-runtime`), `renderToHtml`, `html` / `unsafeHtml`, `sanitizeUrl`, `registerSproutRuntime`, the `RendererAdapter` for `render: 'html'` (`pledgestack-html/adapter`, `createHtmlRenderer`) |
-| `pledgestack-client` | `sprout()`, `mountSprout()` with `grow` strategies |
+| `pledgestack-client` | `sprout()`, `mountSprout()` with `grow` strategies; `pledgestack-client/sprouts` (no React): `mountSprout`, `vanillaSprout`, `registerSproutAdapter` |
 | `pledgestack-shared` | `render?: 'react' \| 'html'` in the config |
 | `pledgestack-core` | `initRenderer` loads the HTML adapter when `render: 'html'` |
 | `pledgestack-bundler-pledgepack` | `*.sprout.tsx` entries (as islands); `render: 'html'` pages default to sprout-only hydration |
-| `pledgestack` (cli) | `pledgestack/html` export (+ `jsx-runtime`, `jsx-dev-runtime`) |
+| `pledgestack` (cli) | `pledgestack/html` export (+ `jsx-runtime`, `jsx-dev-runtime`), `pledgestack/sprout` |
 | new `pledgestack/ui` | components and `ui.css` |
 | `create-pledge-app` | starters move to `render: 'html'` one at a time (the scaffolded tsconfig sets `jsxImportSource` for them) |
 

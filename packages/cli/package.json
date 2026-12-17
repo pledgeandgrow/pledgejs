@@ -119,6 +119,11 @@
       "import": "./dist/config.js",
       "default": "./dist/config.js"
     },
+    "./sprout": {
+      "types": "./dist/sprout.d.ts",
+      "import": "./dist/sprout.js",
+      "default": "./dist/sprout.js"
+    },
     "./html": {
       "types": "./dist/html.d.ts",
       "import": "./dist/html.js",

@@ -23,8 +23,13 @@ import type {
 } from 'pledgestack-shared';
 import { MANIFEST_SCRIPT_ID, type PledgeManifest, applyScriptSecurity, escapeJsonForScript, scriptSafeStringLiteral, scriptSecurityAttrs, splitDocumentMarkup, progressiveDocument, pledgeAssetUrl } from 'pledgestack-shared';
 import type { RouteTree } from 'pledgestack-shared';
+import { setSproutCreateElement, type SproutCreateElement } from 'pledgestack-shared';
 import { getLayoutChain } from './layout-chain';
 import { renderHeadTags, renderViewportTags, mergeMetadata } from './head-tags';
+
+// Vanilla sprouts (pledgestack/sprout) render inside React-rendered pages
+// with this React's createElement, without importing React themselves.
+setSproutCreateElement(createElement as unknown as SproutCreateElement);
 
 // --- Module type cast helpers ---
 

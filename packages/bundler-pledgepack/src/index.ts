@@ -32,7 +32,7 @@ export { manifestCapabilities, manifestCspSources, MANIFEST_TRUSTED_KEYS_ENV, ca
 export type { ManifestV2, ManifestRouteV2, ManifestClientAsset, ManifestValidation } from './manifest';
 export { MIN_PLEDGEPACK_VERSION } from './binary-resolver';
 export { pledgepackBinaryVersion, usesContractV3, CONTRACT_V3_PLEDGEPACK_VERSION } from './binary-resolver';
-export { planClientEntries, writeClientEntries, toPledgepackPath, readHydrationMode, islandImports, GEN_CLIENT_DIR, DEFAULT_CLIENT_MODULE, type ClientEntryPlan, type PageEntryPlan, type PolicyEntry, type HydrationMode, type EntryKind } from './entries';
+export { planClientEntries, writeClientEntries, toPledgepackPath, readHydrationMode, islandImports, GEN_CLIENT_DIR, DEFAULT_CLIENT_MODULE, DEFAULT_SPROUT_MODULE, type ClientEntryPlan, type PageEntryPlan, type PolicyEntry, type HydrationMode, type EntryKind } from './entries';
 export { routeAssetsFromManifest, writeRouteAssets, clientFileUrl, ROUTE_ASSETS_FILE, type RouteAssets, type PageAssets, type AssetRef } from './route-assets';
 export { devRouteAssetsFromPlan, writeDevRouteAssets, DEV_ROUTE_ASSETS_FILE, type DevRouteAssets, type DevPageAssets } from './route-assets';
 export { securityPanelData, scanRouteSource, collectRouteSecurityFacts, grantedCapabilities, devSecurityPanel, type RouteSecurityFacts, type RouteSecurityPanel, type DevSecurityPanel } from './security-panel';

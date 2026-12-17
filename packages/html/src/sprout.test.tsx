@@ -79,6 +79,25 @@ describe('sprouts in html pages', () => {
     expect(await renderToHtml(<Plain n={7} />)).toContain('<span>n=7</span>');
   });
 
+  it('renders vanilla sprouts with the html renderer, escaping their data', async () => {
+    const { vanillaSprout } = await import('pledgestack-client');
+    const Greet = vanillaSprout('Greet', {
+      render: ({ who }: { who: string }) => html`<button type="button">Hi ${who}</button>`,
+      grow() {},
+    });
+    expect(await renderToHtml(<Greet who="<b>x</b>" grow="load" />)).toBe(
+      '<pledge-sprout data-sprout="Greet" data-grow="load" data-props="{&quot;who&quot;:&quot;&lt;b&gt;x&lt;/b&gt;&quot;}"><button type="button">Hi &lt;b&gt;x&lt;/b&gt;</button></pledge-sprout>',
+    );
+    // JSX from pledgestack/html works too, with the same rules (javascript: URLs are blocked).
+    const Link = vanillaSprout('Link', { render: ({ to }: { to: string }) => <a href={to}>go</a>, grow() {} });
+    expect(await renderToHtml(<Link to="javascript:alert(1)" />)).toContain('<a href="about:blank#blocked">go</a>');
+    // Without render, the browser builds it.
+    const Bare = vanillaSprout('Bare', { grow() {} });
+    expect(await renderToHtml(<Bare />)).toBe('<pledge-sprout data-sprout="Bare" data-grow="visible" data-ssr="0" data-props="{}"></pledge-sprout>');
+    // Props are checked like any sprout's.
+    await expect(renderToHtml(<Greet who={(() => 'x') as never} />)).rejects.toThrow(/is a function/);
+  });
+
   it('validates sprout names', () => {
     expect(() => sprout('bad name', CounterImpl)).toThrow(/invalid name/);
   });

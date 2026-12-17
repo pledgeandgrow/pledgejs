@@ -58,6 +58,27 @@ export interface SproutControlProps {
   growMedia?: string;
 }
 
+/** React's `createElement`, as far as sprouts without React need it. */
+export type SproutCreateElement = (type: string, props: Record<string, unknown> | null) => unknown;
+
+const CREATE_ELEMENT_KEY = Symbol.for('pledgestack.sproutCreateElement');
+
+/**
+ * Lets sprouts that don't import React (`vanillaSprout()`) render inside a
+ * page that React renders. React's side of the framework (the React
+ * renderer, `pledgestack/client`) registers `createElement` here; the
+ * vanilla sprout module never loads React itself. Kept on `globalThis`
+ * under a registered symbol so separately bundled copies agree.
+ */
+export function setSproutCreateElement(createElement: SproutCreateElement): void {
+  (globalThis as unknown as Record<symbol, SproutCreateElement | undefined>)[CREATE_ELEMENT_KEY] = createElement;
+}
+
+/** The `createElement` registered with `setSproutCreateElement`, if any. */
+export function getSproutCreateElement(): SproutCreateElement | undefined {
+  return (globalThis as unknown as Record<symbol, SproutCreateElement | undefined>)[CREATE_ELEMENT_KEY];
+}
+
 export function validateSproutName(name: string): string {
   if (typeof name !== 'string' || !SPROUT_NAME_RE.test(name)) {
     throw new Error(`sprout(): invalid name ${JSON.stringify(name)} (letters, digits, "_" and "-", starting with a letter, at most 64)`);

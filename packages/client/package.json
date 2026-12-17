@@ -38,6 +38,10 @@
       "types": "./dist/hydrate.d.ts",
       "import": "./dist/hydrate.js"
     },
+    "./sprouts": {
+      "types": "./dist/sprouts.d.ts",
+      "import": "./dist/sprouts.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

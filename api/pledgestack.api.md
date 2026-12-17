@@ -1544,6 +1544,9 @@ interface SproutControlProps {
     growMedia?: string;
 }
 
+// SproutCreateElement
+type SproutCreateElement = (type: string, props: Record<string, unknown> | null) => unknown;
+
 // SproutInfo
 interface SproutInfo {
     name: string;
@@ -2086,6 +2089,9 @@ function getRenderer(): RendererAdapter;
 // getRendererRegistry
 function getRendererRegistry(): RendererRegistry;
 
+// getSproutCreateElement
+function getSproutCreateElement(): SproutCreateElement | undefined;
+
 // getTraceHooks
 function getTraceHooks(): TraceHooks | null;
 
@@ -2459,6 +2465,9 @@ function setPersistentEntry(key: string, entry: Omit<PersistentCacheEntry, 'key'
 
 // setPledgeAssetManifest
 function setPledgeAssetManifest(manifest: PledgeAssetManifest | null | undefined): void;
+
+// setSproutCreateElement
+function setSproutCreateElement(createElement: SproutCreateElement): void;
 
 // setTraceHooks
 function setTraceHooks(hooks: TraceHooks | null): void;
@@ -5289,12 +5298,23 @@ interface SpaNavigationOptions {
     rootId?: string;
 }
 
+// SproutAdapter
+interface SproutAdapter {
+    grow(el: HTMLElement, component: unknown, props: Record<string, unknown>, ctx: SproutGrowContext): void;
+}
+
 // SproutComponent
 interface SproutComponent<P> {
     (props: P & SproutControlProps): ReactNode;
     readonly sproutName: string;
     readonly Component: ComponentType<P>;
     readonly [SPROUT]: SproutInfo;
+}
+
+// SproutGrowContext
+interface SproutGrowContext {
+    name: string;
+    hydrate: boolean;
 }
 
 // SuspenseBoundary
@@ -5510,8 +5530,27 @@ interface UseSubscriptionResult<T> {
     close: () => void;
 }
 
+// VANILLA_RUNTIME
+const VANILLA_RUNTIME = "vanilla";
+
 // ValidHref
 type ValidHref<H> = RoutesRegistered extends false ? H : H extends RouteHref | ExternalHref ? H : H extends string ? HrefMatchesRoute<H> extends true ? H : never : H;
+
+// VanillaSproutComponent
+interface VanillaSproutComponent<P extends Record<string, unknown>> {
+    (props: P & SproutControlProps): never;
+    readonly sproutName: string;
+    readonly definition: VanillaSproutDefinition<P>;
+    readonly [SPROUT]: SproutInfo;
+}
+
+// VanillaSproutDefinition
+interface VanillaSproutDefinition<P extends Record<string, unknown>> {
+    render?(props: P): unknown;
+    grow(el: HTMLElement, props: P, ctx: {
+        hydrated: boolean;
+    }): void;
+}
 
 // WebVitalMetric
 interface WebVitalMetric {
@@ -5626,6 +5665,9 @@ function getPledgeRegistry(): Map<string, {
     options: PledgeOptionsInternal;
 }>;
 
+// getSproutAdapter
+function getSproutAdapter(name: string): SproutAdapter | undefined;
+
 // getThresholds
 function getThresholds(): Record<WebVitalMetric['name'], {
     good: number;
@@ -5678,10 +5720,7 @@ function loadOfflineCache(): Promise<void>;
 function mountIsland<P extends Record<string, unknown>>(name: string, islandComp: IslandComponent<P>): number;
 
 // mountSprout
-function mountSprout<P extends Record<string, unknown>>(name: string, sproutComp: SproutComponent<P> | {
-    islandName?: string;
-    Component?: ComponentType<P>;
-}): number;
+function mountSprout(name: string, exported: unknown): number;
 
 // mutate
 function mutate<T = unknown>(url: string, options?: MutateOptions): Promise<T>;
@@ -5739,6 +5778,9 @@ function registerServiceWorker(swUrl: string, options?: {
 
 // registerSpaNavigation
 function registerSpaNavigation(nav: Pick<SpaNavigation, 'navigate' | 'prefetch'>): () => void;
+
+// registerSproutAdapter
+function registerSproutAdapter(name: string, adapter: SproutAdapter): void;
 
 // rehydratePledges
 function rehydratePledges(): void;
@@ -5982,6 +6024,9 @@ function useTransitionCallback<T extends unknown[]>(callback: (...args: T) => Pr
     execute: (...args: T) => void;
     error: Error | null;
 };
+
+// vanillaSprout
+function vanillaSprout<P extends Record<string, unknown>>(name: string, definition: VanillaSproutDefinition<P>, options?: Omit<SproutOptions, 'runtime'>): VanillaSproutComponent<P>;
 
 // whenReady
 function whenReady(el: HTMLElement, strategy: GrowStrategy, media: string | null, grow: () => void): () => void;
@@ -10069,6 +10114,88 @@ type UserConfig = DeepPartial<PledgeConfig> & {
 
 // defineConfig
 function defineConfig(config: UserConfig): UserConfig;
+
+```
+
+## `pledgestack/sprout`
+
+```ts
+// GrowStrategy
+type GrowStrategy = 'load' | 'visible' | 'idle' | 'interaction' | 'media';
+
+// SafeHtml
+interface SafeHtml {
+    readonly [SAFE_HTML]: true;
+    readonly value: string;
+    toString(): string;
+}
+
+// SproutAdapter
+interface SproutAdapter {
+    grow(el: HTMLElement, component: unknown, props: Record<string, unknown>, ctx: SproutGrowContext): void;
+}
+
+// SproutControlProps
+interface SproutControlProps {
+    grow?: GrowStrategy;
+    growMedia?: string;
+}
+
+// SproutGrowContext
+interface SproutGrowContext {
+    name: string;
+    hydrate: boolean;
+}
+
+// SproutOptions
+interface SproutOptions {
+    ssr?: boolean;
+    maxPropsBytes?: number;
+    runtime?: string;
+}
+
+// VANILLA_RUNTIME
+const VANILLA_RUNTIME = "vanilla";
+
+// VanillaSproutComponent
+interface VanillaSproutComponent<P extends Record<string, unknown>> {
+    (props: P & SproutControlProps): never;
+    readonly sproutName: string;
+    readonly definition: VanillaSproutDefinition<P>;
+    readonly [SPROUT]: SproutInfo;
+}
+
+// VanillaSproutDefinition
+interface VanillaSproutDefinition<P extends Record<string, unknown>> {
+    render?(props: P): unknown;
+    grow(el: HTMLElement, props: P, ctx: {
+        hydrated: boolean;
+    }): void;
+}
+
+// getSproutAdapter
+function getSproutAdapter(name: string): SproutAdapter | undefined;
+
+// html
+function html(strings: TemplateStringsArray, ...values: HtmlInterpolation[]): SafeHtml;
+
+// isSafeHtml
+function isSafeHtml(value: unknown): value is SafeHtml;
+
+// mountSprout
+function mountSprout(name: string, exported: unknown): number;
+
+// registerSproutAdapter
+function registerSproutAdapter(name: string, adapter: SproutAdapter): void;
+
+// unsafeHtml
+function unsafeHtml(markup: string, justification: string): SafeHtml;
+
+// vanillaSprout
+function vanillaSprout<P extends Record<string, unknown>>(name: string, definition: VanillaSproutDefinition<P>, options?: Omit<SproutOptions, 'runtime'>): VanillaSproutComponent<P>;
+
+// whenReady
+function whenReady(el: HTMLElement, strategy: GrowStrategy, media: string | null, grow: () => void): () => void;
 
 ```
 
