@@ -341,7 +341,7 @@ Self-hosting comes first. `pledge build && pledge start` runs the Node server, a
 | **Learn** | [Tutorial](docs/tutorial/admin-dashboard.md) · [Guides](docs/guides/README.md) · [Example app](examples/ops-console/README.md) |
 | **Security** | [Overview](docs/security-overview.md) · [Full docs](docs/security.md) · [Register](docs/SECURITY-100.md) · [Policy](SECURITY.md) · [Network](docs/network.md) · [Verify a build](docs/verify-a-build.md) |
 | **Run it** | [Deploy targets](docs/deploy/targets.md) · [Ops hardening](docs/ops-hardening.md) · [Diagnostics](docs/diagnostics.md) |
-| **Understand it** | [Vision](VISION.md) · [Architecture](docs/architecture.md) · [Sprouts design](docs/design/html-renderer-and-sprouts.md) · [Benchmarks](docs/benchmarks.md) |
+| **Understand it** | [Vision](VISION.md) · [Architecture](docs/architecture.md) · [Sprouts design](docs/design/html-renderer-and-sprouts.md) · [Data-flow guarantees](docs/design/data-flow-guarantees.md) · [Benchmarks](docs/benchmarks.md) |
 | **Follow it** | [Status](docs/status/STATUS.md) · [Roadmap](ROADMAP.md) · [Roadmap 2](ROADMAP-2.md) · [Changelog](docs/changelog.md) |
 
 ## Status and roadmap

@@ -76,6 +76,8 @@ Also: GPC honoured or not, IP logging on or off, analytics provider, the data su
 
 ### 3. Data flows (exists: `pledge qualify` PII flow)
 
+[data-flow-guarantees.md](data-flow-guarantees.md) designs the enforced version: purposes that allow sinks, and a build that fails on any other flow.
+
 Where each PII field *can* go: logs, analytics, email, exports, the audit log, outbound requests. It is a static, conservative analysis ("can reach", not "did reach").
 
 ```
