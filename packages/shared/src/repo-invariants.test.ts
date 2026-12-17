@@ -262,10 +262,13 @@ describe('ROADMAP goal 18: e2e smoke runs on Linux and Windows for every PR', ()
     expect(job).not.toMatch(/continue-on-error:\s*true/);
   });
 
-  it('runs with the published pledgepack from npm, not a binary built from source (pledgepack ROADMAP-2 #190)', () => {
-    expect(job).not.toMatch(/repository:\s*pledgeandgrow\/pledgepack/);
-    expect(job).not.toContain('cargo build');
-    expect(job).not.toContain('PLEDGEPACK_BINARY:');
+  it('runs Linux with the published pledgepack from npm (pledgepack ROADMAP-2 #190); only Windows builds it from source', () => {
+    // Every source-build step is Windows-only, and so is the override:
+    // pledgepack 0.5.0's postinstall cannot extract its zip under pwsh 7.
+    const steps = job.split(/\n\s+- /).filter((s) => /pledgeandgrow\/pledgepack|cargo build|setup-pledgepack-zig/.test(s));
+    expect(steps.length).toBe(3);
+    for (const step of steps) expect(step).toMatch(/if:\s*runner\.os == 'Windows'/);
+    expect(job).toMatch(/PLEDGEPACK_BINARY:\s*\$\{\{\s*runner\.os == 'Windows' && .* \|\| ''\s*\}\}/);
   });
 
   it('installs Chromium so e2e-smoke can load the built pages in a browser', () => {

@@ -307,6 +307,9 @@ jobs:
   # Windows for every PR, with the pledgepack users get: the published npm
   # package (pledgepack ROADMAP-2 goal 190), not a binary built from the
   # sibling repo. contract.yml still checks pledgepack main, built from source.
+  # Windows builds pledgepack from source until a release after 0.5.0: the
+  # 0.5.0 postinstall cannot extract its zip under PowerShell 7 (fixed in
+  # pledgepack 0e9526e), so the published binary never installs there.
   e2e-smoke:
     name: E2E Smoke (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -331,6 +334,23 @@ jobs:
           cache: pnpm
           cache-dependency-path: pledgestack/pnpm-lock.yaml
 
+      - name: Checkout pledgepack (Windows only, see above)
+        if: runner.os == 'Windows'
+        uses: actions/checkout@v5
+        with:
+          repository: pledgeandgrow/pledgepack
+          ref: ${{ vars.PLEDGEPACK_REF || 'main' }}
+          path: pledgepack
+
+      - name: Install Zig and build the native library (Windows only)
+        if: runner.os == 'Windows'
+        uses: ./pledgestack/.github/actions/setup-pledgepack-zig
+
+      - name: Build pledgepack release binary (Windows only)
+        if: runner.os == 'Windows'
+        working-directory: pledgepack
+        run: cargo build --release --bin pledge
+
       - name: Install dependencies
         working-directory: pledgestack
         run: pnpm install --frozen-lockfile
@@ -349,8 +369,10 @@ jobs:
 
       - name: E2E smoke test
         working-directory: pledgestack
-        # No binary override: the app resolves the binary shipped in the
-        # pledgepack npm package.
+        # Linux: no override, the app resolves the binary shipped in the
+        # pledgepack npm package. Windows: the source build (see above).
+        env:
+          PLEDGEPACK_BINARY: ${{ runner.os == 'Windows' && format('{0}/pledgepack/target/release/pledge.exe', github.workspace) || '' }}
         run: node scripts/e2e-smoke.mjs
         timeout-minutes: 20
 
