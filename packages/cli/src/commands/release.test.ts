@@ -64,12 +64,33 @@ import { createServer } from 'node:http';
 const outDir = process.env.PLEDGE_OUT_DIR;
 if (outDir.includes('crash')) process.exit(3);
 const port = Number(process.argv[2]);
-createServer((req, res) => {
+const server = createServer((req, res) => {
   // Slow requests prove that a switch lets in-flight requests finish.
   setTimeout(() => res.end(outDir), req.url === '/slow' ? 600 : 0);
 }).listen(port, '127.0.0.1');
+// The drain protocol of a real worker (server/src/node.ts): acknowledge and
+// stop accepting; requests in flight are still answered. The worker stays
+// up (the supervisor's stop() ends it), so it never exits while the primary
+// might still hand it a connection.
+process.on('message', (m) => {
+  if (m?.type !== 'pledge:drain') return;
+  process.send({ type: 'pledge:draining' });
+  server.close();
+});
 `;
   const freePort = () => new Promise<number>((r) => { const s = createServer().listen(0, '127.0.0.1', () => { const p = (s.address() as { port: number }).port; s.close(() => r(p)); }); });
+  // A retiring worker takes connections until it has processed the drain
+  // message (cluster schedules round-robin on Linux), so a new release is
+  // the one answering a moment after the switch, not at the same instant.
+  const servedSoon = async (port: number, want: string) => {
+    const deadline = Date.now() + 3000;
+    let got = await get(port);
+    while (got !== want && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 25));
+      got = await get(port);
+    }
+    return got;
+  };
   const get = (port: number, path = '/') => new Promise<string>((resolve, reject) => {
     request({ host: '127.0.0.1', port, path, agent: false }, (res) => { let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => resolve(b)); }).on('error', reject).end();
   });
@@ -97,7 +118,9 @@ createServer((req, res) => {
     activateRelease(root, b);
     expect(await sup.check()).toBe(true);
     expect(await slow).toBe(a);
-    expect(await get(port)).toBe(b);
+    expect(await servedSoon(port, b)).toBe(b);
+    // Once cut over, every new request goes to b.
+    for (let i = 0; i < 5; i++) expect(await get(port)).toBe(b);
 
     activateRelease(root, tampered);
     expect(await sup.check()).toBe(false);
@@ -143,7 +166,7 @@ createServer((req, res) => {
     await inFlight;
     await again;
     expect(sup.current()).toBe(a);
-    expect(await get(port)).toBe(a);
+    expect(await servedSoon(port, a)).toBe(a);
   }, 60_000);
 
   it('serves the previous release when the selected one fails verification', async () => {
