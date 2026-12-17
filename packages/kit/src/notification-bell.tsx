@@ -3,7 +3,8 @@
  * JS: a `<details>` disclosure, and plain form posts to mark items read.
  */
 
-import { maskCsrfToken } from 'pledgestack-shared';
+// The browser-safe module, not the package index (which pulls in Node-only code).
+import { maskCsrfToken } from 'pledgestack-shared/pledge';
 import type { Notification } from './notifications';
 
 export interface NotificationBellProps {

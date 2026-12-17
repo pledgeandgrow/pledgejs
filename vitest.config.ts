@@ -28,6 +28,8 @@ export default defineConfig({
     alias: {
       // Subpaths before the bare name: an alias also matches `name/…`.
       'pledgestack-shared/safe-html': resolve(__dirname, 'packages/shared/src/safe-html.ts'),
+      'pledgestack-shared/pledge': resolve(__dirname, 'packages/shared/src/pledge.ts'),
+      'pledgestack-shared/access-evidence': resolve(__dirname, 'packages/shared/src/access-evidence.ts'),
       'pledgestack-shared': resolve(__dirname, 'packages/shared/src/index.ts'),
       'pledgestack-html/jsx-runtime': resolve(__dirname, 'packages/html/src/jsx-runtime.ts'),
       'pledgestack-html/jsx-dev-runtime': resolve(__dirname, 'packages/html/src/jsx-dev-runtime.ts'),

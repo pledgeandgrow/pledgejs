@@ -8,7 +8,8 @@
  * be forgotten at a call site.
  */
 
-import { recordAccessCheck } from 'pledgestack-shared';
+// A subpath, not the package index: permissions run in the browser too (`can`).
+import { recordAccessCheck } from 'pledgestack-shared/access-evidence';
 
 export interface Actor {
   id?: string;

@@ -167,3 +167,7 @@ export function csrfHeaders(): Record<string, string> {
   const token = csrfHeaderToken();
   return token ? { [CSRF_HEADER]: token } : {};
 }
+
+// Client navigation reads the page's route data; re-exported here so this
+// browser-safe module covers everything the client imports.
+export { extractRouteData } from './page-data';

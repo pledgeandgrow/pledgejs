@@ -17,7 +17,8 @@ import {
   type ReactNode,
 } from 'react';
 import { CONFIRM_FIELD, CSRF_FIELD, FORM_FETCH_HEADER, GUARD_FIELD, POW_FIELD, SUBMISSION_FIELD } from './constants';
-import { maskCsrfToken } from 'pledgestack-shared';
+// The browser-safe module, not the package index (which pulls in Node-only code).
+import { maskCsrfToken } from 'pledgestack-shared/pledge';
 import type { FormGuard } from './form-guard';
 import { attachGuard, readyGuard } from './guard-fields';
 import { formatCell, visibleColumns, type TableColumn, type TableParams, type TableState } from './data-table';

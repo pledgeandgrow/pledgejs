@@ -3,7 +3,8 @@
  * each Retry button is a plain form post to the `jobRetryAction` route.
  */
 
-import { maskCsrfToken } from 'pledgestack-shared';
+// The browser-safe module, not the package index (which pulls in Node-only code).
+import { maskCsrfToken } from 'pledgestack-shared/pledge';
 import type { DashboardJob, JobsDashboardData } from './jobs-dashboard';
 
 export interface JobsDashboardProps {
