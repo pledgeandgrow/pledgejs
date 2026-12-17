@@ -1,6 +1,6 @@
 # Hardened forms
 
-`action({ protect })` and `<Form guard>` from `@pledgestack/kit` defend a form
+`action({ protect })` and `<Form guard>` from `pledgestack/kit` defend a form
 against bots, spam, replays and injected fields. They use no third-party
 CAPTCHA: nothing tracks your users, and nothing goes down with an outside
 service.
@@ -38,7 +38,7 @@ seconds.
 ## Server
 
 <!-- docs-example-setup
-import { action, defineSchema, f, memoryGuardStore } from '@pledgestack/kit';
+import { action, defineSchema, f, memoryGuardStore } from 'pledgestack/kit';
 -->
 ```ts
 const Contact = defineSchema('contacts', { name: f.string({ min: 2 }), message: f.text() });
@@ -73,8 +73,8 @@ runs as one instance.
 
 <!-- docs-example: compile-only — renders in a browser -->
 <!-- docs-example-setup
-import { Form } from '@pledgestack/kit/react';
-import { defineSchema, f, type FormGuard } from '@pledgestack/kit';
+import { Form } from 'pledgestack/kit/react';
+import { defineSchema, f, type FormGuard } from 'pledgestack/kit';
 const Contact = defineSchema('contacts', { name: f.string({ min: 2 }), message: f.text() });
 declare const guard: FormGuard;
 declare const csrfToken: string;
@@ -106,18 +106,18 @@ solves the puzzle, fills in the answer and submits the form again.
 ```ts
 // app/login/GuardFields.sprout.ts
 import { vanillaSprout } from 'pledgestack/sprout';
-import { guardFields } from '@pledgestack/kit/guard-fields';
+import { guardFields } from 'pledgestack/kit/guard-fields';
 
 export default vanillaSprout('GuardFields', guardFields);
 ```
 
-Inside React code, `GuardFields` from `@pledgestack/kit/react` does the same
+Inside React code, `GuardFields` from `pledgestack/kit/react` does the same
 as a React component.
 
 ## Uploads
 
 <!-- docs-example-setup
-import { createUploader, memoryStorage } from '@pledgestack/kit';
+import { createUploader, memoryStorage } from 'pledgestack/kit';
 -->
 ```ts
 const uploader = createUploader({

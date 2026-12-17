@@ -55,7 +55,7 @@
       "name": "pledgestack",
       "version": "0.3.0",
       "private": false,
-      "sourceFiles": 59,
+      "sourceFiles": 61,
       "testFiles": 34
     },
     {
@@ -63,8 +63,8 @@
       "name": "pledgestack-client",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 30,
-      "testFiles": 25
+      "sourceFiles": 33,
+      "testFiles": 26
     },
     {
       "dir": "content",
@@ -135,8 +135,8 @@
       "name": "@pledgestack/kit",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 42,
-      "testFiles": 46
+      "sourceFiles": 45,
+      "testFiles": 48
     },
     {
       "dir": "mdx",

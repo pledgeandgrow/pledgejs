@@ -62,6 +62,8 @@ export default defineConfig({
       'pledgestack/secret': resolve(__dirname, 'packages/secret/src/index.ts'),
       'pledgestack/kit/react': resolve(__dirname, 'packages/kit/src/react.tsx'),
       'pledgestack/kit/chart': resolve(__dirname, 'packages/kit/src/chart.tsx'),
+      'pledgestack/kit/guard-fields': resolve(__dirname, 'packages/kit/src/guard-fields.ts'),
+      'pledgestack/sprout': resolve(__dirname, 'packages/client/src/sprouts.ts'),
       'pledgestack/kit': resolve(__dirname, 'packages/kit/src/index.ts'),
     },
   },

@@ -39,8 +39,8 @@ Generated from commit `working tree` on 2026-12-17.
 | `pledgestack-auth` | 0.2.0 | no | 34 | 39 | 88.85 | 79.78 |
 | `pledgestack-bundler-pledgepack` | 0.2.0 | no | 10 | 13 | 87.33 | 77.88 |
 | `pledgestack-bundler-vite` | 0.2.0 | no | 1 | 1 | 93.98 | 74.55 |
-| `pledgestack` | 0.3.0 | yes | 59 | 34 | 60.15 | 59.9 |
-| `pledgestack-client` | 0.2.0 | no | 30 | 25 | 94.7 | 81.98 |
+| `pledgestack` | 0.3.0 | yes | 61 | 34 | 60.15 | 59.9 |
+| `pledgestack-client` | 0.2.0 | no | 33 | 26 | 94.7 | 81.98 |
 | `pledgestack-content` | 0.2.0 | no | 1 | 1 | 97.47 | 87.1 |
 | `pledgestack-core` | 0.2.0 | no | 47 | 23 | 41.69 | 31.23 |
 | `create-pledge-app` | 0.2.0 | yes | 1 | 7 | 87.45 | 77.87 |
@@ -49,7 +49,7 @@ Generated from commit `working tree` on 2026-12-17.
 | `pledgestack-font` | 0.2.0 | no | 1 | 3 | 74.24 | 76.56 |
 | `pledgestack-html` | 0.2.0 | no | 8 | 3 | 93.59 | 81.36 |
 | `pledgestack-image` | 0.2.0 | no | 3 | 1 | 100 | 97.78 |
-| `@pledgestack/kit` | 0.2.0 | no | 42 | 46 | 94.38 | 83.76 |
+| `@pledgestack/kit` | 0.2.0 | no | 45 | 48 | 94.38 | 83.76 |
 | `pledgestack-mdx` | 0.2.0 | no | 1 | 1 | 68.97 | 46.67 |
 | `pledgestack-og` | 0.2.0 | no | 1 | 1 | 98.08 | 92.31 |
 | `pledgestack-overlay` | 0.2.0 | no | 7 | 1 | 46.78 | 49.55 |
@@ -65,7 +65,7 @@ Generated from commit `working tree` on 2026-12-17.
 | `@pledgestack/ui` | 0.2.0 | no | 2 | 1 | 87.5 | 76.8 |
 | `pledgestack-ws` | 0.2.0 | no | 2 | 1 | 45 | 36.49 |
 
-31 packages, 404 source files, 361 test files under packages/*/src.
+31 packages, 412 source files, 364 test files under packages/*/src.
 
 ## Coverage by package
 

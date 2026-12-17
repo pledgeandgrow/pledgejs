@@ -149,6 +149,11 @@
       "import": "./dist/kit-react.js",
       "default": "./dist/kit-react.js"
     },
+    "./kit/guard-fields": {
+      "types": "./dist/kit-guard-fields.d.ts",
+      "import": "./dist/kit-guard-fields.js",
+      "default": "./dist/kit-guard-fields.js"
+    },
     "./kit/chart": {
       "types": "./dist/kit-chart.d.ts",
       "import": "./dist/kit-chart.js",

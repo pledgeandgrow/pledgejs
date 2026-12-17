@@ -29,7 +29,7 @@ Generated from commit `working tree` on 2026-12-17.
 | `node scripts/contract-e2e.mjs` | 0 | ✓ contract e2e passed |
 
 **Tests:** 2373 passed · 0 failed · 6 skipped in 316 files.
-**Coverage (all packages):** lines 78.31% · branches 71.05% · statements 76.48% · functions 79.55%. Per package: [docs/status/STATUS.md](docs/status/STATUS.md).
+**Coverage (all packages):** lines 78.55% · branches 71.14% · statements 76.69% · functions 79.74%. Per package: [docs/status/STATUS.md](docs/status/STATUS.md).
 
 **Partial:** 19, 48, 54, 87, 90, 97, 100. **Open:** none.
 <!-- status:end -->

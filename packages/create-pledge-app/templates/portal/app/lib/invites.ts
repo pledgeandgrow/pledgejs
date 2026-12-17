@@ -1,4 +1,4 @@
-import { action } from '@pledgestack/kit';
+import { action } from 'pledgestack/kit';
 import { auditLog, mailer, repos } from './app';
 import { permissions } from './permissions';
 import { Invite } from './schema';

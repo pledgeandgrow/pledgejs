@@ -1,11 +1,11 @@
 /**
- * `@pledgestack/kit/guard-fields`: the guard of a plain HTML `<form>` as a
+ * `pledgestack/kit/guard-fields`: the guard of a plain HTML `<form>` as a
  * sprout without React (docs/guides/hardened-forms.md).
  *
  * ```ts
  * // app/login/GuardFields.sprout.ts
  * import { vanillaSprout } from 'pledgestack/sprout';
- * import { guardFields } from '@pledgestack/kit/guard-fields';
+ * import { guardFields } from 'pledgestack/kit/guard-fields';
  *
  * export default vanillaSprout('GuardFields', guardFields);
  * ```
@@ -15,11 +15,11 @@
  * the browser, on submit, it solves the puzzle, waits out the minimum fill
  * time and submits the form again. About 2 KB of JavaScript, no framework.
  *
- * `GuardFields` from `@pledgestack/kit/react` does the same as a React
+ * `GuardFields` from `pledgestack/kit/react` does the same as a React
  * component (`attachGuard` is shared by both). This file imports neither
  * React nor Node modules.
  */
-import { html, type SafeHtml } from 'pledgestack-shared/safe-html';
+import { html, type SafeHtml } from 'pledgestack-shared';
 import { GUARD_FIELD, POW_FIELD } from './constants';
 import type { FormGuard } from './form-guard';
 import { solvePow } from './pow';

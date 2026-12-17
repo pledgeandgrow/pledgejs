@@ -37,6 +37,7 @@ const entryPoints = [
   { in: join(srcDir, 'kit.ts'), out: 'kit' },
   { in: join(srcDir, 'kit-react.ts'), out: 'kit-react' },
   { in: join(srcDir, 'kit-chart.ts'), out: 'kit-chart' },
+  { in: join(srcDir, 'kit-guard-fields.ts'), out: 'kit-guard-fields' },
   { in: join(srcDir, 'secret.ts'), out: 'secret' },
   { in: join(srcDir, 'ui.ts'), out: 'ui' },
   { in: join(srcDir, 'mdx.ts'), out: 'mdx' },

@@ -10436,6 +10436,7 @@ interface Action<S extends AnySchema | undefined, R> {
     readonly name: string;
     readonly revalidate: readonly string[];
     issueToken(): string;
+    issueGuard(input: IssueGuardInput): Promise<FormGuard>;
     run(input: unknown, ctx?: ActionContext): Promise<ActionResult<R>>;
     handleRequest(request: Request, ctx?: ActionContext): Promise<ActionResult<R>>;
     readonly __input?: ActionInput<S>;
@@ -10448,6 +10449,7 @@ interface ActionContext {
     }) | null;
     tenant?: TenantScope;
     session?: StepUpSession | null;
+    ip?: string;
 }
 
 // ActionDefinition
@@ -10460,6 +10462,7 @@ interface ActionDefinition<S extends AnySchema | undefined, R, P extends string>
     replay?: ReplayProtection;
     stepUp?: StepUpPolicy | true;
     confirm?: string;
+    protect?: FormProtection | ProtectPreset | true;
     audit?: false | {
         log?: AuditLog;
         target?: (input: ActionInput<S>, result: R | undefined) => string | undefined;
@@ -10474,6 +10477,7 @@ type ActionResult<R> = {
     data: R;
     revalidate: string[];
     nextToken?: string;
+    nextGuard?: FormGuard;
 } | {
     ok: false;
     status: number;
@@ -10481,7 +10485,9 @@ type ActionResult<R> = {
     errors?: ValidationErrors;
     values?: Record<string, string>;
     nextToken?: string;
+    nextGuard?: FormGuard;
     stepUp?: true;
+    retryAfterMs?: number;
 };
 
 // Actor
@@ -10888,6 +10894,39 @@ interface FormFieldDescriptor {
     defaultValue?: string;
 }
 
+// FormGuard
+interface FormGuard {
+    token: string;
+    honeypot: string;
+    challenge: string;
+    difficulty: number;
+    noScript: boolean;
+    minFillMs: number;
+}
+
+// FormProtection
+interface FormProtection {
+    preset?: ProtectPreset;
+    secret?: string;
+    ttlMs?: number;
+    minFillMs?: number;
+    powBits?: number;
+    maxPowBits?: number;
+    allowNoScript?: boolean;
+    noScriptMinFillMs?: number;
+    rateLimit?: {
+        perIp?: number;
+        perAccount?: number;
+        windowMs?: number;
+    };
+    lockout?: {
+        failures?: number;
+        windowMs?: number;
+    };
+    store?: GuardStore;
+    now?: () => number;
+}
+
 // FrameworkActionAuditEvent
 interface FrameworkActionAuditEvent {
     actionId: string;
@@ -10903,6 +10942,12 @@ const GENESIS_HASH: string;
 
 // GLOBAL_SCOPE
 const GLOBAL_SCOPE: GlobalScope;
+
+// GUARD_ERROR
+const GUARD_ERROR = "This form could not be submitted. Reload the page and try again.";
+
+// GUARD_FIELD
+const GUARD_FIELD = "_guard";
 
 // GcpKmsLike
 interface GcpKmsLike {
@@ -10931,6 +10976,17 @@ interface GcpKmsLike {
 // GlobalScope
 interface GlobalScope {
     readonly [GLOBAL_BRAND]: true;
+}
+
+// GuardRefusal
+type GuardRefusal = 'rate_limited' | 'locked_out' | 'missing_token' | 'bad_token' | 'wrong_action' | 'expired' | 'wrong_browser' | 'wrong_user' | 'replayed' | 'honeypot' | 'too_fast' | 'pow_missing' | 'pow_wrong' | 'pow_outdated' | 'unknown_field';
+
+// GuardStore
+interface GuardStore {
+    readonly shared?: boolean;
+    consume(id: string, expiresAt: number): boolean | Promise<boolean>;
+    incr(key: string, windowMs: number): number | Promise<number>;
+    get(key: string): number | Promise<number>;
 }
 
 // HttpError
@@ -11011,6 +11067,14 @@ interface InvoiceParty {
     address?: string[];
     taxId?: string;
     email?: string;
+}
+
+// IssueGuardInput
+interface IssueGuardInput {
+    csrfToken: string;
+    userId?: string | null;
+    ip?: string;
+    fields?: readonly string[];
 }
 
 // JobBackend
@@ -11317,6 +11381,9 @@ interface OwnedDataRecord {
     collectedAt: number;
 }
 
+// POW_FIELD
+const POW_FIELD = "_pow";
+
 // Page
 interface Page<T> {
     items: T[];
@@ -11454,6 +11521,9 @@ interface PluralMessage {
     other: string;
 }
 
+// ProtectPreset
+type ProtectPreset = 'default' | 'public' | 'strict';
+
 // QueryClient
 interface QueryClient {
     fetchQuery<T>(key: QueryKey, fn: () => Promise<T>, opts?: QueryOptions): Promise<T>;
@@ -11493,6 +11563,9 @@ interface QueueOptions {
     pollMs?: number;
     onError?: (job: JobRecord, error: unknown) => void;
 }
+
+// RATE_LIMIT_ERROR
+const RATE_LIMIT_ERROR = "Too many attempts. Wait a few minutes and try again.";
 
 // REDACTED
 const REDACTED = "[REDACTED]";
@@ -11548,6 +11621,11 @@ interface RealtimeSocket {
         headers: Record<string, string>;
         query: Record<string, string>;
     };
+}
+
+// RedisGuardClient
+interface RedisGuardClient {
+    eval?(script: string, keys: string[], args: string[]): Promise<unknown>;
 }
 
 // ReplayProtection
@@ -11634,6 +11712,12 @@ const SCIM_USER = "urn:ietf:params:scim:schemas:core:2.0:User";
 
 // SUBMISSION_FIELD
 const SUBMISSION_FIELD = "_submission";
+
+// ScanResult
+type ScanResult = boolean | {
+    clean: boolean;
+    reason?: string;
+};
 
 // ScheduleInfo
 interface ScheduleInfo {
@@ -11996,7 +12080,7 @@ class UnsafeMigrationError extends Error {
 
 // UploadError
 class UploadError extends Error {
-    readonly code: 'too_large' | 'empty' | 'unsupported_type' | 'type_mismatch' | 'not_allowed';
+    readonly code: 'too_large' | 'empty' | 'unsupported_type' | 'type_mismatch' | 'not_allowed' | 'active_content' | 'infected';
     readonly status: number;
     constructor(code: UploadError['code'], message: string);
 }
@@ -12025,6 +12109,14 @@ interface UploadOptions {
     maxBytes?: number;
     allow?: SniffedType[];
     prefix?: string;
+    allowActivePdf?: boolean;
+    scan?: (file: {
+        key: string;
+        bytes: Uint8Array;
+        contentType: SniffedType;
+        name?: string;
+    }) => ScanResult | Promise<ScanResult>;
+    quarantine?: StorageDriver;
 }
 
 // UploadProgress
@@ -12180,6 +12272,9 @@ function cashRounding(currency: string): RoundingRule;
 function checkMigrationSafety(migrations: readonly Migration[], opts?: {
     applied?: Iterable<string>;
 }): MigrationFinding[];
+
+// checkPow
+function checkPow(challenge: string, nonce: string, difficulty: number): boolean;
 
 // computeTax
 function computeTax(lines: readonly TaxLineInput[], currency: string, options?: TaxOptions): TaxTotals;
@@ -12373,6 +12468,9 @@ function devInbox(): {
     route(): () => Promise<Response>;
 };
 
+// difficultyFor
+function difficultyFor(r: Pick<Resolved, 'powBits' | 'maxPowBits'>, recentFailures: number): number;
+
 // divRound
 function divRound(num: bigint, den: bigint, mode: RoundingMode): bigint;
 
@@ -12460,6 +12558,9 @@ function fieldKeyId(stored: string): string | null;
 // fileTransport
 function fileTransport(dir: string): EmailTransport;
 
+// findActiveContent
+function findActiveContent(bytes: Uint8Array, type: SniffedType): string | null;
+
 // fitText
 function fitText(text: string, width: number, size: number, font?: PdfFont): string;
 
@@ -12500,6 +12601,9 @@ function hashKey(key: QueryKey): string;
 
 // hashScimToken
 function hashScimToken(token: string): string;
+
+// honeypotName
+function honeypotName(fields: readonly string[]): string;
 
 // html
 function html(strings: TemplateStringsArray, ...values: unknown[]): string;
@@ -12588,6 +12692,12 @@ function memoryDeliveryLog(perEndpoint?: number): DeliveryLogStore;
 function memoryFlagStore(): FlagStore & {
     readonly all: FlagRule[];
 };
+
+// memoryGuardStore
+function memoryGuardStore(opts?: {
+    max?: number;
+    now?: () => number;
+}): GuardStore;
 
 // memoryIdempotencyStore
 function memoryIdempotencyStore(now?: () => number): IdempotencyStore & {
@@ -12711,6 +12821,13 @@ function quoteIdent(name: string): string;
 // readAuditLogFile
 function readAuditLogFile(path: string): AuditEvent[];
 
+// redisGuardStore
+function redisGuardStore(options: {
+    client: RedisGuardClient;
+    prefix?: string;
+    now?: () => number;
+}): GuardStore;
+
 // renderEmailPreviews
 function renderEmailPreviews(templates: Record<string, EmailTemplate<never>>): EmailPreview[];
 
@@ -12757,6 +12874,12 @@ function smtpTransport(client: SmtpClient): EmailTransport;
 
 // sniffContentType
 function sniffContentType(bytes: Uint8Array): SniffedType | null;
+
+// solvePow
+function solvePow(challenge: string, difficulty: number, opts?: {
+    signal?: AbortSignal;
+    sliceSize?: number;
+}): Promise<string>;
 
 // sp
 const sp: {
@@ -12957,6 +13080,7 @@ interface FormProps {
     fields?: FormFieldDescriptor[];
     csrfToken: string;
     submissionToken?: string;
+    guard?: FormGuard;
     errors?: ValidationErrors;
     values?: Record<string, unknown>;
     submitLabel?: string;
@@ -12970,6 +13094,11 @@ interface FormProps {
     children?: ReactNode;
     className?: string;
 }
+
+// GuardFields
+function GuardFields({ guard }: {
+    guard: FormGuard;
+}): import("react").JSX.Element;
 
 // JobsDashboard
 function JobsDashboard(props: JobsDashboardProps): import("react").JSX.Element;
@@ -13122,6 +13251,31 @@ function virtualWindow(opts: {
     offsetTop: number;
     totalHeight: number;
 };
+
+```
+
+## `pledgestack/kit/guard-fields`
+
+```ts
+// GuardFieldsProps
+interface GuardFieldsProps {
+    guard: FormGuard;
+}
+
+// attachGuard
+function attachGuard(form: HTMLFormElement, pow: HTMLInputElement, guard: FormGuard): () => void;
+
+// guardFields
+const guardFields: {
+    render({ guard }: GuardFieldsProps): SafeHtml;
+    grow(el: HTMLElement, { guard }: GuardFieldsProps): void;
+};
+
+// guardFieldsHtml
+function guardFieldsHtml(guard: FormGuard): SafeHtml;
+
+// readyGuard
+function readyGuard(guard: FormGuard, startedAt: number, signal?: AbortSignal): Promise<string | undefined>;
 
 ```
 
