@@ -88,6 +88,9 @@ describe('SECURITY-100 #94: npm publish provenance', () => {
     const step = wf.slice(wf.indexOf('changesets/action'));
     expect(step).toMatch(/publish:\s*pnpm release/);
     expect(step).toMatch(/NPM_CONFIG_PROVENANCE:\s*"true"/);
+    // pnpm 11 (what changesets runs) ignores NPM_CONFIG_*: without this,
+    // pledgestack 0.3.0 went out with no provenance attestation.
+    expect(step).toMatch(/PNPM_CONFIG_PROVENANCE:\s*"true"/);
     // Sigstore provenance requires the OIDC token permission.
     expect(wf).toMatch(/id-token:\s*write/);
   });
@@ -259,10 +262,10 @@ describe('ROADMAP goal 18: e2e smoke runs on Linux and Windows for every PR', ()
     expect(job).not.toMatch(/continue-on-error:\s*true/);
   });
 
-  it('builds pledgepack from the sibling repo and hands it over via PLEDGEPACK_BINARY', () => {
-    expect(job).toMatch(/repository:\s*pledgeandgrow\/pledgepack/);
-    expect(job).toMatch(/run:\s*cargo build --release --bin pledge\s*$/m);
-    expect(job).toMatch(/PLEDGEPACK_BINARY:.*pledgepack\/target\/release\/pledge/);
+  it('runs with the published pledgepack from npm, not a binary built from source (pledgepack ROADMAP-2 #190)', () => {
+    expect(job).not.toMatch(/repository:\s*pledgeandgrow\/pledgepack/);
+    expect(job).not.toContain('cargo build');
+    expect(job).not.toContain('PLEDGEPACK_BINARY:');
   });
 
   it('installs Chromium so e2e-smoke can load the built pages in a browser', () => {

@@ -9,7 +9,7 @@
 
 Generated from commit `working tree` on 2026-12-17.
 
-**Goals:** 93 done · 7 partial · 0 open (of 100). SECURITY-100: 98 done · 1 partial · 1 open.
+**Goals:** 94 done · 6 partial · 0 open (of 100). SECURITY-100: 98 done · 1 partial · 1 open.
 
 | Command | Exit | Result |
 |---|---|---|
@@ -27,7 +27,7 @@ Generated from commit `working tree` on 2026-12-17.
 **Tests:** 2373 passed · 0 failed · 6 skipped in 316 files.
 **Coverage (all packages):** lines 78.55% · branches 71.14% · statements 76.69% · functions 79.74%. Per package: [docs/status/STATUS.md](#coverage-by-package).
 
-**Partial:** 19, 48, 54, 87, 90, 97, 100. **Open:** none.
+**Partial:** 48, 54, 87, 90, 97, 100. **Open:** none.
 
 ## Packages
 
@@ -35,37 +35,37 @@ Generated from commit `working tree` on 2026-12-17.
 |---|---|---|---|---|---|---|
 | `pledgestack-a11y` | 0.2.0 | no | 6 | 2 | 86.71 | 76.43 |
 | `pledgestack-adapters` | 0.2.0 | no | 7 | 6 | 56.08 | 39.53 |
-| `pledgestack-api` | 0.2.0 | no | 15 | 13 | 77.58 | 68.44 |
-| `pledgestack-auth` | 0.2.0 | no | 34 | 39 | 88.85 | 79.78 |
-| `pledgestack-bundler-pledgepack` | 0.2.0 | no | 10 | 13 | 87.33 | 77.88 |
-| `pledgestack-bundler-vite` | 0.2.0 | no | 1 | 1 | 93.98 | 74.55 |
-| `pledgestack` | 0.3.0 | yes | 61 | 34 | 60.15 | 59.9 |
-| `pledgestack-client` | 0.2.0 | no | 33 | 26 | 94.7 | 81.98 |
-| `pledgestack-content` | 0.2.0 | no | 1 | 1 | 97.47 | 87.1 |
-| `pledgestack-core` | 0.2.0 | no | 47 | 23 | 41.69 | 31.23 |
+| `pledgestack-api` | 0.2.0 | no | 15 | 15 | 77.58 | 68.44 |
+| `pledgestack-auth` | 0.2.0 | no | 34 | 41 | 88.85 | 79.78 |
+| `pledgestack-bundler-pledgepack` | 0.2.0 | no | 11 | 14 | 87.33 | 77.88 |
+| `pledgestack-bundler-vite` | 0.2.0 | no | 2 | 2 | 93.98 | 74.55 |
+| `pledgestack` | 0.3.0 | yes | 77 | 49 | 60.15 | 59.9 |
+| `pledgestack-client` | 0.2.0 | no | 33 | 30 | 94.7 | 81.98 |
+| `pledgestack-content` | 0.2.0 | no | 1 | 2 | 97.47 | 87.1 |
+| `pledgestack-core` | 0.2.0 | no | 47 | 25 | 41.69 | 31.23 |
 | `create-pledge-app` | 0.2.0 | yes | 1 | 7 | 87.45 | 77.87 |
 | `pledgestack-deploy` | 0.2.0 | no | 1 | 3 | 82.73 | 54.9 |
 | `pledgestack-eslint-plugin` | 0.2.0 | no | 3 | 3 | 94.71 | 79.53 |
-| `pledgestack-font` | 0.2.0 | no | 1 | 3 | 74.24 | 76.56 |
-| `pledgestack-html` | 0.2.0 | no | 8 | 3 | 93.59 | 81.36 |
+| `pledgestack-font` | 0.2.0 | no | 1 | 4 | 74.24 | 76.56 |
+| `pledgestack-html` | 0.2.0 | no | 8 | 4 | 93.59 | 81.36 |
 | `pledgestack-image` | 0.2.0 | no | 3 | 1 | 100 | 97.78 |
 | `@pledgestack/kit` | 0.2.0 | no | 45 | 48 | 94.38 | 83.76 |
-| `pledgestack-mdx` | 0.2.0 | no | 1 | 1 | 68.97 | 46.67 |
+| `pledgestack-mdx` | 0.2.0 | no | 1 | 2 | 68.97 | 46.67 |
 | `pledgestack-og` | 0.2.0 | no | 1 | 1 | 98.08 | 92.31 |
 | `pledgestack-overlay` | 0.2.0 | no | 7 | 1 | 46.78 | 49.55 |
-| `pledgestack-privacy` | 0.2.0 | no | 16 | 8 | 70.21 | 62.19 |
+| `pledgestack-privacy` | 0.2.0 | no | 17 | 11 | 70.21 | 62.19 |
 | `pledgestack-renderer-react` | 0.2.0 | no | 4 | 2 | 50.98 | 36.36 |
 | `pledgestack-rss` | 0.2.0 | no | 1 | 2 | 70.59 | 59.72 |
 | `@pledgestack/secret` | 0.2.0 | no | 1 | 2 | 100 | 90.63 |
 | `pledgestack-seo` | 0.2.0 | no | 4 | 1 | 25 | 20 |
-| `pledgestack-server` | 0.2.0 | no | 58 | 92 | 86.98 | 77.92 |
-| `pledgestack-shared` | 0.2.0 | no | 27 | 23 | 86.87 | 77.61 |
+| `pledgestack-server` | 0.2.0 | no | 70 | 107 | 86.98 | 77.92 |
+| `pledgestack-shared` | 0.2.0 | no | 29 | 25 | 86.87 | 77.61 |
 | `pledgestack-sitemap` | 0.2.0 | no | 1 | 1 | 68.52 | 79.25 |
-| `pledgestack-state` | 0.2.0 | no | 10 | 2 | 42.46 | 39.31 |
+| `pledgestack-state` | 0.2.0 | no | 10 | 4 | 42.46 | 39.31 |
 | `@pledgestack/ui` | 0.2.0 | no | 2 | 1 | 87.5 | 76.8 |
-| `pledgestack-ws` | 0.2.0 | no | 2 | 1 | 45 | 36.49 |
+| `pledgestack-ws` | 0.2.0 | no | 2 | 2 | 45 | 36.49 |
 
-31 packages, 412 source files, 364 test files under packages/*/src.
+31 packages, 445 source files, 418 test files under packages/*/src.
 
 ## Coverage by package
 
@@ -120,10 +120,9 @@ Floors are enforced in `vitest.config.ts` (`scripts/check-coverage-floors.mjs`).
 
 Every limitation is a ROADMAP goal that is not `[x]`; partial goals state what remains in their line.
 
-- 19. [~] **Pin the pledgepack version deliberately.** Bump to the release that fixes pledgepack's HTML-injection bug; record the minimum in `binary-resolver.ts`. *Verified:* `MIN_PLEDGEPACK_VERSION = 0.5.0` in `bundler-pledgepack/src/binary-resolver.ts` (`binary-resolver.test.ts`). *Remaining:* pledgepack 0.5.0 is not on npm yet, so the package.json ranges stay `^0.4.2` (CONTRACT-NOTES 2026-12-11); bump them when it is published.
 - 48. [~] **Linux sandbox profile.** Optional Landlock/seccomp profile for `pledge start` (Fid's `os_sandbox` model). *Verified:* `server/src/os-sandbox.test.ts`, `cli/src/commands/start-sandbox.test.ts` (profile, landrun/bwrap commands, refusal off Linux). *Remaining:* a Linux CI run under landrun/bwrap; the seccomp syscall list is recorded but not compiled or enforced.
 - 54. [~] **SAML XML-DSig library (SECURITY-100 #22).** Replace the C14N subset with a maintained implementation, or drop SAML until it is done. *Verified:* `createXmlCryptoVerifier()` delegates to `@node-saml/xml-crypto`, fail-closed (`auth/src/saml-delegation.test.ts`). *Remaining:* make the maintained verifier the default and drop the built-in C14N subset. Blocked here (2026-12-12): `@node-saml/xml-crypto` is not in `pnpm-lock.yaml` nor in the local pnpm store, and adding it means a registry download plus its dependency review (xml-crypto, @xmldom/xmldom, xpath), which this pass may not do.
 - 87. [~] **Release channels.** `canary` weekly, `stable` monthly, `lts` for sensitive-data users; documented support windows. *Verified:* policy and support windows in `docs/releasing.md`; provenance env in `release.yml`. *Remaining:* needs published releases: dist-tags `canary`/`lts`, the weekly canary workflow, channel selection in `pledge upgrade`.
 - 90. [~] **Docs site rewrite.** Guides for dashboards, portals and shops; no blog tutorials. *Verified:* guides for dashboards, portals and shops in `docs/guides/`, links checked by `repo-invariants.test.ts`. The docs site (`site/`) is built with PledgeStack from that Markdown (static export, strict profile, no client JS): `pnpm site:build` (`site/scripts/build.mjs`, which runs `gen-content.mjs` and `check-site.mjs`: every page written, every link and anchor resolves, no scripts or inline styles, CSP on every page) and `site/scripts/browser-check.mjs` (every page in Chromium, no console errors, axe WCAG 2.1 AA) in CI's `docs-site` job. The tutorial `docs/tutorial/admin-dashboard.md` runs end to end in the same job (`scripts/tutorial-e2e.mjs`: every command and code block, HTTP and browser checks, `pledge audit`, `tsc`); the security overview and the benchmark page (tables checked against the committed raw JSON) by `shared/src/docs-site.test.ts`. *Remaining:* deploying the site (no host chosen).
-- 97. [~] **Publish provenance.** npm `--provenance` for every package. *Verified:* `NPM_CONFIG_PROVENANCE: "true"` in `release.yml` (asserted in `repo-invariants.test.ts`). *Remaining:* an actual publish run; nothing is published from a development checkout.
+- 97. [~] **Publish provenance.** npm `--provenance` for every package. *Verified:* `PNPM_CONFIG_PROVENANCE` and `NPM_CONFIG_PROVENANCE` in `release.yml` (asserted in `repo-invariants.test.ts`). pledgestack 0.3.0 and create-pledge-app 0.2.0 (2026-12-17) went out without an attestation: changesets publishes with pnpm 11, which reads `PNPM_CONFIG_*` and ignored `NPM_CONFIG_PROVENANCE`; fixed after that release. *Remaining:* the next publish, carrying a provenance attestation.
 - 100. [~] **External security review (SECURITY-100 #100).** Independent review of `auth`, `server` and the secure core, with findings published. *Verified:* review scope in `docs/security-review-scope.md`. *Remaining:* commissioning an independent reviewer and publishing the findings (people, not code).

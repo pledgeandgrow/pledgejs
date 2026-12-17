@@ -128,7 +128,7 @@ Contract: `pledgepack/docs/CONNECTION.md` (in the sibling pledgepack repo).
   `pledgestack-shared`) to avoid unbounded growth in dev.
 - Keep the `pledgepack` dependency range identical across `package.json`,
   `packages/cli`, `packages/server`, and `packages/bundler-pledgepack`
-  (currently `^0.4.2`, the latest on npm) — ranges drifted before and
+  (currently `^0.5.0`, the latest on npm) — ranges drifted before and
   caused mismatches. Bump all four package.jsons (plus the
   `minimumReleaseAgeExclude` pin in `pnpm-workspace.yaml`) together.
   The runtime floor is separate: `MIN_PLEDGEPACK_VERSION` in

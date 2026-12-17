@@ -87,4 +87,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # changesets publishes with `pnpm publish`. pnpm 11 reads its config
+          # from PNPM_CONFIG_* and ignores NPM_CONFIG_*, which is why
+          # pledgestack 0.3.0 and create-pledge-app 0.2.0 shipped without an
+          # attestation. NPM_CONFIG_PROVENANCE stays for any npm fallback.
+          PNPM_CONFIG_PROVENANCE: "true"
           NPM_CONFIG_PROVENANCE: "true"

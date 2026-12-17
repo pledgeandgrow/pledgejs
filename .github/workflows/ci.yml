@@ -304,10 +304,9 @@ jobs:
           retention-days: 7
 
   # ROADMAP goal 18: pack → scaffold → install → build → serve on Linux and
-  # Windows for every PR. Builds need pledgepack >= MIN_PLEDGEPACK_VERSION
-  # (bundler-pledgepack/src/binary-resolver.ts), which npm does not ship yet,
-  # so the binary is built from the sibling repo (as in contract.yml) and
-  # handed over through PLEDGEPACK_BINARY.
+  # Windows for every PR, with the pledgepack users get: the published npm
+  # package (pledgepack ROADMAP-2 goal 190), not a binary built from the
+  # sibling repo. contract.yml still checks pledgepack main, built from source.
   e2e-smoke:
     name: E2E Smoke (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -320,14 +319,6 @@ jobs:
         with:
           path: pledgestack
 
-      - name: Checkout pledgepack (sibling repo)
-        uses: actions/checkout@v5
-        with:
-          repository: pledgeandgrow/pledgepack
-          # PLEDGEPACK_REF (repository variable) pins another ref; default main.
-          ref: ${{ vars.PLEDGEPACK_REF || 'main' }}
-          path: pledgepack
-
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
         with:
@@ -339,13 +330,6 @@ jobs:
           node-version: "22"
           cache: pnpm
           cache-dependency-path: pledgestack/pnpm-lock.yaml
-
-      - name: Install Zig and build the native library (pinned by pledgepack)
-        uses: ./pledgestack/.github/actions/setup-pledgepack-zig
-
-      - name: Build pledgepack release binary
-        working-directory: pledgepack
-        run: cargo build --release --bin pledge
 
       - name: Install dependencies
         working-directory: pledgestack
@@ -365,8 +349,8 @@ jobs:
 
       - name: E2E smoke test
         working-directory: pledgestack
-        env:
-          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge${{ runner.os == 'Windows' && '.exe' || '' }}
+        # No binary override: the app resolves the binary shipped in the
+        # pledgepack npm package.
         run: node scripts/e2e-smoke.mjs
         timeout-minutes: 20
 
