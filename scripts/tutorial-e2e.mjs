@@ -162,7 +162,7 @@ async function page(c, path, mustContain = [], mustNotContain = []) {
 }
 
 /**
- * What the sign-in page's GuardFields island does in a browser: solve the
+ * What the sign-in page's GuardFields sprout does in a browser: solve the
  * proof-of-work puzzle (its challenge and difficulty are in the signed form
  * token) and wait out the minimum fill time (`protect: 'strict'`, 1.5 s).
  */

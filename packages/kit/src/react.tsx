@@ -18,7 +18,7 @@ import {
 } from 'react';
 import { CONFIRM_FIELD, CSRF_FIELD, FORM_FETCH_HEADER, GUARD_FIELD, POW_FIELD, SUBMISSION_FIELD } from './constants';
 import type { FormGuard } from './form-guard';
-import { solvePow } from './pow';
+import { attachGuard, readyGuard } from './guard-fields';
 import { formatCell, visibleColumns, type TableColumn, type TableParams, type TableState } from './data-table';
 import { Money } from './money';
 import { createCan } from './permissions';
@@ -421,18 +421,6 @@ function nonce(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/**
- * Solves the guard's puzzle and waits out its minimum fill time, counted from
- * when the form mounted (after the server issued the guard), so a fast
- * person, such as one using a password manager, is never refused as a bot.
- */
-async function readyGuard(guard: FormGuard, mountedAt: number, signal?: AbortSignal): Promise<string | undefined> {
-  const nonce = guard.difficulty > 0 ? await solvePow(guard.challenge, guard.difficulty, { signal }) : undefined;
-  const wait = guard.minFillMs + 100 - (Date.now() - mountedAt);
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-  return nonce;
-}
-
 /** The guard's hidden fields: the signed token, the honeypot and the proof-of-work answer. */
 function GuardInputs({ guard, powRef }: { guard: FormGuard; powRef?: Ref<HTMLInputElement> }) {
   return (
@@ -465,31 +453,9 @@ function GuardInputs({ guard, powRef }: { guard: FormGuard; powRef?: Ref<HTMLInp
 export function GuardFields({ guard }: { guard: FormGuard }) {
   const pow = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    const form = pow.current?.form;
-    if (!form) return;
-    const mountedAt = Date.now();
-    const controller = new AbortController();
-    let state: 'idle' | 'solving' | 'ready' = 'idle';
-    const onSubmit = (e: SubmitEvent) => {
-      if (state === 'ready') return;
-      e.preventDefault();
-      if (state === 'solving') return;
-      state = 'solving';
-      const submitter = e.submitter;
-      readyGuard(guard, mountedAt, controller.signal).then(
-        (nonce) => {
-          if (pow.current && nonce) pow.current.value = nonce;
-          state = 'ready';
-          form.requestSubmit(submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement ? submitter : undefined);
-        },
-        () => { state = 'idle'; },
-      );
-    };
-    form.addEventListener('submit', onSubmit);
-    return () => {
-      controller.abort();
-      form.removeEventListener('submit', onSubmit);
-    };
+    const input = pow.current;
+    if (!input?.form) return;
+    return attachGuard(input.form, input, guard);
   }, [guard]);
   return <GuardInputs guard={guard} powRef={pow} />;
 }

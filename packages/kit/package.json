@@ -36,6 +36,11 @@
       "import": "./dist/react.js",
       "default": "./dist/react.js"
     },
+    "./guard-fields": {
+      "types": "./dist/guard-fields.d.ts",
+      "import": "./dist/guard-fields.js",
+      "default": "./dist/guard-fields.js"
+    },
     "./chart": {
       "types": "./dist/chart.d.ts",
       "import": "./dist/chart.js",

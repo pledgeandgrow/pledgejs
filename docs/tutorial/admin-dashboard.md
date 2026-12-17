@@ -198,7 +198,7 @@ npx pledge dev
   token, has a honeypot and a minimum fill time, and the browser solves a
   small proof-of-work puzzle before it posts; the puzzle gets harder for an
   IP after failures. That puzzle is the page's only JavaScript (the
-  `GuardFields` island).
+  `GuardFields` sprout, about 2 KB, no React).
 - The session cookie is signed (HMAC-SHA256), `HttpOnly` and `SameSite`,
   gets the `__Host-` prefix over HTTPS, and is recorded server-side, so
   signing out really revokes it

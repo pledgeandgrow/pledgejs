@@ -9,7 +9,7 @@
  *   not a picture of it.
  * - Small client island: once hydrated it adds series toggles (buttons
  *   with `aria-pressed`) and a hover read-out in a polite live region.
- *   Import it from a `*.island.tsx` file: `island('RevenueChart', Chart)`.
+ *   Import it from a `*.sprout.tsx` file: `sprout('RevenueChart', Chart)`.
  * - Fed by loaders: `chartSeries(rows, { x, y })` turns loader rows
  *   (numbers or `Money`) into serialisable series props.
  * - Colours meet 3:1 contrast on white and series differ by dash pattern

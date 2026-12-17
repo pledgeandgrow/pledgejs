@@ -96,11 +96,23 @@ users never reach it.
 ### Plain HTML forms
 
 A form that posts without `<Form>`, such as the sign-in page that
-`pledge add auth` generates, renders `<GuardFields guard={guard} />` inside
-its `<form>`, from an island so it runs in the browser. It renders the
-same hidden fields, and on submit it solves the puzzle, fills in the
-answer and submits the form again. That island is the sign-in page's only
-JavaScript.
+`pledge add auth` generates, renders `<GuardFields guard={guard} grow="load" />`
+inside its `<form>`. It renders the same hidden fields, and on submit it
+solves the puzzle, fills in the answer and submits the form again.
+
+`GuardFields` is a [vanilla sprout](../design/html-renderer-and-sprouts.md)
+(no React), so it is the sign-in page's only JavaScript, about 2 KB:
+
+```ts
+// app/login/GuardFields.sprout.ts
+import { vanillaSprout } from 'pledgestack/sprout';
+import { guardFields } from '@pledgestack/kit/guard-fields';
+
+export default vanillaSprout('GuardFields', guardFields);
+```
+
+Inside React code, `GuardFields` from `@pledgestack/kit/react` does the same
+as a React component.
 
 ## Uploads
 

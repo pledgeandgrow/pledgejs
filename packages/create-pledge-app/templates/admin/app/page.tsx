@@ -1,9 +1,9 @@
 import { chartSeries } from 'pledgestack/kit/chart';
 import { loadJobsDashboard } from 'pledgestack/kit';
-import SignupsChart from './SignupsChart.island';
+import SignupsChart from './SignupsChart.sprout';
 import { PLATFORM, queue, requireContext, tenants, users } from './lib/app';
 
-// Server-rendered; only the chart island hydrates.
+// Server-rendered; only the chart sprout runs in the browser.
 export const hydration = 'islands';
 
 /** Loader rows → chart series (in a real app: a GROUP BY over sign-ups). */

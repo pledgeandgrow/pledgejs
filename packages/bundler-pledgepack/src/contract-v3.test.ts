@@ -131,6 +131,33 @@ describe('planClientEntries', () => {
     // The sprout runtime without React; html pages' runtime entry imports nothing.
     expect(plan.files['.pledge/gen/client/islands/Total.tsx']).toContain('import { mountSprout } from "pledgestack/sprout";');
     expect(plan.files['.pledge/gen/client/runtime.tsx']).not.toMatch(/\bimport\b/);
+    // Keeps the extension (pledgepack dev resolves extensionless imports as .tsx).
+    expect(plan.files['.pledge/gen/client/islands/Total.tsx']).toContain('import Sprout from "../../../../app/orders/Total.sprout.tsx";');
+  });
+
+  it('loads React in the runtime entry only when a route entry or an *.island file needs it', () => {
+    const sproutsOnly = app({
+      'app/login/page.tsx': `import G from './GuardFields.sprout';\nexport const hydration = 'islands';\nexport default function P(){return null}`,
+      'app/login/GuardFields.sprout.ts': '',
+      'app/orders/page.tsx': `export const hydration = 'none';\nexport default function O(){return null}`,
+    });
+    const plan = planClientEntries(sproutsOnly, 'app');
+    expect(plan.pages.find((p) => p.pageFile === 'app/login/page.tsx')?.entries).toEqual(['runtime', 'island:GuardFields']);
+    expect(plan.files['.pledge/gen/client/runtime.tsx']).not.toMatch(/\bimport\b/);
+
+    const withIsland = app({
+      'app/login/page.tsx': `import G from './GuardFields.sprout';\nimport C from './Chart.island';\nexport const hydration = 'islands';\nexport default function P(){return null}`,
+      'app/login/GuardFields.sprout.ts': '',
+      'app/login/Chart.island.tsx': '',
+    });
+    expect(planClientEntries(withIsland, 'app').files['.pledge/gen/client/runtime.tsx']).toContain('initPledgeHydration');
+
+    const withRoute = app({
+      'app/page.tsx': 'export default function H(){return null}',
+      'app/login/page.tsx': `import G from './GuardFields.sprout';\nexport const hydration = 'islands';\nexport default function P(){return null}`,
+      'app/login/GuardFields.sprout.ts': '',
+    });
+    expect(planClientEntries(withRoute, 'app').files['.pledge/gen/client/runtime.tsx']).toContain('initPledgeHydration');
   });
 
   it("refuses hydration 'full' on render: 'html' pages", () => {

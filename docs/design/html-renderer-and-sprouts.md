@@ -188,9 +188,18 @@ Growing a sprout in the browser is split in two:
   runtimes call `registerSproutAdapter(name, { grow })` in the browser and
   `registerSproutRuntime(name, …)` from `pledgestack/html` on the server.
 
-So a page whose sprouts are all vanilla downloads no framework, and
-`render: 'html'` pages no longer load React in their runtime entry: React
-reaches the browser only with a React sprout.
+So a page whose sprouts are all vanilla downloads no framework. The shared
+runtime entry (loaded on every page with JavaScript) imports React's pledge
+hydration only when the app has a whole-page (`hydration: 'full'`) entry or
+an `*.island.*` file; in an app whose client code is only sprouts it is
+empty, and React reaches the browser only with a React sprout. The `admin`
+starter's chart is a React sprout for that reason: its sign-in page
+(`pledge add auth`) then loads only the guard sprout, about 7.5 kB brotli
+instead of 78 kB.
+
+Generated sprout and island entries import the file with its extension:
+pledgepack's dev server resolves an extensionless import as `.tsx`, so a
+`*.sprout.ts` file failed to load in `pledge dev`.
 
 ```ts
 // app/Counter.sprout.ts

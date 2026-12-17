@@ -5537,7 +5537,7 @@ const VANILLA_RUNTIME = "vanilla";
 type ValidHref<H> = RoutesRegistered extends false ? H : H extends RouteHref | ExternalHref ? H : H extends string ? HrefMatchesRoute<H> extends true ? H : never : H;
 
 // VanillaSproutComponent
-interface VanillaSproutComponent<P extends Record<string, unknown>> {
+interface VanillaSproutComponent<P extends object> {
     (props: P & SproutControlProps): never;
     readonly sproutName: string;
     readonly definition: VanillaSproutDefinition<P>;
@@ -5545,7 +5545,7 @@ interface VanillaSproutComponent<P extends Record<string, unknown>> {
 }
 
 // VanillaSproutDefinition
-interface VanillaSproutDefinition<P extends Record<string, unknown>> {
+interface VanillaSproutDefinition<P extends object> {
     render?(props: P): unknown;
     grow(el: HTMLElement, props: P, ctx: {
         hydrated: boolean;
@@ -5851,7 +5851,7 @@ function setPrefetchBudget(budget: Partial<PrefetchBudget>): void;
 function signModuleForRefresh(): void;
 
 // sprout
-function sprout<P extends Record<string, unknown>>(name: string, Component: ComponentType<P>, options?: SproutOptions): SproutComponent<P>;
+function sprout<P extends object>(name: string, Component: ComponentType<P>, options?: SproutOptions): SproutComponent<P>;
 
 // swapRootContent
 function swapRootContent(content: string): void;
@@ -6026,7 +6026,7 @@ function useTransitionCallback<T extends unknown[]>(callback: (...args: T) => Pr
 };
 
 // vanillaSprout
-function vanillaSprout<P extends Record<string, unknown>>(name: string, definition: VanillaSproutDefinition<P>, options?: Omit<SproutOptions, 'runtime'>): VanillaSproutComponent<P>;
+function vanillaSprout<P extends object>(name: string, definition: VanillaSproutDefinition<P>, options?: Omit<SproutOptions, 'runtime'>): VanillaSproutComponent<P>;
 
 // whenReady
 function whenReady(el: HTMLElement, strategy: GrowStrategy, media: string | null, grow: () => void): () => void;
@@ -10158,7 +10158,7 @@ interface SproutOptions {
 const VANILLA_RUNTIME = "vanilla";
 
 // VanillaSproutComponent
-interface VanillaSproutComponent<P extends Record<string, unknown>> {
+interface VanillaSproutComponent<P extends object> {
     (props: P & SproutControlProps): never;
     readonly sproutName: string;
     readonly definition: VanillaSproutDefinition<P>;
@@ -10166,7 +10166,7 @@ interface VanillaSproutComponent<P extends Record<string, unknown>> {
 }
 
 // VanillaSproutDefinition
-interface VanillaSproutDefinition<P extends Record<string, unknown>> {
+interface VanillaSproutDefinition<P extends object> {
     render?(props: P): unknown;
     grow(el: HTMLElement, props: P, ctx: {
         hydrated: boolean;
@@ -10192,7 +10192,7 @@ function registerSproutAdapter(name: string, adapter: SproutAdapter): void;
 function unsafeHtml(markup: string, justification: string): SafeHtml;
 
 // vanillaSprout
-function vanillaSprout<P extends Record<string, unknown>>(name: string, definition: VanillaSproutDefinition<P>, options?: Omit<SproutOptions, 'runtime'>): VanillaSproutComponent<P>;
+function vanillaSprout<P extends object>(name: string, definition: VanillaSproutDefinition<P>, options?: Omit<SproutOptions, 'runtime'>): VanillaSproutComponent<P>;
 
 // whenReady
 function whenReady(el: HTMLElement, strategy: GrowStrategy, media: string | null, grow: () => void): () => void;

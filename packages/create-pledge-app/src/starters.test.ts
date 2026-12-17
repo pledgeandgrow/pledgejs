@@ -37,6 +37,7 @@ async function typecheck(template: string): Promise<string[]> {
   const src = (p: string) => JSON.stringify(join(REPO, p).replace(/\\/g, '/'));
   writeFileSync(client, [
     `export declare function island<P>(name: string, component: (props: P) => unknown): (props: P) => import('react').ReactNode;`,
+    `export declare function sprout<P>(name: string, component: (props: P) => unknown): (props: P & { grow?: 'load' | 'visible' | 'idle' | 'interaction' | 'media' }) => import('react').ReactNode;`,
     `export { definePage } from ${src('packages/client/src/define-page')};`,
     `export { href, route } from ${src('packages/shared/src/route-href')};`,
     '',
@@ -82,7 +83,7 @@ async function typecheck(template: string): Promise<string[]> {
 const STARTERS = {
   dashboard: ['app/orders/page.tsx', 'app/orders/new/page.tsx', 'app/api/orders/route.ts', 'app/api/orders/refund/route.ts', 'app/audit/page.tsx', 'app/lib/permissions.ts'],
   ecommerce: ['app/products/[slug]/page.tsx', 'app/cart/page.tsx', 'app/api/cart/route.ts', 'app/api/checkout/route.ts', 'app/api/webhooks/payments/route.ts', 'app/admin/products/page.tsx', 'app/checkout/test/page.tsx', 'app/orders/[id]/page.tsx', 'app/admin/orders/page.tsx', 'app/api/orders/refund/route.ts'],
-  admin: ['app/users/page.tsx', 'app/roles/page.tsx', 'app/tenants/page.tsx', 'app/audit/page.tsx', 'app/settings/page.tsx', 'app/jobs/page.tsx', 'app/SignupsChart.island.tsx', 'app/dev/emails/route.ts'],
+  admin: ['app/users/page.tsx', 'app/roles/page.tsx', 'app/tenants/page.tsx', 'app/audit/page.tsx', 'app/settings/page.tsx', 'app/jobs/page.tsx', 'app/SignupsChart.sprout.tsx', 'app/dev/emails/route.ts'],
   portal: ['app/projects/page.tsx', 'app/projects/[id]/page.tsx', 'app/api/projects/[id]/files/route.ts', 'app/files/[...key]/route.ts', 'app/api/invites/route.ts', 'app/lib/permissions.ts'],
 } as const;
 

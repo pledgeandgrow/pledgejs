@@ -711,12 +711,12 @@ export async function POST(request: Request) {
 `,
     },
     {
-      path: `${appDir}/login/GuardFields.island.tsx`,
-      contents: `import { island } from 'pledgestack/client';
-import { GuardFields } from 'pledgestack/kit/react';
+      path: `${appDir}/login/GuardFields.sprout.ts`,
+      contents: `import { vanillaSprout } from 'pledgestack/sprout';
+import { guardFields } from 'pledgestack/kit/guard-fields';
 
-/** The page's only client JS: solves the sign-in puzzle on submit. */
-export default island('GuardFields', GuardFields);
+/** The page's only client JS (about 2 KB, no React): solves the sign-in puzzle on submit. */
+export default vanillaSprout('GuardFields', guardFields);
 `,
     },
     {
@@ -724,12 +724,12 @@ export default island('GuardFields', GuardFields);
       contents: `import { clientIp } from 'pledgestack/server';
 import { csrfToken } from '../lib/app-context';
 import { signIn } from '../lib/login';
-import GuardFields from './GuardFields.island';
+import GuardFields from './GuardFields.sprout';
 
-// Server-rendered; only the GuardFields island hydrates.
+// Server-rendered; only the GuardFields sprout runs in the browser.
 export const hydration = 'islands';
 
-/** Plain HTML form; the island solves the anti-bot puzzle before it posts. */
+/** Plain HTML form; the sprout solves the anti-bot puzzle before it posts. */
 export default async function LoginPage({ searchParams }: { searchParams: Record<string, string> }) {
   const csrf = await csrfToken();
   const guard = await signIn.issueGuard({ csrfToken: csrf, ip: clientIp() });
@@ -739,7 +739,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Record
       {searchParams.error && <p role="alert">{searchParams.error === 'locked' ? 'Too many attempts — try again later.' : 'Wrong email or password.'}</p>}
       <form method="post" action="/api/auth/login">
         <input type="hidden" name="_csrf" value={csrf} />
-        <GuardFields guard={guard} />
+        <GuardFields guard={guard} grow="load" />
         <label>Email <input name="email" type="email" autoComplete="username" required /></label>
         <label>Password <input name="password" type="password" autoComplete="current-password" required /></label>
         <button type="submit">Sign in</button>

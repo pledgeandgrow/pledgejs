@@ -44,6 +44,9 @@ function typecheck(root: string, files: string[]): string[] {
     paths: {
       'pledgestack/kit': [join(REPO, 'packages/kit/src/index.ts')],
       'pledgestack/kit/react': [join(REPO, 'packages/kit/src/react.tsx')],
+      'pledgestack/kit/guard-fields': [join(REPO, 'packages/kit/src/guard-fields.ts')],
+      'pledgestack/sprout': [join(REPO, 'packages/client/src/sprouts.ts')],
+      'pledgestack-shared/safe-html': [join(REPO, 'packages/shared/src/safe-html.ts')],
       'pledgestack/auth': [join(REPO, 'packages/auth/src/index.ts')],
       'pledgestack/server': [stub],
       'pledgestack/client': [join(REPO, 'packages/client/src/index.ts')],
@@ -148,12 +151,12 @@ describe('pledge add auth / payments (ROADMAP goal 82)', () => {
     expect(byPath['app/lib/login.ts']).toContain('DUMMY_HASH');
     expect(byPath['app/api/auth/login/route.ts']).toContain('signIn.handleRequest(request, { ip: clientIp() })');
     expect(byPath['app/login/page.tsx']).toContain('signIn.issueGuard({ csrfToken: csrf, ip: clientIp() })');
-    expect(byPath['app/login/page.tsx']).toContain('<GuardFields guard={guard} />');
+    expect(byPath['app/login/page.tsx']).toContain('<GuardFields guard={guard} grow="load" />');
     expect(byPath['migrations/0002_create_users.sql']).toContain('"email" TEXT NOT NULL UNIQUE');
     expect(byPath['app/lib/session.ts']).not.toContain(STUB_MARKER);
   });
 
-  it('auth: no top-level await, and the login page ships only the guard island (strict builds, registry bundles)', () => {
+  it('auth: no top-level await, and the login page ships only the guard sprout (strict builds, registry bundles)', () => {
     const byPath = Object.fromEntries(generateAuth().map((f) => [f.path, f.contents]));
     // A top-level await in a shared server module left `auth` undefined in the
     // login route of a pledgepack build (found by docs/tutorial).
@@ -164,7 +167,9 @@ describe('pledge add auth / payments (ROADMAP goal 82)', () => {
     // Without it the login route became a client route and a strict build refused
     // the server-only env reads it reaches (PP-SEC-002).
     expect(byPath['app/login/page.tsx']).toContain("export const hydration = 'islands';");
-    expect(byPath['app/login/GuardFields.island.tsx']).toContain("island('GuardFields', GuardFields)");
+    // A vanilla sprout: the sign-in page loads no React.
+    expect(byPath['app/login/GuardFields.sprout.ts']).toContain("vanillaSprout('GuardFields', guardFields)");
+    expect(byPath['app/login/GuardFields.sprout.ts']).not.toMatch(/from '(?:react|@pledgestack\/kit\/react|pledgestack\/client)'/);
   });
 
   it('payments: Money totals, provider-agnostic checkout action and a verified idempotent webhook', () => {

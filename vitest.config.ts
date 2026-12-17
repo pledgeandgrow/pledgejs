@@ -26,8 +26,9 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      'pledgestack-shared': resolve(__dirname, 'packages/shared/src/index.ts'),
       // Subpaths before the bare name: an alias also matches `name/…`.
+      'pledgestack-shared/safe-html': resolve(__dirname, 'packages/shared/src/safe-html.ts'),
+      'pledgestack-shared': resolve(__dirname, 'packages/shared/src/index.ts'),
       'pledgestack-html/jsx-runtime': resolve(__dirname, 'packages/html/src/jsx-runtime.ts'),
       'pledgestack-html/jsx-dev-runtime': resolve(__dirname, 'packages/html/src/jsx-dev-runtime.ts'),
       'pledgestack-html/adapter': resolve(__dirname, 'packages/html/src/adapter.ts'),
@@ -35,6 +36,7 @@ export default defineConfig({
       'pledgestack/ui': resolve(__dirname, 'packages/ui/src/index.ts'),
       'pledgestack-core': resolve(__dirname, 'packages/core/src/index.ts'),
       'pledgestack-server': resolve(__dirname, 'packages/server/src/index.ts'),
+      'pledgestack-client/sprouts': resolve(__dirname, 'packages/client/src/sprouts.ts'),
       'pledgestack-client': resolve(__dirname, 'packages/client/src/index.ts'),
       'pledgestack-auth': resolve(__dirname, 'packages/auth/src/index.ts'),
       'pledgestack-state': resolve(__dirname, 'packages/state/src/index.ts'),

@@ -40,7 +40,7 @@ import {
 import { registerSproutAdapter } from './grow';
 
 /** What a vanilla sprout does on the server and in the browser. */
-export interface VanillaSproutDefinition<P extends Record<string, unknown>> {
+export interface VanillaSproutDefinition<P extends object> {
   /**
    * The sprout's first HTML, rendered on the server by `pledgestack/html`
    * with all of its rules: an `html\`…\`` template result (interpolations
@@ -61,7 +61,7 @@ export interface VanillaSproutDefinition<P extends Record<string, unknown>> {
 }
 
 /** A component made by `vanillaSprout()`; use it in `render: 'html'` pages. */
-export interface VanillaSproutComponent<P extends Record<string, unknown>> {
+export interface VanillaSproutComponent<P extends object> {
   (props: P & SproutControlProps): never;
   readonly sproutName: string;
   readonly definition: VanillaSproutDefinition<P>;
@@ -77,7 +77,7 @@ export const VANILLA_RUNTIME = 'vanilla';
  * Options are `sprout()`'s, minus `runtime`; `ssr` defaults to whether
  * `render` is given.
  */
-export function vanillaSprout<P extends Record<string, unknown>>(
+export function vanillaSprout<P extends object>(
   name: string,
   definition: VanillaSproutDefinition<P>,
   options: Omit<SproutOptions, 'runtime'> = {},
@@ -92,7 +92,7 @@ export function vanillaSprout<P extends Record<string, unknown>>(
   const Wrapper = ((props: P & SproutControlProps) => {
     const createElement = getSproutCreateElement();
     if (!createElement) throw new Error(`vanilla sprout ${name} was called as a component outside a React-rendered page. Render it from a pledgestack/html page (<${name} />).`);
-    const { own, grow, growMedia } = splitSproutProps(name, props);
+    const { own, grow, growMedia } = splitSproutProps(name, props as Record<string, unknown>);
     const json = serializeSproutProps(name, own, info.maxPropsBytes);
     const attrs: Record<string, unknown> = { 'data-sprout': name, 'data-grow': grow };
     if (growMedia) attrs['data-grow-media'] = growMedia;

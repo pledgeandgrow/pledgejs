@@ -46,12 +46,12 @@ export interface SproutComponent<P> {
 }
 
 /** Marks `Component` as a sprout named `name` (the file name, `OrdersTable.sprout.tsx` → `OrdersTable`). */
-export function sprout<P extends Record<string, unknown>>(name: string, Component: ComponentType<P>, options: SproutOptions = {}): SproutComponent<P> {
+export function sprout<P extends object>(name: string, Component: ComponentType<P>, options: SproutOptions = {}): SproutComponent<P> {
   if (typeof Component !== 'function') throw new TypeError(`sprout(${JSON.stringify(name)}): expected a component`);
   const info = makeSproutInfo(name, Component, options);
   const Wrapper = (props: P & SproutControlProps) => {
     // Inside a React-rendered page: same wrapper and checks as pledgestack-html writes.
-    const { own, grow, growMedia } = splitSproutProps(info.name, props);
+    const { own, grow, growMedia } = splitSproutProps(info.name, props as Record<string, unknown>);
     const json = serializeSproutProps(info.name, own, info.maxPropsBytes);
     const attrs: Record<string, string> = { 'data-sprout': info.name, 'data-grow': grow, 'data-props': json };
     if (growMedia) attrs['data-grow-media'] = growMedia;
