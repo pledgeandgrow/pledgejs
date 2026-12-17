@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveRouteChain, routeMapKey } from './route-chain';
+import { chainPrefixes, isSlotFile, resolveRouteChain, routeDirKey, routeMapKey } from './route-chain';
 
 describe('routeMapKey', () => {
   it('keeps plain patterns for pages/api and prefixes other conventions', () => {
@@ -29,5 +29,27 @@ describe('resolveRouteChain (framework-agnostic hydration chain)', () => {
   });
   it('returns null for unknown pattern', () => {
     expect(resolveRouteChain(routes, { pattern: '/nope', params: {}, searchParams: {} })).toBeNull();
+  });
+});
+
+describe('route groups (layouts keyed by source directory)', () => {
+  it('a page gets only its own group\'s layout although both sit at URL /', () => {
+    const Page = () => 'cart', Root = () => 'root', Shop = () => 'shop', Marketing = () => 'marketing';
+    const routes = {
+      '/cart': { type: 'page', component: Page, dir: '/(shop)/cart' },
+      'layout:/': { type: 'layout', component: Root },
+      'layout:/(shop)': { type: 'layout', component: Shop },
+      'layout:/(marketing)': { type: 'layout', component: Marketing },
+    };
+    const chain = resolveRouteChain(routes, { pattern: '/cart', params: {}, searchParams: {} });
+    expect(chain?.layouts).toEqual([Root, Shop]);
+  });
+
+  it('routeDirKey and chainPrefixes', () => {
+    expect(routeDirKey('(shop)/cart/page.tsx')).toBe('/(shop)/cart');
+    expect(routeDirKey('layout.tsx')).toBe('/');
+    expect(chainPrefixes('/(shop)/cart')).toEqual(['/', '/(shop)', '/(shop)/cart']);
+    expect(isSlotFile('dashboard/@modal/page.tsx')).toBe(true);
+    expect(isSlotFile('dashboard/page.tsx')).toBe(false);
   });
 });

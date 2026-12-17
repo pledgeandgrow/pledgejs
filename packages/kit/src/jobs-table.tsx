@@ -3,6 +3,7 @@
  * each Retry button is a plain form post to the `jobRetryAction` route.
  */
 
+import { maskCsrfToken } from 'pledgestack-shared';
 import type { DashboardJob, JobsDashboardData } from './jobs-dashboard';
 
 export interface JobsDashboardProps {
@@ -30,7 +31,7 @@ function JobRows({ jobs, retry, props }: { jobs: DashboardJob[]; retry: boolean;
           {retry && (
             <td>
               <form method="post" action={props.retryAction}>
-                <input type="hidden" name="_csrf" value={props.csrfToken} />
+                <input type="hidden" name="_csrf" value={maskCsrfToken(props.csrfToken)} />
                 <input type="hidden" name="id" value={j.id} />
                 <button type="submit" aria-label={`Retry job ${j.name} ${j.id}`}>Retry</button>
               </form>

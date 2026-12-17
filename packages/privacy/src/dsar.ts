@@ -146,6 +146,22 @@ export function createDsarWorkflow(options: DsarWorkflowOptions) {
     return { ...rest, events: events.map(({ at, status }) => ({ at, status })) };
   }
 
+  // Serializes the read-check-write of one request, so two concurrent
+  // `verify` calls can't both process it (running deleteData twice) and two
+  // `download` calls can't both see `used: false`. In-process only: across
+  // instances, back `store` with something that serializes writes per id.
+  const locks = new Map<string, Promise<unknown>>();
+  function withLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const prev = locks.get(id) ?? Promise.resolve();
+    const run = prev.then(fn, fn);
+    const tail = run.catch(() => undefined);
+    locks.set(id, tail);
+    void tail.then(() => {
+      if (locks.get(id) === tail) locks.delete(id);
+    });
+    return run;
+  }
+
   async function processRequest(r: DsarRecord): Promise<{ downloadToken?: string }> {
     transition(r, 'processing');
     await store.put(r);
@@ -194,39 +210,25 @@ export function createDsarWorkflow(options: DsarWorkflowOptions) {
         verification: { codeHash: found ? mac('code', id, code) : null, expiresAt: iso(now() + codeTtl), attempts: 0 },
       };
       await store.put(r);
-      if (found) await options.sendCode(found.contact, code, { id, type: input.type });
+      // Not awaited: waiting on the mail send only for known identifiers made
+      // the response time reveal which identifiers have an account.
+      if (found) {
+        void Promise.resolve()
+          .then(() => options.sendCode(found.contact, code, { id, type: input.type }))
+          .catch((e: unknown) => console.error('[pledgestack/privacy] DSAR code delivery failed:', e instanceof Error ? e.message : e));
+      }
       return view(r);
     },
     /** Checks the code; on success the request is processed at once. */
-    async verify(id: string, code: string): Promise<{ request: DsarView; downloadToken?: string }> {
-      const r = await load(id);
-      if (r.status !== 'awaiting_verification') throw new DsarError(`request is ${r.status}`, 409);
-      const ok = r.verification.codeHash !== null && typeof code === 'string' && sameHash(mac('code', id, code.trim()), r.verification.codeHash);
-      if (!ok) {
-        r.verification.attempts += 1;
-        if (r.verification.attempts >= maxAttempts) transition(r, 'expired', 'too many wrong codes');
-        await store.put(r);
-        throw new DsarError('wrong or expired code', 400);
-      }
-      r.verification.codeHash = null;
-      transition(r, 'verified');
-      const out = await processRequest(r);
-      return { request: view(r), ...out };
+    verify(id: string, code: string): Promise<{ request: DsarView; downloadToken?: string }> {
+      return withLock(id, () => verifyLocked(id, code));
     },
     async status(id: string): Promise<DsarView> {
       return view(await load(id));
     },
     /** Builds the access export for a valid, unused download token (single use). */
-    async download(id: string, token: string): Promise<DataExportResult> {
-      const r = await load(id);
-      const d = r.download;
-      if (r.type !== 'access' || r.status !== 'completed' || !d || typeof token !== 'string') throw new DsarError('no download for this request', 404);
-      if (d.used || Date.parse(d.expiresAt) < now()) throw new DsarError('download link expired or already used', 410);
-      if (!sameHash(mac('download', id, token), d.tokenHash)) throw new DsarError('invalid download token', 403);
-      d.used = true;
-      r.events.push({ at: iso(), status: 'completed', note: 'export downloaded' });
-      await store.put(r);
-      return options.data.exportData(r.subject!);
+    download(id: string, token: string): Promise<DataExportResult> {
+      return withLock(id, () => downloadLocked(id, token));
     },
     /** Open requests past their deadline (for an admin screen or an alert). */
     async overdue(): Promise<DsarView[]> {
@@ -234,6 +236,34 @@ export function createDsarWorkflow(options: DsarWorkflowOptions) {
       return (await store.list()).filter((r) => r.status !== 'completed' && r.status !== 'expired' && r.subject !== null && Date.parse(r.dueAt) < t).map(view);
     },
   };
+
+  async function verifyLocked(id: string, code: string): Promise<{ request: DsarView; downloadToken?: string }> {
+    const r = await load(id);
+    if (r.status !== 'awaiting_verification') throw new DsarError(`request is ${r.status}`, 409);
+    const ok = r.verification.codeHash !== null && typeof code === 'string' && sameHash(mac('code', id, code.trim()), r.verification.codeHash);
+    if (!ok) {
+      r.verification.attempts += 1;
+      if (r.verification.attempts >= maxAttempts) transition(r, 'expired', 'too many wrong codes');
+      await store.put(r);
+      throw new DsarError('wrong or expired code', 400);
+    }
+    r.verification.codeHash = null;
+    transition(r, 'verified');
+    const out = await processRequest(r);
+    return { request: view(r), ...out };
+  }
+
+  async function downloadLocked(id: string, token: string): Promise<DataExportResult> {
+    const r = await load(id);
+    const d = r.download;
+    if (r.type !== 'access' || r.status !== 'completed' || !d || typeof token !== 'string') throw new DsarError('no download for this request', 404);
+    if (d.used || Date.parse(d.expiresAt) < now()) throw new DsarError('download link expired or already used', 410);
+    if (!sameHash(mac('download', id, token), d.tokenHash)) throw new DsarError('invalid download token', 403);
+    d.used = true;
+    r.events.push({ at: iso(), status: 'completed', note: 'export downloaded' });
+    await store.put(r);
+    return options.data.exportData(r.subject!);
+  }
 }
 
 /**

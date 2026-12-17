@@ -46,6 +46,20 @@ describe('build integrity (goal 153)', () => {
     expect(r.missing).toEqual(['index.html']);
     expect(r.added).toEqual(['server/backdoor.js']);
   });
+  it('reports the CLI writes after a build neither break nor enter the record; scripts beside them still fail', () => {
+    const d = out();
+    // A report from an earlier run is present when the build records the tree.
+    mkdirSync(join(d, 'report'), { recursive: true });
+    writeFileSync(join(d, 'report', 'report.json'), '{"old":true}');
+    expect(Object.keys(writeBuildIntegrity(d, {}).files).sort()).toEqual(['client/runtime.js', 'index.html', 'server/route-orders.js']);
+    // pledge report / privacy / attest run after the build.
+    for (const f of ['report/report.json', 'report/report.html', 'report/diff.md', 'privacy-manifest.json', '__pledge__/attestation.json']) writeFileSync(join(d, f), 'new');
+    expect(verifyBuildIntegrity(d, { env: {} })).toMatchObject({ ok: true, added: [], changed: [] });
+    // Only those names and document types: a script in the same folder is refused.
+    writeFileSync(join(d, 'report', 'x.js'), 'x');
+    writeFileSync(join(d, 'report', 'nested.json.js'), 'x');
+    expect(verifyBuildIntegrity(d, { env: {} }).added).toEqual(['report/nested.json.js', 'report/x.js']);
+  });
   it('signed records verify, a re-signed record from another key is refused with trusted keys', () => {
     const d = out();
     writeBuildIntegrity(d, { PLEDGE_BUILD_SIGN_KEY: SEED });

@@ -8,6 +8,7 @@
  * - JWKS support for key rotation
  */
 
+import { recordAccessCheck } from 'pledgestack-shared';
 import { createPublicKey, createSign, createVerify, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 
@@ -146,6 +147,16 @@ export function verifyJWT(
   token: string,
   publicKey: string,
   options: JWTVerifyOptions = {},
+): JWTPayload | null {
+  const payload = verifyJWTUnrecorded(token, publicKey, options);
+  recordAccessCheck('jwt', payload !== null);
+  return payload;
+}
+
+function verifyJWTUnrecorded(
+  token: string,
+  publicKey: string,
+  options: JWTVerifyOptions,
 ): JWTPayload | null {
   const parts = token.split('.');
   if (parts.length !== 3) return null;

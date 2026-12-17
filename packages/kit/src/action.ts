@@ -20,7 +20,7 @@
  */
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { traceSpan, readCsrfCookie, csrfCookieSecure } from 'pledgestack-shared';
+import { recordAccessCheck, traceSpan, readCsrfCookie, csrfCookieSecure } from 'pledgestack-shared';
 import { generateCsrfToken, csrfCookie, validateCsrfToken, checkStepUp, type StepUpPolicy, type StepUpSession } from 'pledgestack-auth';
 import { auditDiff, getDefaultAuditLog, type AuditLog } from './audit';
 import { HttpError, type Actor, type Permissions } from './permissions';
@@ -324,6 +324,8 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
 
   async function executeInner(raw: unknown, ctx: ActionContext, values?: Record<string, string>): Promise<ActionResult<R>> {
     if (def.permission && def.permissions) {
+      recordAccessCheck('session', !!ctx.user);
+      if (ctx.user) recordAccessCheck('permission', def.permissions.can(ctx.user, def.permission), def.permission);
       if (!ctx.user) {
         await audit('denied', ctx, undefined, undefined);
         return { ok: false, status: 401, error: 'Unauthorized' };

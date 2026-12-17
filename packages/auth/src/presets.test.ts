@@ -5,14 +5,35 @@ import { defineAuth, passwordResetTokens } from './presets';
 const env = { PLEDGE_SESSION_SECRET: 'x'.repeat(48) };
 
 describe('auth presets — defineAuth (ROADMAP goal 66)', () => {
-  it('password-only by default, with lockout on and nothing else enabled', async () => {
-    const auth = await defineAuth({}, env);
-    expect(auth.features).toEqual({ password: true, oauth: [], mfa: false, mfaRequired: false, passkeys: false, passwordReset: false, lockout: true });
-    const hash = await auth.password!.hash('correct horse battery staple');
-    expect(await auth.password!.verify('correct horse battery staple', hash)).toBe(true);
+  it('passkeys only by default: no password exists unless the app opts in', async () => {
+    const auth = await defineAuth({ origin: 'https://app.example.com' }, env);
+    expect(auth.features).toEqual({
+      password: false, oauth: [], mfa: false, mfaRequired: false, passkeys: true, passwordReset: false, lockout: true,
+      primary: 'passkeys', passwordless: true,
+    });
+    expect(auth.password).toBeNull();
+    expect(auth.passkeys!.config).toMatchObject({ rpId: 'app.example.com', origin: 'https://app.example.com', userVerification: 'required' });
     const token = auth.sessions.createSession({ userId: 'u1' });
     expect(auth.sessions.verifySession(token)?.userId).toBe('u1');
     expect(auth.oauth).toBeNull();
+  });
+
+  it('the default needs an origin, and the error says how to opt into passwords', async () => {
+    await expect(defineAuth({}, env)).rejects.toThrow(/default sign-in method is passkeys.*origin.*providers: \['password'\]/s);
+    await expect(defineAuth({ passkeys: false }, env)).rejects.toThrow(/no sign-in method/);
+    await expect(defineAuth({ providers: [] }, env)).rejects.toThrow(/no sign-in method/);
+    await expect(defineAuth({ origin: 'http://app.example.com' }, env)).rejects.toThrow(/https/);
+  });
+
+  it('passwords are an explicit opt-in, and then passkeys are off unless asked for', async () => {
+    const auth = await defineAuth({ providers: ['password'] }, env);
+    expect(auth.features).toMatchObject({ password: true, passkeys: false, primary: 'password', passwordless: false, lockout: true });
+    const hash = await auth.password!.hash('correct horse battery staple');
+    expect(await auth.password!.verify('correct horse battery staple', hash)).toBe(true);
+    const both = await defineAuth({ providers: ['password'], passkeys: true, origin: 'https://app.example.com' }, env);
+    expect(both.features).toMatchObject({ password: true, passkeys: true, primary: 'passkeys', passwordless: false });
+    const oauthOnly = await defineAuth({ providers: [{ id: 'github', clientId: 'a', clientSecret: 'b', redirectUri: 'https://x.test/cb' }] }, env);
+    expect(oauthOnly.features).toMatchObject({ password: false, passkeys: false, primary: 'oauth', passwordless: true });
   });
 
   it('resolves providers, MFA, passkeys and password reset from config alone (no IdP calls)', async () => {
@@ -57,11 +78,11 @@ describe('auth presets — defineAuth (ROADMAP goal 66)', () => {
   });
 
   it('refuses unsafe or incomplete configs', async () => {
-    await expect(defineAuth({}, {})).rejects.toThrow(/secret/);
+    await expect(defineAuth({ providers: ['password'] }, {})).rejects.toThrow(/secret/);
     await expect(defineAuth({ providers: [{ id: 'github', clientId: 'a', clientSecret: 'b', redirectUri: 'http://evil.example/cb' }] }, env)).rejects.toThrow(/https/);
     await expect(defineAuth({ providers: [{ id: 'nope', clientId: 'a', clientSecret: 'b', redirectUri: 'https://x.test/cb' } as never] }, env)).rejects.toThrow(/authorizeUrl/);
-    await expect(defineAuth({ passkeys: true }, env)).rejects.toThrow(/origin/);
-    await expect(defineAuth({ passkeys: { origin: 'http://app.example.com' } }, env)).rejects.toThrow(/https/);
+    await expect(defineAuth({ providers: ['password'], passkeys: true }, env)).rejects.toThrow(/origin/);
+    await expect(defineAuth({ providers: ['password'], passkeys: { origin: 'http://app.example.com' } }, env)).rejects.toThrow(/https/);
     await expect(defineAuth({ providers: [{ id: 'github', clientId: 'a', clientSecret: 'b', redirectUri: 'https://x.test/cb' }], passwordReset: true }, env)).rejects.toThrow(/password/);
     const local = await defineAuth({ providers: [{ id: 'github', clientId: 'a', clientSecret: 'b', redirectUri: 'http://localhost:3000/cb' }] }, env);
     expect(local.features.oauth).toEqual(['github']);

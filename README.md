@@ -15,10 +15,10 @@ You write the business logic. PledgeStack handles security, auth, forms, permiss
 [![CI](https://github.com/pledgeandgrow/pledgejs/actions/workflows/ci.yml/badge.svg)](https://github.com/pledgeandgrow/pledgejs/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/pledgestack?color=111&label=npm)](https://www.npmjs.com/package/pledgestack)
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-111)](#requirements)
-[![React](https://img.shields.io/badge/React-only-111)](VISION.md)
+[![React](https://img.shields.io/badge/React-19-111)](VISION.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-111)](LICENSE)
 
-[Quick start](#quick-start) · [Secure by default](#secure-by-default) · [The kit](#the-kit) · [CLI](#cli) · [How it works](#how-it-works) · [Vision](VISION.md) · [Status](docs/status/STATUS.md)
+[Quick start](#quick-start) · [A taste](#a-taste) · [Secure by default](#secure-by-default) · [The kit](#the-kit) · [Sprouts](#pages-without-javascript-sprouts) · [CLI](#cli) · [Docs](#documentation) · [Status](#status-and-roadmap)
 
 <br>
 
@@ -28,6 +28,22 @@ You write the business logic. PledgeStack handles security, auth, forms, permiss
 
 <br>
 
+> [!NOTE]
+> PledgeStack is pre-1.0. This README describes the `main` branch, which will be released as **0.3**. The version on npm is **0.2.x**, which is older: see [what is on npm today](#status-and-roadmap).
+
+## Why PledgeStack
+
+Most frameworks leave the dangerous parts to you: escaping, CSRF, permission checks, secrets, audit trails. In an app that holds other people's money or data, forgetting one of them is an incident.
+
+PledgeStack takes the opposite default:
+
+- **Exploit classes are removed by the types.** HTML, SQL, redirects and file paths accept only checked values. A raw string doesn't compile.
+- **The boring backend work is built in.** Sessions, roles, forms, tables, uploads, webhooks, jobs, email, multi-tenancy and the audit log come from one toolkit.
+- **Every claim has a test.** Each protection below links to the test that fails if it regresses, and `pledge qualify` exports that evidence as JSON.
+- **You host it.** A Node server or a Docker image, on your own machines. Managed platforms are optional.
+
+It isn't the right tool for blogs, marketing sites or docs. [Astro](https://astro.build) does those well.
+
 ## Quick start
 
 ```bash
@@ -35,6 +51,8 @@ npx create-pledge-app my-admin --template dashboard
 cd my-admin
 npx pledge dev
 ```
+
+Then open `http://localhost:3000`.
 
 | Template | What you get |
 |---|---|
@@ -46,7 +64,12 @@ npx pledge dev
 | `blog` · `portfolio` | Content starters (for content-only sites, Astro is the better fit). `blog` uses the HTML renderer and a sprout (see [How it works](#how-it-works)) |
 
 `dashboard`, `admin`, `portal` and `ecommerce` ship with `pledgestack/kit` already wired up (they open SQLite through `node:sqlite`, so they need Node 22.13 or newer).
-Already have a Next.js, Vite or CRA app? Run `npx pledge init` inside it.
+
+Next steps:
+
+- **Tutorial:** [build a secure admin dashboard in 10 minutes](docs/tutorial/admin-dashboard.md). Every step in it is run by a test.
+- **Existing app:** run `npx pledge init` inside a Next.js, Vite or CRA project.
+- **A full example:** [`examples/ops-console`](examples/ops-console/README.md), an internal operations console with roles, TOTP step-up, encrypted PII and two-person refunds.
 
 ## A taste
 
@@ -102,6 +125,8 @@ export const refundOrder = action(
 
 These snippets are trimmed from the [`dashboard` template](packages/create-pledge-app/templates/dashboard/app/lib/).
 
+Routes are typed too. A link to a page that doesn't exist, or with a wrong param or search param, doesn't compile, and a page's loader data arrives in its component already typed. See [typed routes](docs/guides/typed-routes.md).
+
 ## Secure by default
 
 Each row links to the test that fails if the protection regresses.
@@ -124,8 +149,13 @@ Each row links to the test that fails if the protection regresses.
 **Privacy defaults:** no third-party requests, `Referrer-Policy: no-referrer`, truncated IPs in logs, analytics off until configured with consent, and personal data marked with `pii()`.
 Proof: [`privacy-defaults.test.ts`](packages/server/src/privacy-defaults.test.ts) · [`logging-privacy.test.ts`](packages/server/src/logging-privacy.test.ts) · [`personal-data.test.ts`](packages/privacy/src/personal-data.test.ts)
 
+**Privacy tools:** Global Privacy Control is honoured by default, and `pledge privacy` writes a manifest of the personal fields the app stores and the hosts it talks to. The framework itself never phones home: [docs/network.md](docs/network.md) lists every host it can contact, and a test keeps the list true.
+
 Set `security: 'strict'` for regulated or high-risk deployments. It refuses every opt-out and tightens supply-chain, rate-limit and isolation defaults.
-Full exploit-class table: [docs/security.md](docs/security.md) · Security register: [docs/SECURITY-100.md](docs/SECURITY-100.md) · Reporting a vulnerability: [SECURITY.md](SECURITY.md)
+
+**What isn't finished.** No framework removes every attack, and this one doesn't claim to. The [checked exploit-class table](docs/security.md#8-exploit-class-table) still marks CSRF, unvalidated input, DNS rebinding, brute force and tenant isolation as *partial*: the mechanism exists but doesn't reach every sink yet. [What is missing for each](docs/security-overview.md) is written down. An independent security review hasn't happened yet.
+
+More: [security overview](docs/security-overview.md) · [full security docs](docs/security.md) · [security register](docs/SECURITY-100.md) · [reporting a vulnerability](SECURITY.md)
 
 ## The kit
 
@@ -163,7 +193,44 @@ Full exploit-class table: [docs/security.md](docs/security.md) · Security regis
 </tr>
 </table>
 
-Guides: [dashboards](docs/guides/dashboards.md) · [portals](docs/guides/portals.md) · [shops](docs/guides/shops.md) · [JS budgets](docs/guides/js-budgets.md)
+Guides: [dashboards](docs/guides/dashboards.md) · [portals](docs/guides/portals.md) · [shops](docs/guides/shops.md) · [typed routes](docs/guides/typed-routes.md) · [JS budgets](docs/guides/js-budgets.md)
+
+## Pages without JavaScript: sprouts
+
+> **Preview.** This works in `pledge dev` and the `blog` starter uses it. Production builds wait on a pledgepack change. `render: 'react'` stays the default until 1.0.
+
+With `render: 'html'`, pages and layouts are rendered by PledgeStack's own TSX-to-HTML renderer. No React runs on the server for them, and the page ships no JavaScript.
+
+The parts that need to be interactive are **sprouts**: the server plants them as HTML and they grow into React components in the browser.
+
+<!-- docs-example: compile-only — a browser component; it runs in the blog starter -->
+```tsx
+// app/blog/[slug]/ShareButton.sprout.tsx
+/** @jsxImportSource react */
+import { useState } from 'react';
+import { sprout } from 'pledgestack/client';
+
+export default sprout('ShareButton', function ShareButton({ title }: { title: string }) {
+  const [copied, setCopied] = useState(false);
+  async function share() {
+    await navigator.clipboard.writeText(window.location.href);
+    setCopied(true);
+  }
+  return <button type="button" onClick={share}>{copied ? 'Link copied' : `Share “${title}”`}</button>;
+});
+```
+
+A page uses it like any component and says when it should wake up: `<ShareButton title={post.title} grow="interaction" />`. `grow` is `load`, `visible` (the default), `idle`, `interaction` or `media`.
+
+Sprouts differ from the islands of other frameworks in what they guarantee:
+
+- **Checked props.** Props cross to the browser as JSON. Functions, class instances, cycles and `Secret` values are refused with the prop's path, so a secret can't leak through a sprout.
+- **A size limit.** Props over 64 KiB per sprout are refused, so a page can't quietly inline a whole table.
+- **Only props.** A sprout gets nothing else from the server: no request, no session.
+
+[`pledgestack/ui`](packages/ui/src/components.tsx) is the matching component kit: accessible buttons, fields, tables, pagination and navigation that need no JavaScript at all, with one stylesheet.
+
+Design and rules: [docs/design/html-renderer-and-sprouts.md](docs/design/html-renderer-and-sprouts.md)
 
 ## CLI
 
@@ -172,17 +239,20 @@ Guides: [dashboards](docs/guides/dashboards.md) · [portals](docs/guides/portals
 | `pledge dev` · `build` · `start` | Develop, build and serve. `build` exits with code 3 on a security diagnostic |
 | `pledge init` | Add PledgeStack to an existing Next.js, Vite or CRA project |
 | `pledge add resource <name>` · `add auth` · `add payments` | Generate schema, pages, form, API route, permissions and migration |
-| `pledge audit` | List every escape hatch; fails on any without a `// SAFETY:` reason |
+| `pledge audit` | List every escape hatch; fails on any without a `// SAFETY:` reason. `--diff <ref>` shows what a pull request changed |
 | `pledge qualify` | JSON evidence: each security rule, its test and its result |
+| `pledge privacy` | The privacy manifest: every personal field (retention, purposes, encryption) and every host the app may contact. `--check` fails on gaps |
+| `pledge audit capabilities` | Record what each dependency can do (`fs`, `net`, `env`…); `--check` fails when an update gains a capability |
 | `pledge verify` | Rebuild from source and compare byte for byte |
 | `pledge doctor` | Check capabilities, secrets, CSP, sessions and the pledgepack version (`--fix` applies safe fixes) |
+| `pledge typegen` · `typecheck` | Write the typed-routes declaration; run `tsc --noEmit` |
 | `pledge upgrade` · `codemod` | Upgrade, with codemods for breaking changes |
 | `pledge docker` · `deploy` | Self-host with Node or Docker; Cloudflare, Vercel and Netlify are optional |
 | `pledge typegen` | Write the typed-routes declaration (`.pledge/__pledge_route_types.d.ts`) without building |
 | `pledge sessions revoke` · `maintenance on\|off` | Incident response: revoke sessions in the shared store, put every instance in maintenance mode |
 | `pledge auth rotate-secret` · `clean` · `typecheck` | Maintenance |
 
-`pledge --help` prints this list. [`help.test.ts`](packages/cli/src/help.test.ts) keeps it in sync.
+`pledge --help` prints the full list. [`help.test.ts`](packages/cli/src/help.test.ts) keeps it in sync with the commands that exist.
 
 ## How it works
 
@@ -205,6 +275,7 @@ flowchart LR
 - **Pages ship as little JS as possible.** Hydration can be `full`, `islands` (only `*.island.tsx` / `*.sprout.tsx` components) or `none` (zero JS), per app or per page.
 - **Two page renderers.** `render: 'react'` (the default) renders pages with React on the server, optionally with Server Components. `render: 'html'` renders pages with PledgeStack's own TSX-to-HTML renderer (`pledgestack/html`) and ships no page JavaScript. React runs only for *sprouts* (`*.sprout.tsx`, made with `sprout()` from `pledgestack/client`): interactive parts whose props are checked JSON, rendered to HTML on the server and made live in the browser when their `grow` condition (`load`, `visible`, `idle`, `interaction`, `media`) is met. Zero-JS components for these pages are in [`pledgestack/ui`](packages/ui). Design: [docs/design/html-renderer-and-sprouts.md](docs/design/html-renderer-and-sprouts.md).
 - **The runtime is plain TypeScript on Node.** No native code runs in the server process. On Linux, `sandbox: 'landlock'` runs it in an OS sandbox built from the declared capabilities.
+- **Problems have codes.** A broken policy shows up in the dev overlay as you type and in `pledge build`, with file, line and a fix hint: [docs/diagnostics.md](docs/diagnostics.md).
 
 More: [docs/architecture.md](docs/architecture.md) · Cross-repo contract: [`CONTRACT.md`](https://github.com/pledgeandgrow/pledgepack/blob/HEAD/docs/CONTRACT.md)
 
@@ -249,19 +320,45 @@ app/
 
 </details>
 
+## Deploying
+
+Self-hosting comes first. `pledge build && pledge start` runs the Node server, and `pledge docker` writes a hardened Dockerfile. `pledge deploy init --target <name>` writes templates for systemd, Procfile hosts, Render, Fly and Helm.
+
+- [Deploy targets](docs/deploy/targets.md) · [zero-downtime deploys](docs/deploy/zero-downtime.md) · [backups](docs/deploy/backups.md)
+- [Production hardening checklist](docs/ops-hardening.md): headers, TLS, secrets, sandboxing
+
 ## Requirements
 
-- **Node.js ≥ 20.** `pledge start` uses Node's permission model on 22.13 and later.
+- **Node.js ≥ 20.** `pledge start` uses Node's permission model on 22.13 and later, and the tutorial needs 22.13 for `node:sqlite`.
+- **React 19.**
 - **pledgepack ≥ 0.5.0** for production builds (contract v3). Until 0.5.0 is on npm, set `PLEDGEPACK_BINARY` to a local build.
 - Vite works as a dev-only fallback (`bundler: 'vite'`) until 2027-06-30. `pledge build` refuses it. The CLI does not ship Vite or esbuild: install `vite` in the app to use it.
 
+## Documentation
+
+| | |
+|---|---|
+| **Learn** | [Tutorial](docs/tutorial/admin-dashboard.md) · [Guides](docs/guides/README.md) · [Example app](examples/ops-console/README.md) |
+| **Security** | [Overview](docs/security-overview.md) · [Full docs](docs/security.md) · [Register](docs/SECURITY-100.md) · [Policy](SECURITY.md) · [Network](docs/network.md) · [Verify a build](docs/verify-a-build.md) |
+| **Run it** | [Deploy targets](docs/deploy/targets.md) · [Ops hardening](docs/ops-hardening.md) · [Diagnostics](docs/diagnostics.md) |
+| **Understand it** | [Vision](VISION.md) · [Architecture](docs/architecture.md) · [Sprouts design](docs/design/html-renderer-and-sprouts.md) · [Benchmarks](docs/benchmarks.md) |
+| **Follow it** | [Status](docs/status/STATUS.md) · [Roadmap](ROADMAP.md) · [Roadmap 2](ROADMAP-2.md) · [Changelog](docs/changelog.md) |
+
 ## Status and roadmap
 
-PledgeStack is pre-1.0. On npm, `pledgestack` is at **0.3.x**. 0.3 was a breaking change from 0.2: React only, plain TypeScript, a smaller CLI, and the add-ons moved into `pledgestack` subpaths ([release notes](packages/cli/CHANGELOG.md)).
+PledgeStack is pre-1.0 and its API still changes. On npm, `pledgestack` is at **0.3.x**. 0.3 was a breaking change from 0.2: React only, plain TypeScript, a smaller CLI, and the add-ons moved into `pledgestack` subpaths ([release notes](packages/cli/CHANGELOG.md)).
+
+**Known limits.**
+
+- Build speed: on the published benchmark, pledgepack is slower than esbuild and its output is larger. [docs/benchmarks.md](docs/benchmarks.md) has the numbers and the plan.
+- `render: 'html'` and sprouts are a preview.
+- The security items marked partial or open [above](#secure-by-default).
+
+**Where to look.**
 
 - **Live numbers:** tests, coverage per package and goal progress, generated from the repo, are in [docs/status/STATUS.md](docs/status/STATUS.md).
-- **Goals:** [ROADMAP.md](ROADMAP.md) · [ROADMAP-2.md](ROADMAP-2.md)
-- **Next:** native route handlers. `route.rs` (and later `route.zig`) would sit next to `route.ts`, be compiled by pledgepack into one executable, and run in a separate process behind PledgeStack's auth and permission checks. It's the Next.js `route.go` model, without FFI. This is a proposal for now: CONTRACT-V3 §9 in the workspace.
+- **Goals:** [ROADMAP.md](ROADMAP.md) · [ROADMAP-2.md](ROADMAP-2.md). A goal is ticked only when a named test proves it.
+- **Next:** native route handlers. `route.rs` (and later `route.zig`) would sit next to `route.ts`, be compiled by pledgepack into one executable, and run in a separate process behind PledgeStack's auth and permission checks. This is a proposal, not shipped code.
 
 ## Contributing
 
@@ -271,7 +368,11 @@ pnpm build:packages
 pnpm typecheck && pnpm lint && pnpm test
 ```
 
-You need pnpm 11 (`corepack enable`). Repo layout, release flow and agent notes: [AGENTS.md](AGENTS.md). Releasing: [docs/releasing.md](docs/releasing.md).
+You need Node ≥ 20 and pnpm 11 (`corepack enable`). Build before you typecheck: packages resolve each other through their built declarations.
+
+Production builds in this repo need a pledgepack 0.5.0 binary. Build [pledgepack](https://github.com/pledgeandgrow/pledgepack#building-from-source) and point `PLEDGEPACK_BINARY` at the result.
+
+Repo layout, release flow and agent notes: [AGENTS.md](AGENTS.md). Releasing: [docs/releasing.md](docs/releasing.md). Changes need a changeset (`pnpm changeset`).
 
 ## License
 

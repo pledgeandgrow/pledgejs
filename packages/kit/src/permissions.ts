@@ -8,6 +8,8 @@
  * be forgotten at a call site.
  */
 
+import { recordAccessCheck } from 'pledgestack-shared';
+
 export interface Actor {
   id?: string;
   /** Single role (session style) and/or a list of roles. */
@@ -110,8 +112,11 @@ export function definePermissions<const P extends string>(config: PermissionsCon
   const can = (actor: Actor | null | undefined, permission: P): boolean =>
     grantsFor(actor).some((g) => permissionMatches(g, permission));
   const assert = (actor: Actor | null | undefined, permission: P): void => {
+    recordAccessCheck('session', !!actor);
     if (!actor) throw new UnauthorizedError();
-    if (!can(actor, permission)) throw new ForbiddenError(permission);
+    const ok = can(actor, permission);
+    recordAccessCheck('permission', ok, permission);
+    if (!ok) throw new ForbiddenError(permission);
   };
   return {
     grantsFor,

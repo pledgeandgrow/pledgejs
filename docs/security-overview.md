@@ -71,8 +71,11 @@ What is not done yet, without softening:
   or input.
 - **The Linux sandbox profile is partial** (ROADMAP goal 48). The Landlock
   profile and the `landrun`/bubblewrap commands are tested, but no CI job
-  runs a server under them yet, and the seccomp syscall list is recorded,
-  not compiled or enforced.
+  runs a server under them yet. The seccomp syscall list is compiled to a
+  BPF filter and loaded through bubblewrap
+  ([`seccomp.test.ts`](../packages/server/src/seccomp.test.ts) checks what
+  the program does to every syscall number), but it has not run on a real
+  kernel in CI, and landrun cannot load it.
 - **Node's permission model does not cover `node:sqlite`.** While writing
   the [tutorial](tutorial/admin-dashboard.md) we saw, on Node 24.10, a
   SQLite database file written without a write grant. This was a manual

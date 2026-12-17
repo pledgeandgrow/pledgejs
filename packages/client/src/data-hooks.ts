@@ -19,14 +19,34 @@ export const responseCache = new Map<string, { data: unknown; timestamp: number 
 
 export function dedupFetch(url: string, options?: RequestInit): Promise<Response> {
   const key = `${options?.method ?? 'GET'}:${url}`;
-  if (requestCache.has(key)) {
-    return requestCache.get(key)!;
-  }
+  // Every caller gets its own clone: a Response body can be read once, so
+  // handing the same object to two callers made the second `.json()` throw
+  // "body already used".
+  const shared = requestCache.get(key);
+  if (shared) return shared.then((res) => res.clone());
   // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: browser-side fetch of an app-supplied URL; not a server-side SSRF vector
   const promise = fetch(url, options);
   requestCache.set(key, promise);
-  promise.finally(() => requestCache.delete(key));
-  return promise;
+  promise.finally(() => requestCache.delete(key)).catch(() => {});
+  return promise.then((res) => res.clone());
+}
+
+// Mounted useFetch/useSWR hooks register a revalidate callback per URL so
+// that useMutation's `revalidateUrls` can refresh what is on screen, not only
+// the module-level cache.
+const revalidateSubscribers = new Map<string, Set<() => void>>();
+
+function subscribeRevalidate(url: string, fn: () => void): () => void {
+  let set = revalidateSubscribers.get(url);
+  if (!set) {
+    set = new Set();
+    revalidateSubscribers.set(url, set);
+  }
+  set.add(fn);
+  return () => {
+    set.delete(fn);
+    if (set.size === 0) revalidateSubscribers.delete(url);
+  };
 }
 
 // --- useFetch ---
@@ -80,13 +100,20 @@ export function useFetch<T = unknown>(url: string, options: UseFetchOptions<T> =
   const [isLoading, setIsLoading] = useState(!initialData && enabled);
   const [isValidating, setIsValidating] = useState(false);
   const lastFetchRef = useRef(0);
+  // The dedup window applies per URL: a new URL (page 2) must always fetch.
+  const lastUrlRef = useRef<string | undefined>(undefined);
+  // Only the newest request may write state, so a slow response for an old
+  // URL cannot overwrite the data of the current one.
+  const seqRef = useRef(0);
 
   const fetchData = useCallback(async () => {
     if (!enabled) return;
 
     const now = Date.now();
-    if (now - lastFetchRef.current < dedupingInterval) return;
+    if (lastUrlRef.current === url && now - lastFetchRef.current < dedupingInterval) return;
     lastFetchRef.current = now;
+    lastUrlRef.current = url;
+    const seq = ++seqRef.current;
 
     setIsValidating(true);
     try {
@@ -94,14 +121,18 @@ export function useFetch<T = unknown>(url: string, options: UseFetchOptions<T> =
       if (!res.ok) throw new Error(`Fetch failed: ${res.status}`);
       const rawData = await res.json();
       const transformed = transform ? transform(rawData) : rawData as T;
-      setData(transformed);
       responseCache.set(url, { data: transformed, timestamp: Date.now() });
+      if (seq !== seqRef.current) return;
+      setData(transformed);
       setError(undefined);
     } catch (err) {
+      if (seq !== seqRef.current) return;
       setError(err as Error);
     } finally {
-      setIsLoading(false);
-      setIsValidating(false);
+      if (seq === seqRef.current) {
+        setIsLoading(false);
+        setIsValidating(false);
+      }
     }
   }, [url, enabled, dedupingInterval, fetchOptions, transform]);
 
@@ -136,6 +167,11 @@ export function useFetch<T = unknown>(url: string, options: UseFetchOptions<T> =
     lastFetchRef.current = 0;
     void fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    return subscribeRevalidate(url, revalidate);
+  }, [url, enabled, revalidate]);
 
   return { data, error, isLoading, isValidating, mutate, revalidate };
 }
@@ -257,7 +293,13 @@ export function useMutation<TData = unknown, TVariables = unknown>(
       if (options.revalidateUrls) {
         for (const revalidateUrl of options.revalidateUrls) {
           responseCache.delete(revalidateUrl);
-          // Trigger a background revalidation
+          const subscribers = revalidateSubscribers.get(revalidateUrl);
+          if (subscribers && subscribers.size > 0) {
+            // Mounted hooks refetch and refill the cache themselves.
+            for (const fn of [...subscribers]) fn();
+            continue;
+          }
+          // Nothing mounted: refresh the cache in the background
           void dedupFetch(revalidateUrl).then(async (r) => {
             if (r.ok) {
               const d = await r.json();

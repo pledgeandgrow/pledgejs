@@ -40,6 +40,8 @@ export * from './virtual-modules';
 export * from './trusted-proxy';
 export * from './runtime-security';
 export * from './ssrf-guard';
+export * from './egress-learn';
+export * from './access-evidence';
 // ROADMAP goals 34-37 and 40: typed sinks (SafeHtml, SafeUrl, sql, SafePath)
 // and Untrusted<T> request inputs. Defined in pledgestack-shared so client
 // and server code share one brand; re-exported here for server code.
@@ -54,6 +56,10 @@ export {
   type Untrusted, type RequestInput, type UntrustedRequest, type InputSchema, type ValidationOutcome,
 } from 'pledgestack-shared';
 export * from './os-sandbox';
+export * from './seccomp';
+export * from './vex';
 export * from './route-assets';
 export * from './build-integrity';
+export * from './onion';
+export * from './tripwire';
 export * from './route-assets-fs';

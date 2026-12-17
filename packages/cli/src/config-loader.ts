@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import type { PledgeConfig, UserConfig } from 'pledgestack-shared';
 import { resolveConfig, validateConfig } from 'pledgestack-shared';
@@ -13,6 +13,17 @@ import { resolveConfig, validateConfig } from 'pledgestack-shared';
  * (pledge.config.development.ts, pledge.config.production.ts, pledge.config.test.ts)
  * and deep-merges them with the base config.
  */
+/** `pledge.egress.json`: hosts approved with `pledge egress --write` (same check as pledgestack-server's reader). */
+function readEgressAllowFile(rootDir: string): string[] {
+  const path = join(rootDir, 'pledge.egress.json');
+  if (!existsSync(path)) return [];
+  const doc = JSON.parse(readFileSync(path, 'utf8')) as { allow?: unknown };
+  if (!Array.isArray(doc.allow) || !doc.allow.every((h) => typeof h === 'string' && /^[a-z0-9.*-]+(?::\d{1,5})?$/i.test(h))) {
+    throw new Error('pledge.egress.json: "allow" must be a list of host names (host or host:port)');
+  }
+  return doc.allow as string[];
+}
+
 export async function loadConfig(rootDir?: string): Promise<PledgeConfig> {
   const root = rootDir ?? process.cwd();
   const baseConfigPaths = [
@@ -59,6 +70,17 @@ export async function loadConfig(rootDir?: string): Promise<PledgeConfig> {
     : baseConfig;
 
   const resolved = resolveConfig({ ...mergedConfig, rootDir: root });
+  // Hosts approved through `pledge egress --write` (a reviewable file).
+  {
+    const extra = readEgressAllowFile(root);
+    if (extra.length) resolved.egress = { ...resolved.egress, allow: [...new Set([...(resolved.egress?.allow ?? []), ...extra])] };
+  }
+  // A release build or a reload worker (`pledge build --release`, `pledge
+  // start --reload`) names its own build folder, always inside the app root.
+  if (process.env.PLEDGE_OUT_DIR) {
+    const { safeOutDir } = await import('./commands/release');
+    resolved.outDir = safeOutDir(root, process.env.PLEDGE_OUT_DIR);
+  }
 
   // Validate config and throw with helpful error messages if invalid
   const errors = validateConfig(resolved);

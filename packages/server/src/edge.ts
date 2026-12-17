@@ -4,6 +4,7 @@ import { createRequestHandler } from './handler';
 import { loadInstrumentation } from './instrumentation';
 import { applySecurityHeaders } from './security-headers';
 import { applyLoggingPrivacy } from './observability';
+import { maxBodySize } from './env-limits';
 
 export interface EdgeServerOptions {
   config: PledgeConfig;
@@ -34,7 +35,7 @@ export function createEdgeHandler(options: EdgeServerOptions) {
 
     // Read the request body for methods that can carry one. Enforce a max
     // size to prevent memory exhaustion (default 1MB).
-    const MAX_BODY_SIZE = parseInt(process.env.PLEDGE_MAX_BODY_SIZE ?? '1048576', 10);
+    const MAX_BODY_SIZE = maxBodySize();
     let body: string | undefined;
     if (method !== 'GET' && method !== 'HEAD') {
       // D-33: cap at the transport — reject on a declared Content-Length

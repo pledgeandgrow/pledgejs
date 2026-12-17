@@ -36,6 +36,23 @@ const { values, positionals } = parseArgs({
     diff: { type: 'string' },
     https: { type: 'boolean' },
     markdown: { type: 'boolean' },
+    // pledge report: fail on warnings too.
+    strict: { type: 'boolean' },
+    against: { type: 'string' },
+    key: { type: 'string' },
+    url: { type: 'string' },
+    remote: { type: 'boolean' },
+    only: { type: 'string' },
+    sarif: { type: 'string' },
+    openapi: { type: 'string' },
+    'no-js': { type: 'boolean' },
+    digest: { type: 'string' },
+    // Zero-downtime releases.
+    release: { type: 'boolean' },
+    write: { type: 'boolean' },
+    security: { type: 'boolean' },
+    reload: { type: 'boolean' },
+    workers: { type: 'string' },
     // Incident tooling (ROADMAP-2 goal 190).
     all: { type: 'boolean' },
     user: { type: 'string' },
@@ -69,12 +86,40 @@ async function main() {
     }
     case 'build': {
       const { buildCommand } = await import('./commands/build');
+      if (values.release) {
+        // Build into a fresh release folder; switch to it only once the build succeeded.
+        const { newReleaseOutDir, ensureReleasesDir, activateRelease, pruneReleases } = await import('./commands/release');
+        const outDir = newReleaseOutDir();
+        ensureReleasesDir(process.cwd());
+        process.env.PLEDGE_OUT_DIR = outDir;
+        await buildCommand();
+        activateRelease(process.cwd(), outDir);
+        pruneReleases(process.cwd());
+        console.log(`\n  ✓ Release ${outDir} is active. A server started with \`pledge start --reload\` switches to it without downtime.\n`);
+        break;
+      }
       await buildCommand();
+      break;
+    }
+    case 'egress': {
+      const { egressCommand } = await import('./commands/egress');
+      const { loadConfig } = await import('./config-loader');
+      process.exitCode = await egressCommand(await loadConfig(), { write: values.write as boolean | undefined, json: values.json as boolean | undefined });
+      break;
+    }
+    case 'release': {
+      const { releaseCommand } = await import('./commands/release');
+      process.exitCode = await releaseCommand(positionals[1]);
       break;
     }
     case 'start': {
       const { startCommand } = await import('./commands/start');
-      await startCommand({ ...opts, static: values.static as boolean | undefined, sandbox: values.sandbox as boolean | undefined, verify: values.verify as boolean | undefined });
+      const workers = values.workers ? Number(values.workers) : undefined;
+      if (workers !== undefined && (!Number.isInteger(workers) || workers < 1 || workers > 64)) {
+        console.error('  ✖ --workers must be a whole number from 1 to 64');
+        process.exit(2);
+      }
+      await startCommand({ ...opts, static: values.static as boolean | undefined, sandbox: values.sandbox as boolean | undefined, verify: values.verify as boolean | undefined, reload: values.reload as boolean | undefined, workers });
       break;
     }
     case 'doctor': {
@@ -123,6 +168,11 @@ async function main() {
       break;
     }
     case 'upgrade': {
+      if (values.security) {
+        const { securityUpgradeCommand } = await import('./commands/security-upgrade');
+        process.exitCode = await securityUpgradeCommand(process.cwd(), { check: values.check as boolean | undefined, skipInstall: values['skip-install'] as boolean | undefined });
+        break;
+      }
       const { upgradeCommand } = await import('./commands/upgrade');
       await upgradeCommand({
         check: values.check as boolean | undefined,
@@ -187,27 +237,13 @@ async function main() {
       const config = await loadConfig();
       const target = values.target as 'cloudflare' | 'vercel' | 'netlify' | 'auto' | undefined;
       // G-67 strict path: when a signed SBOM ships with the build, verify
-      // provenance before deploying. No signature = no provenance claim —
+      // provenance before uploading. No signature = no provenance claim —
       // signing is opt-in (PLEDGE_SBOM_SIGN); a present-but-unverifiable
-      // signature under strict mode fails the deploy.
-      if (config.security === 'strict') {
-        const { verifySbomSignature } = await import('pledgestack-server');
-        const { existsSync } = await import('node:fs');
-        const { join } = await import('node:path');
-        for (const name of ['bom.cdx.json', 'bom.spdx.json']) {
-          const sbomPath = join(config.rootDir, config.outDir, name);
-          if (!existsSync(`${sbomPath}.sig`)) continue;
-          if (!verifySbomSignature(sbomPath)) {
-            console.error(`\n  ✖ SBOM signature verification failed for ${name} — strict deploy refuses unprovenanced artifacts.`);
-            if (!process.env.PLEDGE_SBOM_SIGNER_IDENTITY || !process.env.PLEDGE_SBOM_SIGNER_ISSUER) {
-              console.error('    Set PLEDGE_SBOM_SIGNER_IDENTITY and PLEDGE_SBOM_SIGNER_ISSUER to the expected signer (cosign --certificate-identity / --certificate-oidc-issuer).');
-            }
-            process.exit(1);
-          }
-          console.log(`  ✓ SBOM provenance verified (${name})`);
-        }
-      }
+      // signature under strict mode fails the deploy. deploy() rebuilds, so
+      // the check runs as its afterBuild hook: on the output that ships.
+      const { strictSbomCheck } = await import('./commands/sbom-verify');
       const result = await deploy(config, {
+        afterBuild: config.security === 'strict' ? () => strictSbomCheck(config.rootDir, config.outDir) : undefined,
         target,
         dryRun: values['dry-run'] as boolean | undefined,
         branch: values.branch as string | undefined,
@@ -249,6 +285,20 @@ async function main() {
         await verifyLogCommand(positionals[2], { json: values.json as boolean | undefined });
         break;
       }
+      if (positionals[1] === 'capabilities') {
+        const { capabilitiesCommand } = await import('./commands/capability-diff');
+        const { loadConfig } = await import('./config-loader');
+        const config = await loadConfig();
+        process.exitCode = capabilitiesCommand(config.rootDir, {
+          check: values.check as boolean | undefined,
+          diff: values.diff as string | undefined,
+          markdown: values.markdown as boolean | undefined,
+          json: values.json as boolean | undefined,
+          output: values.output as string | undefined,
+          outDir: config.outDir,
+        });
+        break;
+      }
       const { auditCommand } = await import('./commands/audit');
       await auditCommand({
         dir: positionals[1],
@@ -260,8 +310,67 @@ async function main() {
       break;
     }
     case 'qualify': {
+      if (values['no-js']) {
+        const { probeCommand } = await import('./commands/probe');
+        const { loadConfig } = await import('./config-loader');
+        process.exitCode = await probeCommand(await loadConfig(), { noJs: true, url: values.url as string | undefined, remote: values.remote as boolean | undefined, json: values.json as boolean | undefined, sarif: values.sarif as string | undefined });
+        break;
+      }
       const { qualifyCommand } = await import('./commands/qualify');
       await qualifyCommand({ run: values.run as boolean | undefined });
+      break;
+    }
+    case 'report': {
+      const { reportCommand } = await import('./commands/report');
+      const { loadConfig } = await import('./config-loader');
+      process.exitCode = await reportCommand(positionals[1], await loadConfig(), {
+        json: values.json as boolean | undefined,
+        markdown: values.markdown as boolean | undefined,
+        check: values.check as boolean | undefined,
+        strict: values.strict as boolean | undefined,
+        run: values.run as boolean | undefined,
+        diff: values.diff as string | undefined,
+        against: values.against as string | undefined,
+        digest: values.digest as string | undefined,
+        target: positionals[2],
+        sarif: values.sarif as string | undefined,
+        openapi: values.openapi as string | undefined,
+        url: values.url as string | undefined,
+        key: values.key as string | undefined,
+        output: values.output as string | undefined,
+      });
+      break;
+    }
+    case 'probe': {
+      const { probeCommand } = await import('./commands/probe');
+      const { loadConfig } = await import('./config-loader');
+      process.exitCode = await probeCommand(await loadConfig(), {
+        url: values.url as string | undefined,
+        remote: values.remote as boolean | undefined,
+        only: values.only as string | undefined,
+        json: values.json as boolean | undefined,
+        sarif: values.sarif as string | undefined,
+      });
+      break;
+    }
+    case 'onion': {
+      const { onionCommand } = await import('./commands/onion');
+      const { loadConfig } = await import('./config-loader');
+      process.exitCode = await onionCommand(positionals[1], await loadConfig(), {
+        json: values.json as boolean | undefined,
+        output: values.output as string | undefined,
+      });
+      break;
+    }
+    case 'privacy': {
+      const { privacyCommand } = await import('./commands/privacy-manifest');
+      const { loadConfig } = await import('./config-loader');
+      await privacyCommand(await loadConfig(), {
+        json: values.json as boolean | undefined,
+        markdown: values.markdown as boolean | undefined,
+        check: values.check as boolean | undefined,
+        output: values.output as string | undefined,
+      });
       break;
     }
     default:

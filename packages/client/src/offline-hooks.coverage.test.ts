@@ -126,7 +126,9 @@ const fakeIndexedDB = {
 };
 
 function jsonResponse(data: unknown, ok = true, status = 200) {
-  return { ok, status, json: async () => data } as unknown as Response;
+  // dedupFetch hands every caller its own clone.
+  const res = { ok, status, json: async () => data, clone: () => res };
+  return res as unknown as Response;
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 5));

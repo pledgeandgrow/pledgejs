@@ -48,7 +48,9 @@ function renderHook<R>(hook: () => R): Rendered<R> {
 const flush = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
 
 function jsonResponse(data: unknown, ok = true, status = 200) {
-  return { ok, status, json: async () => data } as unknown as Response;
+  // dedupFetch hands every caller its own clone.
+  const res = { ok, status, json: async () => data, clone: () => res };
+  return res as unknown as Response;
 }
 
 let fetchMock: ReturnType<typeof vi.fn>;

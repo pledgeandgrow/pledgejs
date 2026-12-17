@@ -61,7 +61,7 @@ describe('Deploy Adapters', () => {
       const config = makeConfig();
       const toml = cloudflareAdapter.generateConfig(config);
       expect(toml).toContain('compatibility_date');
-      expect(toml).toContain('.pledge/public');
+      expect(toml).toContain('.pledge/static');
       expect(toml).toContain('pledge build');
     });
 
@@ -108,7 +108,7 @@ describe('Deploy Adapters', () => {
     it('generates netlify.toml', () => {
       const toml = netlifyAdapter.generateConfig(makeConfig());
       expect(toml).toContain('pledge build');
-      expect(toml).toContain('.pledge/public');
+      expect(toml).toContain('.pledge/static');
     });
 
     it('dry run returns success', async () => {
@@ -174,6 +174,24 @@ describe('Deploy Adapters', () => {
       });
       expect(result.success).toBe(true);
       expect(result.target).toBe('vercel');
+    });
+
+    it('runs afterBuild after the build and before upload; a throw aborts the deploy', async () => {
+      const { execSync } = await import('node:child_process');
+      const order: string[] = [];
+      vi.mocked(execSync).mockImplementationOnce(() => { order.push('build'); return ''; });
+      const upload = vi.spyOn(cloudflareAdapter, 'deploy');
+      upload.mockClear();
+      const result = await deploy(makeConfig(), {
+        target: 'cloudflare',
+        dryRun: true,
+        afterBuild: () => { order.push('verify'); throw new Error('bad SBOM signature'); },
+      });
+      expect(order).toEqual(['build', 'verify']);
+      expect(result.success).toBe(false);
+      expect(result.message).toContain('bad SBOM signature');
+      expect(upload).not.toHaveBeenCalled();
+      upload.mockRestore();
     });
 
     it('passes project name to netlify adapter in dry run', async () => {

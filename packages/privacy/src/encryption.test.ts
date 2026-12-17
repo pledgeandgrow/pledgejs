@@ -31,3 +31,12 @@ describe('EncryptionManager (AES-256-GCM)', () => {
     expect(() => b.decrypt(payload)).toThrow();
   });
 });
+
+describe('audit 2026-12-17: GCM tag length', () => {
+  it('refuses a truncated auth tag', () => {
+    const mgr = new EncryptionManager({ key: 'a-strong-passphrase-value' });
+    const payload = mgr.encrypt('secret');
+    const short = Buffer.from(payload.tag, 'base64').subarray(0, 4).toString('base64');
+    expect(() => mgr.decrypt({ ...payload, tag: short })).toThrow();
+  });
+});

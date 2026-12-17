@@ -820,6 +820,8 @@ export function generateGitignore(): string {
     '',
     '# build output',
     '.pledge',
+    '.pledge-releases',
+    '.pledge-release.json',
     'dist',
     '*.tsbuildinfo',
     'coverage',

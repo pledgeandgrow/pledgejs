@@ -15,6 +15,7 @@ import { NotFoundError, runWithRequestContext, wasNotFoundCalled } from 'pledges
 import { resolveConfig, validateConfig } from 'pledgestack-shared';
 import { createHtmlRenderer } from 'pledgestack-html/adapter';
 import { generateTsConfig } from './index';
+import { generateStaticPages } from 'pledgestack-core';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const template = join(here, '..', 'templates', 'blog');
@@ -102,5 +103,21 @@ describe('blog starter on pledgestack-html', () => {
       expect(() => Post({ params: { slug: 'no-such-post' } })).toThrow(NotFoundError);
       expect(wasNotFoundCalled()).toBe(true);
     });
+  });
+});
+
+describe('pledge build prerenders the blog starter with pledgestack-html', () => {
+  it('static pages render through the html adapter, not React', async () => {
+    const pages = await generateStaticPages({
+      config: resolveConfig({ render: 'html', tailwind: true }),
+      routes: [layout, home, list],
+      modules: modules as never,
+    });
+    expect([...pages.keys()].sort()).toEqual(['/', '/blog']);
+    const homeHtml = pages.get('/')!;
+    expect(homeHtml).toMatch(/^<!DOCTYPE html>/);
+    expect(homeHtml).toContain('<div id="__pledge_root__">');
+    // No React hydration script: these pages have no sprouts.
+    expect(homeHtml).not.toContain('<script type="module"');
   });
 });

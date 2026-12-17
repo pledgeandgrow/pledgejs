@@ -159,13 +159,23 @@ describe('SECURITY-100 #35: x-forwarded-host / Host discipline', () => {
 
   it('the node server builds request URLs from its configured bind address, not the Host header', () => {
     const src = readFileSync(join(packagesDir, 'server', 'src', 'node.ts'), 'utf-8');
-    expect(src).toContain('new URL(req.url ?? \'/\', `${scheme}://${hostname}:${port}`)');
+    // The origin is the operator's siteUrl or the bind address (request-origin.ts).
+    // Each listener has a configured origin: siteUrl / the bind address, or
+    // (onion mode) the configured onion address. The request never picks it.
+    expect(src).toContain('const url = requestUrl(req.url, origin);');
+    expect([...src.matchAll(/makeListener\(([^,)]+),/g)].map((m) => m[1]).sort()).toEqual(['onion.address', 'siteOrigin', 'siteOrigin', 'siteOrigin']);
+    expect([...src.matchAll(/onUpgrade\(([^,)]+),/g)].map((m) => m[1]).sort()).toEqual(['onion.address', 'siteOrigin']);
+    expect(src).toContain('requestOrigin({ scheme, siteUrl: config.siteUrl, bindHostname: hostname, port })');
+    const originSrc = readFileSync(join(packagesDir, 'server', 'src', 'request-origin.ts'), 'utf-8');
+    expect(originSrc).not.toMatch(/\bheaders\b/);
     // The scheme comes from the server's own TLS option (`pledge dev --https`), never from the request.
     expect(src).toContain("const scheme = tls ? 'https' : 'http';");
-    // Host is consumed only by the dev-mode DNS-rebinding allowlist.
+    // Host is consumed only by the dev-mode DNS-rebinding allowlist: once for
+    // requests and once for WebSocket upgrades (which bypass the listener).
     const hostReads = src.match(/req\.headers\[['"]host['"]\]|req\.headers\.host\b/g) ?? [];
-    expect(hostReads).toHaveLength(1);
+    expect(hostReads).toHaveLength(2);
     expect(src).toMatch(/if \(isDev\) \{\s*const host = req\.headers\['host'\];\s*if \(!validateHost\(host\)\)/);
+    expect(src).toContain("if (isDev && !validateHost(req.headers['host'])) {");
   });
 });
 

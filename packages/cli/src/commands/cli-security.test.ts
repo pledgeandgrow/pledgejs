@@ -61,19 +61,32 @@ describe('SECURITY-100 #62: no shell-interpreted spawns in cli / create-pledge-a
     expect(used.filter((n) => !allowed.has(n))).toEqual([]);
   });
 
-  it('pmCommand resolves Windows .cmd shims instead of relying on a shell', async () => {
-    const { pmCommand } = await import('./init');
+  it('pmInvocation runs .cmd shims through cmd.exe on Windows and refuses shell syntax', async () => {
+    const { pmInvocation } = await import('./init');
     const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
     try {
       Object.defineProperty(process, 'platform', { value: 'win32' });
-      expect(pmCommand('npm')).toBe('npm.cmd');
-      expect(pmCommand('pnpm')).toBe('pnpm.cmd');
+      const win = pmInvocation('npm', ['view', 'pledgestack@1.2.3', 'version']);
+      expect(win.file.toLowerCase()).toMatch(/cmd(\.exe)?$/);
+      expect(win.args).toEqual(['/d', '/s', '/c', 'npm view pledgestack@1.2.3 version']);
+      expect(pmInvocation('bun', ['install'])).toEqual({ file: 'bun', args: ['install'] });
       Object.defineProperty(process, 'platform', { value: 'linux' });
-      expect(pmCommand('npm')).toBe('npm');
+      expect(pmInvocation('npm', ['install'])).toEqual({ file: 'npm', args: ['install'] });
+      for (const bad of ['a&b', 'x|y', '"q"', '%PATH%', 'a b', '^c', '<in']) {
+        expect(() => pmInvocation('npm', ['view', bad])).toThrow(/refusing/);
+      }
     } finally {
       Object.defineProperty(process, 'platform', platform);
     }
   });
+
+  it('pmInvocation actually spawns npm on this platform (EINVAL on Windows before)', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const { pmInvocation } = await import('./init');
+    const inv = pmInvocation('npm', ['--version']);
+    const out = execFileSync(inv.file, inv.args, { encoding: 'utf-8', timeout: 60_000 });
+    expect(out.trim()).toMatch(/^\d+\.\d+\.\d+/);
+  }, 70_000);
 });
 
 describe('SECURITY-100 #66: pledge upgrade warns on unprovenanced releases', () => {

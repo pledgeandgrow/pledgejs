@@ -7,7 +7,7 @@
  */
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { FORM_CSRF_COOKIE, FORM_CSRF_HOST_COOKIE, readCsrfCookie, type PledgeRequest } from 'pledgestack-shared';
+import { FORM_CSRF_COOKIE, FORM_CSRF_HOST_COOKIE, readCsrfCookie, unmaskCsrfToken, type PledgeRequest } from 'pledgestack-shared';
 
 export interface CsrfOptions {
   /**
@@ -60,8 +60,10 @@ export function csrfCookie(token: string, options?: CsrfOptions): string {
  */
 export function validateCsrfToken(
   cookieToken: string | undefined,
-  headerToken: string | undefined,
+  submittedToken: string | undefined,
 ): boolean {
+  // Pages render the token masked (maskCsrfToken), so compression cannot leak it.
+  const headerToken = unmaskCsrfToken(submittedToken);
   if (!cookieToken || !headerToken) return false;
   if (cookieToken.length !== headerToken.length) return false;
   try {

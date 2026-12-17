@@ -263,6 +263,31 @@ export interface PledgeConfig {
    */
   onionLocation?: string;
   /**
+   * Onion mode: serve the app as a Tor onion service (see docs/onion.md and
+   * `pledge onion torrc`). Requests arriving on the onion listener get the
+   * onion origin, are rate-limited per Tor circuit instead of per IP (every
+   * onion visitor arrives from 127.0.0.1), and carry fewer identifying
+   * headers. With `siteUrl` set to the onion address the app is
+   * onion-only: no other listener is opened.
+   */
+  onion?: OnionConfig;
+  /**
+   * Tripwires (docs/security.md): decoy paths (`/wp-admin`, `/.env`, …) and a
+   * decoy form field that real visitors never touch. A hit is recorded (see
+   * `onTrip`, or kit's `tripwireAuditHook` for the hash-chained audit log)
+   * and answered exactly like any unknown page, so the prober learns
+   * nothing. `true` turns them on with the defaults.
+   */
+  tripwires?: boolean | TripwireConfig;
+  /**
+   * Serve the build's attestation (`pledge report attest`) at
+   * `/.well-known/pledge-attestation.json`, with the hashes of the files
+   * browsers download at `/.well-known/pledge-public-files.json`, so anyone
+   * can check the live site with `pledge report verify --url`. The
+   * attestation names the app, its version and commit. Default false.
+   */
+  publishAttestation?: boolean;
+  /**
    * ROADMAP goal 58: request-log privacy. IP addresses are truncated
    * (IPv4 /24, IPv6 /48) by default; `'omit'` drops them. Full addresses
    * only through `unsafe.fullIpLogging: true`.
@@ -570,6 +595,79 @@ export type UserConfig = DeepPartial<PledgeConfig> & {
   rootDir?: string;
 };
 
+export interface TripwireEvent {
+  /** `path`: a decoy path was requested; `form-field`: a form post filled the decoy field. */
+  kind: 'path' | 'form-field';
+  method: string;
+  path: string;
+  /** Client identifier (truncated like other logs unless full IP logging is on). */
+  clientIdentifier: string;
+  at: string;
+}
+
+export interface TripwireConfig {
+  /** Decoy paths, added to the defaults. A path the app really serves is never a decoy. */
+  paths?: string[];
+  /** The built-in decoys (WordPress, PHP admin, .env, .git, cloud credentials…). Default true. */
+  defaults?: boolean;
+  /** Check the decoy field (`FORM_DECOY_FIELD`) on form posts to actions. Default true. */
+  formField?: boolean;
+  /**
+   * Seconds during which a client that tripped gets the not-found page for
+   * every request. Default 0 (record only). Clients behind one address
+   * (offices, carrier NAT) share the block: keep it short.
+   */
+  block?: number;
+  /** Where hits go. Default: one warning line on stderr. */
+  onTrip?: (event: TripwireEvent) => void;
+}
+
+export interface OnionConfig {
+  /** The onion service's origin: `http://<56-char v3 address>.onion`. */
+  address: string;
+  /**
+   * Where Tor's `HiddenServicePort` points: a port on 127.0.0.1 (default
+   * 3080) or a unix socket path. Never a public interface.
+   */
+  listen?: number | string;
+  /**
+   * Tor sends each connection's circuit ID in a PROXY protocol header
+   * (`HiddenServiceExportCircuitID haproxy`, which `pledge onion torrc`
+   * writes). Rate limits and lockouts are then kept per circuit. Default
+   * true: connections without the header are refused. With false, every
+   * onion visitor shares one rate-limit bucket.
+   */
+  circuitIds?: boolean;
+  /**
+   * Fail the build when a page loads anything from a clearnet host, and
+   * restrict the CSP to the app and other onion hosts. Default true.
+   */
+  noClearnet?: boolean;
+  /** Tor's proof-of-work defense under load (`pledge onion torrc`). Default on. */
+  pow?: false | { queueRate?: number; queueBurst?: number };
+}
+
+/** Whether a URL's host is an onion address. */
+export function isOnionUrl(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    return new URL(value).hostname.endsWith('.onion');
+  } catch {
+    return false;
+  }
+}
+
+/** Validates `config.onion`; returns it normalised (address as an origin). */
+export function validateOnionConfig(onion: OnionConfig): OnionConfig {
+  if (!onion || typeof onion.address !== 'string') throw new Error('onion.address is required: the http://<v3 address>.onion origin');
+  const address = validateOnionLocation(onion.address);
+  if (new URL(address).pathname !== '/') throw new Error('onion.address must be an origin, without a path');
+  const listen = onion.listen ?? 3080;
+  if (typeof listen === 'number' && (!Number.isInteger(listen) || listen < 1 || listen > 65535)) throw new Error('onion.listen must be a port (1-65535) or a unix socket path');
+  if (typeof listen === 'string' && !listen.trim()) throw new Error('onion.listen must not be empty');
+  return { ...onion, address: new URL(address).origin, listen };
+}
+
 /**
  * ROADMAP goal 62: validates a `onionLocation` config value — an
  * `http(s)://<56-char v3 address>.onion` origin, optionally with a path.
@@ -640,6 +738,11 @@ export function resolveConfig(userConfig: UserConfig): PledgeConfig {
   if (config.unsafe?.csrf === false) config.csrf = false;
   if (config.unsafe?.securityHeaders === false) config.securityHeaders = false;
   if (config.onionLocation !== undefined) config.onionLocation = validateOnionLocation(config.onionLocation);
+  if (config.onion !== undefined) {
+    config.onion = validateOnionConfig(config.onion);
+    // A clearnet site advertises its onion service; an onion-only site is its onion service.
+    if (config.onionLocation === undefined && config.siteUrl && !isOnionUrl(config.siteUrl)) config.onionLocation = config.onion.address;
+  }
   applySecurityProfile(config, userConfig);
   return config;
 }

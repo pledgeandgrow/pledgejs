@@ -88,6 +88,30 @@ describe('SECURITY-100 #80: npm-resolved pledgepack version floor', () => {
     expect(() => resolveBinary()).toThrow(/below the minimum trusted version 0\.5\.0/);
   });
 
+  it('finds a source-built binary in target/release, then target/debug (bug 29)', async () => {
+    const exe = process.platform === 'win32' ? 'pledge.exe' : 'pledge';
+    for (const profile of ['release', 'debug']) {
+      vi.resetModules();
+      vi.doMock('node:fs', async (importOriginal) => {
+        const real = await importOriginal<typeof import('node:fs')>();
+        const want = new RegExp(`[\\\\/]pledgepack[\\\\/]target[\\\\/]${profile}[\\\\/]${exe.replace('.', '\\.')}$`);
+        return {
+          ...real,
+          existsSync: ((p: unknown) => typeof p === 'string' && want.test(p)) as typeof real.existsSync,
+          readFileSync: ((p: unknown, ...rest: unknown[]) => {
+            if (typeof p === 'string' && /[\\/]pledgepack[\\/]package\.json$/.test(p)) {
+              return JSON.stringify({ name: 'pledgepack', version: '0.5.0' });
+            }
+            return (real.readFileSync as (...a: unknown[]) => unknown)(p, ...rest);
+          }) as typeof real.readFileSync,
+        };
+      });
+      const { resolveBinary } = await import('./binary-resolver');
+      expect(resolveBinary()?.replace(/\\/g, '/')).toMatch(new RegExp(`/pledgepack/target/${profile}/${exe}$`));
+      vi.doUnmock('node:fs');
+    }
+  });
+
   it('does not trip the floor for a package at the floor', async () => {
     vi.resetModules();
     vi.doMock('node:fs', async (importOriginal) => {

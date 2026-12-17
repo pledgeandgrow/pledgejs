@@ -316,16 +316,18 @@ export function applySecurityHeaders(
       // as the last resort when no hashes were computed (non-HTML bodies,
       // streaming paths that don't expose the payload).
       const hashes = [...(options.scriptHashes ?? []), ...manifestScripts];
-      const scriptSrc = hashes.length
-        ? `'self' ${hashes.join(' ')}`
-        : "'self' 'unsafe-inline'";
+      const scriptSrc = hashes.length ? ["'self'", ...hashes] : ["'self'", "'unsafe-inline'"];
+      // Same extras as the nonce branch (dev HMR needs eval and its socket).
+      if (options.allowEval) scriptSrc.push("'unsafe-eval'");
+      if (options.scriptSrc) scriptSrc.push(...options.scriptSrc);
+      const connectSrc = ["'self'", ...(options.connectSrc ?? [])];
       result[cspHeaderName] = [
         "default-src 'self'",
-        `script-src ${scriptSrc}`,
+        `script-src ${scriptSrc.join(' ')}`,
         ...styleDirectives,
         "img-src 'self' data: blob:",
         "font-src 'self' data:",
-        "connect-src 'self'",
+        `connect-src ${connectSrc.join(' ')}`,
         ...baseline,
         ...trustedTypes,
         reportDirective,

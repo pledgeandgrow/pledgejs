@@ -2,7 +2,10 @@ import { stableRpcId, registerUnique } from './rpc-id';
 import {
   ACTION_ENDPOINT,
   FORM_ACTION_FIELD,
+  csrfHeaders,
+  maskCsrfToken,
   FORM_CSRF_FIELD,
+  FORM_DECOY_FIELD,
   FORM_REDIRECT_FIELD,
   type ServerActionMeta,
 } from 'pledgestack-shared';
@@ -71,6 +74,7 @@ export function serverAction<TArgs extends unknown[], TReturn>(
       credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
+        ...csrfHeaders(),
         'X-Pledge-Action-Id': actionId,
         'X-Pledge-Action-Name': name,
       },
@@ -132,19 +136,24 @@ export function getAllServerActions(): ServerActionMeta[] {
  * <form action={f.action} method={f.method}>
  *   {Object.entries(f.fields).map(([n, v]) => <input key={n} type="hidden" name={n} value={v} />)}
  *   <input name="title" /> <button>Add</button>
+ *   <div hidden><label>Leave empty <input name={f.decoy} tabIndex={-1} autoComplete="off" /></label></div>
  * </form>
  * ```
+ *
+ * `decoy` is the tripwire field (`tripwires` in the config): hidden from
+ * people, filled by form-spamming bots. A post that fills it is recorded and
+ * answered like a success, without running the action.
  */
 export function actionForm(
   action: (...args: never[]) => unknown,
   options: { csrfToken: string; redirectTo?: string },
-): { action: string; method: 'post'; fields: Record<string, string> } {
+): { action: string; method: 'post'; fields: Record<string, string>; decoy: string } {
   const id = (action as unknown as { __pledgeActionId?: string }).__pledgeActionId;
   if (!id) throw new Error('actionForm: expected a function created with serverAction()');
   if (options.redirectTo !== undefined && (!options.redirectTo.startsWith('/') || options.redirectTo.startsWith('//'))) {
     throw new Error('actionForm: redirectTo must be a same-origin path');
   }
-  const fields: Record<string, string> = { [FORM_ACTION_FIELD]: id, [FORM_CSRF_FIELD]: options.csrfToken };
+  const fields: Record<string, string> = { [FORM_ACTION_FIELD]: id, [FORM_CSRF_FIELD]: maskCsrfToken(options.csrfToken) };
   if (options.redirectTo) fields[FORM_REDIRECT_FIELD] = options.redirectTo;
-  return { action: ACTION_ENDPOINT, method: 'post', fields };
+  return { action: ACTION_ENDPOINT, method: 'post', fields, decoy: FORM_DECOY_FIELD };
 }

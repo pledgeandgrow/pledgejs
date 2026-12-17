@@ -10,9 +10,12 @@ let server: Server | undefined;
 async function start(opts: Partial<WsUpgradeOptions> & Pick<WsUpgradeOptions, 'routes'>): Promise<number> {
   const upgrade = createWsUpgradeHandler(opts);
   server = createServer((_req, res) => { res.writeHead(404); res.end(); });
-  server.on('upgrade', (req, socket, head) => { void upgrade(req, socket, head); });
+  let siteOrigin = '';
+  server.on('upgrade', (req, socket, head) => { void upgrade(req, socket, head, opts.siteOrigin ?? siteOrigin); });
   await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r));
-  return (server.address() as AddressInfo).port;
+  const port = (server.address() as AddressInfo).port;
+  siteOrigin = `http://127.0.0.1:${port}`;
+  return port;
 }
 
 /** Resolves with the HTTP status of a rejected upgrade (or the close reason). */
@@ -92,6 +95,10 @@ describe('Node WebSocket upgrade (real ws client, real http server)', () => {
     });
     expect(await expectRejected(`ws://127.0.0.1:${port}/ws/echo`, { Origin: 'https://evil.example' })).toBe(403);
     expect(await expectRejected(`ws://127.0.0.1:${port}/ws/echo`, { Origin: 'not a url' })).toBe(403);
+    // Same host, other scheme: not the site's origin (the Host header is never trusted).
+    expect(await expectRejected(`ws://127.0.0.1:${port}/ws/echo`, { Origin: `https://127.0.0.1:${port}` })).toBe(403);
+    // A forged Host matching the Origin doesn't help.
+    expect(await expectRejected(`ws://127.0.0.1:${port}/ws/echo`, { Origin: 'https://evil.example', Host: 'evil.example' })).toBe(403);
 
     for (const origin of [`http://127.0.0.1:${port}`, 'https://trusted.example']) {
       const msg = await new Promise<string>((resolve, reject) => {

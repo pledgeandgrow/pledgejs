@@ -132,8 +132,13 @@ export function createLambdaHandler(options: { config: PledgeConfig }) {
     // already contains the stage on a named stage, so strip it when present
     // rather than prepend it again (the old code double-prefixed to
     // `/prod/prod/about` and 404'd).
+    // Only an HTTP API v2 event on the default execute-api domain carries the
+    // stage in its path: REST v1 `event.path` never does, and neither does a
+    // custom domain, so stripping there turned the app's own `/v1/users`
+    // (stage `v1`) into `/users`.
     let path = rawPath;
-    if (stage && stage !== '$default') {
+    const pathHasStage = isV2Event(event) && /\.execute-api\.[a-z0-9-]+\.amazonaws\.com(?:\.cn)?$/i.test(domain);
+    if (pathHasStage && stage && stage !== '$default') {
       if (path === `/${stage}`) path = '/';
       else if (path.startsWith(`/${stage}/`)) path = path.slice(stage.length + 1);
     }

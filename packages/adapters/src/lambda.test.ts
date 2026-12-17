@@ -54,6 +54,35 @@ describe('createLambdaHandler', () => {
   });
 });
 
+describe('stage prefix (bug 33)', () => {
+  it('REST v1: event.path is already stage-free, so /v1/users stays /v1/users on stage v1', async () => {
+    const handler = createLambdaHandler({ config });
+    await handler({
+      httpMethod: 'GET', path: '/v1/users', headers: {},
+      requestContext: { domainName: 'abc123.execute-api.us-east-1.amazonaws.com', stage: 'v1' },
+    } as never);
+    expect(new URL(lastRequest!.url).pathname).toBe('/v1/users');
+  });
+
+  it('HTTP API v2 on the default domain: the stage in rawPath is stripped', async () => {
+    const handler = createLambdaHandler({ config });
+    await handler({
+      version: '2.0', rawPath: '/prod/about', rawQueryString: '', headers: {},
+      requestContext: { domainName: 'abc123.execute-api.eu-west-1.amazonaws.com', stage: 'prod', http: { method: 'GET' } },
+    } as never);
+    expect(new URL(lastRequest!.url).pathname).toBe('/about');
+  });
+
+  it('HTTP API v2 on a custom domain: the path is left alone', async () => {
+    const handler = createLambdaHandler({ config });
+    await handler({
+      version: '2.0', rawPath: '/v1/users', rawQueryString: '', headers: {},
+      requestContext: { domainName: 'api.example.com', stage: 'v1', http: { method: 'GET' } },
+    } as never);
+    expect(new URL(lastRequest!.url).pathname).toBe('/v1/users');
+  });
+});
+
 import { createNetlifyHandler } from './netlify';
 describe('protocol-relative paths must not change the request host', () => {
   it('lambda: rawPath "//evil.example/x" stays on the API host', async () => {

@@ -48,7 +48,8 @@ const get = (path: string) => ({ url: new URL(`http://localhost:3000${path}`), m
 
 describe('pages that throw HTTP errors', () => {
   it('answer 401, 403 and 404 for the kit error family, with the message escaped', async () => {
-    const { handler } = createRequestHandler({ config: makeApp(), isDev: false });
+    // The message is a detail: shown (escaped) only by a dev server.
+    const { handler } = createRequestHandler({ config: makeApp(), isDev: true });
     const unauthorized = await handler(get('/unauthorized'));
     expect(unauthorized.status).toBe(401);
     expect(String(unauthorized.body)).toContain('<title>Unauthorized</title>');

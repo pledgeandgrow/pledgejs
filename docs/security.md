@@ -103,15 +103,15 @@ warning to scroll past.
 | Purpose | Primitive | Notes |
 | --- | --- | --- |
 | Password hashing | scrypt N=2^15, r=8, p=1, 64-byte key | self-describing `scrypt$N$r$p$salt$hash` format; argon2/bcryptjs via optional integrations |
-| Session integrity | HMAC-SHA256 | `timingSafeEqual` compare |
+| Session integrity | HMAC-SHA256, purpose-bound | `timingSafeEqual` compare; secrets of 32+ characters (boot refuses shorter) |
 | Session confidentiality (opt-in) | AES-256-GCM, key via scrypt(secret, fixed salt) | `encrypt: true`; `e1.` token format |
 | Session revocation (opt-in) | server-side `jti` record in `SecurityKeyValueStore` | see §5 |
 | Signing-key rotation | `previousSecrets[]` | verify-any / sign-primary |
 | API keys | hashed storage + rotation manager | `api-key*.ts` |
-| JWT | ES256 (+ JWKS, `typ` enforced) | `jwt.ts` |
+| JWT | ES256 (+ JWKS; refresh tokens refused unless `tokenType: 'refresh'`) | `jwt.ts` |
 | WebAuthn | own CBOR parser, UV flag enforced | `webauthn*.ts` |
 | SAML | RSA verify over C14N-subset canonicalized XML | fail-closed; see limitations |
-| CSRF/OAuth/verification tokens | HMAC-signed `base64url.signature` or `randomBytes` | |
+| CSRF/OAuth/verification tokens | HMAC-signed `base64url.signature` or `randomBytes` | each MAC covers a purpose label (`token-purpose.ts`), so one kind of token never verifies as another |
 
 ### Policy on in-house crypto
 
@@ -311,3 +311,211 @@ require a justification string. `pledge audit` lists them, together with
 CSP sources, granted capabilities and config opt-outs, and exits 1 for any
 without a `// SAFETY: <reason>` comment on the same or the previous line.
 The ESLint rule `pledge/require-safety-comment` reports the same findings.
+
+### Who can do what
+
+`pledge report access` lists every action, query, server function, API
+route method and page with what protects it: the permission it declares or
+asserts, the sign-in check found in its code (followed into the app's own
+helpers, layouts and `middleware.ts`), signature checks for webhooks, tenant
+scoping and the audit log. It prints the role matrix with wildcards expanded,
+and exits 1 for a write with no guard, a permission no role grants, or
+`csrf: false`; `--check` also fails on warnings (an action with no declared
+permission, `audit: false`, a computed permission). The analysis is static and
+reports the evidence it found for each entry, so a reviewer can check it.
+Output: `.pledge/report/access.json`, or `--json` / `--markdown` to stdout.
+
+### The compliance report
+
+`pledge report` puts the answers a security reviewer or data protection
+officer asks for into one JSON document, `pledge-report/v1`
+(`.pledge/report/report.json`, with `report.md` for a pull request and
+`report.html`, a self-contained page to print and sign; it shows the
+SHA-256 of `report.json`, so a signature covers exact data): access control, personal data, where it can
+flow, outbound hosts, dependency capabilities against
+`pledge-capabilities.lock.json`, the exploit-class rules (in the framework
+repository), escape hatches, the protections in force, and the last build.
+Each section reuses the command above that owns it and has a status (pass,
+warn, fail or skipped). It exits 1 on any error; `--strict` also fails on
+warnings, for CI. Byte-for-byte build proof stays with `pledge verify`.
+
+`pledge report --diff <ref>` compares the app at a git ref with the working
+tree and lists only what changed for security: a new action or route and how
+it is guarded, a permission or sign-in check removed, a role that gained a
+grant, a personal field that lost its encryption, a new outbound host, a
+dependency that gained a capability, a new escape hatch or opt-out. Changes
+that loosen a protection are marked for review first. `--markdown` prints
+it as a pull-request comment (it starts with `<!-- pledge-report-diff -->`, so
+a CI job can update its comment in place). It exits 1 only for errors the
+change introduces, so a pull request is not blocked by older findings.
+
+### Sign-off and attestation
+
+A reviewer signs the digest `report.html` shows on its sign-off block (the
+SHA-256 of `report.json`). Three commands keep that signature tied to the code
+and to what runs:
+
+- `pledge report --against signed-report.json --digest sha256:…` lists what
+  changed, for security, since the signed report (it refuses a copy of the
+  report whose digest is not the signed one).
+- `pledge report attest`, after `pledge build`, writes
+  `.pledge/__pledge__/attestation.json`: the report digest, the build digest
+  (one hash over the per-file hashes `pledge start --verify` checks) and the
+  commit. It refuses when the build changed after `pledge build` or the report
+  describes another commit. With `PLEDGE_BUILD_SIGN_KEY` set, it is signed with
+  the build's Ed25519 key.
+- `pledge report verify <dir> --digest sha256:…` checks a deployed copy: the
+  files match their record, the record is the attested build, the signature
+  holds (and its signer is in `PLEDGE_BUILD_TRUSTED_KEYS`), and the attested
+  report is the signed one. Exit 1 otherwise.
+
+Without a signature, an attestation proves consistency, not origin: whoever can
+rewrite every deployed file can rewrite the attestation too. Sign builds and set
+`PLEDGE_BUILD_TRUSTED_KEYS` where that matters. The report files and the
+attestation are written into the build output after the build, so
+`pledge start --verify` neither records nor refuses them (only those names, as
+documents: a script beside them is still refused).
+
+With `publishAttestation: true`, the server also publishes the attestation at
+`/.well-known/pledge-attestation.json`, along with the hashes of the files
+browsers download at `/.well-known/pledge-public-files.json`. Anyone can then
+run `pledge report verify --url https://site --key <public key>`. It checks the
+signature and signer, fetches every client bundle and `public/` file, and
+compares each with the attested build. An outsider can check only what is
+served unchanged: pages are rendered per request, and server code never
+leaves the server.
+
+### For security reviewers and testers
+
+- `pledge report --sarif report.sarif` writes the report's findings as SARIF
+  2.1.0, for GitHub code scanning and other SAST dashboards. Paths are
+  relative to the repository, so an app in a subfolder maps correctly.
+- `pledge report access --openapi surface.json` exports the attack surface as
+  OpenAPI 3.1, for Burp Suite, ZAP or Postman. It lists every route and page,
+  each with its sign-in requirement, permissions, signature checks and source
+  location, plus the server actions with their requirements.
+- `pledge probe --url http://127.0.0.1:3000` runs dynamic checks against a
+  running copy, aimed at every route and page the inventory found:
+  - the sign-in each entry's code requires;
+  - cross-site writes (CSRF);
+  - open redirects;
+  - path traversal and exposed files (`.env`, `.git`, `package.json`);
+  - header injection;
+  - reflected markup;
+  - SSRF, detected by a canary listener on this machine that records any
+    request the app makes to it;
+  - stack traces in error responses;
+  - security headers and cookie flags.
+
+  `--only` picks checks and `--sarif` writes the findings for code scanning;
+  exit 1 on errors. A target that is not on this machine needs `--remote`:
+  probe only deployments you own. Writes are sent only as cross-site or
+  signed-out requests, which a correct app refuses. An app that doesn't refuse
+  them will run them, so point the probe at a test deployment.
+
+### Tripwires
+
+`tripwires: true` (or `{ paths, block, onTrip }`) sets decoy paths that no
+visitor ever requests: `/wp-login.php`, `/.env`, `/.git/config`,
+`/phpmyadmin`, cloud credential files, and others. A path the app really
+serves is never a decoy. A request for a decoy is recorded and then answered
+like any unknown page, so the prober learns nothing.
+
+`actionForm()` also returns a decoy field name. Render it inside a `hidden`
+wrapper: people never see the field, but form-spamming bots fill it in. A post
+that fills it is recorded and answered with the same 303 a success gets, and
+the action does not run.
+
+Hits go to `onTrip`. Kit's `tripwireAuditHook(log)` records them in the
+hash-chained audit log. Without `onTrip`, each hit is a warning on stderr.
+With `block: <seconds>`, a client that trips gets the not-found page for
+everything during that time. Clients that share an address (offices, carrier
+NAT) share the block, so keep it short.
+
+### Onion services
+
+See [onion.md](onion.md): per-circuit rate limits, Tor's proof-of-work defense,
+`http://….onion` origins and cookies, fewer identifying headers, no clearnet
+loads, and `pledge qualify --no-js`.
+
+### Security without the trade-offs
+
+Each hardened default used to cost something. These changes keep the
+protection and remove the cost.
+
+- **Writes from clients that strip `Origin` and `Sec-Fetch-Site`** (old
+  browsers, proxies, privacy extensions) are no longer refused when they carry
+  the CSRF header token. HTML pages set a readable `pledge_ct` cookie
+  (`__Host-` prefixed when Secure), and the client runtime echoes it in
+  `x-pledge-csrf` on every write. A cross-site page can neither read the
+  cookie nor send a custom header without a CORS preflight. A request the
+  browser marks cross-site is still refused, token or not.
+- **Production cookie names in plain `pledge dev`.** Chrome and Firefox keep
+  Secure cookies on `http://localhost`, so the framework's own cookies use
+  their `__Host-` names there too. Safari and iOS browsers do not; they keep the
+  plain names, and the server prints a one-time hint to use `pledge dev --https`.
+- **Compression on every page that is safe to compress.** CSRF tokens in
+  pages are masked with fresh random bytes on every render (`maskCsrfToken`;
+  `validateCsrfToken` unmasks), so their bytes never repeat. This covers
+  hand-written `<input name="_csrf" value={token}>` fields too: the HTML
+  renderer masks them, and the server masks any left in a React page. Requests that the
+  browser marks same-origin or typed, and requests without cookies, are
+  always compressed. Only a cookie-bearing response to a cross-site (or
+  unmarked) request that sets a credential cookie stays uncompressed.
+- **Shared rate limits without Redis.**
+  - `sqlRateLimitStore({ query, dialect })` uses the app's own Postgres (an
+    `UNLOGGED` table) or SQLite (3.35+, also Turso and D1), with one atomic
+    upsert per request.
+  - `denoKvRateLimitStore` and `cloudflareRateLimitStore` cover Deno Deploy and
+    Workers.
+  - Upstash and Vercel KV clients fit `redisRateLimitStore` as they are.
+- **No inline scripts.** Route data, public env and the dehydrated query cache
+  are `<script type="application/json">` data blocks, which browsers never run.
+  Pages need no CSP nonce for them, and a cached page needs no script hashes.
+  The dev import map still carries the nonce (dev only), and
+  `createStreamingMetadata` (an opt-in core API) still emits an inline script.
+- **Releases instead of hotfixes.**
+  - `pledge build --release` builds into a new folder and switches a pointer
+    file atomically.
+  - `pledge start --reload` verifies each new release against its integrity
+    record, starts it in new workers, and retires the old workers once the new
+    ones listen. Requests in flight finish on the old release, and its idle
+    keep-alive connections are left to close on the client side, so a
+    switch resets no connections. A release that fails verification or
+    crashes on startup never takes traffic. At boot, the previous release is
+    served instead of a bad selected one.
+  - `pledge release rollback` switches back. `pledge release status` shows
+    the selected release and the one actually served, and exits 1 when they
+    differ, with the reason.
+  - The releases folder ignores itself in git. Pruning keeps the selected,
+    previous and served releases.
+  - With `--workers` above 1, rate limits need a shared store: the memory
+    store counts per worker, and the server warns at start.
+  - `--reload` cannot run under the OS sandbox (`--sandbox`) yet. Its workers
+    run under the Node permission model, each with its own release's
+    capabilities.
+- **Egress approvals from what the app does.** `pledge dev` records, without
+  blocking, every outbound host that `egress.allow` does not cover, with the
+  route that reached it. `pledge egress` lists them (with well-known services
+  labelled), and `pledge egress --write` adds them to `pledge.egress.json`,
+  which the config merges into `egress.allow`. Approval becomes a one-file diff
+  in the pull request. Production still enforces.
+- **Security fixes skip the release wait.** `pledge upgrade --security` looks up
+  advisories for the installed packages (OSV) and installs each fix. When a fix
+  is younger than `minimumReleaseAge`, only that package gets an exception in
+  `pnpm-workspace.yaml`, with a comment naming the advisory and the time it
+  ends. The next run removes the exceptions whose time has passed. A fix
+  published before its advisory still waits.
+- **Runtime evidence in the access inventory.**
+  - The framework's guards record that they ran: `requireAuth`,
+    `requireRole`, `requireStepUp`, `verifyApiKey`, `verifyJWT`, kit
+    `permissions.assert`/`guard`, action permissions and webhook signatures.
+  - In `pledge dev`, and in tests with `PLEDGE_ACCESS_EVIDENCE=1`, the server
+    writes per route what ran (`.pledge/access-evidence.json`).
+  - `pledge report access` then marks each route and page `code` (proven in
+    the source), `observed` (seen at run time only) or `unknown`.
+  - A write whose check only shows at run time is a warning
+    (`ACCESS_GUARD_RUNTIME_ONLY`), not an unguarded-write error.
+  - A guard in the code that never ran on a successful request is reported
+    (`ACCESS_GUARD_NOT_OBSERVED`).
+  - The evidence covers only the paths that dev and the tests exercised.

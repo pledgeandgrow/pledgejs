@@ -16,13 +16,14 @@ describe('getPublicEnvScript', () => {
     expect((html.match(/<script/g) ?? [])).toHaveLength(1);
     expect((html.match(/<\/script>/g) ?? [])).toHaveLength(1);
     // And the decoded payload parses back to the original value
-    const json = html.slice(html.indexOf('=') + 1, html.lastIndexOf(';')).trim();
+    const json = html.slice(html.indexOf('>') + 1, html.lastIndexOf('</script>'));
     expect(JSON.parse(json)).toEqual(getPublicEnv());
   });
 
-  it('stamps a CSP nonce on the script tag', () => {
+  it('is a JSON data block, not an inline script: no nonce needed', () => {
     const html = getPublicEnvScript('nonce-xyz');
-    expect(html).toContain('nonce="nonce-xyz"');
+    expect(html).toMatch(/^<script type="application\/json" id="__pledge_env__">/);
+    expect(html).not.toContain('nonce=');
   });
 
   it('only exposes PLEDGE_PUBLIC_ vars with the prefix stripped', () => {

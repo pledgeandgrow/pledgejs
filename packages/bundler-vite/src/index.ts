@@ -13,6 +13,7 @@ import type {
   TransformResult,
 } from 'pledgestack-shared';
 import type { PledgeConfig } from 'pledgestack-shared';
+import { ENTRY_FILE, isEntrySourceFile } from './route-entries';
 
 const TRANSFORM_CACHE = new BoundedLRUMap<string, string>(MAX_TRANSFORM_CACHE_ENTRIES);
 
@@ -232,9 +233,6 @@ function buildAliasMap(config: PledgeConfig): Record<string, string> {
   return alias;
 }
 
-/** Source files under app/ that could be build entries — not tests, stories or declarations. */
-const ENTRY_FILE = /.(?:[cm]?[jt]sx?)$/;
-const NON_ENTRY_FILE = /.(?:d.ts|test.[cm]?[jt]sx?|spec.[cm]?[jt]sx?|stories.[cm]?[jt]sx?)$/;
 
 /**
  * Basenames that are build entries: the route conventions plus the
@@ -259,7 +257,7 @@ async function collectRouteEntries(appDir: string): Promise<Record<string, strin
       if (entry.isDirectory()) {
         if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
         await walk(full);
-      } else if (entry.isFile() && ENTRY_FILE.test(entry.name) && !NON_ENTRY_FILE.test(entry.name)) {
+      } else if (entry.isFile() && isEntrySourceFile(entry.name)) {
         // Entry name = route path without extension, always with forward slashes.
         const name = relative(appDir, full).split(sep).join('/').replace(ENTRY_FILE, '');
         if (!ENTRY_CONVENTIONS.has(basename(name))) continue;

@@ -42,6 +42,9 @@ describe('renderToHtml: output', () => {
   it('maps className/htmlFor, writes boolean and style attributes', async () => {
     expect(await r(<label className="l" htmlFor="x">L</label>)).toBe('<label class="l" for="x">L</label>');
     expect(await r(<input type="checkbox" checked disabled={false} />)).toBe('<input type="checkbox" checked>');
+    // aria-* and enumerated attributes keep the words true/false.
+    expect(await r(<button aria-expanded={true} aria-pressed={false} />)).toBe('<button aria-expanded="true" aria-pressed="false"></button>');
+    expect(await r(<img draggable={false} spellcheck={false} />)).toBe('<img draggable="false" spellcheck="false">');
     expect(await r(<div style={{ fontSize: 12, lineHeight: 1.5, '--gap': '1rem', margin: 0, color: undefined }} />)).toBe(
       '<div style="font-size:12px;line-height:1.5;--gap:1rem;margin:0"></div>',
     );
@@ -81,6 +84,15 @@ describe('renderToHtml: security rules', () => {
     expect(await r(<button formaction="javascript:x" />)).toBe(`<button formaction="${BLOCKED_URL}"></button>`);
     expect(await r(<img srcset="/a.png 1x, javascript:x 2x" />)).toBe(`<img srcset="/a.png 1x, ${BLOCKED_URL} 2x">`);
     expect(await r(<meta http-equiv="refresh" content="0;url=javascript:alert(1)" />)).toBe(`<meta http-equiv="refresh" content="0;url=${BLOCKED_URL}">`);
+    // Browsers also take the target without url= and in quotes.
+    expect(await r(<meta http-equiv="refresh" content="0;javascript:alert(1)" />)).toBe(`<meta http-equiv="refresh" content="0;${BLOCKED_URL}">`);
+    expect(await r(<meta http-equiv="refresh" content="0; url='javascript:alert(1)'" />)).toBe(`<meta http-equiv="refresh" content="0; url=${BLOCKED_URL}">`);
+    expect(await r(<meta http-equiv="refresh" content="5; url=/next" />)).toBe('<meta http-equiv="refresh" content="5; url=/next">');
+  });
+
+  it('4. srcdoc takes only SafeHtml: the frame decodes an escaped string back into markup', async () => {
+    await expect(r(<iframe srcdoc={'<form action=//evil>'} />)).rejects.toThrow(/srcdoc accepts only SafeHtml/);
+    expect(await r(<iframe srcdoc={html`<p>${'<b>'}</p>`} />)).toBe('<iframe srcdoc="&lt;p&gt;&amp;lt;b&amp;gt;&lt;/p&gt;"></iframe>');
   });
 
   it('4. keeps ordinary URLs and raster data URLs', async () => {
@@ -124,5 +136,20 @@ describe('renderToHtml: security rules', () => {
   it('stops runaway recursion', async () => {
     const Loop = (): Child => <Loop />;
     await expect(r(<Loop />)).rejects.toThrow(/nested more than/);
+  });
+});
+
+describe('CSRF fields', () => {
+  it('masks a hand-written _csrf value on every render; other inputs are untouched', async () => {
+    const { unmaskCsrfToken } = await import('pledgestack-shared');
+    const token = 'c'.repeat(64);
+    const page = async () => r(<form method="post"><input type="hidden" name="_csrf" value={token} /><input name="note" value={token} /></form>);
+    const a = await page();
+    const b = await page();
+    const masked = (html: string) => /name="_csrf" value="([^"]+)"/.exec(html)![1];
+    expect(masked(a)).toMatch(/^m1\./);
+    expect(masked(a)).not.toBe(masked(b));
+    expect(unmaskCsrfToken(masked(a))).toBe(token);
+    expect(a).toContain(`name="note" value="${token}"`);
   });
 });

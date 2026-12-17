@@ -311,42 +311,25 @@ export function getLayoutChain(match: RouteMatch, tree: unknown): ResolvedRoute[
   const t = tree as RouteTree;
   if (!t?.root) return [];
 
-  const layouts: ResolvedRoute[] = [];
-  const pathSegments = match.route.pattern.split('/').filter(Boolean);
-
-  let node: RouteTreeNode | undefined = t.root;
-
-  for (const segment of pathSegments) {
-    if (!node) break;
-
-    // Collect layouts at this level
-    for (const layout of node.layouts) {
-      layouts.push(layout);
-    }
-
-    // Find the child matching this segment
-    const child: RouteTreeNode | undefined = node.children.find((c: RouteTreeNode) => {
-      if (c.segment === segment) return true;
-      // Dynamic segment match
-      if (c.segment.startsWith('[') && c.segment.endsWith(']')) return true;
-      // Catch-all match
-      if (c.segment.startsWith('[...')) return true;
-      // Route group — skip (doesn't affect URL)
-      if (c.segment.startsWith('(') && c.segment.endsWith(')')) return true;
-      return false;
-    });
-
+  // The tree is keyed by the same path (`routeTreePath`), so every step is an
+  // exact segment match: `(shop)` only ever leads to `(shop)`'s layouts.
+  let node: RouteTreeNode = t.root;
+  const layouts: ResolvedRoute[] = [...node.layouts];
+  for (const segment of routeTreePath(match.route)) {
+    const child = node.children.find((c: RouteTreeNode) => c.segment === segment);
+    if (!child) break;
+    layouts.push(...child.layouts);
     node = child;
   }
-
-  // Collect layouts at the final level
-  if (node) {
-    for (const layout of node.layouts) {
-      layouts.push(layout);
-    }
-  }
-
   return layouts;
+}
+
+/**
+ * The segments a route sits under in the layout tree: its source directory
+ * (route groups included) when known, its URL pattern otherwise.
+ */
+export function routeTreePath(route: ResolvedRoute): string[] {
+  return (route.dir ?? route.pattern).split('/').filter(Boolean);
 }
 
 /**

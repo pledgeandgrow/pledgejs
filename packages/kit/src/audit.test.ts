@@ -55,6 +55,33 @@ describe('audit log (ROADMAP goal 70)', () => {
     expect(sink.events[1]).toMatchObject({ action: 'customers.update', outcome: 'invalid', actor: 'admin-7' });
   });
 
+  it('a change-password action never writes the password into the log, with or without .pii()', async () => {
+    const sink = new MemoryAuditSink();
+    const log = createAuditLog({ sinks: [sink] });
+    const ChangePassword = defineSchema('accounts', {
+      id: f.id(),
+      new_password: f.string({ max: 200 }),
+      api_token: f.string({ max: 200 }),
+      name: f.string({ max: 120 }),
+    });
+    // The handler returns nothing, so the input itself is diffed.
+    const change = action({ name: 'accounts.changePassword', input: ChangePassword, audit: { log } }, async () => undefined);
+    const r = await change.run(
+      { id: 'a1', new_password: 'correct horse battery staple', api_token: 'tok_live_123', name: 'Project X' },
+      { user: { id: 'u1' } },
+    );
+    expect(r.ok).toBe(true);
+    const logged = JSON.stringify(sink.events);
+    expect(logged).not.toContain('correct horse');
+    expect(logged).not.toContain('tok_live_123');
+    expect(sink.events[0].diff).toMatchObject({
+      new_password: { from: null, to: REDACTED },
+      api_token: { from: null, to: REDACTED },
+      // A plain `name` stays readable in diffs.
+      name: { from: null, to: 'Project X' },
+    });
+  });
+
   it('records failures as errors and supports multiple sinks; meta PII keys are redacted', async () => {
     const a = new MemoryAuditSink();
     const b: unknown[] = [];

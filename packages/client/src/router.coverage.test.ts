@@ -182,13 +182,13 @@ describe('RouterProvider', () => {
     expect(scrollTo).toHaveBeenCalledWith(0, 0);
   });
 
-  it('replace + scroll:false uses replaceState and resets scroll', async () => {
+  it('replace + scroll:false uses replaceState and keeps the scroll position', async () => {
     mount();
     const len = window.history.length;
     await act(async () => { await (ctx.navigate as (to: string, o: object) => Promise<void>)('/other', { replace: true, scroll: false }); });
     expect(window.history.length).toBe(len);
     expect(window.location.pathname).toBe('/other');
-    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 
   it('same-page navigation only scrolls to the top; unsafe targets are ignored', async () => {

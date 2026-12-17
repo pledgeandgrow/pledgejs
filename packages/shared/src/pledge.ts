@@ -108,3 +108,62 @@ export function csrfCookieName(url: URL): string {
 export function readCsrfCookie(cookies: Record<string, string | undefined>, url: URL): string | undefined {
   return cookies[csrfCookieName(url)];
 }
+
+/** A decoy form field (tripwires): hidden from people, filled by form-spamming bots. */
+export const FORM_DECOY_FIELD = 'pledge_contact_url';
+/**
+ * Header the client runtime sends with every write it makes, echoing the
+ * readable {@link CSRF_HEADER_COOKIE} cookie (double-submit). The server
+ * accepts it as same-site proof when a browser, proxy or privacy extension
+ * stripped both `Origin` and `Sec-Fetch-Site`.
+ */
+export const CSRF_HEADER = 'x-pledge-csrf';
+/** Readable cookie the server issues on HTML pages; `__Host-` prefixed when Secure. */
+export const CSRF_HEADER_COOKIE = 'pledge_ct';
+
+/** The CSRF header token for this page (browser only): the `pledge_ct` cookie value, or undefined. */
+export function csrfHeaderToken(cookieString?: string): string | undefined {
+  const jar = cookieString ?? (typeof document !== 'undefined' ? document.cookie : '');
+  for (const part of jar.split(';')) {
+    const eq = part.indexOf('=');
+    const name = part.slice(0, eq).trim();
+    if (name === `__Host-${CSRF_HEADER_COOKIE}` || name === CSRF_HEADER_COOKIE) {
+      const value = part.slice(eq + 1).trim();
+      if (/^[A-Za-z0-9_-]{16,128}$/.test(value)) return value;
+    }
+  }
+  return undefined;
+}
+
+const MASK_PREFIX = 'm1.';
+const toHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+const fromHex = (h: string) => new Uint8Array((h.match(/../g) ?? []).map((x) => parseInt(x, 16)));
+
+/**
+ * A CSRF token as rendered into a page: XORed with a fresh random mask, so
+ * the bytes differ on every response while the token stays the same. With
+ * compression on, an attacker who reflects guesses into the page (BREACH)
+ * learns nothing from response lengths. `validateCsrfToken` unmasks.
+ */
+export function maskCsrfToken(token: string): string {
+  if (!token || token.startsWith(MASK_PREFIX)) return token;
+  const raw = new TextEncoder().encode(token);
+  const mask = new Uint8Array(raw.length);
+  globalThis.crypto.getRandomValues(mask);
+  return `${MASK_PREFIX}${toHex(mask)}.${toHex(raw.map((b, i) => b ^ mask[i]))}`;
+}
+
+/** The token a masked value carries (a plain token is returned as is); undefined when malformed. */
+export function unmaskCsrfToken(value: string | undefined): string | undefined {
+  if (!value || !value.startsWith(MASK_PREFIX)) return value;
+  const [mask, xored] = value.slice(MASK_PREFIX.length).split('.');
+  if (!mask || !xored || mask.length !== xored.length || !/^[0-9a-f]+$/.test(mask + xored)) return undefined;
+  const m = fromHex(mask);
+  return new TextDecoder().decode(fromHex(xored).map((b, i) => b ^ m[i]));
+}
+
+/** Headers for a same-origin write from the browser: the CSRF header when the page has a token. */
+export function csrfHeaders(): Record<string, string> {
+  const token = csrfHeaderToken();
+  return token ? { [CSRF_HEADER]: token } : {};
+}

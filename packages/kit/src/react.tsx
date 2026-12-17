@@ -17,6 +17,7 @@ import {
   type ReactNode,
 } from 'react';
 import { CONFIRM_FIELD, CSRF_FIELD, FORM_FETCH_HEADER, GUARD_FIELD, POW_FIELD, SUBMISSION_FIELD } from './constants';
+import { maskCsrfToken } from 'pledgestack-shared';
 import type { FormGuard } from './form-guard';
 import { attachGuard, readyGuard } from './guard-fields';
 import { formatCell, visibleColumns, type TableColumn, type TableParams, type TableState } from './data-table';
@@ -617,7 +618,7 @@ export function Form(props: FormProps) {
   const formError = errors._;
   return (
     <form method="post" action={props.action} onSubmit={onSubmit} aria-busy={pending || undefined} className={props.className}>
-      <input type="hidden" name={CSRF_FIELD} value={props.csrfToken} />
+      <input type="hidden" name={CSRF_FIELD} value={maskCsrfToken(props.csrfToken)} />
       <input type="hidden" name={SUBMISSION_FIELD} value={submission} suppressHydrationWarning readOnly />
       {guard && <GuardInputs guard={guard} />}
       {formError && <p role="alert" id={`${baseId}-form-error`}>{formError}</p>}
@@ -704,7 +705,7 @@ export function ConfirmAction(props: ConfirmActionProps) {
   const disabled = hydrated && (framed || !matches || !armed);
   return (
     <form method="post" action={props.action} className={props.className} data-confirm-action="">
-      <input type="hidden" name={CSRF_FIELD} value={props.csrfToken} />
+      <input type="hidden" name={CSRF_FIELD} value={maskCsrfToken(props.csrfToken)} />
       <input type="hidden" name={SUBMISSION_FIELD} value={props.submissionToken ?? nonce()} suppressHydrationWarning readOnly />
       {props.children}
       {framed && <p role="alert">This action is disabled because the page is shown inside another page.</p>}

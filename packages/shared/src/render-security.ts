@@ -55,8 +55,52 @@ const EXECUTABLE_SCRIPT_TYPES = new Set([
   'application/ecmascript',
 ]);
 
+/**
+ * Parses a tag's attribute string the way a browser tokenizes it, so a
+ * `src=` or `type=` *inside another attribute's value*
+ * (`data-x='src="/__pledge__/a"'`) is never mistaken for the attribute.
+ * Returns lower-cased names mapped to every value they were given (a
+ * duplicate attribute is visible to callers; browsers use the first).
+ */
+function parseAttributes(attrs: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const re = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(attrs)) !== null) {
+    const name = m[1]!.toLowerCase();
+    const value = m[2] ?? m[3] ?? m[4] ?? '';
+    const list = out.get(name);
+    if (list) list.push(value);
+    else out.set(name, [value]);
+  }
+  return out;
+}
+
+/** The single value of attribute `name`, or undefined when absent or repeated. */
+function singleAttr(parsed: Map<string, string[]>, name: string): string | undefined {
+  const values = parsed.get(name);
+  return values && values.length === 1 ? values[0] : undefined;
+}
+
+/**
+ * A framework asset path: `/__pledge__/` followed by plain path segments,
+ * with no `.`/`..` segment, backslash or percent-encoding that could make
+ * the browser resolve it somewhere else (`/__pledge__/../uploads/x.js`).
+ */
+function isFrameworkAssetSrc(src: string): boolean {
+  if (!src.startsWith('/__pledge__/')) return false;
+  const path = src.split(/[?#]/, 1)[0]!;
+  if (/[\\%\s]/.test(src) || [...src].some((c) => c.charCodeAt(0) < 0x20)) return false;
+  return path
+    .slice('/__pledge__/'.length)
+    .split('/')
+    .every((seg) => seg !== '' && seg !== '.' && seg !== '..');
+}
+
 function isExecutableScript(attrs: string): boolean {
-  const type = /\btype\s*=\s*["']([^"']*)["']/i.exec(attrs)?.[1];
+  const parsed = parseAttributes(attrs);
+  if ((parsed.get('type')?.length ?? 0) > 1) return true; // ambiguous: treat as executable (never stamped unless framework)
+  const type = parsed.get('type')?.[0];
   // No type attribute → classic script → executable.
   if (type === undefined) return true;
   return EXECUTABLE_SCRIPT_TYPES.has(type.toLowerCase().trim());
@@ -91,9 +135,14 @@ function isFrameworkInlineData(body: string): boolean {
  * would turn a markup-injection bug into full CSP bypass.
  */
 function isFrameworkScript(attrs: string, body: string | undefined, security: RenderSecurity): boolean {
-  const src = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
-  if (src !== undefined) {
-    return src.startsWith('/__pledge__/') || (security.assetIntegrity !== undefined && src in security.assetIntegrity);
+  const parsed = parseAttributes(attrs);
+  if (parsed.has('src')) {
+    const src = singleAttr(parsed, 'src');
+    if (src === undefined) return false; // repeated src: never trusted
+    return (
+      isFrameworkAssetSrc(src) ||
+      (security.assetIntegrity !== undefined && Object.prototype.hasOwnProperty.call(security.assetIntegrity, src))
+    );
   }
   return body !== undefined && isFrameworkInlineData(body);
 }
@@ -127,8 +176,11 @@ export function applyScriptSecurity(html: string, security: RenderSecurity | und
           if (security.cspNonce && !/\bnonce\s*=/i.test(attrs)) {
             extra += ` nonce="${security.cspNonce}"`;
           }
-          const src = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
-          const integrity = src ? security.assetIntegrity?.[src] : undefined;
+          const src = singleAttr(parseAttributes(attrs), 'src');
+          const integrity =
+            src !== undefined && security.assetIntegrity && Object.prototype.hasOwnProperty.call(security.assetIntegrity, src)
+              ? security.assetIntegrity[src]
+              : undefined;
           if (integrity && !/\bintegrity\s*=/i.test(attrs)) {
             extra += ` integrity="${integrity}"`;
           }

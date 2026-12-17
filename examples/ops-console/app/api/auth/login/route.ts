@@ -2,6 +2,7 @@ import { login } from '../../../lib/auth-flow';
 import { getOps } from '../../../lib/ops';
 import { sessionToken } from '../../../lib/session';
 
+// PUBLIC: the sign-in form; brute-force protection limits attempts.
 /** Password sign-in (plain form post). On success: a fresh session cookie and a redirect home. */
 export async function POST(request: Request) {
   const ops = await getOps();

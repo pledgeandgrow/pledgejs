@@ -110,7 +110,7 @@ const CLIENT_TAG_RE_G = new RegExp(CLIENT_TAG_RE.source, 'gi');
 const RSC_CLIENT_TAG_RE = /<script\b[^>]*\bsrc="\/__pledge__\/rsc-client(?:\.[0-9a-f]+)?\.js"[^>]*><\/script>/i;
 const RSC_CLIENT_TAG_RE_G = new RegExp(RSC_CLIENT_TAG_RE.source, 'gi');
 const ANY_CLIENT_TAG_RE_G = new RegExp(`${CLIENT_TAG_RE.source}|${RSC_CLIENT_TAG_RE.source}`, 'gi');
-const FRAMEWORK_DATA_RE = /<script\b[^>]*>window\.__PLEDGE_(?:ROUTE|ENV|DEHYDRATED)__=[^<]*<\/script>/gi;
+const FRAMEWORK_DATA_RE = /<script\b[^>]*>window\.__PLEDGE_(?:ROUTE|ENV|DEHYDRATED)__=[^<]*<\/script>|<script type="application\/json" id="__pledge_(?:route|env|dehydrated)__">[^<]*<\/script>/gi;
 /** pledgejs's own stylesheet; pledgepack's CSS replaces it when the manifest lists the page's styles. */
 const CLIENT_CSS_RE = /<link\b[^>]*\bhref="\/__pledge__\/client(?:\.[0-9a-f]+)?\.css"[^>]*>\s*/gi;
 const PLEDGE_MANIFEST_RE = /<script id="__pledge_manifest__" type="application\/json">[^<]*<\/script>/gi;

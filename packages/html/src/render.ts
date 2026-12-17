@@ -8,8 +8,10 @@
  * unsafe output.
  */
 import {
+  FORM_CSRF_FIELD,
   SPROUT_TAG,
   assertSafeHtml,
+  maskCsrfToken,
   isSafeHtml,
   isSafeUrlValue,
   serializeSproutProps,
@@ -156,13 +158,26 @@ function renderAttributes(tag: string, props: Record<string, unknown>): string {
     const lname = name.toLowerCase();
     if (seen.has(lname)) throw new HtmlRenderError(`<${tag}>: attribute ${name} given twice (${key})`);
     seen.add(lname);
-    if (value === undefined || value === null || value === false) continue;
+    if (value === undefined || value === null) continue;
+    // `aria-*` and enumerated attributes take the words "true"/"false": a bare
+    // `aria-expanded` means "unset", and dropping `draggable={false}` leaves
+    // the element's default (images and links drag).
+    if (typeof value === 'boolean' && (lname.startsWith('aria-') || ENUMERATED_BOOLEAN_ATTRIBUTES.has(lname))) {
+      out += ` ${name}="${value}"`;
+      continue;
+    }
+    if (value === false) continue;
     if (value === true) {
       out += ` ${name}`;
       continue;
     }
     let text: string;
-    if (lname === 'style' && typeof value === 'object' && !isSafeUrlValue(value)) {
+    if (lname === 'srcdoc') {
+      // The frame document is same-origin HTML: an escaped string is decoded
+      // back into markup by the browser, so only SafeHtml is accepted.
+      if (!isSafeHtml(value)) throw new HtmlRenderError(`<${tag}> srcdoc accepts only SafeHtml (html\`…\` or unsafeHtml()), never a string`);
+      text = value.value;
+    } else if (lname === 'style' && typeof value === 'object' && !isSafeUrlValue(value)) {
       try {
         text = styleToString(value as Record<string, unknown>);
       } catch (err) {
@@ -181,8 +196,17 @@ function renderAttributes(tag: string, props: Record<string, unknown>): string {
     } else {
       throw new HtmlRenderError(`<${tag}> ${name}: cannot write ${typeof value === 'function' ? 'a function' : 'an object'} as an attribute value`);
     }
-    if (URL_ATTRIBUTES.has(lname) || (lname === 'content' && tag.toLowerCase() === 'meta' && /^\s*\d+\s*;\s*url=/i.test(text))) {
-      text = lname === 'content' ? text.replace(/(url=)(.*)$/i, (_m, p: string, u: string) => p + sanitizeUrl(u)) : sanitizeUrl(text);
+    if (lname === 'value' && tag.toLowerCase() === 'input' && props.name === FORM_CSRF_FIELD && typeof value === 'string') {
+      // A hand-written `<input name="_csrf" value={token}>` is masked like the
+      // framework's own forms: fresh bytes on every response, so compressed
+      // pages never leak the token through their length (BREACH).
+      text = maskCsrfToken(text);
+    } else if (lname === 'content' && tag.toLowerCase() === 'meta' && META_REFRESH_RE.test(text)) {
+      // `<meta http-equiv="refresh" content="0; url=…">`: browsers also accept
+      // the URL without `url=` and wrapped in quotes.
+      text = text.replace(META_REFRESH_RE, (_m, delay: string, u: string) => `${delay}${sanitizeUrl(u.trim().replace(/^(['"])(.*)\1$/, '$2'))}`);
+    } else if (URL_ATTRIBUTES.has(lname)) {
+      text = sanitizeUrl(text);
     } else if (lname === 'srcset' || lname === 'imagesrcset') {
       text = text.split(',').map((part) => {
         const [url = '', ...rest] = part.trim().split(/\s+/);
@@ -193,6 +217,12 @@ function renderAttributes(tag: string, props: Record<string, unknown>): string {
   }
   return out;
 }
+
+/** Attributes whose value is the word "true" or "false", not presence. */
+const ENUMERATED_BOOLEAN_ATTRIBUTES = new Set(['draggable', 'spellcheck', 'contenteditable']);
+
+/** `delay;` or `delay,` then an optional `url=`: what browsers parse as a refresh target. */
+const META_REFRESH_RE = /^(\s*\d+(?:\.\d*)?\s*[;,]\s*(?:url\s*=\s*)?)(.*)$/is;
 
 async function renderSprout(info: SproutInfo, props: Record<string, unknown>, state: State): Promise<string> {
   const { own, grow, growMedia } = splitSproutProps(info.name, props);

@@ -122,6 +122,13 @@ export function resolveBinary(): string | null {
       const rootBinaryName = platform === 'win32' ? 'pledge.exe' : 'pledge';
       const rootBinary = join(pledgepackDir, rootBinaryName);
       if (existsSync(rootBinary)) return rootBinary;
+
+      // A source checkout linked as the dependency (`link:../pledgepack`):
+      // the binary `cargo build` produced, release before debug.
+      for (const profile of ['release', 'debug']) {
+        const cargoBinary = join(pledgepackDir, 'target', profile, rootBinaryName);
+        if (existsSync(cargoBinary)) return cargoBinary;
+      }
     } catch (err) {
       // Version-floor violations must propagate — only genuine resolution
       // misses fall through to the next candidate path.

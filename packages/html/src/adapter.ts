@@ -36,6 +36,7 @@ interface MetadataModule {
 type PageModule = MetadataModule & { default?: Component<{ params: Record<string, string>; searchParams: Record<string, string> }> };
 type WrapperModule = MetadataModule & { default?: Component<{ children: Child }> };
 type PlainModule = { default?: Component<Record<string, never>> };
+type ErrorPageModule = { default?: Component<{ error: Error }> };
 
 function component<M extends { default?: unknown }>(modules: Map<string, AnyGenericModule>, file: string | undefined): M | undefined {
   if (!file) return undefined;
@@ -65,6 +66,22 @@ function addSocialImages(metadata: HeadMetadata, route: ResolvedRoute): void {
     const url = `${base}/twitter-image`;
     metadata.twitter = { ...metadata.twitter, images: [...new Set([...(metadata.twitter?.images ?? []), url])] };
   }
+}
+
+/** The route's own error file, else the nearest layout's, with the layouts that stay around it. */
+function errorPageFor(
+  route: ResolvedRoute,
+  layouts: ResolvedRoute[],
+  modules: Map<string, AnyGenericModule>,
+): { mod: ErrorPageModule; layouts: ResolvedRoute[]; file: string } | undefined {
+  const own = component<ErrorPageModule>(modules, route.errorFilePath);
+  if (own && route.errorFilePath) return { mod: own, layouts, file: route.errorFilePath };
+  for (let i = layouts.length - 1; i >= 0; i--) {
+    const file = layouts[i].errorFilePath;
+    const mod = component<ErrorPageModule>(modules, file);
+    if (mod && file) return { mod, layouts: layouts.slice(0, i + 1), file };
+  }
+  return undefined;
 }
 
 /** Wraps `inner` in the template and layout files of `layouts` (root-first), innermost first. */
@@ -135,8 +152,26 @@ export class HtmlRendererAdapter implements RendererAdapter {
     if (template) node = createNode(template.default as Component<never>, { children: node });
     node = wrapInLayouts(node, layouts, modules);
 
-    const sprouts: SproutInfo[] = [];
-    const body = await renderToHtml(node, { onSprout: (s) => sprouts.push(s) });
+    // Each render collects into its own array: siblings of the failing
+    // component may still be resolving (and reporting sprouts) after the
+    // first render rejects, and must not land on the error page.
+    const pageSprouts: SproutInfo[] = [];
+    let sprouts: SproutInfo[] = pageSprouts;
+    let body: string;
+    try {
+      body = await renderToHtml(node, { onSprout: (s) => pageSprouts.push(s) });
+    } catch (err) {
+      // The nearest error.tsx replaces the failed segment, inside the layouts
+      // above it. Without one the error reaches the server's 500 handling.
+      const fallback = errorPageFor(route, layouts, modules);
+      if (!fallback) throw err;
+      const error = err instanceof Error ? err : new Error(String(err));
+      console.error(`[pledgestack] ${route.pattern} failed to render; showing ${fallback.file}:`, error);
+      const errorSprouts: SproutInfo[] = [];
+      sprouts = errorSprouts;
+      const inner = createNode(fallback.mod.default as Component<never>, { error });
+      body = await renderToHtml(wrapInLayouts(inner, fallback.layouts, modules), { onSprout: (s) => errorSprouts.push(s) });
+    }
     return htmlDocument({ body, headTags: await this.headTags(route, modules, metadata), viewport: await viewportOf(page), sprouts });
   }
 

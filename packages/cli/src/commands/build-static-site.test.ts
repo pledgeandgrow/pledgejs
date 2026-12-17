@@ -1,0 +1,56 @@
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { stageStaticSite } from './build';
+
+let dir = '';
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+function files(root: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else out.push(relative(root, p).replace(/\\/g, '/'));
+    }
+  };
+  walk(root);
+  return out.sort();
+}
+
+/** 2026-12-17 audit: static deploys shipped only public/ (no pages). */
+describe('stageStaticSite', () => {
+  it('stages pages, client assets and public files, and nothing from the server side', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'pledge-static-'));
+    const w = (rel: string, body = 'x') => {
+      mkdirSync(join(dir, rel, '..'), { recursive: true });
+      writeFileSync(join(dir, rel), body);
+    };
+    w('index.html');
+    w('blog/post.html');
+    w('__pledge__/client.ab12cd34.js');
+    w('__pledge__/client.ab12cd34.js.map');
+    w('__pledge__/build-integrity.json');
+    w('public/logo.png');
+    w('public/.well-known/security.txt');
+    w('server/page.mjs');
+    w('client/chunk.js');
+    w('report/index.html');
+    w('bom.cdx.json');
+    w('__pledge_ps_manifest.json');
+    w('static/stale.html');
+
+    const n = await stageStaticSite(dir);
+    const staged = files(join(dir, 'static'));
+    expect(staged).toEqual([
+      '.well-known/security.txt',
+      '__pledge__/client.ab12cd34.js',
+      'blog/post.html',
+      'index.html',
+      'logo.png',
+    ]);
+    expect(n).toBe(staged.length);
+  });
+});

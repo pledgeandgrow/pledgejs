@@ -26,12 +26,18 @@ export interface InitOptions {
 export type PackageManager = 'pnpm' | 'yarn' | 'bun' | 'npm';
 
 /**
- * Binary name to spawn for a package manager — no shell involved.
- * On Windows pnpm/yarn/npm resolve via their .cmd shim; bun ships a real .exe.
+ * What to spawn to run a package manager with `args`. On Windows,
+ * npm/pnpm/yarn are `.cmd` shims, which Node refuses to spawn directly since
+ * the CVE-2024-27980 fix (EINVAL), so they run through `cmd.exe /d /s /c`.
+ * Every argument must be plain (letters, digits, `.`, `-`, `_`, `@`, `/`,
+ * `=`), so nothing cmd.exe would reinterpret can reach the command line.
  */
-export function pmCommand(pm: PackageManager): string {
-  if (process.platform !== 'win32' || pm === 'bun') return pm;
-  return `${pm}.cmd`;
+export function pmInvocation(pm: PackageManager, args: string[]): { file: string; args: string[] } {
+  for (const a of args) {
+    if (!/^[\w.@/=-]+$/.test(a)) throw new Error(`refusing to run ${pm} with argument ${JSON.stringify(a)}`);
+  }
+  if (process.platform !== 'win32' || pm === 'bun') return { file: pm, args };
+  return { file: process.env.ComSpec ?? 'cmd.exe', args: ['/d', '/s', '/c', [pm, ...args].join(' ')] };
 }
 
 /**
@@ -56,7 +62,8 @@ export async function detectPackageManager(rootDir: string): Promise<PackageMana
 function runInstall(pm: PackageManager, cwd: string): Promise<number> {
   return new Promise((resolve) => {
     // Fixed executable + argv — no shell, so no command-line reinterpretation.
-    const child = spawn(pmCommand(pm), ['install'], { cwd, stdio: 'inherit' });
+    const { file, args } = pmInvocation(pm, ['install']);
+    const child = spawn(file, args, { cwd, stdio: 'inherit' });
     child.on('error', () => resolve(1));
     child.on('close', (code) => resolve(code ?? 1));
   });
@@ -123,7 +130,7 @@ async function isAlreadyInitialized(rootDir: string): Promise<boolean> {
  * Migrates Next.js pages/ routes to PledgeStack app/ directory.
  * Maps: pages/index.tsx → app/page.tsx, pages/[slug].tsx → app/[slug]/page.tsx
  */
-async function migrateNextJsRoutes(rootDir: string): Promise<string[]> {
+export async function migrateNextJsRoutes(rootDir: string): Promise<string[]> {
   const pagesDir = join(rootDir, 'pages');
   const appDir = join(rootDir, 'app');
   const migrated: string[] = [];
@@ -132,17 +139,26 @@ async function migrateNextJsRoutes(rootDir: string): Promise<string[]> {
 
   await mkdir(appDir, { recursive: true });
 
-  async function walk(srcDir: string, destDir: string) {
+  // `inApi`: below pages/api/. Decided by position in pages/, never by
+  // searching the absolute path for "api" (a project under `capital-site/`
+  // turned every page into a route.ts).
+  async function walk(srcDir: string, destDir: string, inApi = false) {
     const entries = await readdir(srcDir, { withFileTypes: true });
     for (const entry of entries) {
       const srcPath = join(srcDir, entry.name);
 
       if (entry.isDirectory()) {
-        // Skip api routes — they become route.ts in PledgeStack
-        if (entry.name === 'api') {
+        // pages/api/* become route.ts handlers in PledgeStack
+        if (!inApi && srcDir === pagesDir && entry.name === 'api') {
           const apiDest = join(destDir, 'api');
           await mkdir(apiDest, { recursive: true });
-          await walk(srcPath, apiDest);
+          await walk(srcPath, apiDest, true);
+          continue;
+        }
+        if (inApi) {
+          const apiDest = join(destDir, entry.name);
+          await mkdir(apiDest, { recursive: true });
+          await walk(srcPath, apiDest, true);
           continue;
         }
 
@@ -154,11 +170,21 @@ async function migrateNextJsRoutes(rootDir: string): Promise<string[]> {
       } else if (entry.isFile()) {
         const baseName = entry.name.replace(/\.(tsx|ts|jsx|js)$/, '');
 
+        // api routes: users.ts → users/route.ts, index.ts → route.ts. One
+        // folder per file: they all used to land on the same route.ts,
+        // each overwriting the last.
+        if (inApi) {
+          const routeDir = baseName === 'index' ? destDir : join(destDir, baseName);
+          await mkdir(routeDir, { recursive: true });
+          const destPath = join(routeDir, 'route.ts');
+          await copyAndConvertRoute(srcPath, destPath);
+          migrated.push(`${relativePath(rootDir, srcPath)} → ${relativePath(rootDir, destPath)}`);
+        }
         // index.tsx → page.tsx
-        if (baseName === 'index') {
+        else if (baseName === 'index') {
           const destPath = join(destDir, 'page.tsx');
           await copyAndConvertRoute(srcPath, destPath);
-          migrated.push(`pages/${relativePath(rootDir, srcPath)} → app/${relativePath(rootDir, destPath)}`);
+          migrated.push(`${relativePath(rootDir, srcPath)} → ${relativePath(rootDir, destPath)}`);
         }
         // [slug].tsx → [slug]/page.tsx
         else if (baseName.startsWith('[') && baseName.endsWith(']')) {
@@ -166,7 +192,7 @@ async function migrateNextJsRoutes(rootDir: string): Promise<string[]> {
           await mkdir(paramDir, { recursive: true });
           const destPath = join(paramDir, 'page.tsx');
           await copyAndConvertRoute(srcPath, destPath);
-          migrated.push(`pages/${relativePath(rootDir, srcPath)} → app/${relativePath(rootDir, destPath)}`);
+          migrated.push(`${relativePath(rootDir, srcPath)} → ${relativePath(rootDir, destPath)}`);
         }
         // _app.tsx → layout.tsx
         else if (baseName === '_app') {
@@ -178,19 +204,13 @@ async function migrateNextJsRoutes(rootDir: string): Promise<string[]> {
         else if (baseName === '_document') {
           migrated.push(`pages/_document.tsx → skipped (PledgeStack handles HTML shell)`);
         }
-        // api routes: file.ts → route.ts
-        else if (destDir.includes('api')) {
-          const destPath = join(destDir, 'route.ts');
-          await copyAndConvertRoute(srcPath, destPath);
-          migrated.push(`pages/${relativePath(rootDir, srcPath)} → app/${relativePath(rootDir, destPath)}`);
-        }
         // Other files: about.tsx → about/page.tsx
         else {
           const routeDir = join(destDir, baseName);
           await mkdir(routeDir, { recursive: true });
           const destPath = join(routeDir, 'page.tsx');
           await copyAndConvertRoute(srcPath, destPath);
-          migrated.push(`pages/${relativePath(rootDir, srcPath)} → app/${relativePath(rootDir, destPath)}`);
+          migrated.push(`${relativePath(rootDir, srcPath)} → ${relativePath(rootDir, destPath)}`);
         }
       }
     }
@@ -333,7 +353,7 @@ export default defineConfig({
 /**
  * Updates package.json with PledgeStack scripts and dependencies.
  */
-async function updatePackageJson(rootDir: string): Promise<boolean> {
+export async function updatePackageJson(rootDir: string): Promise<boolean> {
   const pkgPath = join(rootDir, 'package.json');
   if (!existsSync(pkgPath)) return false;
 
@@ -349,10 +369,13 @@ async function updatePackageJson(rootDir: string): Promise<boolean> {
   pkg.dependencies = pkg.dependencies ?? {};
   if (!pkg.dependencies['react']) pkg.dependencies['react'] = '^19.0.0';
   if (!pkg.dependencies['react-dom']) pkg.dependencies['react-dom'] = '^19.0.0';
+  // `pledge start` runs from pledgestack at runtime, so it is a production
+  // dependency: the generated Dockerfile prunes devDependencies.
+  pkg.dependencies['pledgestack'] = await fetchLatestVersion('pledgestack');
 
   // Add devDependencies
   pkg.devDependencies = pkg.devDependencies ?? {};
-  pkg.devDependencies['pledgestack'] = await fetchLatestVersion('pledgestack');
+  delete pkg.devDependencies['pledgestack'];
   pkg.devDependencies['pledgepack'] = await fetchLatestVersion('pledgepack');
   if (!pkg.devDependencies['@types/react']) pkg.devDependencies['@types/react'] = '^19.0.0';
   if (!pkg.devDependencies['@types/react-dom']) pkg.devDependencies['@types/react-dom'] = '^19.0.0';
@@ -373,7 +396,7 @@ async function updateGitignore(rootDir: string): Promise<void> {
     content = await readFile(gitignorePath, 'utf-8');
   }
 
-  const entries = ['.pledge/', '.pledge-cache/', '*.tsbuildinfo'];
+  const entries = ['.pledge/', '.pledge-cache/', '.pledge-releases/', '.pledge-release.json', '*.tsbuildinfo'];
   const missing = entries.filter((e) => !content.includes(e));
 
   if (missing.length > 0) {

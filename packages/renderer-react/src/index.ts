@@ -21,7 +21,7 @@ import type {
   HeadMetadata,
   ClientScriptOptions,
 } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest, applyScriptSecurity, escapeJsonForScript, scriptSafeStringLiteral, scriptSecurityAttrs, splitDocumentMarkup, progressiveDocument, pledgeAssetUrl } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, type PledgeManifest, pageDataScript, applyScriptSecurity, escapeJsonForScript, scriptSafeStringLiteral, scriptSecurityAttrs, splitDocumentMarkup, progressiveDocument, pledgeAssetUrl } from 'pledgestack-shared';
 import type { RouteTree } from 'pledgestack-shared';
 import { setSproutCreateElement, type SproutCreateElement } from 'pledgestack-shared';
 import { getLayoutChain } from './layout-chain';
@@ -281,11 +281,10 @@ function wrapHtml(
   const manifestScript = `<script id="${MANIFEST_SCRIPT_ID}" type="application/json">${escapeJsonForScript(JSON.stringify(manifest))}</script>`;
 
   // Emit the server's resolved route (params, searchParams, matched pattern) so
-  // the client script can rebuild and hydrate the exact same tree. `<` is
-  // escaped to prevent breaking out of the script.
-  const routeJson = JSON.stringify(routeData ?? { params: {}, searchParams: {}, pattern: route.pattern })
-    .replace(/</g, '\\u003c');
-  const routeScript = `<script>window.__PLEDGE_ROUTE__=${routeJson}</script>`;
+  // the client script can rebuild and hydrate the exact same tree. A JSON data
+  // block, not an inline script: it never executes, so it needs no CSP nonce
+  // and cached pages need no script hashes.
+  const routeScript = pageDataScript('route', routeData ?? { params: {}, searchParams: {}, pattern: route.pattern });
 
   // A root layout that returns a full <html> document owns the document
   // head/body — hoist its <head> children into the real head and mount only
@@ -758,6 +757,12 @@ if (root) {
   // Rebuild the SAME tree the server rendered (matched page + layout chain,
   // with the server's params) from the routes map and window.__PLEDGE_ROUTE__,
   // then hydrate it. Hydrating an empty tree discarded the entire SSR payload.
+  // Page data arrives in JSON data blocks (no inline scripts); copy them onto
+  // the window globals the router and app code read.
+  for (const [id, key] of [['__pledge_route__', '__PLEDGE_ROUTE__'], ['__pledge_env__', '__PLEDGE_ENV__']]) {
+    const el = document.getElementById(id);
+    if (el) { try { window[key] = JSON.parse(el.textContent || 'null'); } catch {} }
+  }
   const routeData = window.__PLEDGE_ROUTE__ || { pattern: window.location.pathname, params: {}, searchParams: {} };
   const tree = resolveRouteElement(routes, routeData);
   const app = createElement(RouterProvider, { children: tree });

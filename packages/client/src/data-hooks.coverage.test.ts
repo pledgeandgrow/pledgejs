@@ -56,7 +56,9 @@ function renderNode(node: ReactNode) {
 const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 
 function jsonResponse(data: unknown, ok = true, status = 200) {
-  return { ok, status, statusText: ok ? 'OK' : 'Bad', json: async () => data } as unknown as Response;
+  // dedupFetch hands every caller its own clone.
+  const res = { ok, status, statusText: ok ? 'OK' : 'Bad', json: async () => data, clone: () => res };
+  return res as unknown as Response;
 }
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -77,10 +79,10 @@ describe('dedupFetch', () => {
     const a = dedupFetch('/x');
     const b = dedupFetch('/x');
     const c = dedupFetch('/x', { method: 'POST' });
-    expect(a).toBe(b);
-    expect(c).not.toBe(a);
+    // One fetch for both GETs; each caller gets its own clone of the response.
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    await a;
+    expect(await a).toEqual(await b);
+    await c;
     await Promise.resolve();
     dedupFetch('/x');
     expect(fetchMock).toHaveBeenCalledTimes(3);

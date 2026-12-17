@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { ACTION_ENDPOINT, type PledgeConfig } from 'pledgestack-shared';
+import { ACTION_ENDPOINT, unmaskCsrfToken, type PledgeConfig } from 'pledgestack-shared';
 import { action as kitAction, formResponse, defineSchema, f } from 'pledgestack/kit';
 import { createRequestHandler } from './handler';
 import { startNodeServer } from './node';
@@ -81,10 +81,14 @@ describe('goal 63: server actions degrade to a plain POST', () => {
   it('actionForm() renders the endpoint, method and hidden fields', () => {
     const f = actionForm(addTodo, { csrfToken: TOKEN, redirectTo: '/todos' });
     const id = (addTodo as unknown as { __pledgeActionId: string }).__pledgeActionId;
+    // The CSRF token is rendered masked (BREACH); it unmasks to the cookie value.
+    expect(f.fields._csrf).toMatch(/^m1\./);
+    expect(unmaskCsrfToken(f.fields._csrf)).toBe(TOKEN);
     expect(f).toEqual({
       action: ACTION_ENDPOINT,
       method: 'post',
-      fields: { $pledge_action: id, _csrf: TOKEN, $pledge_redirect: '/todos' },
+      fields: { $pledge_action: id, _csrf: f.fields._csrf, $pledge_redirect: '/todos' },
+      decoy: 'pledge_contact_url',
     });
     expect(() => actionForm(addTodo, { csrfToken: TOKEN, redirectTo: 'https://evil.example/' })).toThrow(/same-origin/);
   });
@@ -106,6 +110,16 @@ describe('goal 63: server actions degrade to a plain POST', () => {
     const offsite = await handler(formPost(ACTION_ENDPOINT, { ...f.fields, $pledge_redirect: '//evil.example/x', title: 'x' }, { cookie: `__pledge_csrf=${TOKEN}`, referer: 'https://evil.example/' }));
     expect(offsite.status).toBe(303);
     expect(offsite.headers.Location).toBe('/');
+  });
+
+  it('a `..` in the redirect query is data, not traversal — still 303 (only the path is checked)', async () => {
+    const { handler } = createRequestHandler({ config: makeApp(), isDev: false });
+    const f = actionForm(addTodo, { csrfToken: TOKEN });
+    const res = await handler(formPost(ACTION_ENDPOINT, { ...f.fields, $pledge_redirect: '/todos?next=../x', title: 'x' }, { cookie: `__pledge_csrf=${TOKEN}` }));
+    expect(res.status).toBe(303);
+    expect(res.headers.Location).toBe('/todos?next=../x');
+    const back = await handler(formPost(ACTION_ENDPOINT, { ...f.fields, title: 'x' }, { cookie: `__pledge_csrf=${TOKEN}`, referer: 'http://localhost:3000/a/b?from=../c' }));
+    expect(back.headers.Location).toBe('/a/b?from=../c');
   });
 
   it('missing, wrong or cookieless CSRF token → 403 and the action never runs', async () => {

@@ -125,7 +125,7 @@ export function parseVitestJson(json: string, rootDir: string): Map<string, bool
   return out;
 }
 
-function isFrameworkRepo(rootDir: string): boolean {
+export function isFrameworkRepo(rootDir: string): boolean {
   try {
     const pkg = JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf8')) as { name?: string };
     return pkg.name === 'pledgestack-monorepo' && existsSync(join(rootDir, 'packages', 'server'));
@@ -134,7 +134,7 @@ function isFrameworkRepo(rootDir: string): boolean {
   }
 }
 
-function frameworkVersion(rootDir: string): string {
+export function frameworkVersion(rootDir: string): string {
   for (const candidate of [join(rootDir, 'packages', 'cli', 'package.json')]) {
     try {
       return (JSON.parse(readFileSync(candidate, 'utf8')) as { version: string }).version;
@@ -142,11 +142,16 @@ function frameworkVersion(rootDir: string): string {
       /* next */
     }
   }
-  try {
-    return (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
-  } catch {
-    return 'unknown';
+  // The CLI's own package.json: dist/ in the published build, src/commands/ when run from source.
+  for (const rel of ['../package.json', '../../package.json']) {
+    try {
+      const pkg = JSON.parse(readFileSync(new URL(rel, import.meta.url), 'utf8')) as { name?: string; version: string };
+      if (pkg.name === 'pledgestack') return pkg.version;
+    } catch {
+      /* next */
+    }
   }
+  return 'unknown';
 }
 
 function runVitest(rootDir: string, files: string[]): Map<string, boolean> {

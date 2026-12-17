@@ -1,3 +1,4 @@
+import { unmaskCsrfToken } from 'pledgestack-shared';
 import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { action, formResponse, issueCsrfToken } from './action';
@@ -39,7 +40,7 @@ describe('<Form> (ROADMAP goal 67)', () => {
     expect(html).toMatch(/^<form[^>]*>/);
     expect(html.slice(0, html.indexOf('>'))).toContain('method="post"');
     expect(html.slice(0, html.indexOf('>'))).toContain('action="/contact"');
-    expect(html).toContain('name="_csrf" value="tok123"');
+    expect(unmaskCsrfToken(/name="_csrf" value="([^"]+)"/.exec(html)?.[1])).toBe('tok123');
     expect(tagFor(html, '_submission')).toMatch(/value="[a-f0-9]{32}"/);
     expect(tagFor(html, 'name')).toContain('required=""');
     expect(tagFor(html, 'email')).toContain('type="email"');

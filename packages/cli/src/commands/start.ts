@@ -1,7 +1,9 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, mkdtempSync, openSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import {
+  compileSeccompFilter,
+  seccompArch,
   startNodeServer,
   loadEnv,
   reportProductionPosture,
@@ -37,6 +39,23 @@ interface RuntimeSecurity {
  * with filesystem access limited to the app and its declared paths. Returns
  * true when the child was launched (the caller must stop).
  */
+/** The Node permission flags for serving with these capabilities, or null when the sandbox is off or unavailable. */
+function permissionArgs(config: PledgeConfig, capabilities: string[]): string[] | null {
+  if (config.unsafe?.nodePermission === false) return null;
+  const entry = process.argv[1];
+  let frameworkDir: string | undefined;
+  try {
+    frameworkDir = dirname(dirname(realpathSync(entry)));
+  } catch {
+    frameworkDir = undefined;
+  }
+  return nodePermissionArgs({
+    rootDir: config.rootDir,
+    capabilities,
+    extraRead: [...(frameworkDir ? [frameworkDir] : []), ...dependencyReadPaths(config.rootDir)],
+  }) ?? null;
+}
+
 function relaunchUnderPermission(config: PledgeConfig, capabilities: string[]): boolean {
   if (underNodePermission() || process.env.PLEDGE_SANDBOXED === '1') return false;
   if (config.unsafe?.nodePermission === false) return false;
@@ -120,13 +139,30 @@ function relaunchInOsSandbox(config: PledgeConfig, capabilities: string[], port:
     }
     throw err;
   }
-  const { profile, command, args } = plan;
+  const { profile, command } = plan;
+  let { args } = plan;
+  // seccomp: bubblewrap loads the compiled deny list from fd 3. landrun has
+  // no such option, so there the list is reported as not enforced.
+  const stdio: Array<'inherit' | number> = ['inherit', 'inherit', 'inherit'];
+  const isBwrap = command.split('/').pop() === 'bwrap';
+  const arch = seccompArch();
+  let seccompNote = 'seccomp not enforced (landrun has no seccomp option; install bubblewrap or use the systemd unit)';
+  if (isBwrap && arch) {
+    const filter = compileSeccompFilter(profile.syscalls.deny, arch);
+    const file = join(mkdtempSync(join(tmpdir(), 'pledge-seccomp-')), 'filter.bpf');
+    writeFileSync(file, filter.bytes, { mode: 0o600 });
+    stdio.push(openSync(file, 'r'));
+    args = ['--seccomp', '3', ...args];
+    seccompNote = `seccomp: ${filter.denied.length} syscalls denied`;
+  } else if (isBwrap) {
+    seccompNote = `seccomp not enforced (no syscall table for ${process.arch})`;
+  }
   console.log(
     `  → Sandbox: ${command.split('/').pop()} (Landlock) — ${profile.fs.write.length} writable path(s), ` +
-      `${profile.net.unrestricted ? 'any outbound port' : `outbound TCP ${profile.net.connectTcp.join(', ') || 'none'}`}\n`,
+      `${profile.net.unrestricted ? 'any outbound port' : `outbound TCP ${profile.net.connectTcp.join(', ') || 'none'}`}; ${seccompNote}\n`,
   );
   const child = spawn(command, args, {
-    stdio: 'inherit',
+    stdio,
     env: { ...process.env, PLEDGE_OS_SANDBOXED: '1', JITI_FS_CACHE: 'false' },
   });
   for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => child.kill(sig));
@@ -165,7 +201,20 @@ export function startupVerification(config: Pick<PledgeConfig, 'rootDir' | 'outD
   return true;
 }
 
-export async function startCommand(options: { port?: number; hostname?: string; static?: boolean; sandbox?: boolean; verify?: boolean } = {}): Promise<void> {
+/**
+ * Whether this process checks its build output before serving. The
+ * `--reload` supervisor serves nothing (it verifies each release itself); a
+ * plain sandbox relaunch was verified by its parent moments ago; every
+ * `--reload` worker verifies, since it may be a replacement forked long
+ * after the supervisor's check.
+ */
+export function runsStartupVerification(p: { sandboxed: boolean; worker: boolean; supervisor: boolean }): boolean {
+  if (p.supervisor) return false;
+  if (p.worker) return true;
+  return !p.sandboxed;
+}
+
+export async function startCommand(options: { port?: number; hostname?: string; static?: boolean; sandbox?: boolean; verify?: boolean; reload?: boolean; workers?: number } = {}): Promise<void> {
   const { loadConfig } = await import('../config-loader');
   let config;
   try {
@@ -174,6 +223,26 @@ export async function startCommand(options: { port?: number; hostname?: string; 
     console.error('\n  ✖ Failed to load configuration:\n');
     console.error(`    ${err}\n`);
     process.exit(1);
+  }
+  // Releases (`pledge build --release`): serve the one the pointer names.
+  const worker = process.env.PLEDGE_RELOAD_WORKER === '1';
+  // The `--reload` supervisor serves nothing itself: it verifies each release
+  // before switching (and falls back to the previous one at boot), and each
+  // worker verifies its release again, so the checks below are the workers'.
+  const supervisor = options.reload === true && !worker;
+  if (!process.env.PLEDGE_OUT_DIR) {
+    const { readReleasePointer, recordPlainServing } = await import('./release');
+    const pointer = readReleasePointer(config.rootDir);
+    if (pointer) {
+      config = { ...config, outDir: pointer.outDir };
+      if (!supervisor) {
+        // A plain server keeps this release for its lifetime: pin it for a
+        // sandbox relaunch, and record it so `build --release` pruning
+        // leaves it alone (removed again on exit).
+        process.env.PLEDGE_OUT_DIR = pointer.outDir;
+        recordPlainServing(config.rootDir, pointer.outDir);
+      }
+    }
   }
 
   const port = options.port ?? 3000;
@@ -204,8 +273,16 @@ export async function startCommand(options: { port?: number; hostname?: string; 
   if (process.env.PLEDGE_SANDBOXED !== '1') console.log('\n  PledgeStack — Starting production server...\n');
 
   // ROADMAP-2 goal 153: `--verify` (and strict mode, when the build wrote a
-  // record) re-hashes the build output before anything is served.
-  if (process.env.PLEDGE_SANDBOXED !== '1' && !startupVerification(config, options.verify === true)) process.exit(1);
+  // record) re-hashes the build output before anything is served. A plain
+  // sandbox relaunch skips it (its parent just verified), but a `--reload`
+  // worker never does: it may be a replacement forked long after the
+  // supervisor's check, for output that changed on disk since.
+  if (
+    runsStartupVerification({ sandboxed: process.env.PLEDGE_SANDBOXED === '1', worker, supervisor }) &&
+    !startupVerification(config, options.verify === true)
+  ) {
+    process.exit(1);
+  }
 
   // ROADMAP goal 51: every disabled protection is said out loud at startup.
   if (process.env.PLEDGE_SANDBOXED !== '1') {
@@ -240,7 +317,9 @@ export async function startCommand(options: { port?: number; hostname?: string; 
     // missing one (older/stale build) degrades to path-guessing with a loud
     // warning. Signature verification rides PP-10 — not yet emitted.
     const manifestPath = join(config.rootDir, config.outDir, '__pledge_ps_manifest.json');
-    if (existsSync(manifestPath)) {
+    if (supervisor) {
+      // Checked per release, by the supervisor's verify and by each worker.
+    } else if (existsSync(manifestPath)) {
       const v = validateManifestFile(manifestPath, { strict: true });
       if (process.env.PLEDGE_SANDBOXED !== '1') for (const w of v.warnings) console.warn(`  ⚠ manifest: ${w}`);
       if (!v.ok) {
@@ -301,8 +380,48 @@ export async function startCommand(options: { port?: number; hostname?: string; 
     console.log(`  → Using ${bundlerName} bundler with Node.js server\n`);
   }
 
+  // Zero-downtime releases: this process supervises; workers serve.
+  if (supervisor) {
+    if (options.sandbox === true || config.sandbox === 'landlock') {
+      console.error('\n  ✖ --reload cannot run under the OS sandbox yet: run one release per sandboxed process, or drop --sandbox.\n');
+      process.exit(1);
+    }
+    const { startReloadSupervisor } = await import('./reload');
+    const pp = await import('pledgestack-bundler-pledgepack');
+    const perWorkerLimits = config.rateLimit !== false && !(typeof config.rateLimit === 'object' && config.rateLimit.store?.shared);
+    if ((options.workers ?? 1) > 1 && perWorkerLimits) {
+      // allowPerProcessStore means "one process": with several workers each
+      // counts on its own, so every limit is that many times higher.
+      console.warn(`  ⚠ --workers ${options.workers}: rate limits use the per-process memory store, so each worker counts on its own and every limit is ${options.workers}× higher. Use a shared store (sqlRateLimitStore works with the app's own SQLite or Postgres) or --workers 1.`);
+    }
+    // Each release's own capabilities set its workers' permission sandbox.
+    const releaseCapabilities = (outAbs: string): string[] => {
+      const manifest = join(outAbs, '__pledge_ps_manifest.json');
+      if (!existsSync(manifest)) return [];
+      const v = pp.validateManifestFile(manifest, { strict: true });
+      return v.ok ? pp.manifestCapabilities(v.manifest as unknown as Parameters<typeof pp.manifestCapabilities>[0]) : [];
+    };
+    const base = config;
+    await startReloadSupervisor({
+      rootDir: config.rootDir,
+      fallbackOutDir: config.outDir,
+      workers: options.workers,
+      exec: process.argv[1],
+      args: process.argv.slice(2).filter((a) => a !== '--reload' && !a.startsWith('--workers')),
+      execArgvFor: (outDir) => {
+        const caps = releaseCapabilities(join(base.rootDir, outDir));
+        return [...(permissionArgs(base, caps) ?? []), ...process.execArgv];
+      },
+      verify: (outDir) => startupVerification({ ...base, outDir }, true),
+    }).catch((err) => {
+      console.error(`\n  ✖ ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exit(1);
+    });
+    return;
+  }
+
   // ROADMAP goal 48: optional OS sandbox (Linux Landlock via landrun/bwrap).
-  if ((options.sandbox === true || config.sandbox === 'landlock') && relaunchInOsSandbox(config, runtime.capabilities, port)) return;
+  if (!worker && (options.sandbox === true || config.sandbox === 'landlock') && relaunchInOsSandbox(config, runtime.capabilities, port)) return;
 
   if (relaunchUnderPermission(config, runtime.capabilities)) return;
 

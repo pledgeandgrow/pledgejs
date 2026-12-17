@@ -56,9 +56,9 @@ describe.skipIf(!shouldRun)('Netlify deploy (real CLI)', () => {
   beforeAll(() => {
     rmSync(tmpDir, { recursive: true, force: true });
     mkdirSync(tmpDir, { recursive: true });
-    mkdirSync(join(tmpDir, '.pledge', 'public'), { recursive: true });
+    mkdirSync(join(tmpDir, '.pledge', 'static'), { recursive: true });
     // Create a minimal static site
-    writeFileSync(join(tmpDir, '.pledge', 'public', 'index.html'), '<!DOCTYPE html><html><body>Hello Netlify</body></html>');
+    writeFileSync(join(tmpDir, '.pledge', 'static', 'index.html'), '<!DOCTYPE html><html><body>Hello Netlify</body></html>');
   });
 
   afterAll(() => {
@@ -70,7 +70,7 @@ describe.skipIf(!shouldRun)('Netlify deploy (real CLI)', () => {
     const toml = netlifyAdapter.generateConfig!(config);
     expect(toml).toContain('[build]');
     expect(toml).toContain('command = "pledge build"');
-    expect(toml).toContain('publish = ".pledge/public"');
+    expect(toml).toContain('publish = ".pledge/static"');
     expect(toml).toContain('NODE_VERSION = "20"');
     expect(toml).toContain('[[redirects]]');
   });
@@ -92,7 +92,7 @@ describe.skipIf(!shouldRun)('Netlify deploy (real CLI)', () => {
     // `netlify deploy --dry-run` validates config without uploading
     // (requires auth; skipped if no token)
     try {
-      const output = execSync('npx netlify deploy --dry-run --dir=.pledge/public', {
+      const output = execSync('npx netlify deploy --dry-run --dir=.pledge/static', {
         cwd: tmpDir,
         stdio: 'pipe',
         encoding: 'utf-8',
@@ -123,7 +123,7 @@ describe.skipIf(!shouldRun)('Netlify deploy (real CLI)', () => {
     // We can't actually deploy without a real site, but we can verify
     // the CLI receives the right arguments by checking the error message
     try {
-      execSync('npx netlify deploy --dry-run --dir=.pledge/public --site="test-pledgestack-integration"', {
+      execSync('npx netlify deploy --dry-run --dir=.pledge/static --site="test-pledgestack-integration"', {
         cwd: tmpDir,
         stdio: 'pipe',
         encoding: 'utf-8',
@@ -159,13 +159,13 @@ describe('Netlify config generation (no CLI required)', () => {
   it('generates netlify.toml with correct publish directory', () => {
     const config = makeConfig({ outDir: 'dist' });
     const toml = netlifyAdapter.generateConfig!(config);
-    expect(toml).toContain('publish = "dist/public"');
+    expect(toml).toContain('publish = "dist/static"');
   });
 
   it('generates netlify.toml with default publish directory', () => {
     const config = makeConfig();
     const toml = netlifyAdapter.generateConfig!(config);
-    expect(toml).toContain('publish = ".pledge/public"');
+    expect(toml).toContain('publish = ".pledge/static"');
   });
 
   it('includes SSR redirect rule', () => {

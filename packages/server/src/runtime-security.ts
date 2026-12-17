@@ -65,6 +65,12 @@ export interface EgressOptions {
   allow: readonly string[];
   /** Called once per denied host (for logging). */
   onDeny?: (host: string) => void;
+  /**
+   * Learning mode (`pledge dev`): a host outside the allowlist is reported
+   * here and the connection goes ahead. `route` is the route that reached it,
+   * when the request ran in a route scope.
+   */
+  learn?: (host: string, port: string | undefined, route: string | undefined) => void;
 }
 
 interface Installed {
@@ -107,6 +113,11 @@ export function installEgressAllowlist(opts: EgressOptions): () => void {
   const check = (target: unknown): void => {
     const t = hostOf(target);
     if (!t) throw new EgressDeniedError('<unparseable>');
+    if (opts.learn) {
+      const scope = egressScopeStore.getStore();
+      if (!hostAllowed(t.host, t.port, allow) || (scope?.allow && !hostAllowed(t.host, t.port, scope.allow))) opts.learn(t.host, t.port, scope?.route);
+      return;
+    }
     if (!hostAllowed(t.host, t.port, allow)) {
       if (!denied.has(t.host)) {
         denied.add(t.host);
@@ -308,14 +319,18 @@ export function nodePermissionArgs(input: PermissionInput): string[] | null {
  * monorepo app. Read-only: nothing here is ever writable.
  */
 export function dependencyReadPaths(rootDir: string): string[] {
-  // The real path, like the package paths below: on macOS the temp dir is
-  // /var → /private/var, and a store under the root must still count as covered.
-  let root = resolve(rootDir);
-  try {
-    root = realpathSync(root);
-  } catch {
-    /* a missing root keeps its resolved path */
-  }
+  // Real paths throughout: modules load from their real location, and the
+  // coverage check below compares against real package paths. With a
+  // symlinked app path (macOS `/var` -> `/private/var`) mixing the two made
+  // every store package look uncovered and get its own grant.
+  const realOrSelf = (p: string) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+  const root = realOrSelf(resolve(rootDir));
   const out = new Set<string>();
   const covered = (p: string) => [root, ...out].some((d) => {
     const rel = relative(d, p);
@@ -323,7 +338,7 @@ export function dependencyReadPaths(rootDir: string): string[] {
   });
   for (let dir = resolve(root, '..'); ; dir = resolve(dir, '..')) {
     const nm = join(dir, 'node_modules');
-    if (existsSync(nm)) out.add(nm);
+    if (existsSync(nm)) out.add(realOrSelf(nm));
     if (resolve(dir, '..') === dir) break;
   }
   const queue = [root];

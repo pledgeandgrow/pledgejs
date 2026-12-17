@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { PledgeRequest } from 'pledgestack-shared';
+import { hasGpcSignal } from './gpc';
 
 export type ConsentCategory = 'necessary' | 'analytics' | 'marketing' | 'functional';
 
@@ -31,6 +32,15 @@ export interface ConsentConfig {
    * cookie is stored unsigned (and a forged cookie would be accepted).
    */
   secret?: string;
+  /**
+   * Honour the Global Privacy Control signal (`Sec-GPC: 1`). On by default:
+   * a browser that sends it is treated as having refused `gpcCategories`,
+   * whatever the consent cookie says. A cookie cannot override the signal,
+   * because the signal is the more recent and the more explicit of the two.
+   */
+  honorGpc?: boolean;
+  /** Categories the signal refuses (default: analytics and marketing). */
+  gpcCategories?: ConsentCategory[];
 }
 
 const DEFAULT_COOKIE_NAME = '__pledge_consent';
@@ -54,6 +64,8 @@ export class ConsentManager {
   private maxAge: number;
   private immutable: Set<ConsentCategory>;
   private secret?: string;
+  private honorGpc: boolean;
+  private gpcCategories: Set<ConsentCategory>;
 
   constructor(config: ConsentConfig = {}) {
     this.cookieName = config.cookieName ?? DEFAULT_COOKIE_NAME;
@@ -61,6 +73,16 @@ export class ConsentManager {
     this.maxAge = config.maxAge ?? DEFAULT_MAX_AGE;
     this.immutable = new Set(config.immutableCategories ?? DEFAULT_IMMUTABLE);
     this.secret = config.secret;
+    this.honorGpc = config.honorGpc ?? true;
+    this.gpcCategories = new Set(config.gpcCategories ?? ['analytics', 'marketing']);
+    for (const c of this.gpcCategories) {
+      if (this.immutable.has(c)) throw new Error(`consent: "${c}" is immutable, so the Global Privacy Control signal cannot refuse it; remove it from gpcCategories`);
+    }
+  }
+
+  /** True when the request carries the Global Privacy Control signal and it is honoured. */
+  gpcApplies(req: PledgeRequest): boolean {
+    return this.honorGpc && hasGpcSignal(req);
   }
 
   private sign(value: string): string {
@@ -120,6 +142,7 @@ export class ConsentManager {
    */
   hasConsent(req: PledgeRequest, category: ConsentCategory): boolean {
     if (category === 'necessary') return true;
+    if (this.gpcCategories.has(category) && this.gpcApplies(req)) return false;
     const state = this.getConsent(req);
     if (!state) return false;
     const record = state.records.find((r) => r.category === category);

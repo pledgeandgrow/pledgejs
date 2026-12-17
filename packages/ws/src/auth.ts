@@ -105,10 +105,15 @@ export function createAuthenticatedWSRoute(
   const maxMessageBytes = config.maxMessageBytes ?? 1024 * 1024;
 
   const connections = new Map<string, AuthenticatedConnection>();
+  // Sockets whose async authenticate() is still running. onClose removes the
+  // id, so a socket that went away mid-auth is never registered (it would
+  // otherwise sit in `connections` forever — no second onClose will come).
+  const authenticating = new Set<string>();
 
   return {
     async onOpen(ws: PledgeWebSocket) {
       let userId: string | null = null;
+      authenticating.add(ws.id);
       try {
         userId = await config.authenticate(ws.meta.headers, ws.meta.query);
       } catch {
@@ -116,6 +121,7 @@ export function createAuthenticatedWSRoute(
         // an unhandled rejection with the socket left open.
         userId = null;
       }
+      if (!authenticating.delete(ws.id)) return; // closed during authenticate
       if (!userId) {
         ws.close(authFailureCode, authFailureReason);
         return;
@@ -154,6 +160,7 @@ export function createAuthenticatedWSRoute(
     },
 
     onClose(ws: PledgeWebSocket, code: number, reason: string) {
+      authenticating.delete(ws.id);
       connections.delete(ws.id);
       wsUserIds.delete(ws);
       handler.onClose?.(ws, code, reason);

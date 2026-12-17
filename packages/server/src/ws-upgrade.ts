@@ -41,8 +41,15 @@ export interface WsUpgradeOptions {
    * Called per upgrade, so dev picks up edited route files.
    */
   resolveRoute?: (pathname: string) => WsRouteHandler | undefined | Promise<WsRouteHandler | undefined>;
-  /** Origins allowed in addition to same-host (config.cors.origins). */
+  /** Origins allowed in addition to the site's own (config.cors.origins). */
   allowedOrigins?: string[];
+  /**
+   * The site's own origin (`requestOrigin`: config.siteUrl or the bind
+   * address). A browser Origin equal to it is same-origin. Never derived
+   * from the Host header (SECURITY-100 #35). A per-call value passed to the
+   * returned handler wins (e.g. the onion listener's origin).
+   */
+  siteOrigin?: string;
   /**
    * Optional pre-upgrade authentication. Return a non-empty user id to accept;
    * null/empty (or a throw) rejects the upgrade with 401 before any WebSocket
@@ -87,15 +94,20 @@ function flattenHeaders(req: IncomingMessage): Record<string, string> {
   return out;
 }
 
-/** Returns false (and rejects 403) when the Origin is not permitted. */
-function checkOrigin(req: IncomingMessage, socket: Duplex, allowed: string[]): boolean {
+/**
+ * Returns false (and rejects 403) when the Origin is not permitted: it must
+ * equal the site's own origin (scheme, host and port) or be allow-listed.
+ * The Host header is never consulted — it is client-chosen, and behind a
+ * proxy it names the upstream, not the public site.
+ */
+function checkOrigin(req: IncomingMessage, socket: Duplex, allowed: string[], siteOrigin: string | undefined): boolean {
   const origin = req.headers['origin'];
   if (!origin) return true; // non-browser client
   try {
     const originUrl = new URL(origin);
-    const host = req.headers['host'];
-    const corsAllowed = allowed.includes('*') || allowed.includes(origin);
-    if (host && originUrl.host !== host && !corsAllowed) {
+    const sameOrigin = siteOrigin !== undefined && originUrl.origin === new URL(siteOrigin).origin;
+    const corsAllowed = allowed.includes('*') || allowed.includes(originUrl.origin);
+    if (!sameOrigin && !corsAllowed) {
       reject(socket, 403, 'Forbidden');
       return false;
     }
@@ -133,9 +145,9 @@ export function createWsUpgradeHandler(options: WsUpgradeOptions) {
     return serverPromise;
   };
 
-  return async function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+  return async function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, siteOrigin = options.siteOrigin): Promise<void> {
     try {
-      if (!checkOrigin(req, socket, allowedOrigins)) return;
+      if (!checkOrigin(req, socket, allowedOrigins, siteOrigin)) return;
 
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
       let route: WsRouteHandler | undefined = Object.prototype.hasOwnProperty.call(routes, url.pathname)

@@ -216,16 +216,27 @@ const COMMON_METRICS: Record<string, FallbackFontMetrics> = {
  * Calculate size-adjust percentage for a fallback font to match
  * the web font's metrics, reducing CLS (Cumulative Layout Shift).
  *
- * size-adjust = (fallbackUnitsPerEm / webFontUnitsPerEm) * 100
+ * Metrics are in font units, so each is first divided by its font's
+ * units-per-em. size-adjust scales the fallback's glyphs to the web font's
+ * average character width (100% when either width is unknown); the
+ * ascent/descent/line-gap overrides are the web font's em-relative values,
+ * divided by size-adjust because the overrides apply after scaling.
+ *
+ * `fallbackMetrics` overrides the built-in table for the fallback font.
  */
 export function calculateSizeAdjust(
   webFontMetrics: FallbackFontMetrics,
   fallbackFontName: string,
+  fallbackMetrics: FallbackFontMetrics = COMMON_METRICS[fallbackFontName] ?? COMMON_METRICS['sans-serif'],
 ): SizeAdjustResult {
-  const fallbackMetrics = COMMON_METRICS[fallbackFontName] ?? COMMON_METRICS['sans-serif'];
-
-  const sizeAdjust = (fallbackMetrics.unitsPerEm / webFontMetrics.unitsPerEm) * 100;
-  const ascentAdjust = (webFontMetrics.ascent / fallbackMetrics.ascent) * 100;
+  const webAvg = webFontMetrics.avgCharWidth;
+  const fallbackAvg = fallbackMetrics.avgCharWidth;
+  const ratio = webAvg && fallbackAvg ? webAvg / fallbackAvg : 1;
+  const sizeAdjust = ratio * 100;
+  const em = (v: number) => Math.abs(v) / webFontMetrics.unitsPerEm;
+  const ascentAdjust = (em(webFontMetrics.ascent) / ratio) * 100;
+  const descentAdjust = (em(webFontMetrics.descent) / ratio) * 100;
+  const lineGapAdjust = (em(webFontMetrics.lineGap) / ratio) * 100;
 
   const fallbackCSS = `'${fallbackFontName}'`;
   const fontFaceCSS = `@font-face {
@@ -233,8 +244,8 @@ export function calculateSizeAdjust(
   src: local('${fallbackFontName}');
   size-adjust: ${sizeAdjust.toFixed(2)}%;
   ascent-override: ${ascentAdjust.toFixed(2)}%;
-  descent-override: ${((webFontMetrics.descent / fallbackMetrics.descent) * 100).toFixed(2)}%;
-  line-gap-override: ${((webFontMetrics.lineGap / Math.max(fallbackMetrics.lineGap, 1)) * 100).toFixed(2)}%;
+  descent-override: ${descentAdjust.toFixed(2)}%;
+  line-gap-override: ${lineGapAdjust.toFixed(2)}%;
 }`;
 
   return { sizeAdjust, fallbackCSS, fontFaceCSS };
@@ -251,7 +262,7 @@ export function generateOptimizedFontCSS(
   const resolved = resolveFont(config);
   const fallbackFonts = config.fallback ?? ['system-ui', 'sans-serif'];
 
-  if (!webFontMetrics || !config.fallbackMetrics) {
+  if (!webFontMetrics) {
     return {
       fontFaceCSS: resolved.fontFaceCSS,
       fallbackCSS: resolved.fallbackStack,
@@ -261,7 +272,9 @@ export function generateOptimizedFontCSS(
 
   const adjustedDecls: string[] = [resolved.fontFaceCSS];
   for (const fallback of fallbackFonts) {
-    const adjust = calculateSizeAdjust(config.fallbackMetrics ?? webFontMetrics, fallback);
+    // The web font's metrics are the target; `config.fallbackMetrics`
+    // describes the fallback font (else the built-in table is used).
+    const adjust = calculateSizeAdjust(webFontMetrics, fallback, config.fallbackMetrics);
     adjustedDecls.push(adjust.fontFaceCSS);
   }
 

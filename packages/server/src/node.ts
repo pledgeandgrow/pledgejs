@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { timingSafeEqualStr, inlineScriptHashes, trySafePath } from 'pledgestack-shared';
 import type { PledgeConfig, BundlerAdapter } from 'pledgestack-shared';
 import { createRequestHandler } from './handler';
+import { showErrorDetails } from './error-details';
 import { tryServePledgeVirtual, tryServeRouterModule } from './virtual-modules';
 import { loadInstrumentation } from './instrumentation';
 import { compressResponse } from 'pledgestack-core';
@@ -16,6 +17,7 @@ import { createHealthCheck } from './health';
 import { createMetricsCollector, createMetricsMiddleware } from './metrics';
 import { validateHost } from './dns-rebinding';
 import { isRemoteTrusted } from './trusted-proxy';
+import { requestOrigin, requestUrl } from './request-origin';
 import { setupGracefulShutdown } from './graceful-shutdown';
 import { createMaintenanceGate, isMaintenanceExempt, maintenanceResponse } from './maintenance';
 import { createWsUpgradeHandler, type WsRouteHandler, type WsUpgradeOptions } from './ws-upgrade';
@@ -23,6 +25,11 @@ import { createHMRWatcher, type HMRWatcher } from './hmr';
 import { createHmrFrameFilter } from './hmr-filter';
 import { prewarmDevSsr } from './dev-prewarm';
 import type { RuntimeCsp } from './runtime-security';
+import { mayCompress } from './compression-policy';
+import { isOnionOnly, listenOnion, onionPeer, restrictCspToOnion, stripOnionHeaders } from './onion';
+import { maxBodySize } from './env-limits';
+import { publicCacheControl } from './static-cache';
+import { pipeWebStreamToResponse } from './stream-pipe';
 
 export interface NodeServerOptions {
   config: PledgeConfig;
@@ -91,7 +98,9 @@ export interface NodeServerOptions {
  * blocked — these files land in public/ by accident, not intent.
  */
 export function isBlockedDotPath(pathname: string): boolean {
-  const segments = pathname.split('/').filter(Boolean);
+  // Backslash is a separator too: on Windows `/sub%5c.env` decodes to
+  // `sub\.env`, which the file system reads as `sub/.env`.
+  const segments = pathname.split(/[\\/]/).filter(Boolean);
   if (!segments.some((s) => s.startsWith('.'))) return false;
   return segments[0] !== '.well-known';
 }
@@ -132,6 +141,7 @@ export function shutdownNodeServer(server: Server, reason = 'shutdownNodeServer'
 export function startNodeServer(options: NodeServerOptions) {
   const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, adapter, wsRoutes = {}, wsAuthenticate, wsLoader, runtimeCsp = {}, bundlerReady, https: tls, onShutdown = [] } = options;
   const scheme = tls ? 'https' : 'http';
+  const siteOrigin = requestOrigin({ scheme, siteUrl: config.siteUrl, bindHostname: hostname, port });
   // The caller reports a failed bundler start; here it only gates requests.
   bundlerReady?.catch(() => {});
   if (isDev && bundlerReady) {
@@ -146,7 +156,7 @@ export function startNodeServer(options: NodeServerOptions) {
   }
   // Dev adds pledgepack's HMR policy (CONTRACT §6).
   const trustedTypesPolicies = runtimeCsp.trustedTypesPolicies ?? (isDev ? ['pledge', 'pledge#hmr'] : ['pledge']);
-  const { handler, invalidate, resolveWsRoute } = createRequestHandler({ config, isDev, pledgepackPort, adapter });
+  const { handler, invalidate, resolveWsRoute, checkWsUpgrade, routeLabel } = createRequestHandler({ config, isDev, pledgepackPort, adapter });
   // ROADMAP goal 58: truncated (or omitted) client IPs in framework logs.
   applyLoggingPrivacy(config);
 
@@ -175,7 +185,8 @@ export function startNodeServer(options: NodeServerOptions) {
   const proxyTarget = pledgepackPort ? `http://${hostname}:${pledgepackPort}` : null;
 
   // Set up health check endpoint
-  const healthCheck = createHealthCheck({ path: '/health' });
+  // Memory and uptime help an attacker time and size attacks: dev only.
+  const healthCheck = createHealthCheck({ path: '/health', includeMemory: isDev, includeUptime: isDev });
 
   // Set up metrics collection
   const metricsCollector = createMetricsCollector();
@@ -188,14 +199,29 @@ export function startNodeServer(options: NodeServerOptions) {
     onShutdown,
     drainDelayMs: options.shutdownDrainMs ?? (parseInt(process.env.PLEDGE_SHUTDOWN_DRAIN_MS ?? '0', 10) || 0),
     ...(options.shutdownExit ? { exit: options.shutdownExit } : {}),
+    // `pledge start --reload` workers: other workers keep serving, so a
+    // retiring one waits out idle keep-alive connections instead of resetting them.
+    keepIdleConnections: process.env.PLEDGE_RELOAD_WORKER === '1',
   });
+  if (process.env.PLEDGE_RELOAD_WORKER === '1' && process.send) {
+    // The reload supervisor retires this worker with a drain message
+    // (cluster's disconnect() would close idle keep-alive sockets at once).
+    process.on('message', (msg: unknown) => {
+      if ((msg as { type?: unknown } | null)?.type !== 'pledge:drain') return;
+      process.send?.({ type: 'pledge:draining' });
+      void shutdown.shutdown('reload');
+    });
+  }
 
   // ROADMAP-2 goal 190: `pledge maintenance on` answers 503 everywhere but the probes.
   const maintenance = createMaintenanceGate(config.rootDir);
 
-  const listener = async (req: IncomingMessage, res: ServerResponse) => {
+  // `viaOnion`: the request came through Tor (onion.ts): onion origin, per-circuit limits, fewer headers.
+  const makeListener = (origin: string, viaOnion: boolean) => async (req: IncomingMessage, res: ServerResponse) => {
     // Track in-flight request for graceful shutdown
     shutdown.trackRequest(req, res);
+    // No Date header on the onion service: the server's clock skew can link it to its clearnet host.
+    if (viaOnion) res.sendDate = false;
 
     if (bundlerReady) {
       try {
@@ -207,13 +233,28 @@ export function startNodeServer(options: NodeServerOptions) {
     }
 
     try {
-      const url = new URL(req.url ?? '/', `${scheme}://${hostname}:${port}`);
+      // The origin comes from config.siteUrl or the bind address, never from
+      // the request's Host (SECURITY-100 #35); see request-origin.ts. The
+      // onion listener has its own configured origin, chosen by listener.
+      const url = requestUrl(req.url, origin);
 
       // DNS rebinding protection in dev mode
       if (isDev) {
         const host = req.headers['host'];
         if (!validateHost(host)) {
           writeError(res, 403, 'DNS rebinding detected');
+          return;
+        }
+      }
+
+      // The build's attestation and public file hashes, for checking the
+      // live site from outside (`pledge report verify --url`); opt-in.
+      if (config.publishAttestation && !isDev && (url.pathname === '/.well-known/pledge-attestation.json' || url.pathname === '/.well-known/pledge-public-files.json')) {
+        const name = url.pathname.endsWith('attestation.json') ? 'attestation.json' : 'public-files.json';
+        const body = await readFile(join(config.rootDir, config.outDir, '__pledge__', name)).catch(() => null);
+        if (body) {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' });
+          res.end(req.method === 'HEAD' ? undefined : body);
           return;
         }
       }
@@ -249,6 +290,12 @@ export function startNodeServer(options: NodeServerOptions) {
       // information disclosure of route structure and traffic patterns.
       if (url.pathname === '/metrics') {
         const metricsToken = process.env.PLEDGE_METRICS_TOKEN;
+        // In production the endpoint exists only with a token: open, it showed
+        // traffic and route structure to anyone.
+        if (!metricsToken && !isDev) {
+          writeError(res, 404, 'Not Found');
+          return;
+        }
         if (metricsToken) {
           const auth = req.headers['authorization'];
           if (typeof auth !== 'string' || !timingSafeEqualStr(auth, `Bearer ${metricsToken}`)) {
@@ -277,7 +324,9 @@ export function startNodeServer(options: NodeServerOptions) {
 
       if (await tryServePledgeVirtual(req, res, config, isDev, pledgepackPort)) return;
 
-      if (tryServeRouterModule(req, res, config)) return;
+      // Dev only: the module imports every route file, so in production it
+      // handed scanners the full page and API map with source paths.
+      if (isDev && tryServeRouterModule(req, res, config)) return;
 
       if (proxyTarget && shouldProxyToBundler(url.pathname)) {
         proxyRequest(req, res, proxyTarget);
@@ -293,7 +342,7 @@ export function startNodeServer(options: NodeServerOptions) {
       // UTF-8-stringified, dropping DELETE bodies and mangling uploads.)
       // Enforce a max body size to prevent memory exhaustion from oversized
       // POSTs (default 1MB, configurable via PLEDGE_MAX_BODY_SIZE in bytes).
-      const MAX_BODY_SIZE = parseInt(process.env.PLEDGE_MAX_BODY_SIZE ?? '1048576', 10);
+      const MAX_BODY_SIZE = maxBodySize();
       let body: Buffer | null = null;
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         const chunks: Buffer[] = [];
@@ -309,10 +358,13 @@ export function startNodeServer(options: NodeServerOptions) {
         body = chunks.length > 0 ? Buffer.concat(chunks) : null;
       }
 
-      const metricsStartTime = metricsMiddleware.requestStart(req.method ?? 'GET', url.pathname);
-      const remoteAddress = req.socket.remoteAddress;
+      // Labelled by route pattern: raw paths put reset or magic-link tokens
+      // in the metrics and grew a label per scanner probe.
+      const metricsRoute = await routeLabel(url.pathname);
+      const metricsStartTime = metricsMiddleware.requestStart(req.method ?? 'GET', metricsRoute);
+      const remoteAddress = viaOnion ? onionPeer(req.socket) : req.socket.remoteAddress;
       const response = await handler({ url, method: req.method ?? 'GET', headers: req.headers as Record<string, string>, body, remoteAddress });
-      metricsMiddleware.requestEnd(req.method ?? 'GET', url.pathname, response.status, metricsStartTime);
+      metricsMiddleware.requestEnd(req.method ?? 'GET', metricsRoute, response.status, metricsStartTime);
 
       // Auto-apply security headers to all responses. x-forwarded-proto is
       // honored only from a trusted peer — otherwise any client could claim
@@ -384,19 +436,9 @@ export function startNodeServer(options: NodeServerOptions) {
           responseBody = Buffer.from(response.body, 'base64');
         } else {
           const acceptEncoding = req.headers['accept-encoding'] as string | undefined;
-          // BREACH mitigation: HTTP-level compression of a body containing a
-          // secret + attacker-reflected input leaks the secret via length
-          // side-channel. Responses that mutate credentials (Set-Cookie) are
-          // the riskiest class — they're the moments apps also render
-          // token-bearing HTML — so they skip compression entirely. The
-          // framework's own `pledge_at` / `__Host-pledge_at` action-token cookie is exempt: it is
-          // a constant anti-CSRF marker, not a user credential. Steady pages
-          // without credential Set-Cookie still compress.
-          // config.compression === false is the global opt-out.
-          const credentialMutation = (response.cookies ?? []).some(
-            (c) => !c.startsWith('pledge_at=') && !c.startsWith('__Host-pledge_at='),
-          );
-          const compressionEnabled = config.compression !== false && !credentialMutation;
+          // BREACH: see compression-policy.ts. config.compression === false
+          // is the global opt-out.
+          const compressionEnabled = config.compression !== false && mayCompress(req.headers, response.cookies);
           if (acceptEncoding && compressionEnabled) {
             const { body: compressed, encoding } = compressResponse(response.body, acceptEncoding);
             if (encoding) {
@@ -412,6 +454,10 @@ export function startNodeServer(options: NodeServerOptions) {
         }
       }
 
+      if (viaOnion) {
+        stripOnionHeaders(headers);
+        if (config.onion?.noClearnet !== false) restrictCspToOnion(headers);
+      }
       res.writeHead(response.status, headers);
       if (req.method === 'HEAD') {
         // HEAD must return headers only — Content-Length still reflects the
@@ -421,19 +467,11 @@ export function startNodeServer(options: NodeServerOptions) {
         res.end(responseBody);
       } else if (response.body && typeof response.body !== 'string') {
         // ReadableStream body — pipe it through with backpressure handling.
-        const reader = response.body.getReader();
+        // A client that disconnects while we wait for `drain` ends the wait
+        // and cancels the source (bug 14: it used to hang forever).
         try {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            // Respect backpressure: if res.write returns false, wait for drain.
-            if (!res.write(value)) {
-              await new Promise<void>((resolve) => res.once('drain', () => resolve()));
-            }
-          }
+          await pipeWebStreamToResponse(response.body, res);
         } catch (streamErr) {
-          // Client disconnect or write error — cancel the reader to avoid leaks.
-          try { await reader.cancel(); } catch { /* already closed */ }
           console.error('[pledgestack] Stream pipe error:', streamErr);
         }
         res.end();
@@ -442,7 +480,8 @@ export function startNodeServer(options: NodeServerOptions) {
       }
     } catch (err) {
       console.error('[pledgestack] Request error:', err);
-      const isDev = process.env.NODE_ENV !== 'production';
+      // Details only in dev mode with NODE_ENV not production (see showErrorDetails).
+      const showDetails = showErrorDetails(isDev);
       const errorHtml = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -465,7 +504,7 @@ export function startNodeServer(options: NodeServerOptions) {
     <div class="status">500</div>
     <h1 class="title">Internal Server Error</h1>
     <p class="message">Something went wrong on the server.</p>
-    ${isDev ? `<pre style="text-align:left;background:#1a1a1a;padding:1rem;border-radius:8px;overflow:auto;font-size:0.85rem;color:#ff6b6b;">${String(err).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}</pre>` : ''}
+    ${showDetails ? `<pre style="text-align:left;background:#1a1a1a;padding:1rem;border-radius:8px;overflow:auto;font-size:0.85rem;color:#ff6b6b;">${String(err).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}</pre>` : ''}
     <p><a href="/">Go home</a></p>
   </div>
 </body>
@@ -473,7 +512,13 @@ export function startNodeServer(options: NodeServerOptions) {
       writeError(res, 500, errorHtml, 'text/html; charset=utf-8');
     }
   };
-  const server: Server = tls ? createHttpsServer({ key: tls.key, cert: tls.cert }, listener) : createServer(listener);
+  const onion = config.onion;
+  const onionOnly = isOnionOnly(config);
+  const server: Server = onionOnly
+    ? createServer(makeListener(siteOrigin, true))
+    : tls ? createHttpsServer({ key: tls.key, cert: tls.cert }, makeListener(siteOrigin, false)) : createServer(makeListener(siteOrigin, false));
+  // A clearnet site with an onion service: a second listener, for Tor only.
+  const onionServer: Server | null = onion && !onionOnly ? createServer(makeListener(onion.address, true)) : null;
 
   const wsUpgrade = createWsUpgradeHandler({
     routes: wsRoutes,
@@ -485,8 +530,14 @@ export function startNodeServer(options: NodeServerOptions) {
   });
 
   // WebSocket upgrade handler — supports HMR proxy and app WebSocket routes
-  server.on('upgrade', (req: IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
+  const onUpgrade = (origin: string, viaOnion: boolean) => (req: IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
     const upgradeUrl = req.url ?? '';
+    // Upgrades bypass the request listener, so its DNS-rebinding check
+    // must be repeated here (dev HMR sockets included).
+    if (isDev && !validateHost(req.headers['host'])) {
+      socket.destroy();
+      return;
+    }
     // PledgePack HMR
     if (upgradeUrl.includes('/__pledge_hmr')) {
       if (!proxyTarget) socket.destroy();
@@ -502,15 +553,34 @@ export function startNodeServer(options: NodeServerOptions) {
     }
     // App WebSocket routes (ws://host/ws/*)
     if (upgradeUrl.startsWith('/ws/')) {
-      void wsUpgrade(req, socket, head);
+      void (async () => {
+        try {
+          const headers: Record<string, string> = {};
+          for (const [k, v] of Object.entries(req.headers)) if (v !== undefined) headers[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : v;
+          const url = requestUrl(req.url, origin);
+          // Rate limit and app middleware, as for any other request.
+          const refused = await checkWsUpgrade({ url, headers, remoteAddress: viaOnion ? onionPeer(req.socket) : req.socket.remoteAddress });
+          if (refused) {
+            socket.end(`HTTP/1.1 ${refused.status} ${refused.text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+            return;
+          }
+          await wsUpgrade(req, socket, head, origin);
+        } catch (err) {
+          console.error('[pledgestack] WebSocket upgrade failed:', err);
+          socket.destroy();
+        }
+      })();
       return;
     }
     // Unknown upgrade target — don't leave the socket dangling.
     socket.destroy();
-  });
+  };
+  server.on('upgrade', onUpgrade(siteOrigin, onionOnly));
+  if (onionServer && onion) onionServer.on('upgrade', onUpgrade(onion.address, true));
 
-  server.listen(port, hostname, async () => {
-    console.log(`\n  PledgeStack ${isDev ? 'dev' : 'production'} server running at ${scheme}://${hostname}:${port}\n`);
+  const onListening = async () => {
+    if (onionOnly) console.log(`\n  PledgeStack ${isDev ? 'dev' : 'production'} onion service for ${siteOrigin}, Tor forwards to ${describeOnionListen(onion!.listen!)}\n`);
+    else console.log(`\n  PledgeStack ${isDev ? 'dev' : 'production'} server running at ${scheme}://${hostname}:${port}\n`);
 
     // Restore fetch cache from KV store on startup (production only)
     if (!isDev) {
@@ -522,7 +592,17 @@ export function startNodeServer(options: NodeServerOptions) {
         // KV store not available — continue with empty cache
       }
     }
-  });
+  };
+  if (onionOnly) listenOnion(server, { listen: onion!.listen ?? 3080, circuitIds: onion!.circuitIds !== false }, () => void onListening());
+  else server.listen(port, hostname, () => void onListening());
+  if (onionServer && onion) {
+    listenOnion(onionServer, { listen: onion.listen ?? 3080, circuitIds: onion.circuitIds !== false }, () => {
+      console.log(`  Onion service ${onion.address}: Tor forwards to ${describeOnionListen(onion.listen ?? 3080)}\n`);
+    });
+    // One server to close: closing the main one closes the onion listener too.
+    server.on('close', () => onionServer.close());
+    shutdownServers.push(onionServer);
+  }
 
   server.on('error', (err: NodeJS.ErrnoException) => {
     if (err.code === 'EADDRINUSE') {
@@ -549,6 +629,10 @@ export function startNodeServer(options: NodeServerOptions) {
   }
 
   return server;
+}
+
+function describeOnionListen(listen: number | string): string {
+  return typeof listen === 'number' ? `127.0.0.1:${listen}` : `unix socket ${listen}`;
 }
 
 const MODULE_EXTENSIONS = /\.(js|ts|tsx|jsx|mjs|cjs|css|json|png|jpg|jpeg|gif|svg|ico|woff2?|ttf|eot|wasm)$/;
@@ -768,17 +852,19 @@ async function tryServeStatic(
       headers['Content-Security-Policy'] = "script-src 'none'; object-src 'none'";
     }
 
-    // Cache-Control: immutable for hashed assets, short cache for HTML
-    if (ext === '.html' || ext === '') {
-      headers['Cache-Control'] = 'no-cache, must-revalidate';
-    } else if (ext.match(/\.(js|mjs|css|woff2?|ttf|otf|png|jpg|jpeg|gif|svg|ico|webp|avif)$/)) {
-      // Hashed assets (common with bundlers) — cache for 1 year
-      headers['Cache-Control'] = 'public, max-age=31536000, immutable';
-    } else {
-      headers['Cache-Control'] = 'public, max-age=3600';
-    }
+    // Cache-Control: immutable only for fingerprinted names; unhashed files
+    // (logo.png, favicon.ico) revalidate so a redeploy is picked up.
+    headers['Cache-Control'] = publicCacheControl(filePath);
 
-    res.writeHead(200, headers);
+    // The same default security headers as every other response (CSP,
+    // X-Frame-Options, nosniff, isolation): public/ files are served from the
+    // site's own origin, so an uploaded or committed .html must not run
+    // without them. Inline scripts in static HTML stay allowed by hash.
+    const isHttps = (_req.socket as { encrypted?: boolean }).encrypted === true
+      || (isRemoteTrusted(_req.socket.remoteAddress ?? '', config.trustedProxies) && _req.headers['x-forwarded-proto'] === 'https');
+    const scriptHashes = contentType.includes('text/html') ? await inlineScriptHashes(content.toString('utf8')) : undefined;
+    const secured = applySecurityHeaders(headers, config, isHttps, { scriptHashes });
+    res.writeHead(200, secured);
     res.end(content);
     return true;
   } catch {

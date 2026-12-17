@@ -4,6 +4,14 @@ const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12;
 const SALT_LENGTH = 16;
 const KEY_LENGTH = 32;
+/**
+ * Prefix inside the encrypted plaintext of values written by encryptField:
+ * the rest is always JSON, so a string '5551234' and the number 5551234
+ * round-trip to their own types. Being part of the plaintext, the tag is
+ * covered by the GCM auth tag. Payloads without it were written by older
+ * versions (strings raw, everything else JSON) and are read the old way.
+ */
+const FIELD_JSON_TAG = '\u0000pledge-field:json\u0000';
 
 export interface EncryptionConfig {
   /** Master encryption key (passphrase — will be derived via scrypt) */
@@ -81,12 +89,13 @@ export class EncryptionManager {
         key = scryptSync(this.passphrase, payloadSalt, KEY_LENGTH);
       }
     }
-    const decipher = createDecipheriv(
-      ALGORITHM,
-      key,
-      Buffer.from(payload.iv, 'base64'),
-    );
-    decipher.setAuthTag(Buffer.from(payload.tag, 'base64'));
+    const tag = Buffer.from(payload.tag, 'base64');
+    // Full 128-bit tags only; GCM would otherwise accept a truncated tag.
+    if (tag.length !== 16) throw new Error('Invalid authentication tag length');
+    const decipher = createDecipheriv(ALGORITHM, key, Buffer.from(payload.iv, 'base64'), {
+      authTagLength: 16,
+    });
+    decipher.setAuthTag(tag);
     const decrypted = Buffer.concat([
       decipher.update(Buffer.from(payload.ciphertext, 'base64')),
       decipher.final(),
@@ -119,7 +128,7 @@ export class EncryptionManager {
     const value = obj[field];
     if (value === undefined || value === null) return obj as T & Record<string, never>;
 
-    const encrypted = this.encrypt(typeof value === 'string' ? value : JSON.stringify(value));
+    const encrypted = this.encrypt(FIELD_JSON_TAG + JSON.stringify(value));
     const result = { ...obj, [field]: undefined };
     delete result[field];
     return { ...result, [`${String(field)}__encrypted`]: encrypted } as T & { [K in `${string & keyof T}__encrypted`]: EncryptedPayload };
@@ -138,10 +147,16 @@ export class EncryptionManager {
 
     const decrypted = this.decrypt(payload);
     let value: unknown = decrypted;
-    try {
-      value = JSON.parse(decrypted);
-    } catch {
-      // Keep as string
+    if (decrypted.startsWith(FIELD_JSON_TAG)) {
+      value = JSON.parse(decrypted.slice(FIELD_JSON_TAG.length));
+    } else {
+      // Legacy payload: strings were stored raw and other values as JSON, so
+      // the type is ambiguous; keep the previous best-effort reading.
+      try {
+        value = JSON.parse(decrypted);
+      } catch {
+        // Keep as string
+      }
     }
 
     const result = { ...obj };
