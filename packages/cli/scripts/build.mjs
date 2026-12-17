@@ -94,7 +94,8 @@ const commonOptions = {
     'fsevents',
   ],
   alias: {
-    'pledgestack-shared': join(__dirname, '..', '..', 'shared', 'src', 'index.ts'),
+    // The src directory so subpaths resolve too: pledgestack-shared/safe-html -> src/safe-html.ts.
+    'pledgestack-shared': join(__dirname, '..', '..', 'shared', 'src'),
     'pledgestack-core': join(__dirname, '..', '..', 'core', 'src', 'index.ts'),
     'pledgestack-server': join(__dirname, '..', '..', 'server', 'src', 'index.ts'),
     // The src directory so subpaths resolve too: pledgestack-client/sprouts → src/sprouts.ts.

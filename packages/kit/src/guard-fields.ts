@@ -19,7 +19,9 @@
  * component (`attachGuard` is shared by both). This file imports neither
  * React nor Node modules.
  */
-import { html, type SafeHtml } from 'pledgestack-shared';
+// The subpath, not the package index: this file is bundled for the browser
+// (also through pledgestack/kit/react), and the index reaches Node modules.
+import { html, type SafeHtml } from 'pledgestack-shared/safe-html';
 import { GUARD_FIELD, POW_FIELD } from './constants';
 import type { FormGuard } from './form-guard';
 import { solvePow } from './pow';
