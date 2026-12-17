@@ -1,3 +1,4 @@
+import { notFound } from 'pledgestack/server';
 import ShareButton from './ShareButton.sprout';
 
 const posts: Record<string, { title: string; date: string; body: string[] }> = {
@@ -47,17 +48,7 @@ export function generateMetadata(params: { slug: string }) {
 export default function BlogPost({ params }: { params: { slug: string } }) {
   const post = Object.prototype.hasOwnProperty.call(posts, params.slug) ? posts[params.slug] : undefined;
 
-  if (!post) {
-    return (
-      <div className="container">
-        <div className="not-found">
-          <h1>404</h1>
-          <p>Blog post not found.</p>
-          <a href="/blog" style={{ color: 'var(--accent)' }}>← Back to Blog</a>
-        </div>
-      </div>
-    );
-  }
+  if (!post) notFound();
 
   return (
     <div className="container post" style={{ paddingTop: '3rem' }}>

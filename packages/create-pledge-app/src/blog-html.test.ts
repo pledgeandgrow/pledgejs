@@ -10,7 +10,8 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { transform } from 'esbuild';
-import type { AnyGenericModule, RenderContext, ResolvedRoute, RouteTree } from 'pledgestack-shared';
+import type { AnyGenericModule, PledgeRequest, RenderContext, ResolvedRoute, RouteTree } from 'pledgestack-shared';
+import { NotFoundError, runWithRequestContext, wasNotFoundCalled } from 'pledgestack-server';
 import { resolveConfig, validateConfig } from 'pledgestack-shared';
 import { createHtmlRenderer } from 'pledgestack-html/adapter';
 import { generateTsConfig } from './index';
@@ -33,10 +34,10 @@ beforeAll(async () => {
     const rel = relative(template, file).split('\\').join('/');
     const src = readFileSync(file, 'utf8').replace("import './globals.css';", '');
     const { code } = await transform(src, { loader: 'tsx', format: 'esm', jsx: 'automatic', jsxImportSource, target: 'node20' });
-    // pledgestack/html and pledgestack/client → the workspace sources (the test aliases map packages by name).
+    // pledgestack/html, /client and /server → the workspace sources (the test aliases map packages by name).
     const target = join(out, rel.replace(/\.tsx?$/, '.mjs'));
     mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, code.replaceAll('pledgestack/html/jsx-runtime', 'pledgestack-html/jsx-runtime').replaceAll('pledgestack/client', 'pledgestack-client').replaceAll('./ShareButton.sprout"', './ShareButton.sprout.mjs"'));
+    writeFileSync(target, code.replaceAll('pledgestack/html/jsx-runtime', 'pledgestack-html/jsx-runtime').replaceAll('pledgestack/client', 'pledgestack-client').replaceAll('pledgestack/server', 'pledgestack-server').replaceAll('./ShareButton.sprout"', './ShareButton.sprout.mjs"'));
   }
   for (const rel of ['app/layout.tsx', 'app/page.tsx', 'app/blog/page.tsx', 'app/blog/[slug]/page.tsx', 'app/not-found.tsx']) {
     modules.set(rel, (await import(pathToFileURL(join(out, rel.replace(/\.tsx$/, '.mjs'))).href)) as AnyGenericModule);
@@ -92,5 +93,14 @@ describe('blog starter on pledgestack-html', () => {
     const html = await adapter.renderNotFound(ctx(route('app/missing/page.tsx', '/missing')));
     expect(html).toContain('This page could not be found.');
     expect(html).toContain('<nav class="nav">');
+  });
+
+  it('an unknown post calls notFound(), so the server answers 404 instead of a 200 error page', () => {
+    const Post = (modules.get('app/blog/[slug]/page.tsx') as { default: (p: { params: { slug: string } }) => unknown }).default;
+    const req = { method: 'GET', url: new URL('http://localhost/blog/no-such-post'), headers: {}, cookies: {}, query: {}, params: {} } as unknown as PledgeRequest;
+    runWithRequestContext(req, () => {
+      expect(() => Post({ params: { slug: 'no-such-post' } })).toThrow(NotFoundError);
+      expect(wasNotFoundCalled()).toBe(true);
+    });
   });
 });

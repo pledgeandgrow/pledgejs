@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { closestNotFoundOwner } from './not-found-owner';
 import type { PledgeConfig, PledgeResponse, MiddlewareResult, ResolvedRoute, PledgeRequest, PluginRenderContext, BundlerAdapter, RenderSecurity } from 'pledgestack-shared';
 import { scanAppDir, resolveRoutes, createRouter, renderSSR, renderNotFound } from 'pledgestack-core';
 import { getIsr, setIsr, invalidateIsr, isRevalidating, markRevalidating } from 'pledgestack-core';
@@ -1676,10 +1677,11 @@ export function createRequestHandler(options: RequestHandlerOptions) {
   }
 
   async function renderNotFoundResponse(context: HandlerContext, pathname: string, security: RenderSecurity, cspNonce: string): Promise<PledgeResponse> {
-    // Find a not-found route or use the default
-    const notFoundRoute = context.routes.find((r) => r.isNotFound);
+    // A standalone not-found.tsx gets its own route; one that sits next to a
+    // page or layout (the usual app/ root) is attached to them instead.
+    const notFoundRoute = context.routes.find((r) => r.isNotFound) ?? closestNotFoundOwner(context.routes, pathname);
     if (notFoundRoute) {
-      const notFoundModule = context.modules.get(notFoundRoute.filePath) as NotFoundModule | undefined;
+      const notFoundModule = context.modules.get(notFoundRoute.notFoundFilePath ?? notFoundRoute.filePath) as NotFoundModule | undefined;
       if (notFoundModule) {
         try {
           const html = await renderNotFound({

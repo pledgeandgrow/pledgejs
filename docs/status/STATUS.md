@@ -7,7 +7,7 @@
 
 ## Summary
 
-Generated from commit `working tree` on 2026-12-16.
+Generated from commit `working tree` on 2026-12-17.
 
 **Goals:** 93 done · 7 partial · 0 open (of 100). SECURITY-100: 98 done · 1 partial · 1 open.
 
@@ -58,14 +58,14 @@ Generated from commit `working tree` on 2026-12-16.
 | `pledgestack-rss` | 0.2.0 | no | 1 | 2 | 70.59 | 59.72 |
 | `@pledgestack/secret` | 0.2.0 | no | 1 | 2 | 100 | 90.63 |
 | `pledgestack-seo` | 0.2.0 | no | 4 | 1 | 25 | 20 |
-| `pledgestack-server` | 0.2.0 | no | 57 | 91 | 86.98 | 77.92 |
+| `pledgestack-server` | 0.2.0 | no | 58 | 92 | 86.98 | 77.92 |
 | `pledgestack-shared` | 0.2.0 | no | 27 | 23 | 86.87 | 77.61 |
 | `pledgestack-sitemap` | 0.2.0 | no | 1 | 1 | 68.52 | 79.25 |
 | `pledgestack-state` | 0.2.0 | no | 10 | 2 | 42.46 | 39.31 |
 | `@pledgestack/ui` | 0.2.0 | no | 2 | 1 | 87.5 | 76.8 |
 | `pledgestack-ws` | 0.2.0 | no | 2 | 1 | 45 | 36.49 |
 
-31 packages, 403 source files, 360 test files under packages/*/src.
+31 packages, 404 source files, 361 test files under packages/*/src.
 
 ## Coverage by package
 

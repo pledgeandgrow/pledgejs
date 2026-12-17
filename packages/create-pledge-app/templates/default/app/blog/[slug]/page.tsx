@@ -1,3 +1,8 @@
+import { notFound } from 'pledgestack/server';
+
+// Plain server-rendered page: no client JS, so it can call notFound() from pledgestack/server.
+export const hydration = 'none';
+
 export default function BlogPostPage({ params }: { params: { slug: string } }) {
   const { slug } = params;
   const posts: Record<string, { title: string; date: string; body: string }> = {
@@ -20,17 +25,7 @@ export default function BlogPostPage({ params }: { params: { slug: string } }) {
 
   const post = Object.prototype.hasOwnProperty.call(posts, slug) ? posts[slug] : undefined;
 
-  if (!post) {
-    return (
-      <div className="container">
-        <div className="not-found">
-          <h1>404</h1>
-          <p>Blog post not found.</p>
-          <a href="/blog" className="btn btn-primary">Back to Blog</a>
-        </div>
-      </div>
-    );
-  }
+  if (!post) notFound();
 
   return (
     <div className="container" style={{ paddingTop: '3rem' }}>
