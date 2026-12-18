@@ -7,7 +7,7 @@
 
 ## Summary
 
-Generated from commit `working tree` on 2026-12-17.
+Generated from commit `working tree` on 2026-12-18.
 
 **Goals:** 94 done · 6 partial · 0 open (of 100). SECURITY-100: 98 done · 1 partial · 1 open.
 
@@ -39,7 +39,7 @@ Generated from commit `working tree` on 2026-12-17.
 | `pledgestack-auth` | 0.2.0 | no | 34 | 41 | 88.85 | 79.78 |
 | `pledgestack-bundler-pledgepack` | 0.2.0 | no | 11 | 14 | 87.33 | 77.88 |
 | `pledgestack-bundler-vite` | 0.2.0 | no | 2 | 2 | 93.98 | 74.55 |
-| `pledgestack` | 0.3.0 | yes | 77 | 49 | 60.15 | 59.9 |
+| `pledgestack` | 0.3.0 | yes | 78 | 50 | 60.15 | 59.9 |
 | `pledgestack-client` | 0.2.0 | no | 33 | 30 | 94.7 | 81.98 |
 | `pledgestack-content` | 0.2.0 | no | 1 | 2 | 97.47 | 87.1 |
 | `pledgestack-core` | 0.2.0 | no | 47 | 25 | 41.69 | 31.23 |
@@ -65,7 +65,7 @@ Generated from commit `working tree` on 2026-12-17.
 | `@pledgestack/ui` | 0.2.0 | no | 2 | 1 | 87.5 | 76.8 |
 | `pledgestack-ws` | 0.2.0 | no | 2 | 2 | 45 | 36.49 |
 
-31 packages, 445 source files, 419 test files under packages/*/src.
+31 packages, 446 source files, 420 test files under packages/*/src.
 
 ## Coverage by package
 

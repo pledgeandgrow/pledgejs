@@ -39,7 +39,9 @@ export function Hero() {
 
 ## Notes
 
-Image URLs point at `/_pledge/image?src=...&w=...&q=...&f=...`, which `pledgestack-server` serves.
+Image URLs point at `/_pledge/image?src=...&w=...&q=...&f=...`, which `pledgestack-server` serves: it resizes and converts with [sharp](https://sharp.pixelplumbing.com) when the app has it installed (`pnpm add sharp`), and serves the original file otherwise. Sources are read from `public/` only.
+
+**Static export** (`output: 'export'`): there is no server, so `pledge build` renders every variant the pages reference into `__pledge__/img/<hash>.<ext>` and rewrites the pages to those files. Without sharp, a request for the source's own format points at the original, and AVIF/WebP candidates are left out of `srcset` (the browser then uses the `<img>` fallback); the build prints a warning.
 
 ## License
 

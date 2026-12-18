@@ -219,6 +219,24 @@ export async function buildCommand(): Promise<void> {
       buildFailed = true;
     }
     console.log(`  ✓ Static export complete: ${result.writtenFiles.length} pages\n`);
+
+    // A static host has no /_pledge/image endpoint: render the variants the
+    // pages reference now and point the pages at the files.
+    const { optimizeStaticImages } = await import('./static-images');
+    const images = await optimizeStaticImages({
+      outDir,
+      publicDir: join(config.rootDir, config.publicDir),
+      skipDirs: new Set([...STATIC_SITE_SKIP_DIRS, '__pledge__']),
+    });
+    if (images.written > 0) {
+      console.log(`  ✓ Images: ${images.written} variant(s) in __pledge__/img/, ${images.pages} page(s) rewritten`);
+    }
+    if (images.fallbacks > 0) {
+      console.warn(`  ⚠ Images: sharp is not installed — ${images.fallbacks} image URL(s) point at the unresized original (or were dropped from srcset). Add sharp to optimize them.`);
+    }
+    for (const url of images.missing.slice(0, 5)) {
+      console.warn(`  ⚠ Image source not found in public/: ${url}`);
+    }
   } else {
     const staticPages = await generateStaticPages({
       config,

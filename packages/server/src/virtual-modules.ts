@@ -261,7 +261,10 @@ async function serveOptimizedImage(
     const quality = rawQuality ? Math.min(Math.max(1, rawQuality), 100) : undefined;
     // Validate format against an allowlist to prevent passing arbitrary strings to sharp.
     const ALLOWED_FORMATS = ['jpeg', 'png', 'webp', 'avif', 'gif', 'tiff'];
-    const rawFormat = url.searchParams.get('format') ?? undefined;
+    // `f` is what pledgestack/image emits (optimizeUrl); `format` is the
+    // long form. Reading only `format` left every avif/webp <source>
+    // serving the original bytes.
+    const rawFormat = url.searchParams.get('f') ?? url.searchParams.get('format') ?? undefined;
     const format = rawFormat && ALLOWED_FORMATS.includes(rawFormat.toLowerCase()) ? rawFormat.toLowerCase() : undefined;
 
     // Real resize/convert via sharp when it's installed and a transform was

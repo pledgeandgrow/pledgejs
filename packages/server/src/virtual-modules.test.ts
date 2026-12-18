@@ -308,4 +308,28 @@ describe('image endpoint file restrictions', () => {
     expect((await call('/__pledge__/image/a.png')).code).toBe(200);
     rmSync(root, { recursive: true, force: true });
   });
+
+  it('converts to the format pledgestack/image asks for with `f`', async () => {
+    const sharp = (await import('sharp')).default;
+    const { tryServePledgeVirtual } = await import('./virtual-modules');
+    const { optimizeUrl } = await import('pledgestack-image');
+    const root = mkdtempSync(join(tmpdir(), 'pledge-img-'));
+    mkdirSync(join(root, 'public'), { recursive: true });
+    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#0a0' } }).png().toBuffer();
+    writeFileSync(join(root, 'public', 'a.png'), png);
+    const config = { rootDir: root, appDir: 'app', publicDir: 'public', outDir: '.pledge' } as PledgeConfig;
+    const out = { code: 0, type: '', body: Buffer.alloc(0) };
+    const res = {
+      writeHead: (c: number, h?: Record<string, string>) => { out.code = c; out.type = h?.['Content-Type'] ?? ''; },
+      end: (b?: Buffer) => { out.body = Buffer.from(b ?? ''); },
+    } as any;
+    try {
+      await tryServePledgeVirtual({ url: optimizeUrl('/a.png', 4, { format: 'webp' }) } as any, res, config, false);
+      expect(out.code).toBe(200);
+      expect(out.type).toBe('image/webp');
+      expect((await sharp(out.body).metadata()).format).toBe('webp');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
