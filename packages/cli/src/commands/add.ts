@@ -8,6 +8,7 @@
  * meant to replace). Generated code uses `pledgestack/kit`.
  */
 
+import { formatAddonCatalog } from './addon-catalog';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 
@@ -911,7 +912,7 @@ function listMigrations(root: string): string[] {
   return existsSync(dir) ? readdirSync(dir).map((f) => `migrations/${f}`) : [];
 }
 
-export const ADD_USAGE = 'pledge add resource <name> [field:type…] | pledge add auth | pledge add payments [stripe|generic]';
+export const ADD_USAGE = 'pledge add list | pledge add resource <name> [field:type…] | pledge add auth | pledge add payments [stripe|generic]';
 
 /** CLI entry: `pledge add <what> …`. Returns the process exit code. */
 export function addCommand(args: readonly string[], opts: { cwd?: string; force?: boolean; dryRun?: boolean } = {}): number {
@@ -919,6 +920,10 @@ export function addCommand(args: readonly string[], opts: { cwd?: string; force?
   const [what, ...rest] = args;
   const existing = listMigrations(root);
   let files: GeneratedFile[];
+  if (what === 'list' || what === undefined) {
+    console.log(formatAddonCatalog());
+    return what === 'list' ? 0 : 1;
+  }
   try {
     if (what === 'resource') {
       const [name, ...fields] = rest;

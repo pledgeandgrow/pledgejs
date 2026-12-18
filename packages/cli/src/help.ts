@@ -13,7 +13,7 @@ export const COMMANDS: ReadonlyArray<readonly [string, string]> = [
   ['start', 'Start the production server (Node — first-class self-hosting target). start --reload [--workers <n>]: switch to each new verified release (pledge build --release) without dropping a request'],
   ['release', 'Releases from pledge build --release: release status, release rollback (the previous release, picked up by start --reload), release prune'],
   ['egress', 'Outbound hosts pledge dev saw the app reach that egress.allow does not cover, with the routes that reached them (--json). egress --write: approve them in pledge.egress.json, a one-file diff to review'],
-  ['add', 'Generators: pledge add resource <name> [field:type…] | auth | payments'],
+  ['add', 'pledge add list: every add-on (pledgestack/<subpath>) and generator. Generators: pledge add resource <name> [field:type…] | auth | payments'],
   ['verify', 'Rebuild into a sibling dir and compare byte for byte with the build output'],
   ['doctor', 'Diagnose common issues (--production for prod checks, --fix to apply safe fixes)'],
   ['upgrade', 'Check for a newer version, update package.json and install. upgrade --security: install the fixes for advisories (OSV) on installed packages; a fix still inside the one-day release wait gets a dated exception that lapses on its own (--check: report only)'],
