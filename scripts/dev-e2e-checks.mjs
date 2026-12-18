@@ -45,7 +45,10 @@ export function prepareDevFixture(appDir) {
   const pagePath = join(appDir, 'app', 'page.tsx');
   let page = readFileSync(pagePath, 'utf8');
   if (!page.includes('./components/Counter')) {
-    page = `import { Counter } from './components/Counter';\n${page}`;
+    // The template ships no JS (hydration: 'islands'); these checks exercise
+    // full-page hydration, Fast Refresh and the overlay, so the fixture page
+    // opts back in, as an app page would.
+    page = `import { Counter } from './components/Counter';\n\nexport const hydration = 'full';\n${page}`;
     page = page.replace(/(<div className="container">)/, '$1\n      <Counter />');
     if (!page.includes('<Counter />')) throw new Error('dev fixture: could not place <Counter /> in app/page.tsx');
     writeFileSync(pagePath, page);
