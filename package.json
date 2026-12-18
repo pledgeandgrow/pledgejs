@@ -2,7 +2,7 @@
   "name": "pledgestack-monorepo",
   "version": "0.1.12",
   "private": true,
-  "description": "A full-stack React framework with file-based routing, SSR, SSG, RSC, API routes, middleware, and edge runtime support.",
+  "description": "The full-stack TypeScript framework, hardened by default: auth, permissions, hardened forms, encrypted personal data and an audit log built in.",
   "scripts": {
     "dev": "node packages/cli/dist/bin.js dev",
     "build": "node packages/cli/dist/bin.js build",

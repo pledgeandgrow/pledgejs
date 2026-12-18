@@ -1,8 +1,26 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/pledgeandgrow/pledgejs/main/docs/assets/logo-dark.svg">
+  <img src="https://raw.githubusercontent.com/pledgeandgrow/pledgejs/main/docs/assets/logo-light.svg" alt="PledgeStack" width="80" height="80">
+</picture>
+
 # create-pledge-app
 
-The fastest way to start a [PledgeStack](https://github.com/pledgeandgrow/pledgejs)
-app. Pick a starter, and you get a working React app with file-based routing,
-server rendering and API routes, ready for `dev`.
+**The fastest way to start a PledgeStack app.**
+
+Pick a starter and get a working, hardened app: file-based routing,<br>
+server rendering, API routes and security defaults, ready for `pledge dev`.
+
+[![npm](https://img.shields.io/npm/v/create-pledge-app?color=111&label=npm)](https://www.npmjs.com/package/create-pledge-app)
+[![CI](https://github.com/pledgeandgrow/pledgejs/actions/workflows/ci.yml/badge.svg)](https://github.com/pledgeandgrow/pledgejs/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-111)](https://github.com/pledgeandgrow/pledgejs/blob/main/LICENSE)
+
+[Documentation](https://github.com/pledgeandgrow/pledgejs#readme) · [Tutorial](https://github.com/pledgeandgrow/pledgejs/blob/main/docs/tutorial/admin-dashboard.md) · [Security](https://github.com/pledgeandgrow/pledgejs/blob/main/docs/security-overview.md)
+
+</div>
+
+[PledgeStack](https://github.com/pledgeandgrow/pledgejs) is the full-stack TypeScript framework, hardened by default, for apps with a login.
 
 ## Usage
 

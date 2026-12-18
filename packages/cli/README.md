@@ -1,8 +1,31 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/pledgeandgrow/pledgejs/main/docs/assets/logo-dark.svg">
+  <img src="https://raw.githubusercontent.com/pledgeandgrow/pledgejs/main/docs/assets/logo-light.svg" alt="PledgeStack" width="80" height="80">
+</picture>
+
 # pledgestack
 
-The secure React framework for dashboards, portals and shops, with the `pledge` CLI.
+**The full-stack TypeScript framework, hardened by default.**
 
-> Part of [PledgeStack](https://github.com/pledgeandgrow/pledgejs). This is the main package: it bundles the framework packages and the `pledge` command.
+For apps with a login: admin dashboards, client portals and shops.<br>
+Auth, permissions, CSRF, bot-proof forms, encrypted personal data and an audit log are built in.
+
+[![npm](https://img.shields.io/npm/v/pledgestack?color=111&label=npm)](https://www.npmjs.com/package/pledgestack)
+[![CI](https://github.com/pledgeandgrow/pledgejs/actions/workflows/ci.yml/badge.svg)](https://github.com/pledgeandgrow/pledgejs/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-111)](https://github.com/pledgeandgrow/pledgejs/blob/main/LICENSE)
+
+[Documentation](https://github.com/pledgeandgrow/pledgejs#readme) · [Tutorial](https://github.com/pledgeandgrow/pledgejs/blob/main/docs/tutorial/admin-dashboard.md) · [Security](https://github.com/pledgeandgrow/pledgejs/blob/main/docs/security-overview.md)
+
+</div>
+
+This is the main package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs): the whole framework and the `pledge` command. Pre-1.0: the API still changes.
+
+- **Exploit classes are removed by the types.** HTML, SQL, redirects and file paths accept only checked values.
+- **The build says no.** A secret in client code, a dependency using a capability it wasn't granted, or a page over its JavaScript budget fails `pledge build`.
+- **The backend is built in.** Sessions, roles, forms, tables, uploads, jobs, email and multi-tenancy come from `pledgestack/kit`.
+- **JavaScript only where you need it.** With `render: 'html'` (a preview), pages are plain HTML and only interactive *sprouts* load code.
 
 ## Install
 
@@ -78,6 +101,8 @@ The binary is `pledge`. `pledge --help` lists these commands:
 | `pledge typegen` | Writes the typed-routes declaration (`.pledge/__pledge_route_types.d.ts`) without building. See `docs/guides/typed-routes.md`. |
 | `pledge audit` | Lists security escape hatches and exits 1 if any lacks a `// SAFETY:` comment. `--json`; `--diff <ref> [--markdown]` shows only what changed since a git ref. `audit verify-log <file>` checks an audit log hash chain. |
 | `pledge qualify` | Prints JSON evidence that each security rule holds. `--run` executes the tests. |
+| `pledge report` | Writes the compliance report: access control, personal data, data flows, network, dependencies and the build. `--strict`, `--diff <ref>`, `report attest`, `report verify`. |
+| `pledge privacy` | Writes the privacy manifest: every personal field and every host the app may contact. `--check` fails on gaps. |
 
 Global options: `--version`, `-h, --help`, `-v, --verbose`, `-c, --check` (report only, for `upgrade` and `codemod`).
 
@@ -91,7 +116,8 @@ Codemods include `next-to-pledge` and the other Next.js migrations, `react-only-
 | `pledgestack/config` | `defineConfig` and config types only, without loading the CLI (safe to import from app code) |
 | `pledgestack/html` | The page renderer for `render: 'html'` (re-exports `pledgestack-html`); `pledgestack/html/jsx-runtime` and `pledgestack/html/jsx-dev-runtime` are its JSX runtimes |
 | `pledgestack/server` | Server runtime |
-| `pledgestack/client` | Client runtime and hydration |
+| `pledgestack/client` | Client runtime and hydration; `sprout()` for React sprouts |
+| `pledgestack/sprout` | Sprouts without React: `vanillaSprout()`, `registerSproutAdapter()`, `html` |
 | `pledgestack/auth` | Sessions and auth |
 | `pledgestack/state` | State management |
 | `pledgestack/api` | API route helpers |
@@ -109,6 +135,7 @@ Codemods include `next-to-pledge` and the other Next.js migrations, `react-only-
 | `pledgestack/kit` | App toolkit: schemas, permissions, actions, tables, jobs, audit log, uploads, webhooks, money |
 | `pledgestack/kit/react` | Toolkit React components (`Form`, `DataTable`, notification bell) |
 | `pledgestack/kit/chart` | Toolkit chart components |
+| `pledgestack/kit/guard-fields` | The guard of a hardened form as a vanilla sprout (no React) |
 | `pledgestack/secret` | Secret values that cannot be logged, serialised or sent to the client |
 | `pledgestack/ui` | Server-rendered components for the HTML renderer (styles: `pledgestack/ui.css`) |
 | `pledgestack/mdx` | MDX plugin (experimental) |
@@ -117,7 +144,7 @@ Codemods include `next-to-pledge` and the other Next.js migrations, `react-only-
 
 ## Notes
 
-- `render` selects how pages render on the server: `'react'` (default; React SSR, optionally with Server Components via `rsc`) or `'html'` (PledgeStack's own renderer, `pledgestack-html`: pages ship no JavaScript and React runs only in `*.sprout.tsx` sprouts; implies `rsc: false`). `framework` accepts only `'react'`.
+- `render` selects how pages render on the server: `'react'` (default; React SSR, optionally with Server Components via `rsc`) or `'html'` (PledgeStack's own renderer, `pledgestack-html`: pages ship no JavaScript of their own and only sprouts, React or plain DOM code, run in the browser; implies `rsc: false`). `framework` accepts only `'react'`.
 - `bundler` accepts `'pledgepack'` or `'vite'`. PledgePack is the only production bundler. Vite is a dev-only fallback until 2027-06-30: `pledge build` refuses it. Run `pledge codemod retire-vite` to move off it ([guide](https://github.com/pledgeandgrow/pledgejs/blob/main/docs/guides/retire-vite.md)).
 - Node (`pledge start`) and Docker (`pledge docker`) are the first-class deploy targets. Cloudflare, Vercel and Netlify are optional `pledge deploy` targets.
 - `pledgestack` is the only framework package on npm (with `create-pledge-app` and the `pledgepack` bundler): everything above ships inside it, so there is nothing else to install.

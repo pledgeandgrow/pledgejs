@@ -1,7 +1,7 @@
 {
   "name": "create-pledge-app",
   "version": "0.2.0",
-  "description": "Scaffold a new PledgeStack application",
+  "description": "Scaffold a new PledgeStack app: the full-stack TypeScript framework, hardened by default",
   "keywords": [
     "create-pledge-app",
     "pledgestack",

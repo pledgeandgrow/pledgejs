@@ -40,7 +40,7 @@ export function helpText(): string {
   const width = Math.max(...COMMANDS.map(([name]) => name.length)) + 2;
   const commands = COMMANDS.map(([name, desc]) => `    ${name.padEnd(width)}${desc}`).join('\n');
   return `
-  PledgeStack — the secure React framework for dashboards, portals and shops
+  PledgeStack — the hardened full-stack framework for dashboards, portals and shops
 
   Usage:
     pledge <command> [options]
