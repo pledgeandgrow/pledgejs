@@ -101,7 +101,7 @@ The binary is `pledge`. `pledge --help` lists these commands:
 | `pledge typegen` | Writes the typed-routes declaration (`.pledge/__pledge_route_types.d.ts`) without building. See `docs/guides/typed-routes.md`. |
 | `pledge audit` | Lists security escape hatches and exits 1 if any lacks a `// SAFETY:` comment. `--json`; `--diff <ref> [--markdown]` shows only what changed since a git ref. `audit verify-log <file>` checks an audit log hash chain. |
 | `pledge qualify` | Prints JSON evidence that each security rule holds. `--run` executes the tests. |
-| `pledge report` | Writes the compliance report: access control, personal data, data flows, network, dependencies and the build. `--strict`, `--diff <ref>`, `report attest`, `report verify`. |
+| `pledge report` | Writes the compliance report: access control, personal data, data flows, network, dependencies and the build. `--strict`, `--diff <ref>`, `report attest`, `report verify`; `report build` writes the build report (client JS per route, the files each route loads, size history across builds). |
 | `pledge privacy` | Writes the privacy manifest: every personal field and every host the app may contact. `--check` fails on gaps. |
 
 Global options: `--version`, `-h, --help`, `-v, --verbose`, `-c, --check` (report only, for `upgrade` and `codemod`).

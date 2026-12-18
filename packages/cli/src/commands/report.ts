@@ -16,6 +16,9 @@
  *                                     in <outDir>/__pledge__/attestation.json (signed with PLEDGE_BUILD_SIGN_KEY)
  *   pledge report verify [dir]        check a deployed build against its attestation (--digest <signed digest>)
  *
+ *   pledge report build               client JS per route, what each route loads and the size history
+ *                                     (.pledge/report/build.{json,html}; history from .pledge-cache/build-history.json)
+ *
  *   pledge report access              the access-control section alone (.pledge/report/access.json)
  *   pledge report access --markdown   as Markdown (stdout, or --output <file>)
  *   pledge report access --check      exit 1 on warnings too
@@ -97,6 +100,7 @@ export async function reportCommand(section: string | undefined, config: PledgeC
     return reportDiffCommand(config, () => reportAgainstFor(config, against, { run: options.run, digest: options.digest }), options, strict);
   }
   if (section === 'attest') return attestCommand(config, options);
+  if (section === 'build') return buildReportCommand(config, options);
   if (section === 'verify') return options.url ? verifyUrlCommand(options) : verifyCommand(config, options);
   if (section === undefined) {
     const report = await complianceReportFor(config, { run: options.run });
@@ -291,4 +295,31 @@ export function gitPrefix(config: PledgeConfig): string {
   } catch {
     return '';
   }
+}
+
+/**
+ * `pledge report build`: client JS per route, the files each route loads
+ * and the size history, as `.pledge/report/build.{json,html}` (or `--json`
+ * to stdout). Run after `pledge build`; exit 1 when a route is over its
+ * budget under --check/--strict.
+ */
+async function buildReportCommand(config: PledgeConfig, options: ReportCommandOptions): Promise<number> {
+  const { buildReportFromManifest, readBuildHistory, renderBuildReportHtml, BUILD_HISTORY_FILE } = await import('./build-report');
+  const manifest = join(config.rootDir, config.outDir, '__pledge_ps_manifest.json');
+  const report = await buildReportFromManifest(manifest, config.jsBudgets);
+  if (!report) {
+    console.error(`  ✗ No build manifest at ${shown(manifest)}: run \`pledge build\` first.`);
+    return 2;
+  }
+  const json = `${JSON.stringify(report, null, 2)}\n`;
+  if (options.json && !options.output) {
+    process.stdout.write(json);
+  } else {
+    const stem = write(config, options.output, 'build.json', json).replace(/\.json$/i, '');
+    const history = readBuildHistory(join(config.rootDir, BUILD_HISTORY_FILE));
+    const html = shown(write(config, `${stem}.html`, '', renderBuildReportHtml(report, history)));
+    console.log(`  ✓ Build report: ${report.routes.length} route(s), ${(report.totalJsBytes / 1000).toFixed(1)} kB client JS, ${history.length} build(s) of history → ${html}`);
+    if (report.over.length) console.warn(`  ⚠ Over budget: ${report.over.join(', ')}`);
+  }
+  return report.over.length && (options.check || options.strict) ? 1 : 0;
 }

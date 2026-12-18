@@ -1,5 +1,6 @@
 import { mkdir, writeFile, copyFile, readdir, readFile, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import type { PledgeConfig } from 'pledgestack-shared';
 import { PluginRunner } from 'pledgestack-shared';
 import { resolveBundlerAdapter } from '../bundler-resolver';
@@ -411,6 +412,15 @@ export async function buildCommand(): Promise<void> {
   } catch (err) {
     console.warn(`  ⚠ JS budget report skipped: ${err}`);
   }
+  // Size history for `pledge report build` (outside .pledge/, which
+  // `pledge verify` compares; unchanged sizes add no entry).
+  try {
+    const { buildReportFromManifest, recordBuildHistory, BUILD_HISTORY_FILE } = await import('./build-report');
+    const report = await buildReportFromManifest(join(config.rootDir, config.outDir, '__pledge_ps_manifest.json'), config.jsBudgets);
+    if (report && report.routes.length) recordBuildHistory(join(config.rootDir, BUILD_HISTORY_FILE), report, { commit: gitCommit(config.rootDir) });
+  } catch (err) {
+    console.warn(`  ⚠ Build history not recorded: ${err instanceof Error ? err.message : err}`);
+  }
 
   // Onion mode: no page may load anything from a clearnet host (docs/onion.md).
   if (config.onion && config.onion.noClearnet !== false) {
@@ -466,6 +476,15 @@ export function assertProductionBundler(
   console.error('      • Keep bundler: "vite" for `pledge dev` only');
   console.error('      • Force an unsupported build: PLEDGE_ALLOW_VITE_BUILD=1 pledge build\n');
   process.exit(1);
+}
+
+/** The checkout's short commit, or undefined outside git. */
+function gitCommit(cwd: string): string | undefined {
+  try {
+    return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Subfolder of the build output that static hosts publish. */
