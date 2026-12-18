@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -400,5 +400,28 @@ describe('ROADMAP goals 13, 16, 90, 99: docs are generated or checked, not typed
     for (const m of ops.matchAll(/`pledge ([a-z-]+)/g)) expect(COMMAND_NAMES, m[0]).toContain(m[1]);
     const config = read('packages/shared/src/config.ts');
     for (const key of ['trustedProxies', 'onionLocation', 'sandbox', 'fullIpLogging', 'security?:']) expect(config, key).toContain(key);
+  });
+});
+
+describe('the default template ships no client JS on its static pages', () => {
+  const tpl = join(repoRoot, 'packages', 'create-pledge-app', 'templates', 'default');
+  const appFiles = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? appFiles(join(dir, e.name)) : /\.[jt]sx?$/.test(e.name) ? [join(dir, e.name)] : [],
+    );
+
+  it("is `hydration: 'islands'` with no islands, and no page opts back into full hydration", () => {
+    expect(readFileSync(join(tpl, 'pledge.config.ts'), 'utf8')).toMatch(/^\s*hydration:\s*'islands',/m);
+    for (const file of appFiles(join(tpl, 'app'))) {
+      const src = readFileSync(file, 'utf8');
+      expect(file, 'an island would ship JS').not.toMatch(/\.(island|sprout)\.[jt]sx?$/);
+      expect(src, file).not.toMatch(/export\s+const\s+hydration\s*=\s*['"]full['"]/);
+      // Server-rendered with no JS, an event handler would silently do nothing.
+      expect(src, file).not.toMatch(/\bon[A-Z][A-Za-z]+=\{/);
+    }
+  });
+
+  it('e2e-smoke fails the build when GET / ships a script', () => {
+    expect(read('scripts', 'e2e-smoke.mjs')).toMatch(/GET \/ ships client JS/);
   });
 });

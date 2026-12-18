@@ -3,6 +3,11 @@ import { defineConfig } from 'pledgestack';
 export default defineConfig({
   rsc: true,
   tailwind: true,
+  // Pages ship no JavaScript: they are server-rendered HTML. Interactive
+  // parts go in *.island.tsx components, and only the islands a page
+  // imports are sent to the browser. A page can opt back into hydrating
+  // the whole page with `export const hydration = 'full'`.
+  hydration: 'islands',
   // App code may use the database and env. Outbound fetch is off until you
   // grant hosts, e.g. defaultApp: ['db', 'env', 'net:api.example.com'] —
   // the egress allowlist then refuses every other host.

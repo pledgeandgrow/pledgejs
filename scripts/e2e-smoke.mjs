@@ -304,14 +304,16 @@ async function main() {
       for (const m of homeHtml.matchAll(/\b(?:src|href)="(\/__pledge__\/[^"]+\.(?:m?js|css))"/g)) {
         if (!m[1].startsWith('/__pledge__/client/')) v3Problems.push(`GET / loads ${m[1]}, which is not a manifest chunk`);
       }
-      if (!tags.some((t) => /type="module"/.test(t.attrs))) v3Problems.push('GET / has no module script from /__pledge__/client/');
+      // The default template is `hydration: 'islands'` with no islands: its
+      // static pages ship no JavaScript at all.
+      if (/<script\b[^>]*\bsrc=/i.test(homeHtml)) v3Problems.push('GET / ships client JS; the default template\'s static pages must ship none (hydration: \'islands\')');
       for (const t of tags) {
         if (!/integrity="sha384-/.test(t.attrs)) v3Problems.push(`${t.src} has no integrity`);
         // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
         const r = await fetch(`http://127.0.0.1:${START_PORT}${t.src}`, { headers: { 'accept-encoding': 'br' } }).catch(() => null);
         if (!r?.ok) v3Problems.push(`${t.src} → ${r?.status ?? 'no response'}`);
       }
-      if (!v3Problems.length) console.log(`  ✓ GET / loads ${tags.length} pledgepack chunk(s) with SRI, all served (CONTRACT-V3)`);
+      if (!v3Problems.length) console.log(`  ✓ GET / ships no client JS; ${tags.length} pledgepack asset(s) with SRI, all served (CONTRACT-V3)`);
     }
     // Serving the chunks is not running them: load the pages in a real
     // browser. A missing module (react/jsx-runtime) or a Node global used at
