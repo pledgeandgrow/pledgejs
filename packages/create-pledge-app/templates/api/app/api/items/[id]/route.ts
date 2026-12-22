@@ -1,39 +1,43 @@
-import { items } from '../store';
+import { Item, items, jsonError, readJsonObject } from '../store';
 
-function getIdFromUrl(url: string): string {
-  const match = url.match(/\/api\/items\/([^/]+)/);
-  return match ? decodeURIComponent(match[1]) : '';
+// Route handlers receive only the Request: the id comes from the path, and
+// only an id this store could have issued (a UUID) is accepted.
+const ID_PATH = /^\/api\/items\/([0-9a-f-]{36})\/?$/i;
+
+function itemId(request: Request): string | null {
+  return ID_PATH.exec(new URL(request.url).pathname)?.[1] ?? null;
 }
 
+/** GET /api/items/:id */
 export async function GET(request: Request) {
-  const id = getIdFromUrl(request.url);
-  const item = items.get(id);
-  if (!item) return Response.json({ error: 'Not found' }, { status: 404 });
-  return Response.json(item);
+  const id = itemId(request);
+  const item = id ? items.get(id) : undefined;
+  return item ? Response.json(item) : jsonError(404, 'Item not found');
 }
 
+/** PATCH /api/items/:id — partial update; the id can't be changed. */
 export async function PATCH(request: Request) {
-  const id = getIdFromUrl(request.url);
-  const item = items.get(id);
-  if (!item) return Response.json({ error: 'Not found' }, { status: 404 });
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    return Response.json({ error: 'Body must be a JSON object' }, { status: 400 });
-  }
-  // Keep the stored id immutable — a body "id" must not rewrite it.
-  const updated = { ...item, ...(body as Record<string, unknown>), id: item.id };
-  items.set(id, updated);
+  const id = itemId(request);
+  const item = id ? items.get(id) : undefined;
+  if (!item) return jsonError(404, 'Item not found');
+  const body = await readJsonObject(request);
+  if (body instanceof Response) return body;
+  const parsed = Item.parse(body, { partial: true });
+  if (!parsed.ok) return jsonError(422, 'Validation failed', parsed.errors);
+  const { name, description, done } = parsed.value;
+  const updated = {
+    ...item,
+    ...(name !== undefined && { name }),
+    ...(description !== undefined && { description }),
+    ...(done !== undefined && { done }),
+  };
+  items.set(item.id, updated);
   return Response.json(updated);
 }
 
+/** DELETE /api/items/:id */
 export async function DELETE(request: Request) {
-  const id = getIdFromUrl(request.url);
-  if (!items.has(id)) return Response.json({ error: 'Not found' }, { status: 404 });
-  items.delete(id);
+  const id = itemId(request);
+  if (!id || !items.delete(id)) return jsonError(404, 'Item not found');
   return new Response(null, { status: 204 });
 }

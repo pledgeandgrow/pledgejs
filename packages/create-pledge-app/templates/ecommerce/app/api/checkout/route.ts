@@ -1,4 +1,4 @@
-import { action, defineSchema, f, formResponse, httpErrorResponse } from 'pledgestack/kit';
+import { action, defineSchema, f, formResponse, HttpError, httpErrorResponse } from 'pledgestack/kit';
 import { cookies } from 'pledgestack/server';
 import { auditLog, orders, products, requireContext } from '../../lib/app';
 import { CART_COOKIE, parseCart, priceCart } from '../../lib/cart';
@@ -16,10 +16,10 @@ const startCheckout = action(
   async (input, ctx) => {
     const { rows } = await (await products()).list(ctx.tenant!, { pageSize: 200 });
     const { lines, total } = priceCart(parseCart((await cookies())[CART_COOKIE]), rows);
-    if (lines.length === 0) throw new Error('cart is empty');
+    if (lines.length === 0) throw new HttpError(422, 'Your cart is empty');
     const order = await (await orders()).create(ctx.tenant!, {
       email: input.email,
-      lines: JSON.stringify(lines.map((l) => ({ slug: l.product.slug, quantity: l.quantity, unit: l.product.price.toJSON() }))),
+      lines: JSON.stringify(lines.map((l) => ({ slug: l.product.slug, name: l.product.name, quantity: l.quantity, unit: l.product.price.toJSON() }))),
       total,
     });
     const session = await provider.createCheckout({ total, reference: order.id, email: input.email });

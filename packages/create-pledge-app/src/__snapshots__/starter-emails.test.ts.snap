@@ -27,7 +27,7 @@ exports[`starter email templates (ROADMAP-2 goal 172) > snapshot: every starter 
 {
   "name": "portal/invite",
   "subject": "You're invited to the Acme Corp client portal",
-  "text": "Join the Acme Corp portal: https://portal.example.com/invite/sample-token
+  "text": "Join the Acme Corp portal: https://portal.example.com/accept-invite?token=sample-token
 
 This link expires in 7 days.",
 }

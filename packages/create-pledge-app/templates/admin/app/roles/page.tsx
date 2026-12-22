@@ -1,9 +1,7 @@
 import { requireContext } from '../lib/app';
-import { permissions, ROLES } from '../lib/permissions';
+import { PERMISSIONS as ALL, permissions, ROLES } from '../lib/permissions';
 
 export const hydration = 'none';
-
-const ALL = ['users.read', 'users.manage', 'tenants.read', 'tenants.manage', 'audit.read', 'settings.manage', 'jobs.read', 'jobs.retry'] as const;
 
 /** What each role may do — the same definitions the server enforces. */
 export default async function RolesPage() {

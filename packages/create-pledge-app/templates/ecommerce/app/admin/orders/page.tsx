@@ -12,7 +12,7 @@ export default async function AdminOrdersPage() {
   const token = canRefund ? await csrfToken() : '';
   return (
     <div className="container">
-      <h2 className="section-title">Orders</h2>
+      <h1 className="section-title">Orders</h1>
       <table>
         <thead><tr><th scope="col">Order</th><th scope="col">Email</th><th scope="col">Total</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>

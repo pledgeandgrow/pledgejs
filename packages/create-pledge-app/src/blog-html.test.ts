@@ -77,23 +77,23 @@ describe('blog starter on pledgestack-html', () => {
       const html = await adapter.renderToString(ctx(r));
       expect(html).not.toContain('<script');
       expect(html.match(/<html/g)).toHaveLength(1);
-      expect(html).toContain('<nav class="nav">');
+      expect(html).toContain('<nav class="nav" aria-label="Main">');
     }
     expect(await adapter.renderToString(ctx(list))).toContain('<a href="/blog/hello-pledgestack" class="post-card">');
   });
 
   it('a post renders its metadata and grows only the share sprout', async () => {
     const html = await adapter.renderToString(ctx(post, { slug: 'static-generation' }));
-    expect(html).toContain('<title>Static Generation with SSG — PledgeBlog</title>');
-    expect(html).toContain('<h1>Static Generation with SSG</h1>');
-    expect(html).toContain('<pledge-sprout data-sprout="ShareButton" data-grow="interaction" data-props="{&quot;title&quot;:&quot;Static Generation with SSG&quot;}"><button type="button" class="share" aria-live="polite">Share this post</button></pledge-sprout>');
+    expect(html).toContain('<title>Static generation — PledgeBlog</title>');
+    expect(html).toContain('<h1>Static generation</h1>');
+    expect(html).toContain('<pledge-sprout data-sprout="ShareButton" data-grow="interaction" data-props="{&quot;title&quot;:&quot;Static generation&quot;}"><button type="button" class="share">Share this post</button><p role="status" aria-live="polite" class="share-status"></p></pledge-sprout>');
     expect(html).toContain('<script type="module" src="/__pledge__/client.js"></script>');
   });
 
   it('renders the not-found page inside the layout', async () => {
     const html = await adapter.renderNotFound(ctx(route('app/missing/page.tsx', '/missing')));
     expect(html).toContain('This page could not be found.');
-    expect(html).toContain('<nav class="nav">');
+    expect(html).toContain('<nav class="nav" aria-label="Main">');
   });
 
   it('an unknown post calls notFound(), so the server answers 404 instead of a 200 error page', () => {

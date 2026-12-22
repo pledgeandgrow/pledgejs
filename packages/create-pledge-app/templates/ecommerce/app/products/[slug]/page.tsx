@@ -13,8 +13,10 @@ export default async function ProductPage({ params }: { params: { slug: string }
   if (!product) throw new HttpError(404, 'Product not found');
   return (
     <div className="container">
-      <h2 className="section-title">{product.name}</h2>
+      <p><a href="/" className="link"><span aria-hidden="true">←</span> Back to the shop</a></p>
+      <h1 className="section-title">{product.name}</h1>
       <p className="price">{product.price.format('en-US')}</p>
+      <p>{product.category} · {product.stock > 0 ? `${product.stock} in stock` : 'Sold out'}</p>
       {/* Plain HTML form: works without JavaScript; CSRF-protected. */}
       <form method="post" action="/api/cart">
         <input type="hidden" name="_csrf" value={await csrfToken()} />

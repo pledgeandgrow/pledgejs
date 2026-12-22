@@ -22,7 +22,7 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
   const { rows, total } = await loadTable(await products(), ctx.tenant, state, { searchFields: ['name'] });
   return (
     <div className="container">
-      <h2 className="section-title">Inventory</h2>
+      <h1 className="section-title">Inventory</h1>
       <DataTable columns={columns} rows={rows} total={total} state={state} params={productTable} basePath="/admin/products" rowKey="id" exportable={false} />
     </div>
   );

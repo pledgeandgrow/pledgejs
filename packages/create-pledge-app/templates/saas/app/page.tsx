@@ -1,3 +1,8 @@
+// Sample landing page for a fictional product, "ShipFaster": replace the
+// copy, plans and testimonials with your own. It is server-rendered HTML
+// with no client JavaScript (see `hydration` in pledge.config.ts).
+const contact = 'mailto:hello@example.com';
+
 export default function HomePage() {
   return (
     <div>
@@ -5,7 +10,7 @@ export default function HomePage() {
         <h1>Launch your SaaS in <span className="gradient-text">days, not months</span></h1>
         <p>ShipFaster is a production-ready SaaS starter with authentication, payments, dashboards, and landing pages — secure by default, built on PledgeStack.</p>
         <div className="hero-actions">
-          <a href="#pricing" className="btn btn-primary">Get Started Free</a>
+          <a href="#pricing" className="btn btn-primary">See plans</a>
           <a href="#features" className="btn btn-secondary">View Features</a>
         </div>
       </section>
@@ -16,32 +21,32 @@ export default function HomePage() {
           <p className="subtitle">From idea to production in one command</p>
           <div className="grid">
             <div className="card">
-              <div className="icon">🔐</div>
+              <div className="icon" aria-hidden="true">🔐</div>
               <h3>Authentication</h3>
               <p>Built-in auth with email, OAuth, and magic links. Session management and role-based access control out of the box.</p>
             </div>
             <div className="card">
-              <div className="icon">💳</div>
+              <div className="icon" aria-hidden="true">💳</div>
               <h3>Payments</h3>
               <p>Stripe integration with subscriptions, one-time payments, and usage-based billing. Webhooks handled automatically.</p>
             </div>
             <div className="card">
-              <div className="icon">📊</div>
+              <div className="icon" aria-hidden="true">📊</div>
               <h3>Dashboard</h3>
               <p>Beautiful admin dashboard with charts, data tables, and real-time updates. Dark mode included.</p>
             </div>
             <div className="card">
-              <div className="icon">📧</div>
+              <div className="icon" aria-hidden="true">📧</div>
               <h3>Email</h3>
-              <p>Transactional emails with React templates. Welcome flows, password resets, and notifications.</p>
+              <p>Transactional email for welcome flows, password resets and notifications, with previews in development.</p>
             </div>
             <div className="card">
-              <div className="icon">🚀</div>
+              <div className="icon" aria-hidden="true">🚀</div>
               <h3>Deploy Anywhere</h3>
               <p>Deploy to Vercel, Railway, Fly.io, or your own VPS. Docker support with multi-stage builds.</p>
             </div>
             <div className="card">
-              <div className="icon">🛡️</div>
+              <div className="icon" aria-hidden="true">🛡️</div>
               <h3>Secure by Default</h3>
               <p>CSRF on every action, hash-based CSP, revocable sessions and typed HTML, URL and SQL sinks. No setup required.</p>
             </div>
@@ -63,7 +68,7 @@ export default function HomePage() {
                 <li>Basic analytics</li>
                 <li>1 project</li>
               </ul>
-              <a href="/" className="btn btn-secondary">Get Started</a>
+              <a href={`${contact}?subject=Starter%20plan`} className="btn btn-secondary">Start free</a>
             </div>
             <div className="price-card featured">
               <div className="badge">Most Popular</div>
@@ -77,7 +82,7 @@ export default function HomePage() {
                 <li>Custom domains</li>
                 <li>API access</li>
               </ul>
-              <a href="/" className="btn btn-primary">Start Pro Trial</a>
+              <a href={`${contact}?subject=Pro%20trial`} className="btn btn-primary">Start Pro trial</a>
             </div>
             <div className="price-card">
               <h3>Enterprise</h3>
@@ -89,7 +94,7 @@ export default function HomePage() {
                 <li>SLA guarantee</li>
                 <li>On-premise option</li>
               </ul>
-              <a href="/" className="btn btn-secondary">Contact Sales</a>
+              <a href={`${contact}?subject=Enterprise`} className="btn btn-secondary">Contact sales</a>
             </div>
           </div>
         </div>
@@ -103,7 +108,7 @@ export default function HomePage() {
             <div className="testimonial">
               <p>"We launched our SaaS in 3 days instead of 3 months. Auth, CSRF and permissions were already done, so we spent our time on the product."</p>
               <div className="author">
-                <div className="avatar">SK</div>
+                <div className="avatar" aria-hidden="true">SK</div>
                 <div>
                   <div className="name">Sarah Kim</div>
                   <div className="role">CTO, LinkFlow</div>
@@ -111,9 +116,9 @@ export default function HomePage() {
               </div>
             </div>
             <div className="testimonial">
-              <p>"The file-based routing and auto HTML shell are genius. No config, no boilerplate — just build."</p>
+              <p>"File-based routing, typed links and safe defaults. We wrote product code from the first day."</p>
               <div className="author">
-                <div className="avatar">JM</div>
+                <div className="avatar" aria-hidden="true">JM</div>
                 <div>
                   <div className="name">James Martinez</div>
                   <div className="role">Founder, DevPort</div>
@@ -121,9 +126,9 @@ export default function HomePage() {
               </div>
             </div>
             <div className="testimonial">
-              <p>"PledgePack's HMR is instant. Coming from Next.js, the speed difference is night and day."</p>
+              <p>"Pages load instantly because they ship no JavaScript, and the security review took an afternoon instead of a month."</p>
               <div className="author">
-                <div className="avatar">AL</div>
+                <div className="avatar" aria-hidden="true">AL</div>
                 <div>
                   <div className="name">Anna Liu</div>
                   <div className="role">Lead Dev, CloudPeak</div>
@@ -137,7 +142,7 @@ export default function HomePage() {
       <section className="cta-section">
         <h2>Ready to ship?</h2>
         <p>Start building your SaaS today. No credit card required.</p>
-        <a href="/" className="btn btn-primary" style={{ fontSize: '1.1rem', padding: '1rem 2.5rem' }}>Get Started Free →</a>
+        <a href="#pricing" className="btn btn-primary" style={{ fontSize: '1.1rem', padding: '1rem 2.5rem' }}>See plans <span aria-hidden="true">→</span></a>
       </section>
     </div>
   );

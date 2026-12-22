@@ -1,12 +1,12 @@
 import { action, HttpError } from 'pledgestack/kit';
 import { auditLog, getDb, orders } from './app';
 import { permissions } from './permissions';
-import { Order, RefundInput } from './schema';
+import { NewOrder, RefundInput } from './schema';
 
 /** Create an order: CSRF, permission, validation and audit are part of the definition. */
 export const createOrder = action(
-  { name: 'orders.create', input: Order, permission: 'orders.create', permissions, revalidate: ['orders'], audit: { log: auditLog } },
-  async (input, ctx) => orders(await getDb()).create(ctx.tenant!, input),
+  { name: 'orders.create', input: NewOrder, permission: 'orders.create', permissions, revalidate: ['orders'], audit: { log: auditLog } },
+  async (input, ctx) => orders(await getDb()).create(ctx.tenant!, { ...input, status: 'pending' }),
 );
 
 /** Refund a paid order. The diff (status paid → refunded) lands in the audit log. */

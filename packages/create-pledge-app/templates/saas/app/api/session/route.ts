@@ -23,12 +23,18 @@ export async function GET(request: Request) {
 }
 
 /**
- * POST /api/session — DEMO ONLY: issues a session for the provided userId.
+ * POST /api/session — DEMO ONLY, development only: issues a session for the
+ * provided userId (404 in production).
  * A real login route must verify credentials first (see
  * `hashPassword`/`verifyPassword` in pledgestack/auth) — this endpoint
  * exists to demonstrate the issue/verify/revoke session lifecycle.
  */
 export async function POST(request: Request) {
+  // Refused outside development, so this demo can never ship as a way to
+  // sign in as any user. Replace it with a real login route.
+  if (process.env.NODE_ENV === 'production') {
+    return Response.json({ error: 'Not found' }, { status: 404 });
+  }
   let body: { userId?: unknown };
   try {
     body = await request.json();

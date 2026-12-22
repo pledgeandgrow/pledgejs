@@ -25,9 +25,10 @@ export default async function CatalogPage({ searchParams }: { searchParams: Reco
   });
   return (
     <div className="container">
-      <h2 className="section-title">Shop</h2>
+      <h1 className="section-title">Shop</h1>
       <form method="get" className="filters" role="search">
-        <input name="q" defaultValue={params.q} placeholder="Search products…" className="filter" />
+        <label htmlFor="catalog-q" className="visually-hidden">Search products</label>
+        <input id="catalog-q" type="search" name="q" defaultValue={params.q} placeholder="Search products…" className="filter" />
         <input type="hidden" name="category" value={params.category} />
         <button className="filter">Search</button>
       </form>
@@ -37,11 +38,14 @@ export default async function CatalogPage({ searchParams }: { searchParams: Reco
         ))}
         <a className="filter" href={catalogParams.href('/', { ...params, sort: params.sort === 'price' ? 'name' : 'price' })}>sort: {params.sort}</a>
       </div>
+      {rows.length === 0 && (
+        <p role="status">No products match{params.q ? <> “{params.q}”</> : null}. <a href="/" className="link">Clear the filters</a></p>
+      )}
       <div className="products">
         {rows.map((p) => (
           <a key={p.id} href={`/products/${p.slug}`} className="product">
             <div className="body">
-              <h3>{p.name}</h3>
+              <h2>{p.name}</h2>
               <div className="category">{p.category}</div>
               <div className="price">{p.price.format('en-US')}</div>
               <div className="category">{p.stock > 0 ? `${p.stock} in stock` : 'Sold out'}</div>

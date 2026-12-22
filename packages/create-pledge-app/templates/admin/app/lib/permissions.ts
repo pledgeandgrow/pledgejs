@@ -1,8 +1,11 @@
 import { definePermissions } from 'pledgestack/kit';
 
+/** Every permission, in the order the roles page lists them. */
+export const PERMISSIONS = ['users.read', 'users.manage', 'tenants.read', 'tenants.manage', 'audit.read', 'settings.manage', 'jobs.read', 'jobs.retry'] as const;
+
 /** Enforced on the server in every page and route; `can()` also hides what a role cannot use. */
 export const permissions = definePermissions({
-  permissions: ['users.read', 'users.manage', 'tenants.read', 'tenants.manage', 'audit.read', 'settings.manage', 'jobs.read', 'jobs.retry'],
+  permissions: PERMISSIONS,
   roles: {
     admin: ['*'],
     manager: ['users.read', 'users.manage', 'tenants.read', 'jobs.read'],

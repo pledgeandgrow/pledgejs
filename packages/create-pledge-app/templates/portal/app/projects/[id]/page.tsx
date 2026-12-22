@@ -3,7 +3,7 @@ import { csrfToken, downloadSecret, repos, requireContext } from '../../lib/app'
 import { permissions } from '../../lib/permissions';
 
 // Server-rendered with no client JS: the page reads the database and
-// secrets through ../lib/app (server-only). Interactive parts go in islands.
+// secrets through ../lib/app (server-only). Interactive parts go in sprouts (*.sprout.tsx).
 export const hydration = 'none';
 
 export default async function ProjectPage({ params }: { params: { id: string } }) {
@@ -17,9 +17,9 @@ export default async function ProjectPage({ params }: { params: { id: string } }
   const canDownload = permissions.can(ctx.user, 'files.read');
   return (
     <div className="table-container">
-      <h3>{project.name}</h3>
+      <h1>{project.name}</h1>
       <table className="table">
-        <thead><tr><th>File</th><th>Size</th></tr></thead>
+        <thead><tr><th scope="col">File</th><th scope="col">Size</th></tr></thead>
         <tbody>
           {rows.length === 0 && <tr><td colSpan={2}>No files yet.</td></tr>}
           {rows.map((f) => (

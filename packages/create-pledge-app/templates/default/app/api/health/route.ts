@@ -3,6 +3,6 @@ export async function GET() {
     name: 'PledgeStack',
     version: '__PLEDGE_VERSION__',
     bundler: 'pledgepack',
-    features: ['rsc', 'ssr', 'ssg', 'hmr', 'file-routing', 'api-routes'],
+    features: ['ssr', 'ssg', 'file-routing', 'api-routes'],
   });
 }

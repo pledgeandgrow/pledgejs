@@ -7,20 +7,21 @@ export default function ErrorPage({ error }: { error: Error & { digest?: string 
       <p style={{ color: 'var(--muted)', marginBottom: '1rem' }}>
         {error.message || 'An unexpected error occurred.'}
       </p>
-      <button
-        onClick={() => window.location.reload()}
+      {/* A link to this page reloads it, with no client JS. */}
+      <a
+        href=""
         style={{
+          display: 'inline-block',
           padding: '0.6rem 1.5rem',
           borderRadius: '8px',
           fontWeight: 600,
           background: 'var(--accent)',
           color: '#fff',
-          border: 'none',
-          cursor: 'pointer',
+          textDecoration: 'none',
         }}
       >
         Reload page
-      </button>
+      </a>
     </div>
   );
 }

@@ -7,7 +7,7 @@ import type { OrderRow } from '../lib/schema';
 import { columns, ordersTable } from './table';
 
 // Server-rendered with no client JS: the page reads the database and
-// secrets through ../lib/app (server-only). Interactive parts go in islands.
+// secrets through ../lib/app (server-only). Interactive parts go in sprouts (*.sprout.tsx).
 export const hydration = 'none';
 
 /**
@@ -35,7 +35,7 @@ export default definePage('/orders', {
   // `data` is the loader's return type and `search` the parsed table state: no annotations.
   component: ({ data, search }) => (
     <div className="table-container">
-      <h3>Orders</h3>
+      <h1>Orders</h1>
       {data.canCreate && <p><a className="badge blue" href={href('/orders/new')}>+ New order</a></p>}
       <DataTable
         columns={[

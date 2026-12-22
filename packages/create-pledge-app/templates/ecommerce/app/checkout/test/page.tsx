@@ -12,7 +12,7 @@ export default async function TestCheckoutPage({ searchParams }: { searchParams?
   return (
     <div className="container">
       <p role="note"><strong>Test mode</strong> — no real payment is taken.</p>
-      <h2 className="section-title">Pay ShopWave</h2>
+      <h1 className="section-title">Pay ShopWave</h1>
       <p>Amount: <strong>{session.total.format('en-US')}</strong></p>
       <p>Email: {session.email}</p>
       {session.status !== 'open' ? <p>This checkout is {session.status}.</p> : (

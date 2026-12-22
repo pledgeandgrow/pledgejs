@@ -4,7 +4,7 @@ export default defineConfig({
   rsc: true,
   tailwind: true,
   // Pages ship no JavaScript: they are server-rendered HTML. Interactive
-  // parts go in *.island.tsx components, and only the islands a page
+  // parts go in sprouts (*.sprout.tsx), and only the sprouts a page
   // imports are sent to the browser. A page can opt back into hydrating
   // the whole page with `export const hydration = 'full'`.
   hydration: 'islands',

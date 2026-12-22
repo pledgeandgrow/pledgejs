@@ -138,5 +138,26 @@ describe('client portal starter (ROADMAP goal 85)', () => {
     // The token was used; a replay is refused, and so is a field the form does not have.
     expect((await invite(asAdmin)).status).toBe(403);
     expect((await invite(await guardFor('acme-client_admin'), { tenant_id: 'globex' })).status).toBe(403);
+
+    // The emailed link carries a random token; only its hash is stored. Accepting works once.
+    const { findInvite, hashInviteToken } = await import('../templates/portal/app/lib/invites');
+    const accept = await import('../templates/portal/app/api/invites/accept/route');
+    const link = /\/accept-invite\?token=([A-Za-z0-9_-]{43})$/m.exec(inbox.messages.at(-1)!.text);
+    expect(link).not.toBeNull();
+    const inviteToken = link![1];
+    const [storedInvite] = (await (await repos()).invites.list(acme.tenant, { pageSize: 10 })).rows;
+    expect(storedInvite.token_hash).toBe(hashInviteToken(inviteToken));
+    expect(JSON.stringify(storedInvite)).not.toContain(inviteToken);
+    expect((await findInvite(inviteToken)).status).toBe('valid');
+    expect((await findInvite('x'.repeat(43))).status).toBe('invalid');
+    // Without the CSRF token the POST is refused and the invite stays unused.
+    const noCsrf = await accept.POST(post('/api/invites/accept', { token: inviteToken }, 'wrong', token));
+    expect(noCsrf.status).toBe(403);
+    const accepted = await accept.POST(post('/api/invites/accept', { token: inviteToken }, token));
+    expect(accepted.status).toBe(303);
+    expect(accepted.headers.get('location')).toBe('/accept-invite?accepted=1');
+    expect((await findInvite(inviteToken)).status).toBe('used');
+    const again = await accept.POST(post('/api/invites/accept', { token: inviteToken }, token));
+    expect(again.headers.get('location')).toBe(`/accept-invite?token=${inviteToken}`);
   });
 });

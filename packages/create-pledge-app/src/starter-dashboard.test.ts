@@ -20,12 +20,16 @@ describe('dashboard starter end-to-end (ROADMAP goal 83)', () => {
     const page = await loadTable(orders(await getDb()), admin.tenant, ordersTable.parse({ sort: 'total', dir: 'desc', q: 'a' }), { searchFields: ['customer'] });
     expect(page.rows.map((r) => r.customer)).toEqual(['Anna Liu', 'Sarah Kim', 'James Martinez', 'Emma Davis']);
 
-    const created = await createOrder.run({ customer: 'Zed Ng', email: 'zed@example.com', total: '12.50', status: 'paid' }, admin);
+    // A client-sent status is ignored: new orders always start pending.
+    const created = await createOrder.run({ customer: 'Zed Ng', email: 'zed@example.com', total: '12.50', status: 'paid' } as never, admin);
     expect(created.ok).toBe(true);
+    expect(created.ok && (created.data as { status: string }).status).toBe('pending');
     const bad = await createOrder.run({ customer: 'Z', email: 'nope', total: '1.234' }, admin);
     expect(bad).toMatchObject({ ok: false, status: 422 });
 
     const id = created.ok ? (created.data as { id: string }).id : '';
+    // Stand in for the payment provider confirming the order.
+    await orders(await getDb()).update(admin.tenant, id, { status: 'paid' });
     jar.demo_role = 'viewer';
     const viewer = await requireContext();
     expect(await refundOrder.run({ id }, viewer)).toMatchObject({ ok: false, status: 403 });

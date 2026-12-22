@@ -4,10 +4,10 @@ import { getDb, orders, requireContext } from './lib/app';
 import { permissions } from './lib/permissions';
 
 // Server-rendered with no client JS: the page reads the database and
-// secrets through ./lib/app (server-only). Interactive parts go in islands.
+// secrets through ./lib/app (server-only). Interactive parts go in sprouts (*.sprout.tsx).
 export const hydration = 'none';
 
-/** Server-rendered overview: zero client JS. Interactive widgets belong in islands. */
+/** Server-rendered overview: zero client JS. Interactive widgets belong in sprouts (*.sprout.tsx). */
 export default definePage('/', {
   async loader() {
     const ctx = await requireContext();
@@ -28,6 +28,7 @@ export default definePage('/', {
   },
   component: ({ data }) => (
     <div>
+      <h1 className="page-title">Overview</h1>
       <div className="stats">
         {data.stats.map((s) => (
           <div key={s.label} className="stat-card">
@@ -37,7 +38,7 @@ export default definePage('/', {
         ))}
       </div>
       <div className="table-container" style={{ padding: '1.5rem' }}>
-        <h3>Signed in as {data.user.id} ({data.user.role})</h3>
+        <h2>Signed in as {data.user.id} ({data.user.role})</h2>
         <p style={{ color: 'var(--muted)' }}>
           Orders, refunds and the audit log are tenant-scoped, permission-checked on the server and CSRF-protected.
           Try a <code>demo_role=viewer</code> cookie to see the refund buttons disappear — and the API refuse them.
