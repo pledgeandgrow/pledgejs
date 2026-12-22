@@ -176,7 +176,8 @@ jobs:
 
   # ROADMAP-2 goal 124: the fast test loop (`pnpm test`, slow files listed in
   # test/slow-tests.json run separately) stays under 75 s, and no unlisted
-  # file takes more than 5 s.
+  # file takes more than 5 s. On a slow runner the 75 s grows in proportion to
+  # the build time, up to 1.5x (scaledBudget in scripts/test-loop.mjs).
   test-duration:
     name: Test loop budget
     runs-on: ubuntu-latest
@@ -196,10 +197,14 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # Built before the timed loop: suites that need dist/ (see the test job).
+      # Its duration also tells the loop how fast this runner is.
       - name: Build packages
-        run: pnpm build:packages
+        run: |
+          start=$(date +%s%3N)
+          pnpm build:packages
+          echo "TEST_LOOP_BUILD_MS=$(( $(date +%s%3N) - start ))" >> "$GITHUB_ENV"
 
-      - name: Fast test loop (budget 75 s)
+      - name: Fast test loop (budget 75 s, more on a slow runner)
         run: node scripts/test-loop.mjs --budget 75000
 
       - name: Slow tests

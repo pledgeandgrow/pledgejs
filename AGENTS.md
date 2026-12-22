@@ -43,7 +43,7 @@ Run from the repo root. Requires Node >= 20 and pnpm 11.13.1 (Corepack:
 | --- | --- |
 | `pnpm install` | Install the workspace. |
 | `pnpm typecheck` | Typecheck all packages (via `scripts/typecheck-workspace.mjs`). Requires `pnpm build:packages` first — composite project references resolve cross-package imports to `dist/*.d.ts` (TS6305 on a clean checkout). Should report "No type errors". |
-| `pnpm test` | Run the Vitest suite except the slow files in `test/slow-tests.json` (`scripts/test-loop.mjs`; fails when an unlisted file takes over 5 s; CI also holds the run to 75 s). |
+| `pnpm test` | Run the Vitest suite except the slow files in `test/slow-tests.json` (`scripts/test-loop.mjs`; fails when an unlisted file takes over 5 s; CI also holds the run to 75 s, up to 1.5x more on a slow runner). |
 | `pnpm test:slow` | Run only the slow test files. `pnpm test:coverage` runs everything. |
 | `pnpm lint` | Build the local ESLint plugin, then run ESLint on the repo. |
 | `pnpm build:packages` | Run `build` in every package under `packages/` (the CLI bundle is `packages/cli/dist/bin.js`). |

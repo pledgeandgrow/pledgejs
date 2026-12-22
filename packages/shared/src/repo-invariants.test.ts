@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { readFileSync, readdirSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 
@@ -308,6 +308,27 @@ describe('ROADMAP-2 goals 117, 124 and 151: dev-loop budgets and the audit diff 
     const slow = JSON.parse(read('test', 'slow-tests.json')) as { files: Array<{ file: string }> };
     expect(slow.files.length).toBeGreaterThan(0);
     for (const { file } of slow.files) expect(existsSync(join(repoRoot, file)), file).toBe(true);
+  });
+
+  it('124: the test budget grows with a slow runner, and still catches a loop that got slower', async () => {
+    // The loop reads the build time the job just measured on the same runner.
+    const job = jobBlock(ci, 'test-duration');
+    expect(job).toMatch(/pnpm build:packages\s*\n\s*echo "TEST_LOOP_BUILD_MS=.*>> "\$GITHUB_ENV"/);
+    expect(job.indexOf('TEST_LOOP_BUILD_MS')).toBeLessThan(job.indexOf('--budget 75000'));
+
+    const { scaledBudget } = (await import(pathToFileURL(join(repoRoot, 'scripts', 'test-loop.mjs')).href)) as {
+      scaledBudget: (budget: number, buildMs: number) => number;
+    };
+    // Normal or faster runner, or no measurement: the budget as written.
+    for (const build of [28_000, 35_000, NaN, 0, -1]) expect(scaledBudget(75_000, build)).toBe(75_000);
+    // The same commit (b8f2044) on two runners: 54.2 s and 80.7 s, both fine.
+    expect(54_179).toBeLessThan(scaledBudget(75_000, 32_000));
+    expect(80_657).toBeLessThan(scaledBudget(75_000, 50_000));
+    // A loop 40% slower than that one fails on either runner.
+    expect(54_179 * 1.4).toBeGreaterThan(scaledBudget(75_000, 32_000));
+    expect(80_657 * 1.4).toBeGreaterThan(scaledBudget(75_000, 50_000));
+    // However long the build took, the budget never exceeds 1.5 times.
+    expect(scaledBudget(75_000, 600_000)).toBe(112_500);
   });
 
   it('151: the audit-diff job proves the fixture, diffs every starter against the PR base and comments', () => {
