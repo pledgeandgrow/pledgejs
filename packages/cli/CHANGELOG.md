@@ -1,5 +1,202 @@
 # pledgestack
 
+## 0.3.1
+
+### Minor Changes
+
+- 85e3ccd: `pledge add list` prints the add-on catalog: every `pledgestack/<subpath>` an app can import, grouped by category with a one-line summary, plus the `pledge add` generators. A test keeps the catalog equal to the package's exports.
+- 7cf7a3f: `pledge report build`: the build report as `.pledge/report/build.{json,html}`. It shows client JS per route against its budget, the files each route loads, the change since the last build and the size history. `pledge build` keeps that history in `.pledge-cache/build-history.json`, adding an entry only when sizes change, so `pledge verify` rebuilds leave it alone. The page is static HTML with no script.
+- 3d7db4f: Client, content and router fixes from the 2026-12-17 audit:
+
+  - `useFetch`: the dedup window applies per URL (page 2 within 2 s is fetched), and a slower response for an old URL no longer overwrites newer data.
+  - `useMutation({ revalidateUrls })` now refetches mounted `useFetch`/`useSWR` hooks for those URLs.
+  - SPA navigation: `scroll: false` keeps the position, new pages start at the top (or their `#hash`), and Back/Forward restore the position saved under the same path+query key.
+  - `useSearchParams().getAll()` returns every value of a repeated key; `ReadonlyURLSearchParams` also accepts a `URLSearchParams` or query string.
+  - `Link` calls the caller's `onClick` first and skips client navigation if it called `preventDefault()`.
+  - `compileMdx` leaves imports, exports and JSX inside code fences and inline code untouched.
+  - Markdown: no bold/italic inside inline code, link URLs or image URLs.
+  - The dev content cache notices added files and fixed invalid files.
+  - `calculateSizeAdjust` normalises metrics by units-per-em and divides overrides by size-adjust (based on average character width); `generateOptimizedFontCSS` passes the web font's metrics as the target and `fallbackMetrics` as the fallback's (new optional third parameter).
+  - `encryptField`/`decryptField` keep the value's type (`'5551234'` stays a string); values written by older versions are still read.
+  - HTML renderer: sprouts from siblings still rendering after a render error no longer appear on the error page.
+  - Route matching compares specificity segment by segment (`/shop/*path` beats `/:a/:b/:c`).
+  - `detectLocale` matches region locales exactly (`pt-BR`), falls back to the language, honours q-values and drops `q=0`.
+  - Store `reset()` keeps array state an array.
+  - TOTP backup codes use rejection sampling (no modulo bias).
+  - MDX frontmatter arrays drop item quotes and keep quoted commas.
+
+- 51ce4e0: Hardened forms (`pledgestack/kit`): `action({ protect: 'default' | 'public' | 'strict' | {...} })` with `myAction.issueGuard()` and `<Form guard>`, or a guard inside a plain HTML form. A guarded form is checked, cheapest first, for per-form rate limits and lockouts per IP and account, a signed single-use form token bound to the browser, user, action and fields, refusal of fields outside the form, a honeypot, a minimum fill time, and proof of work (SHA-256, solved in the browser, no third party) whose difficulty rises after failures. Every refusal returns one generic error and is audited with its reason (`meta.guard`). `redisGuardStore` shares used tokens and counters across instances. `createUploader` now refuses active content (PDF JavaScript, launch actions, embedded files; images carrying HTML, script or PHP) and takes an optional `scan` hook with a `quarantine` store.
+
+  `pledgestack/server` adds `clientIp()`. `pledge add auth` now generates a hardened sign-in (`protect: 'strict'`) whose only JavaScript is the guard, a vanilla sprout from `pledgestack/kit/guard-fields` (about 7.5 kB, no React). The portal starter's invite form is guarded.
+
+- 3d7db4f: Hardened defaults without their trade-offs (docs/security.md, "Security without the trade-offs").
+
+  - **CSRF:** writes without `Origin` and `Sec-Fetch-Site` pass with a double-submit header token. The readable `pledge_ct` cookie is echoed in `x-pledge-csrf`, which the client runtime sends automatically. A request the browser marks cross-site is still refused. `x-pledge-csrf` is no longer stripped from requests, so kit's header token reaches its check.
+  - **Cookies in dev:** plain `http://localhost` uses the production `__Host-` cookie names in Chrome and Firefox. Safari keeps the plain names and gets a one-time `pledge dev --https` hint.
+  - **Compression:** CSRF tokens rendered in pages are masked per response (`maskCsrfToken`; `validateCsrfToken` unmasks), including hand-written `<input name="_csrf">` fields. Same-origin, typed and cookie-less requests are always compressed. Only a cross-site, cookie-bearing response that sets a credential stays uncompressed.
+  - **Rate limits:** `sqlRateLimitStore` (Postgres or SQLite), `denoKvRateLimitStore` and `cloudflareRateLimitStore` give shared limits without Redis.
+  - **No inline scripts:** route data, public env and the dehydrated cache are JSON data blocks (`pageDataScript`, `readPageData`, `installPageData`). Pages need no CSP nonce for them and cached pages need no script hashes. The `window.__PLEDGE_*__` globals are still set for existing code.
+  - **Releases:**
+    - `pledge build --release` builds into a new folder.
+    - `pledge start --reload [--workers n]` switches to each verified release with no dropped requests.
+    - `pledge release status|rollback|prune`. Status shows the selected and the served release and exits 1 when they differ.
+    - Old workers drain without resetting idle keep-alive connections (`keepIdleConnections` in `setupGracefulShutdown`). At boot a bad selected release falls back to the previous one.
+    - The releases folder ignores itself in git, and `pledge init` and `create-pledge-app` add `.pledge-releases` and `.pledge-release.json` to `.gitignore`.
+    - `--workers` above 1 with the per-process rate-limit store warns that every limit is multiplied.
+  - **Egress learning:** `pledge dev` records the outbound hosts `egress.allow` lacks. `pledge egress [--write]` proposes them, and `pledge.egress.json` is merged into `egress.allow`.
+  - **Security upgrades:** `pledge upgrade --security` installs the fixes for advisories (OSV). A fix still inside the release wait gets a dated, self-expiring exception.
+  - **Runtime access evidence:** framework guards record that they ran (`recordAccessCheck`). Dev and tests with `PLEDGE_ACCESS_EVIDENCE=1` write `.pledge/access-evidence.json`, and the access inventory marks each entry `code`, `observed` or `unknown`. A plain session read is recorded as `session-read` and never counts as a guard.
+
+- 3d7db4f: Onion services and tools for security testers.
+
+  - **Onion mode** (`onion: { address, listen }`, docs/onion.md):
+    - **Listener:** a listener for Tor only, on 127.0.0.1 or a unix socket, with its own `http://….onion` origin for CSRF and same-origin checks. The app is onion-only when `siteUrl` is the onion address.
+    - **Rate limits:** kept per Tor circuit, read from the PROXY line that `HiddenServiceExportCircuitID haproxy` sends, instead of per IP (every onion visitor arrives from 127.0.0.1). Connections without that line are closed.
+    - **Headers and CSP:** no `Date`, request-id or framework headers on onion responses, and a CSP that keeps only the app's own origin and onion hosts.
+    - **Cookies:** the action token is `Secure` on onion requests.
+    - **`pledge onion torrc`:** forwarding, circuit IDs, introduction rate limits and Tor's proof-of-work defense.
+    - **`pledge onion check`:** run by `pledge build` when `onion` is set; fails when a page loads anything from a clearnet host.
+  - **`pledge qualify --no-js`** checks that every page of a running app works with JavaScript off.
+  - **`pledge probe`** runs dynamic checks against a running app, aimed at the routes and pages from the access inventory: sign-in, CSRF, open redirects, path traversal and exposed files, header injection, reflected markup, SSRF (canary listener), error details, headers and cookie flags. Use `--sarif` for code scanning. A target that is not on this machine needs `--remote`.
+  - **`pledge report --sarif <file>`** writes the findings as SARIF 2.1.0, and **`pledge report access --openapi <file>`** writes the attack surface as OpenAPI 3.1 for Burp, ZAP or Postman.
+  - **Tripwires** (`tripwires`):
+    - decoy paths and a decoy form field (`actionForm().decoy`), recorded and answered like any unknown page or a successful post;
+    - optional `block`;
+    - `onTrip`, with kit's `tripwireAuditHook` for the hash-chained audit log.
+  - **`publishAttestation: true`** serves the build's attestation and the hashes of the files browsers download under `/.well-known/`. **`pledge report verify --url <site>`** checks a live site from outside against them.
+
+- 3d7db4f: Privacy and supply-chain features.
+
+  - **Privacy manifest:** `pledge privacy` writes what the app stores and who it talks to: every personal field with its encryption (and its `.retain()` / `.purpose()` declarations, which the kit does not have yet), every host the app may contact, and where personal fields can flow. `--check` fails on gaps.
+  - **Global Privacy Control** is honoured by default: `Sec-GPC: 1` refuses analytics and marketing in `ConsentManager`. `honorGpc: false` turns it off.
+  - **Capability diff:** `pledge audit capabilities` records what each dependency can do in `pledge-capabilities.lock.json`; `--check` fails when one gains a capability, `--diff <ref> --markdown` writes the pull-request comment.
+  - **VEX:** `pledge build` writes `vex.openvex.json` next to the SBOM from `security/vex.json`, and fails on a statement about a package that is not in the build.
+  - **seccomp:** `pledge start --sandbox` with bubblewrap now loads a seccomp filter compiled from the profile's denied syscalls.
+  - **No phone home:** `docs/network.md` lists every host the framework can contact, and a test fails when the source names one that is not listed.
+
+  **Breaking:** `defineAuth()` is passkeys-first. With no `providers`, sign-in is by passkey only and needs `origin`; there is no password. To keep passwords, say so: `providers: ['password']`. `ResolvedAuth.features` gains `primary` and `passwordless`.
+
+- 3d7db4f: `pledge report`: the compliance report. One JSON document, `pledge-report/v1` (`.pledge/report/report.json`), with nine sections, each with a status and its findings: access control, personal data, data flows, network, dependencies (capabilities against `pledge-capabilities.lock.json`), security rules (framework repository), exceptions, runtime protections and the last build. It prints a one-screen summary, exits 1 on any error, and with `--strict` also on warnings. Beside the JSON it writes `report.md` (for a pull request or a wiki) and `report.html`: a self-contained page that loads nothing and runs no script (its CSP pins its own stylesheet by hash), prints cleanly, and ends with a sign-off block carrying the SHA-256 of `report.json`, so a signature covers exact data. `--markdown` prints the Markdown instead.
+
+  `pledge report --diff <ref>` lists only the security-relevant changes since a git ref: new or removed entries and how they are guarded, permissions and sign-in checks removed, roles that gained grants, personal fields that lost encryption or retention, new outbound hosts, dependencies that gained capabilities (from the committed `pledge-capabilities.lock.json`), new escape hatches and opt-outs. Changes that loosen a protection are marked for review first. `--markdown` prints a pull-request comment with a marker a CI job can use to update it in place; the exit code fails only on errors the change introduces (and with `--strict`, warnings).
+
+  Sign-off and attestation: `pledge report --against <signed report.json> --digest <sha256:…>` lists what changed since a signed report. `pledge report attest`, after `pledge build`, writes `__pledge__/attestation.json` binding the report digest, the build digest and the commit, signed with `PLEDGE_BUILD_SIGN_KEY` when set. `pledge report verify <dir> --digest <sha256:…>` checks that a deployed copy is the attested build and the signed report (signer checked against `PLEDGE_BUILD_TRUSTED_KEYS`).
+
+  `pledge report access` is the new access-control inventory: every action, query, server function, API route method and page with its permission, sign-in check, signature check, tenant scoping, middleware coverage and audit setting, plus the role matrix. It parses the app with TypeScript, follows the app's own helpers (binding permission arguments), layouts and `middleware.ts`, and records the evidence for each entry. An entry open on purpose says so with a `// PUBLIC: <reason>` comment. It fails on a write with no guard, a permission no role grants, or `csrf: false`.
+
+- 3d7db4f: Routing, Windows and client navigation fixes:
+
+  - **Route groups:** `(shop)/layout.tsx` wraps only the pages under `(shop)`. Groups were dropped from the path the layout tree was built from, so every group's layout wrapped every page. Routes now carry their source directory (`ResolvedRoute.dir`, groups included); both `getLayoutChain`s walk it. Generated client route maps key layouts and other per-directory conventions by directory (`layout:/(shop)`) and give each page its `dir`, so two groups' layouts no longer overwrite each other and the client renders the server's chain.
+  - **Parallel slots:** `dashboard/@modal/page.tsx` is no longer registered as a route at `/dashboard` (it replaced the dashboard page), and a layout finds its slots whatever order directories are scanned in. Slot files are left out of client route maps.
+  - **Windows:** `pledge init` and `pledge upgrade` ran npm/pnpm/yarn `.cmd` shims without a shell, which Node refuses (`EINVAL`) since the CVE-2024-27980 fix. They now run through `cmd.exe /d /s /c` with arguments restricted to plain characters (`pmInvocation`).
+  - **Client navigation:** `useRouter().params` follows navigation; `navigate(to, { scroll: false })` keeps the scroll position (it scrolled to the top) and a new page starts at the top. A page whose `#__pledge_root__` React owns (full-page hydration) navigates with a page load instead of swapping the root's HTML under React; HTML pages with sprouts keep the fast swap.
+
+- 3d7db4f: Security fixes from the 2026-12-17 bug audit:
+
+  - Sessions: `regenerateSessionAsync` (and `regenerateSession`) always mint a fresh `jti`, so the revoked pre-login token can't come back. Encrypted sessions and `EncryptionManager` refuse GCM tags shorter than 128 bits.
+  - Step-up: `markStepUp` records only the method(s) of the authentication that just happened; it now also accepts an array.
+  - Passwords: `verifyPassword` refuses a corrupt stored hash (non-hex or shorter than 16 bytes) instead of accepting any password.
+  - TOTP: `TotpReplayGuard.verify` serializes its check per secret, so one code can't pass twice concurrently.
+  - Uploads: the stored file extension follows the verified MIME type, not the client's file name (`x.html` sent as `image/png` is stored as `.png`); active-content extensions are refused for unchecked types.
+  - CSP nonce: script attributes are tokenized like a browser does, so a `src=` inside another attribute can't borrow the nonce; `/__pledge__/` srcs with `..`, `.`, `%`, `\` or empty segments, and repeated `src`, are never stamped.
+  - Static files from `public/` get the same default security headers (CSP, X-Frame-Options, nosniff, isolation) as other responses.
+  - WebSocket upgrades compare `Origin` with the site's origin (`siteUrl` or the bind address), never with the `Host` header.
+  - Server actions match the media type exactly: `text/plain;a=application/json` is refused with 415.
+  - DSAR: `submit` no longer waits for the code to be sent (its timing revealed which identifiers exist), and `verify`/`download` are serialized per request.
+  - `pledge start --reload`: every worker verifies its release again, including replacements forked after a crash.
+  - An IPv6 bind host (`::`) now gives a valid origin (`http://[::]:3000`).
+
+- 3d7db4f: More security fixes (the token-purpose and `prefetchQuery` fixes are in `token-purpose-request-scope.md`):
+
+  - `verifySession` requires the `iat` and `expiresAt` that `createSession` sets.
+  - **Session secrets must be at least 32 characters**, signed or encrypted, including `previousSecrets` (a signed cookie lets anyone brute-force a short secret offline). **Breaking** for apps with a shorter secret: generate one with `pledge auth rotate-secret`.
+  - **Refresh tokens are no longer accepted as access tokens.** `createTokenPair` stamps `typ: 'access'`; `verifyJWT` refuses `typ: 'refresh'` unless called with `tokenType: 'refresh'`.
+  - **CSRF: `Sec-Fetch-Site: same-site` no longer counts as same-origin.** A sibling subdomain falls back to the Origin check; `isSameSiteRequest(headers, { allowSameSite: true })` restores the old behaviour.
+  - **ISR never caches a personal page.** A render that reads `cookies()`, `headers()`, `getSignedCookie()`, `draftMode()`, `connection()` or `untrustedInput()`, or sets a cookie, is not cached (one warning per route); background regeneration renders as an anonymous visitor.
+  - **`memoize` with the default `ttl: 0` is per request** (it cached forever across requests and visitors); outside a request it does not cache. A positive `ttl` still shares results across requests.
+  - **`await cookies()` / `headers()` / `params()` / `searchParams()` work.** Awaiting them recursed until the heap ran out, crashing the server on the first request that reached one (the ecommerce, dashboard and portal starters do).
+  - **Audit log diffs redact secrets and personal fields by name** (`new_password`, `api_token`, `email`, `card_number`, …) even without `.pii()`, so a change-password action cannot write the password into the hash-chained log.
+
+- 3d7db4f: Server hardening:
+
+  - **WebSocket upgrades go through the rate limiter and the app's middleware.** Upgrades never reach the request handler, so an auth `middleware.ts` guarding `/ws/*` did nothing and upgrades were not rate limited. The new `checkWsUpgrade` step runs both before the socket opens: a middleware redirect, rewrite or `next: false` refuses the upgrade with 403, and a client over the limit gets 429 (its own `ws:` bucket). In dev, upgrades (HMR included) also get the DNS-rebinding Host check.
+  - **Request URLs use `config.siteUrl` when it is set.** With `hostname: '0.0.0.0'` every request was `http://0.0.0.0:3000/…`, so the CSRF origin fallback and the same-origin redirect and rewrite checks compared against the wrong origin. The origin is now `siteUrl` when configured, else the bind address as before; it is never taken from `Host` or forwarded headers (SECURITY-100 #35). Behind a proxy or on `0.0.0.0`, set `siteUrl`. An absolute-form request target (`GET http://other-host/x`) can no longer replace the origin.
+  - **Malformed limits fail closed.** `PLEDGE_MAX_BODY_SIZE=1mb` parsed to `NaN`, and `size > NaN` is always false, so a typo removed the body-size cap. `PLEDGE_MAX_BODY_SIZE` and `PLEDGE_REQUEST_TIMEOUT` now accept only a positive whole number and otherwise keep the default, with a warning.
+  - **CSP reports have their own rate-limit bucket.** They shared the client's request bucket, so a page emitting violation reports spent that visitor's budget (and, sent first, opened the bucket at the reports' 60-token size).
+
+  Production information leaks found by a scanner-style audit:
+
+  - **Dotfiles through an encoded backslash (Windows).** `/sub%5c.env` decoded to `sub\.env`, passed the dotfile check (which split on `/` only) and served `public/sub/.env`. Backslash now counts as a separator.
+  - **`/__pledge_router` is dev-only.** In production it listed every route file, admin and internal API routes included.
+  - **`/metrics` needs `PLEDGE_METRICS_TOKEN` in production** (404 without one), and labels requests by route pattern: raw paths put reset and magic-link tokens in the metrics and added a label per scanner probe.
+  - **Error details follow the server's mode, not `NODE_ENV`.** The edge adapters run with `isDev: false` and often no `NODE_ENV`, so action and server-function errors (connection strings, file paths) and 4xx messages reached visitors.
+  - **`/health` shows memory and uptime only in dev.**
+  - **`pledge build` skips dotfiles in `public/`** (`.well-known/` stays), so a static host serving the output cannot publish them.
+
+- fe83b51: Sprouts without React: `pledgestack/sprout` grows sprouts with no framework loaded and adds `vanillaSprout(name, { render?, grow })` (server HTML through `pledgestack/html`'s rules; plain DOM code in the browser) and `registerSproutAdapter` for other runtimes. Vanilla sprouts also render inside React-rendered pages. Generated sprout entries import from `pledgestack/sprout`, and an app whose client code is only sprouts gets a runtime entry that loads no React. Sprout and island entries import files with their extension, so `*.sprout.ts` files load in `pledge dev`. `sprout()` accepts interface prop types. The admin starter's chart is now a sprout.
+- 142f07f: Images in static exports. `output: 'export'` sites published pages whose `<Image>` sources pointed at the server-only `/_pledge/image` endpoint, so every image 404ed on a static host. `pledge build` now renders the variants the pages reference into `__pledge__/img/` (with sharp, when installed) and rewrites the pages. The image endpoint also honours `f=`, the format parameter `<Image>` sends: AVIF/WebP sources were served as the original bytes.
+
+### Patch Changes
+
+- 3f4f9b3: `pledgestack/kit/react` bundles for the browser again: the kit's browser components and permission checks imported the full shared package index, which pulls in Node-only build helpers (esbuild, fs). They now import browser-safe subpaths, and a test bundles the kit's React entry for the browser.
+- 3d7db4f: `pledge start --verify` no longer refuses a build because `pledge report`, `pledge privacy` or `pledge report attest` wrote their documents into it after `pledge build` (`report/*.json|md|html`, `privacy-manifest.json|md`, `__pledge__/attestation.json`). Only those names and document types are skipped: a script placed beside them is still refused.
+- 3d7db4f: CLI, deploy and adapter fixes:
+
+  - `pledge deploy` in strict mode now verifies the SBOM signature of the build that actually ships: the check runs between deploy's build and the upload (new `afterBuild` option on `deploy()`).
+  - `pledge start --reload`: a pointer change (new release or rollback) made while a switch is in flight is picked up once the switch completes, instead of being lost.
+  - A plain `pledge start` serving a release records it (pid-checked, removed on exit), so `pledge build --release` pruning no longer deletes the release it is serving.
+  - The pledgepack binary resolver also finds source-built binaries in `target/release` and `target/debug`.
+  - `pledge init` adds `pledgestack` to `dependencies` (not `devDependencies`), so the generated Dockerfile's production prune keeps it.
+  - Vite adapter: escaped the dots in the entry filters, so `app/head.ts` and `app/feed.ts` are no longer mistaken for `.d.ts` files.
+  - PledgePack dev server: respawned children get an `'error'` listener; a respawn that fails to launch is reported and counted as a crash instead of crashing `pledge dev`.
+  - Lambda adapter: the stage prefix is stripped only for HTTP API v2 events on the default execute-api domain; REST v1 paths (e.g. `/v1/users` on stage `v1`) are left intact.
+  - `pledge upgrade` reports "react/react-dom updated to v19" when it upgraded them (it used to say "already at v19"), and no longer treats `^18.19.0` as React 19.
+
+- 3d7db4f: High-severity fixes from the 2026-12-17 bug audit:
+
+  - Cron: `every-N-days` schedules longer than about 24.8 days no longer run every millisecond (Node clamps `setInterval` delays above 2^31-1 ms); they use the same capped waits as standard cron.
+  - `pledge build` now writes `<outDir>/static/`: the pages, `__pledge__/` client assets and `public/` files, and nothing from the server side. `pledge deploy` to Cloudflare Pages, Netlify and Vercel (and the generated `wrangler.toml`, `netlify.toml`, `vercel.json`) publish that folder; they used to publish `<outDir>/public`, which has no pages. Netlify also honours `outDir` now, and `outDir` is validated before it reaches the deploy command.
+  - `pledge init` (Next.js migration): every `pages/api/*` file gets its own `route.ts` (they all overwrote one file), and a project path containing "api" no longer turns pages into routes.
+  - `dedupFetch` gives each caller its own response clone, so two components fetching the same URL can both read the body.
+  - `useUrlState` no longer dispatches a synthetic `popstate` (routers reloaded or refetched the page on every set); hooks sync through their own event, and the URL hash is kept.
+  - SPA navigation: a prefetched page is used once and only for 30 seconds, navigations aren't cached, and error pages or redirects are never swapped in (a full navigation shows them).
+  - `RouterProvider`: Back/Forward during a slow navigation cancels it, so the slow page can't replace the one Back restored.
+
+- 3d7db4f: `render: 'html'` fixes:
+
+  - **`pledge build` works for html apps.** Prerendering (`generateStaticPages`) and the static export rendered every page with React, so any `render: 'html'` app, the blog starter included, failed with "Objects are not valid as a React child". They now render through the html adapter and write its document.
+  - **`error.tsx` works in html apps.** A page that throws renders the nearest error file inside the layouts above it. Without one, the error reaches the server's 500 handling. The server no longer re-runs a failing html page through the RSC and SSR stream paths; the html adapter buffers them anyway, so they only rendered the page again.
+  - **`srcdoc` takes only `SafeHtml`.** The browser decodes an escaped string back into same-origin markup.
+  - **Meta refresh:** a `javascript:` target is blocked also without `url=` and in quotes.
+  - **`aria-*` and enumerated attributes:** `aria-expanded={true}` writes `"true"` (a bare attribute means "unset"), and `aria-pressed={false}`, `draggable={false}` and `spellcheck={false}` are written instead of dropped.
+
+  Also, `pledge start` under the permission model no longer adds a separate read grant for every store package when the app path goes through a symlink (macOS `/var`).
+
+- d545d40: READMEs and package descriptions rewritten: PledgeStack is described as the full-stack TypeScript framework, hardened by default; the npm pages get the logo, the missing `pledgestack/sprout` and `pledgestack/kit/guard-fields` subpaths and the `pledge report` and `pledge privacy` commands.
+- acd4cb4: An unmatched URL now renders `app/not-found.tsx` when that file sits next to the root page or layout, as in every create-pledge-app template. The server used to answer a plain-text "Not Found" there, because it only looked for a not-found file with no page or layout beside it. A nested `not-found.tsx` (for example `app/blog/not-found.tsx`) now answers for URLs under its directory.
+
+  The `default` and `blog` starters' post pages call `notFound()` for an unknown slug, so a missing post answers 404 with the not-found page instead of a "404" page sent with status 200. The `default` starter's post page sets `hydration = 'none'`: it has no client code, and now ships no JavaScript.
+
+- 3d7db4f: Server and WebSocket fixes (BUGS-2026-12-17, pledgejs 14-21):
+
+  - Streaming responses: a client that disconnects while the server waits for `drain` no longer hangs forever; the wait ends and the source stream is cancelled.
+  - `createAuthenticatedWSRoute`: a socket that closes while `authenticate()` is still running is no longer added to the connection map or opened.
+  - API routes: a plain `OPTIONS` request (no `Access-Control-Request-Method`) now reaches the route's own `OPTIONS` export (or gets 204 with `Allow`); CORS preflights are unchanged.
+  - API routes: `HEAD` falls back to the `GET` export with an empty body, and `Allow` lists `HEAD` next to `GET`.
+  - API routes: returning `PledgeResponse.json()/stream()/...` (the documented examples) now works instead of failing with 500.
+  - `public/` files: only fingerprinted names (an 8+ hex hash segment) are cached `immutable`; others get `max-age=3600, must-revalidate`.
+  - The i18n locale redirect keeps the query string.
+  - The non-nonce CSP honours `scriptSrc`, `connectSrc` and `allowEval`, like the nonce policy (fixes HMR on dev error pages).
+  - No-JS form redirects: a `..` in the query string no longer gives 400; only the path is checked for traversal.
+
+- Updated dependencies [a749b62]
+- Updated dependencies [51ce4e0]
+- Updated dependencies [3d7db4f]
+- Updated dependencies [d545d40]
+- Updated dependencies [acd4cb4]
+- Updated dependencies [fe83b51]
+  - create-pledge-app@0.3.0
+
 ## 0.3.0
 
 ### Removed

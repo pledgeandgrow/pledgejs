@@ -1,5 +1,41 @@
 # create-pledge-app
 
+## 0.2.1
+
+### Minor Changes
+
+- a749b62: The default template ships no JavaScript on its pages: `hydration: 'islands'` in `pledge.config.ts`, so pages are server-rendered HTML and only `*.island.tsx` components a page imports reach the browser. Every route went from about 82 kB (brotli) of client JS to 0 kB. The error page's reload button is now a plain link. A page can still opt back in with `export const hydration = 'full'`.
+- 51ce4e0: Hardened forms (`pledgestack/kit`): `action({ protect: 'default' | 'public' | 'strict' | {...} })` with `myAction.issueGuard()` and `<Form guard>`, or a guard inside a plain HTML form. A guarded form is checked, cheapest first, for per-form rate limits and lockouts per IP and account, a signed single-use form token bound to the browser, user, action and fields, refusal of fields outside the form, a honeypot, a minimum fill time, and proof of work (SHA-256, solved in the browser, no third party) whose difficulty rises after failures. Every refusal returns one generic error and is audited with its reason (`meta.guard`). `redisGuardStore` shares used tokens and counters across instances. `createUploader` now refuses active content (PDF JavaScript, launch actions, embedded files; images carrying HTML, script or PHP) and takes an optional `scan` hook with a `quarantine` store.
+
+  `pledgestack/server` adds `clientIp()`. `pledge add auth` now generates a hardened sign-in (`protect: 'strict'`) whose only JavaScript is the guard, a vanilla sprout from `pledgestack/kit/guard-fields` (about 7.5 kB, no React). The portal starter's invite form is guarded.
+
+- fe83b51: Sprouts without React: `pledgestack/sprout` grows sprouts with no framework loaded and adds `vanillaSprout(name, { render?, grow })` (server HTML through `pledgestack/html`'s rules; plain DOM code in the browser) and `registerSproutAdapter` for other runtimes. Vanilla sprouts also render inside React-rendered pages. Generated sprout entries import from `pledgestack/sprout`, and an app whose client code is only sprouts gets a runtime entry that loads no React. Sprout and island entries import files with their extension, so `*.sprout.ts` files load in `pledge dev`. `sprout()` accepts interface prop types. The admin starter's chart is now a sprout.
+
+### Patch Changes
+
+- 3d7db4f: Hardened defaults without their trade-offs (docs/security.md, "Security without the trade-offs").
+
+  - **CSRF:** writes without `Origin` and `Sec-Fetch-Site` pass with a double-submit header token. The readable `pledge_ct` cookie is echoed in `x-pledge-csrf`, which the client runtime sends automatically. A request the browser marks cross-site is still refused. `x-pledge-csrf` is no longer stripped from requests, so kit's header token reaches its check.
+  - **Cookies in dev:** plain `http://localhost` uses the production `__Host-` cookie names in Chrome and Firefox. Safari keeps the plain names and gets a one-time `pledge dev --https` hint.
+  - **Compression:** CSRF tokens rendered in pages are masked per response (`maskCsrfToken`; `validateCsrfToken` unmasks), including hand-written `<input name="_csrf">` fields. Same-origin, typed and cookie-less requests are always compressed. Only a cross-site, cookie-bearing response that sets a credential stays uncompressed.
+  - **Rate limits:** `sqlRateLimitStore` (Postgres or SQLite), `denoKvRateLimitStore` and `cloudflareRateLimitStore` give shared limits without Redis.
+  - **No inline scripts:** route data, public env and the dehydrated cache are JSON data blocks (`pageDataScript`, `readPageData`, `installPageData`). Pages need no CSP nonce for them and cached pages need no script hashes. The `window.__PLEDGE_*__` globals are still set for existing code.
+  - **Releases:**
+    - `pledge build --release` builds into a new folder.
+    - `pledge start --reload [--workers n]` switches to each verified release with no dropped requests.
+    - `pledge release status|rollback|prune`. Status shows the selected and the served release and exits 1 when they differ.
+    - Old workers drain without resetting idle keep-alive connections (`keepIdleConnections` in `setupGracefulShutdown`). At boot a bad selected release falls back to the previous one.
+    - The releases folder ignores itself in git, and `pledge init` and `create-pledge-app` add `.pledge-releases` and `.pledge-release.json` to `.gitignore`.
+    - `--workers` above 1 with the per-process rate-limit store warns that every limit is multiplied.
+  - **Egress learning:** `pledge dev` records the outbound hosts `egress.allow` lacks. `pledge egress [--write]` proposes them, and `pledge.egress.json` is merged into `egress.allow`.
+  - **Security upgrades:** `pledge upgrade --security` installs the fixes for advisories (OSV). A fix still inside the release wait gets a dated, self-expiring exception.
+  - **Runtime access evidence:** framework guards record that they ran (`recordAccessCheck`). Dev and tests with `PLEDGE_ACCESS_EVIDENCE=1` write `.pledge/access-evidence.json`, and the access inventory marks each entry `code`, `observed` or `unknown`. A plain session read is recorded as `session-read` and never counts as a guard.
+
+- d545d40: READMEs and package descriptions rewritten: PledgeStack is described as the full-stack TypeScript framework, hardened by default; the npm pages get the logo, the missing `pledgestack/sprout` and `pledgestack/kit/guard-fields` subpaths and the `pledge report` and `pledge privacy` commands.
+- acd4cb4: An unmatched URL now renders `app/not-found.tsx` when that file sits next to the root page or layout, as in every create-pledge-app template. The server used to answer a plain-text "Not Found" there, because it only looked for a not-found file with no page or layout beside it. A nested `not-found.tsx` (for example `app/blog/not-found.tsx`) now answers for URLs under its directory.
+
+  The `default` and `blog` starters' post pages call `notFound()` for an unknown slug, so a missing post answers 404 with the not-found page instead of a "404" page sent with status 200. The `default` starter's post page sets `hydration = 'none'`: it has no client code, and now ships no JavaScript.
+
 ## 0.2.0
 
 ### Minor Changes
