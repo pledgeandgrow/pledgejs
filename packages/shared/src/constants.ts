@@ -44,4 +44,4 @@ export const DEFAULT_DEV_PORT = 3000;
 export const DEFAULT_PROD_PORT = 3000;
 
 /** Framework version — keep in sync with package.json (enforced by scripts/check-release.mjs) */
-export const PLEDGE_VERSION = '0.3.1';
+export const PLEDGE_VERSION = '0.3.2';

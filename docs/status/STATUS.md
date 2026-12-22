@@ -39,7 +39,7 @@ Generated from commit `working tree` on 2026-12-22.
 | `pledgestack-auth` | 0.2.0 | no | 35 | 42 | 88.85 | 79.78 |
 | `pledgestack-bundler-pledgepack` | 0.2.0 | no | 11 | 14 | 87.33 | 77.88 |
 | `pledgestack-bundler-vite` | 0.2.0 | no | 2 | 2 | 93.98 | 74.55 |
-| `pledgestack` | 0.3.1 | yes | 80 | 52 | 60.15 | 59.9 |
+| `pledgestack` | 0.3.2 | yes | 80 | 52 | 60.15 | 59.9 |
 | `pledgestack-client` | 0.2.0 | no | 33 | 31 | 94.7 | 81.98 |
 | `pledgestack-content` | 0.2.0 | no | 1 | 2 | 97.47 | 87.1 |
 | `pledgestack-core` | 0.2.0 | no | 47 | 28 | 41.69 | 31.23 |

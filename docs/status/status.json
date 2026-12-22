@@ -53,7 +53,7 @@
     {
       "dir": "cli",
       "name": "pledgestack",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "private": false,
       "sourceFiles": 80,
       "testFiles": 52

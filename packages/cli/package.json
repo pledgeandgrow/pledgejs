@@ -1,6 +1,6 @@
 {
   "name": "pledgestack",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "The full-stack TypeScript framework, hardened by default, for apps with a login: auth, permissions, hardened forms, encrypted personal data and an audit log built in",
   "keywords": [
     "pledgestack",
