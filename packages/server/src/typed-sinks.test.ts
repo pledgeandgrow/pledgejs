@@ -78,7 +78,7 @@ describe('file sinks take only SafePath (goal 37)', () => {
     ['./node.ts', /trySafePath\(publicDir, /],
     ['./virtual-modules.ts', /trySafePath\(publicDir, /],
     ['./seo-routes.ts', /trySafePath\(publicDir, filename\)/],
-    ['../../api/src/upload.ts', /safePath\(uploadDir, filename\)/],
+    ['../../api/src/upload.ts', /safePath\(uploadDir, name\)/],
   ])('%s resolves request-derived paths through safePath', (file, re) => {
     expect(src(file)).toMatch(re);
   });

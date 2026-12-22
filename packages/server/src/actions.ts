@@ -92,6 +92,11 @@ export function serverAction<TArgs extends unknown[], TReturn>(
     }
 
     const data = await response.json();
+    // redirect() inside the action: the server validated the destination.
+    if (data && typeof data.redirect === 'string' && typeof window !== 'undefined') {
+      window.location.assign(data.redirect);
+      return undefined as TReturn;
+    }
     return data.result as TReturn;
   };
 

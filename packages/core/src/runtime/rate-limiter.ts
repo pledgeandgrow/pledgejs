@@ -16,24 +16,31 @@ export interface RateLimitResult {
 interface Bucket {
   tokens: number;
   lastRefill: number;
+  /** The bucket's own capacity and refill rate (callers may use several). */
+  maxTokens: number;
+  refillRate: number;
 }
 const buckets = new Map<string, Bucket>();
 
 /** Cap on tracked buckets so a unique-key flood cannot grow memory unbounded. */
 const MAX_BUCKETS = 50000;
 
-/** Evict fully-refilled (idle) buckets, then the oldest, when over the cap. */
-function evictBuckets(maxTokens: number): void {
+/**
+ * Evicts idle buckets — full once refilled to now, by each bucket's own
+ * capacity and rate — then the least recently refilled until there is room
+ * for one more. A bucket that is still draining is evicted only last, so a
+ * flood of fresh keys cannot reset a limited client.
+ */
+function evictBuckets(now: number): void {
   for (const [key, bucket] of buckets) {
-    if (bucket.tokens >= maxTokens) buckets.delete(key);
+    const refilled = bucket.tokens + ((now - bucket.lastRefill) / 1000) * bucket.refillRate;
+    if (refilled >= bucket.maxTokens) buckets.delete(key);
   }
-  if (buckets.size <= MAX_BUCKETS) return;
-  const overflow = buckets.size - MAX_BUCKETS;
-  let removed = 0;
+  // The map is kept in refill order (each use moves its bucket to the end),
+  // so the first keys are the least recently used.
   for (const key of buckets.keys()) {
-    if (removed >= overflow) break;
+    if (buckets.size < MAX_BUCKETS) break;
     buckets.delete(key);
-    removed++;
   }
 }
 
@@ -49,14 +56,18 @@ export function checkRateLimit(key: string, maxTokens: number, refillRate: numbe
   let bucket = buckets.get(key);
 
   if (!bucket) {
-    if (buckets.size >= MAX_BUCKETS) evictBuckets(maxTokens);
-    bucket = { tokens: maxTokens, lastRefill: now };
+    if (buckets.size >= MAX_BUCKETS) evictBuckets(now);
+    bucket = { tokens: maxTokens, lastRefill: now, maxTokens, refillRate };
     buckets.set(key, bucket);
   }
+  bucket.maxTokens = maxTokens;
+  bucket.refillRate = refillRate;
 
   const elapsed = (now - bucket.lastRefill) / 1000;
   bucket.tokens = Math.min(maxTokens, bucket.tokens + elapsed * refillRate);
   bucket.lastRefill = now;
+  buckets.delete(key);
+  buckets.set(key, bucket);
 
   if (bucket.tokens >= 1.0) {
     bucket.tokens -= 1.0;

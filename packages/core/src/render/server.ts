@@ -1,6 +1,7 @@
-import { renderToString } from 'react-dom/server';
+import { renderToString, renderToPipeableStream } from 'react-dom/server';
+import { Writable } from 'node:stream';
 import { createElement, Suspense, Component, type ReactNode, type ComponentType } from 'react';
-import type { RouteMatch, ResolvedRoute, PledgeConfig, Viewport, AnyGenericModule } from 'pledgestack-shared';
+import type { RouteMatch, ResolvedRoute, PledgeConfig, Viewport, AnyGenericModule, RenderSecurity } from 'pledgestack-shared';
 import { MANIFEST_SCRIPT_ID, type PledgeManifest, splitDocumentMarkup, pledgeAssetUrl, escapeJsonForScript } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, HeadMetadata, TemplateModule } from '../router/types';
 import { getLayoutChain } from '../router/router';
@@ -14,6 +15,11 @@ export interface SSRContext {
   modules: Map<string, PageModule | LayoutModule | LoadingModule | ErrorModule | NotFoundModule | HeadModule | TemplateModule>;
   /** Search params for the current request (Next.js 15 style page prop) */
   searchParams?: Record<string, string>;
+  /**
+   * Per-request security context (CSP nonce for the inline scripts React
+   * emits). Leave it out for HTML that is cached and shared (ISR).
+   */
+  security?: RenderSecurity;
 }
 
 interface ErrorBoundaryState {
@@ -75,6 +81,7 @@ export async function renderSSR(ctx: SSRContext): Promise<string> {
         modules: ctx.modules as unknown as Map<string, AnyGenericModule>,
         searchParams: ctx.searchParams,
         rsc: ctx.config.rsc,
+        security: ctx.security,
       });
     }
   } catch (err) {
@@ -291,8 +298,40 @@ export async function renderNotFound(ctx: SSRContext): Promise<string> {
     element = createElement('div', null, '404 - Page Not Found');
   }
 
-  const html = renderToString(createElement(() => element as ReactNode));
+  // An async layout or not-found component cannot go through the
+  // synchronous renderToString (it suspends and throws).
+  const anyAsync = isAsyncFn(notFoundModule?.default)
+    || (notFoundModule !== undefined && layouts.some((l) => isAsyncFn((modules.get(l.filePath) as LayoutModule | undefined)?.default)));
+  const root = createElement(() => element as ReactNode);
+  const html = anyAsync ? await renderAllToString(root) : renderToString(root);
   return wrapHtml(html, notFoundRoute ?? match.route, { title: 'Not Found' });
+}
+
+function isAsyncFn(component: unknown): boolean {
+  return typeof component === 'function' && component.constructor?.name === 'AsyncFunction';
+}
+
+/** Renders a tree that may hold async components to a complete HTML string. */
+function renderAllToString(node: ReactNode): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let html = '';
+    let failed = false;
+    const { pipe } = renderToPipeableStream(node, {
+      onAllReady() {
+        if (failed) return;
+        const sink = new Writable({
+          write(chunk, _encoding, callback) {
+            html += chunk.toString();
+            callback();
+          },
+        });
+        sink.on('finish', () => resolve(html));
+        pipe(sink);
+      },
+      onShellError(error) { failed = true; reject(error); },
+      onError(error) { failed = true; reject(error); },
+    });
+  });
 }
 
 /**

@@ -32,7 +32,7 @@ import { tryServeOgImage } from './og-image';
 import { CspReportCollector, cspReportFile, parseCspReports } from './csp-reports';
 import { generateETag, isETagMatch } from './etag';
 import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize, validateCsrfToken } from 'pledgestack-auth';
-import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, escapeHtml } from 'pledgestack-shared';
+import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, escapeHtml, isControlFlowError } from 'pledgestack-shared';
 import { corsMiddleware, isPreflightRequest, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
 import { setBruteForceStore } from './safety-net';
 import { requestTimeoutMs } from './env-limits';
@@ -1052,7 +1052,11 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           const hit = (key: string, max: number, refill: number) =>
             rl.store ? rl.store.hit(key, max, refill) : checkRateLimit(key, max, refill);
           const globalResult = await hit(`action:${clientId}`, maxTokens * 4, rl.refillRate ?? 2);
-          const perActionResult = globalResult.allowed
+          // The per-action bucket is keyed by the action id, which is client
+          // input: only a registered id gets one, so random ids can't mint
+          // a fresh bucket per request (unknown ids answer 404 below).
+          const knownAction = hasServerFn(actionId) || getServerAction(actionId) !== undefined;
+          const perActionResult = globalResult.allowed && knownAction
             ? await hit(`action:${clientId}:${actionId}`, maxTokens, rl.refillRate ?? 2)
             : globalResult;
           if (!perActionResult.allowed) {
@@ -1149,6 +1153,14 @@ export function createRequestHandler(options: RequestHandlerOptions) {
               body: JSON.stringify({ result: deepSanitize(result) }),
             };
           } catch (err) {
+            const answered = actionControlFlowResponse(err, pledgeReq, isFormPost, req.url.origin, config, isDev);
+            if (answered) {
+              emitActionAudit(config, {
+                actionId, kind: 'server-fn', clientIdentifier: clientId,
+                ok: answered.status < 400, status: answered.status, durationMs: Date.now() - dispatchStart,
+              });
+              return answered.response;
+            }
             logRequestError('Server function error', err, req, config);
             const isProd = !showErrorDetails(isDev);
             emitActionAudit(config, {
@@ -1179,6 +1191,14 @@ export function createRequestHandler(options: RequestHandlerOptions) {
             body: JSON.stringify({ result: deepSanitize(result) }),
           };
         } catch (err) {
+          const answered = actionControlFlowResponse(err, pledgeReq, isFormPost, req.url.origin, config, isDev);
+          if (answered) {
+            emitActionAudit(config, {
+              actionId, kind: 'action', clientIdentifier: clientId,
+              ok: answered.status < 400, status: answered.status, durationMs: Date.now() - dispatchStart,
+            });
+            return answered.response;
+          }
           logRequestError('Server action error', err, req, config);
           // In production, don't leak internal error details to the client.
           const isProd = !showErrorDetails(isDev);
@@ -1521,6 +1541,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
             tree: context.tree!,
             modules: context.modules as Map<string, PageModule | LayoutModule | LoadingModule | ErrorModule | NotFoundModule | HeadModule>,
             searchParams: pledgeReq.query,
+            security,
           });
           html = await context.pluginRunner.runRenderEnd(renderCtx, html);
           html = await context.pluginRunner.runTransformHtml(html, renderCtx);
@@ -1595,6 +1616,9 @@ export function createRequestHandler(options: RequestHandlerOptions) {
               cspNonce,
             };
           } catch (pprErr) {
+            // redirect()/notFound()/HTTP errors are answers: the outer catch
+            // turns them into a response. Rendering again would only repeat them.
+            if (isControlFlowError(pprErr)) throw pprErr;
             console.warn('[pledgestack] PPR render failed, falling back to SSR:', pprErr);
           }
         }
@@ -1620,6 +1644,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
               cspNonce,
             };
           } catch (streamErr) {
+            if (isControlFlowError(streamErr)) throw streamErr;
             console.warn('[pledgestack] RSC stream failed, falling back to buffered SSR:', streamErr);
           }
         }
@@ -1643,6 +1668,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
               cspNonce,
             };
           } catch (ssrStreamErr) {
+            if (isControlFlowError(ssrStreamErr)) throw ssrStreamErr;
             console.warn('[pledgestack] SSR stream failed, falling back to non-streaming:', ssrStreamErr);
           }
         }
@@ -1666,6 +1692,8 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           tree: context.tree!,
           modules: context.modules as Map<string, PageModule | LayoutModule | LoadingModule | ErrorModule | NotFoundModule | HeadModule>,
           searchParams: pledgeReq.query,
+          // ISR HTML is shared across visitors: no per-request nonce in it.
+          ...(isrEligible ? {} : { security }),
         });
 
         let html: string;
@@ -1702,21 +1730,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           html = await doRenderSSR();
         }
 
-        // Inject devtools overlay in dev mode
         let finalHtml = html;
-        if (isDev) {
-          try {
-            // pledgestack-overlay is an optional dev-only dependency — built from
-            // a variable specifier so TS treats this as an untyped dynamic import
-            // instead of pulling the whole package into server's compile graph.
-            const overlayModuleName: string = 'pledgestack-overlay';
-            const { createDevtoolsMiddleware } = await import(overlayModuleName);
-            const devtools = createDevtoolsMiddleware();
-            finalHtml = devtools.transformHtml(html);
-          } catch {
-            // Overlay package not available — skip
-          }
-        }
 
         // CONTRACT-V3 §5: swap the generic client tag for this page's own
         // entries (modulepreload + module scripts with SRI), or drop every
@@ -1741,21 +1755,30 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           ? `public, s-maxage=${revalidate}, stale-while-revalidate`
           : 'no-store';
 
-        // Generate ETag for SSR response and check If-None-Match
-        const etag = generateETag(finalHtml);
-        if (isETagMatch(req.headers['if-none-match'] ?? req.headers['If-None-Match'], etag)) {
+        // ETag / 304 only for ISR HTML: it is the same bytes for everyone.
+        // Every other render carries a fresh CSP nonce, so its ETag could
+        // never match and only cost a hash of the whole page.
+        if (isrEligible) {
+          const etag = generateETag(finalHtml);
+          if (isETagMatch(req.headers['if-none-match'] ?? req.headers['If-None-Match'], etag)) {
+            return {
+              status: 304,
+              headers: { ETag: etag, 'Cache-Control': cacheControl },
+              body: null,
+            };
+          }
           return {
-            status: 304,
-            headers: { ETag: etag, 'Cache-Control': cacheControl },
-            body: null,
+            status: 200,
+            headers: { 'Content-Type': 'text/html; charset=utf-8', ETag: etag, 'X-Request-Id': sanitizedRequestId, 'Cache-Control': cacheControl },
+            body: finalHtml,
           };
         }
 
         return {
           status: 200,
-          headers: { 'Content-Type': 'text/html; charset=utf-8', ETag: etag, 'X-Request-Id': sanitizedRequestId, 'Cache-Control': cacheControl },
+          headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Request-Id': sanitizedRequestId, 'Cache-Control': cacheControl },
           body: finalHtml,
-          ...(isrEligible ? {} : { cspNonce }),
+          cspNonce,
         };
       } catch (err) {
         // redirect()/notFound() throw sentinel errors that land here after
@@ -1923,11 +1946,18 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       }
       if (err instanceof TimeoutError) {
         console.error(`[pledgestack] ${err.message} — ${req.method} ${req.url.pathname}`);
-        return {
+        return finalizeResponse({
           status: 504,
           headers: { 'Content-Type': 'text/html; charset=utf-8' },
           body: renderErrorPage(isDev, 504, 'Gateway Timeout', 'The request took too long to process.'),
-        };
+        }, req, config, localCtx?.devImportMap);
+      }
+      // A route handler or middleware that refuses the request with an HTTP
+      // error (`new HttpError(403, …)`, kit's ForbiddenError…) answers with
+      // that 4xx, like a page does — not a 500.
+      const httpStatus = clientErrorStatus(err) ?? httpErrorStatus(err);
+      if (httpStatus !== null) {
+        return finalizeResponse(httpErrorResponse(err as Error, httpStatus, req, isDev), req, config, localCtx?.devImportMap);
       }
       logRequestError('Unhandled request error', err, req, config);
       // ROADMAP-2 goal 118: in dev the page carries the error (message,
@@ -2332,16 +2362,95 @@ function safeDecode(value: string): string {
 
 export function parseCookies(headers: Record<string, string>): Record<string, string> {
   const cookieHeader = headers['cookie'] ?? headers['Cookie'] ?? '';
-  const cookies: Record<string, string> = {};
+  // No prototype: a cookie named `constructor` or `toString` is just a key.
+  const cookies: Record<string, string> = Object.create(null) as Record<string, string>;
   for (const part of cookieHeader.split(';')) {
     const [name, ...rest] = part.trim().split('=');
     // Skip prototype-poisoning names; a malformed %-escape in one cookie must
-    // not throw (it used to fail the entire request with a 500).
-    if (name && name !== '__proto__') {
+    // not throw (it used to fail the entire request with a 500). The first
+    // occurrence wins, as in browsers' own ordering (most specific path
+    // first) — a later duplicate, e.g. one planted by a sibling subdomain,
+    // cannot shadow it.
+    if (name && name !== '__proto__' && !Object.prototype.hasOwnProperty.call(cookies, name)) {
       cookies[name] = safeDecode(rest.join('='));
     }
   }
   return cookies;
+}
+
+/**
+ * The answer to an HTTP error thrown by a route handler or middleware: JSON
+ * (`{ error }`, the shape of kit's `HttpError.toResponse()`) for API-style
+ * requests, an error page for the rest. The message is shown when the error
+ * declares it safe (an HttpError with `toResponse()`) or in dev.
+ */
+function httpErrorResponse(err: Error, status: number, req: TransportRequest, isDev: boolean): PledgeResponse {
+  const title = CLIENT_ERROR_TITLES[status] ?? 'Request Error';
+  const safeMessage = typeof (err as Error & { toResponse?: unknown }).toResponse === 'function' || showErrorDetails(isDev);
+  const accept = req.headers['accept'] ?? req.headers['Accept'] ?? '';
+  const wantsJson = accept.includes('application/json') || req.url.pathname.startsWith('/api/') || !accept.includes('text/html');
+  if (wantsJson) {
+    return {
+      status,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      body: JSON.stringify({ error: safeMessage ? err.message : title }),
+    };
+  }
+  return {
+    status,
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+    body: renderErrorPage(isDev, status, title, showErrorDetails(isDev) ? escapeHtml(err.message) : 'The request could not be completed.'),
+  };
+}
+
+/**
+ * The response for a `redirect()`, `notFound()`, HTTP error or rejected
+ * server-function input thrown by a server action or server function, or
+ * null for a real failure (500). A redirect answers 303 to a no-JS form post
+ * and `{ redirect }` JSON to the fetch client; the rest keep their 4xx.
+ */
+function actionControlFlowResponse(
+  err: unknown,
+  pledgeReq: PledgeRequest | undefined,
+  isFormPost: boolean,
+  origin: string,
+  config: PledgeConfig,
+  isDev: boolean,
+): { status: number; response: PledgeResponse } | null {
+  if (!(err instanceof Error)) return null;
+  const pending = pledgeReq as (PledgeRequest & { _redirectDestination?: string; _notFoundCalled?: boolean }) | undefined;
+  if (err.name === 'RedirectError') {
+    const own = (err as Error & { destination?: unknown }).destination;
+    const destination = typeof own === 'string' ? own : pending?._redirectDestination;
+    if (destination) {
+      const r = redirectResponse(destination, 303, config, origin);
+      if (r.status !== 303) return { status: r.status, response: r };
+      if (isFormPost) return { status: 303, response: { ...r, headers: { ...r.headers, 'Cache-Control': 'no-store' } } };
+      return {
+        status: 200,
+        response: {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+          body: JSON.stringify({ redirect: r.headers?.Location }),
+        },
+      };
+    }
+  }
+  let status: number | null = null;
+  if (err.name === 'NotFoundError' || pending?._notFoundCalled) status = 404;
+  else if (err.name === 'ServerFnValidationError') status = 400;
+  else status = clientErrorStatus(err) ?? httpErrorStatus(err);
+  if (status === null) return null;
+  const title = status === 400 && err.name === 'ServerFnValidationError' ? 'Invalid input' : (CLIENT_ERROR_TITLES[status] ?? 'Request Error');
+  if (isFormPost) return { status, response: formErrorResponse(status, title) };
+  return {
+    status,
+    response: {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: showErrorDetails(isDev) ? err.message : title }),
+    },
+  };
 }
 
 /**

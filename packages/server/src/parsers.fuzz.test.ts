@@ -50,7 +50,8 @@ describe('cookie parsing fuzz (ROADMAP goal 94)', () => {
       (rng) => (rng.bool(0.5) ? nastyString(rng, 0, 60) : rng.anyUtf16(0, 200)) + (rng.bool(0.02) ? ';a=b'.repeat(20000) : ''),
       (header) => {
         const out = parseCookies({ cookie: header });
-        expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
+        // PJR-19: a null-prototype record, so no cookie name reaches a prototype.
+        expect(Object.getPrototypeOf(out)).toBe(null);
         expect(({} as Record<string, unknown>).polluted).toBeUndefined();
         for (const v of Object.values(out)) expect(typeof v).toBe('string');
         expect(Object.prototype.hasOwnProperty.call(out, '__proto__')).toBe(false);

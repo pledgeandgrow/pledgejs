@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { detectBot } from './safety-net';
 import { generateCorsHeaders, corsMiddleware } from './cors';
 
@@ -52,15 +52,17 @@ describe('CORS fixes', () => {
     expect(result!.headers['Access-Control-Allow-Origin']).toBe('https://good.com');
   });
 
-  it('reflects the origin (not *) when credentials + wildcard are combined', () => {
+  it('answers * without credentials when credentials + wildcard are combined', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const headers = generateCorsHeaders('https://app.example.com', {
       origins: ['*'],
       credentials: true,
     });
-    // `*` + credentials is rejected by browsers, so the specific origin is reflected.
-    expect(headers['Access-Control-Allow-Origin']).toBe('https://app.example.com');
-    expect(headers['Access-Control-Allow-Credentials']).toBe('true');
-    expect(headers['Vary']).toBe('Origin');
+    // Reflecting every origin with credentials let any site read
+    // authenticated responses (PJR-10): the wildcard stays credential-free.
+    expect(headers['Access-Control-Allow-Origin']).toBe('*');
+    expect(headers['Access-Control-Allow-Credentials']).toBeUndefined();
+    warn.mockRestore();
   });
 
   it('still uses * for wildcard without credentials', () => {

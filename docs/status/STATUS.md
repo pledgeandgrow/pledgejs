@@ -36,36 +36,36 @@ Generated from commit `working tree` on 2026-12-22.
 | `pledgestack-a11y` | 0.2.0 | no | 6 | 2 | 86.71 | 76.43 |
 | `pledgestack-adapters` | 0.2.0 | no | 7 | 6 | 56.08 | 39.53 |
 | `pledgestack-api` | 0.2.0 | no | 15 | 15 | 77.58 | 68.44 |
-| `pledgestack-auth` | 0.2.0 | no | 34 | 41 | 88.85 | 79.78 |
+| `pledgestack-auth` | 0.2.0 | no | 35 | 42 | 88.85 | 79.78 |
 | `pledgestack-bundler-pledgepack` | 0.2.0 | no | 11 | 14 | 87.33 | 77.88 |
 | `pledgestack-bundler-vite` | 0.2.0 | no | 2 | 2 | 93.98 | 74.55 |
 | `pledgestack` | 0.3.1 | yes | 80 | 52 | 60.15 | 59.9 |
-| `pledgestack-client` | 0.2.0 | no | 33 | 30 | 94.7 | 81.98 |
+| `pledgestack-client` | 0.2.0 | no | 33 | 31 | 94.7 | 81.98 |
 | `pledgestack-content` | 0.2.0 | no | 1 | 2 | 97.47 | 87.1 |
-| `pledgestack-core` | 0.2.0 | no | 47 | 25 | 41.69 | 31.23 |
+| `pledgestack-core` | 0.2.0 | no | 47 | 28 | 41.69 | 31.23 |
 | `create-pledge-app` | 0.2.1 | yes | 1 | 7 | 87.45 | 77.87 |
 | `pledgestack-deploy` | 0.2.0 | no | 1 | 3 | 82.73 | 54.9 |
 | `pledgestack-eslint-plugin` | 0.2.0 | no | 3 | 3 | 94.71 | 79.53 |
 | `pledgestack-font` | 0.2.0 | no | 1 | 4 | 74.24 | 76.56 |
-| `pledgestack-html` | 0.2.0 | no | 8 | 4 | 93.59 | 81.36 |
+| `pledgestack-html` | 0.2.0 | no | 8 | 5 | 93.59 | 81.36 |
 | `pledgestack-image` | 0.2.0 | no | 3 | 1 | 100 | 97.78 |
-| `@pledgestack/kit` | 0.2.0 | no | 45 | 49 | 94.38 | 83.76 |
+| `@pledgestack/kit` | 0.2.0 | no | 45 | 50 | 94.38 | 83.76 |
 | `pledgestack-mdx` | 0.2.0 | no | 1 | 2 | 68.97 | 46.67 |
 | `pledgestack-og` | 0.2.0 | no | 1 | 1 | 98.08 | 92.31 |
 | `pledgestack-overlay` | 0.2.0 | no | 7 | 1 | 46.78 | 49.55 |
 | `pledgestack-privacy` | 0.2.0 | no | 17 | 11 | 70.21 | 62.19 |
-| `pledgestack-renderer-react` | 0.2.0 | no | 4 | 2 | 50.98 | 36.36 |
+| `pledgestack-renderer-react` | 0.2.0 | no | 4 | 3 | 50.98 | 36.36 |
 | `pledgestack-rss` | 0.2.0 | no | 1 | 2 | 70.59 | 59.72 |
 | `@pledgestack/secret` | 0.2.0 | no | 1 | 2 | 100 | 90.63 |
 | `pledgestack-seo` | 0.2.0 | no | 4 | 1 | 25 | 20 |
-| `pledgestack-server` | 0.2.0 | no | 70 | 107 | 86.98 | 77.92 |
-| `pledgestack-shared` | 0.2.0 | no | 29 | 25 | 86.87 | 77.61 |
+| `pledgestack-server` | 0.2.0 | no | 70 | 109 | 86.98 | 77.92 |
+| `pledgestack-shared` | 0.2.0 | no | 31 | 25 | 86.87 | 77.61 |
 | `pledgestack-sitemap` | 0.2.0 | no | 1 | 1 | 68.52 | 79.25 |
-| `pledgestack-state` | 0.2.0 | no | 10 | 4 | 42.46 | 39.31 |
+| `pledgestack-state` | 0.2.0 | no | 10 | 5 | 42.46 | 39.31 |
 | `@pledgestack/ui` | 0.2.0 | no | 2 | 1 | 87.5 | 76.8 |
 | `pledgestack-ws` | 0.2.0 | no | 2 | 2 | 45 | 36.49 |
 
-31 packages, 448 source files, 422 test files under packages/*/src.
+31 packages, 451 source files, 433 test files under packages/*/src.
 
 ## Coverage by package
 

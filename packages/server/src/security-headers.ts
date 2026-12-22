@@ -315,8 +315,11 @@ export function applySecurityHeaders(
       // 'sha256-…' sources exact and stable. 'unsafe-inline' survives only
       // as the last resort when no hashes were computed (non-HTML bodies,
       // streaming paths that don't expose the payload).
+      // An empty hash list is a computed answer (the page has no inline
+      // scripts), not a missing one: it must not open 'unsafe-inline'.
       const hashes = [...(options.scriptHashes ?? []), ...manifestScripts];
-      const scriptSrc = hashes.length ? ["'self'", ...hashes] : ["'self'", "'unsafe-inline'"];
+      const hashesComputed = options.scriptHashes !== undefined || manifestScripts.length > 0;
+      const scriptSrc = hashesComputed ? ["'self'", ...hashes] : ["'self'", "'unsafe-inline'"];
       // Same extras as the nonce branch (dev HMR needs eval and its socket).
       if (options.allowEval) scriptSrc.push("'unsafe-eval'");
       if (options.scriptSrc) scriptSrc.push(...options.scriptSrc);

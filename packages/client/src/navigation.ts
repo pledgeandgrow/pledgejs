@@ -92,9 +92,13 @@ function isSwappablePage(res: Response): boolean {
 }
 
 export function prefetchPage(href: string, priority: 'high' | 'low' | 'auto' = 'auto'): void {
-  // Only same-origin pages can be prefetched into the SPA page cache.
-  if (typeof window !== 'undefined' && classifyNavigation(href, window.location.origin).external) return;
-  const path = href.split('#')[0];
+  // Only same-origin http(s) pages can be prefetched into the SPA page cache,
+  // under the same key navigate() looks up (pathname + search): a relative
+  // or absolute href was cached under its raw spelling and never used.
+  if (typeof window === 'undefined') return;
+  const target = classifyNavigation(href, window.location.origin);
+  if (!target.safe || target.external) return;
+  const path = target.fetchPath;
   const cached = prefetchedPages.get(path);
   if (cached && Date.now() - cached.at <= PREFETCH_TTL_MS) return;
 
@@ -340,10 +344,16 @@ function extractRouteData(html: string): NavigationRouteData | null {
   }
 }
 
-/** Extracts `<title>` text so SPA navigation can update document.title. */
+/**
+ * Extracts the `<title>` text so SPA navigation can update document.title.
+ * Parsed, not matched: the raw markup is entity-escaped (`&amp;`), and
+ * document.title takes plain text. DOMParser documents run no scripts.
+ */
 function extractTitle(html: string): string | null {
-  const m = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  return m ? m[1] : null;
+  if (typeof DOMParser === 'undefined') return null;
+  // DOMParser is a Trusted Types sink (see extractRootContent).
+  const doc = new DOMParser().parseFromString(trustedHtml(html), 'text/html');
+  return doc.querySelector('title') ? doc.title : null;
 }
 
 /**

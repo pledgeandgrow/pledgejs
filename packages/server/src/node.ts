@@ -1,8 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server, request as httpRequest } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { join, extname } from 'node:path';
-import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
 import { timingSafeEqualStr, inlineScriptHashes, trySafePath } from 'pledgestack-shared';
 import type { PledgeConfig, BundlerAdapter } from 'pledgestack-shared';
 import { createRequestHandler } from './handler';
@@ -12,7 +12,8 @@ import { loadInstrumentation } from './instrumentation';
 import { compressResponse } from 'pledgestack-core';
 import { applySecurityHeaders } from './security-headers';
 import { applyLoggingPrivacy } from './observability';
-import { staticAssetHeaders } from './mime-types';
+import { staticAssetHeaders, getMimeType } from './mime-types';
+import { isETagMatch } from './etag';
 import { createHealthCheck } from './health';
 import { createMetricsCollector, createMetricsMiddleware } from './metrics';
 import { validateHost } from './dns-rebinding';
@@ -461,7 +462,11 @@ export function startNodeServer(options: NodeServerOptions) {
       res.writeHead(response.status, headers);
       if (req.method === 'HEAD') {
         // HEAD must return headers only — Content-Length still reflects the
-        // would-be body, but nothing is written to the socket.
+        // would-be body, but nothing is written to the socket. A streamed
+        // body is cancelled so its render stops instead of running unread.
+        if (response.body instanceof ReadableStream) {
+          response.body.cancel().catch(() => {});
+        }
         res.end();
       } else if (responseBody !== null) {
         res.end(responseBody);
@@ -785,6 +790,8 @@ async function tryServeStatic(
 ): Promise<boolean> {
   const rawUrl = _req.url ?? '/';
   if (rawUrl === '/' || rawUrl.includes('/__pledge__/')) return false;
+  // Files answer GET and HEAD only; other methods go on to the routes.
+  if (_req.method !== 'GET' && _req.method !== 'HEAD') return false;
 
   let pathname: string;
   try {
@@ -817,17 +824,16 @@ async function tryServeStatic(
   if (!filePath) return false;
 
   try {
-    const content = await readFile(filePath);
-    const ext = extname(filePath);
-    const contentType = getContentType(ext);
+    const info = await stat(filePath);
+    if (!info.isFile()) return false;
+    const ext = extname(filePath).toLowerCase();
+    const contentType = getMimeType(filePath);
 
-    // Generate ETag for cache validation
-    const etag = 'W/"' + createHash('sha256').update(content).digest('hex').slice(0, 16) + '"';
-
-    // Check If-None-Match for 304 Not Modified
+    // ETag from size and mtime: a 304 answers before the file is read.
+    const etag = `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
     const ifNoneMatch = _req.headers['if-none-match'];
-    if (ifNoneMatch && ifNoneMatch === etag) {
-      res.writeHead(304, { ETag: etag });
+    if (isETagMatch(typeof ifNoneMatch === 'string' ? ifNoneMatch : undefined, etag)) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': publicCacheControl(filePath) });
       res.end();
       return true;
     }
@@ -835,6 +841,7 @@ async function tryServeStatic(
     // Build response headers
     const headers: Record<string, string> = {
       'Content-Type': contentType,
+      'Content-Length': String(info.size),
       ETag: etag,
     };
 
@@ -862,33 +869,39 @@ async function tryServeStatic(
     // without them. Inline scripts in static HTML stay allowed by hash.
     const isHttps = (_req.socket as { encrypted?: boolean }).encrypted === true
       || (isRemoteTrusted(_req.socket.remoteAddress ?? '', config.trustedProxies) && _req.headers['x-forwarded-proto'] === 'https');
-    const scriptHashes = contentType.includes('text/html') ? await inlineScriptHashes(content.toString('utf8')) : undefined;
+    const isHtml = contentType.includes('text/html');
+    // HTML is read whole: its inline scripts are hashed for the CSP.
+    const html = isHtml ? await readFile(filePath) : undefined;
+    const scriptHashes = html ? await inlineScriptHashes(html.toString('utf8')) : undefined;
+    if (html) headers['Content-Length'] = String(html.length);
     const secured = applySecurityHeaders(headers, config, isHttps, { scriptHashes });
-    res.writeHead(200, secured);
-    res.end(content);
+    if (_req.method === 'HEAD') {
+      res.writeHead(200, secured);
+      res.end();
+      return true;
+    }
+    if (html) {
+      res.writeHead(200, secured);
+      res.end(html);
+      return true;
+    }
+    await new Promise<void>((resolve) => {
+      const stream = createReadStream(filePath);
+      stream.once('open', () => {
+        res.writeHead(200, secured);
+        stream.pipe(res);
+      });
+      stream.once('error', (err) => {
+        console.error('[pledgestack] Static file read failed:', err);
+        if (!res.headersSent) writeError(res, 500, 'Internal Server Error');
+        else res.destroy();
+        resolve();
+      });
+      stream.once('end', () => resolve());
+      res.once('close', () => { stream.destroy(); resolve(); });
+    });
     return true;
   } catch {
     return false;
   }
-}
-
-function getContentType(ext: string): string {
-  const types: Record<string, string> = {
-    '.html': 'text/html',
-    '.css': 'text/css',
-    '.js': 'application/javascript',
-    '.json': 'application/json',
-    '.png': 'image/png',
-    '.jpg': 'image/jpeg',
-    '.jpeg': 'image/jpeg',
-    '.gif': 'image/gif',
-    '.svg': 'image/svg+xml',
-    '.ico': 'image/x-icon',
-    '.woff': 'font/woff',
-    '.woff2': 'font/woff2',
-    // Plain text (incl. /.well-known/security.txt) — was octet-stream, which
-    // some clients download instead of displaying.
-    '.txt': 'text/plain; charset=utf-8',
-  };
-  return types[ext] ?? 'application/octet-stream';
 }

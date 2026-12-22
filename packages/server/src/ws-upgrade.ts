@@ -106,7 +106,11 @@ function checkOrigin(req: IncomingMessage, socket: Duplex, allowed: string[], si
   try {
     const originUrl = new URL(origin);
     const sameOrigin = siteOrigin !== undefined && originUrl.origin === new URL(siteOrigin).origin;
-    const corsAllowed = allowed.includes('*') || allowed.includes(originUrl.origin);
+    // '*' admits any origin only for a request that carries no cookie: a
+    // browser sends the visitor's cookies on a cross-site WebSocket, so a
+    // wildcard would let any site open an authenticated socket (CSWSH).
+    const wildcard = allowed.includes('*') && !req.headers['cookie'];
+    const corsAllowed = wildcard || allowed.includes(originUrl.origin);
     if (!sameOrigin && !corsAllowed) {
       reject(socket, 403, 'Forbidden');
       return false;

@@ -72,12 +72,22 @@ describe('D-37: outbound header value sanitization', () => {
 });
 
 describe('D-39: CORS credentials never pair with literal *', () => {
-  it('reflects the request origin instead of * when credentials are on', () => {
+  it('never allows credentials for the wildcard (PJR-10: reflecting any origin with credentials let every site read authenticated responses)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const h = generateCorsHeaders('https://app.example', { origins: ['*'], credentials: true });
+    expect(h['Access-Control-Allow-Origin']).toBe('*');
+    expect(h['Access-Control-Allow-Credentials']).toBeUndefined();
+    warn.mockRestore();
+  });
+
+  it('allows credentials for an origin listed by name next to the wildcard', () => {
+    const h = generateCorsHeaders('https://app.example', { origins: ['*', 'https://app.example'], credentials: true });
     expect(h['Access-Control-Allow-Origin']).toBe('https://app.example');
-    expect(h['Access-Control-Allow-Origin']).not.toBe('*');
     expect(h['Vary']).toBe('Origin');
     expect(h['Access-Control-Allow-Credentials']).toBe('true');
+    const other = generateCorsHeaders('https://evil.example', { origins: ['*', 'https://app.example'], credentials: true });
+    expect(other['Access-Control-Allow-Origin']).toBe('*');
+    expect(other['Access-Control-Allow-Credentials']).toBeUndefined();
   });
 
   it('emits no credential headers for unknown origins', () => {

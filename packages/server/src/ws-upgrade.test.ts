@@ -110,6 +110,21 @@ describe('Node WebSocket upgrade (real ws client, real http server)', () => {
     }
   });
 
+  it("'*' admits a cross-origin upgrade only when it carries no cookie (PJR-11)", async () => {
+    const port = await start({
+      routes: { '/ws/echo': { onOpen: (ws) => ws.send('ok') } },
+      allowedOrigins: ['*'],
+    });
+    // A browser sends the visitor's cookies on a cross-site socket: refused.
+    expect(await expectRejected(`ws://127.0.0.1:${port}/ws/echo`, { Origin: 'https://evil.example', Cookie: 'session=abc' })).toBe(403);
+    const msg = await new Promise<string>((resolve, reject) => {
+      const c = new WebSocket(`ws://127.0.0.1:${port}/ws/echo`, { headers: { Origin: 'https://other.example' } });
+      c.on('message', (d) => { resolve(d.toString()); c.close(); });
+      c.on('error', reject);
+    });
+    expect(msg).toBe('ok');
+  });
+
   it('unknown /ws/ path -> 404; no routes configured -> 501', async () => {
     const port = await start({ routes: { '/ws/a': {} } });
     expect(await expectRejected(`ws://127.0.0.1:${port}/ws/nope`)).toBe(404);

@@ -229,6 +229,12 @@ export function revalidateTag(tag: string): void {
     }
     tagIndex.delete(tag);
   }
+  // Cookie-variant entries carry their tags too.
+  const variantKeys = cookieVariantTagIndex.get(tag);
+  if (variantKeys) {
+    for (const key of variantKeys) cookieVariantCache.delete(key);
+    cookieVariantTagIndex.delete(tag);
+  }
 }
 
 /**
@@ -378,6 +384,38 @@ export function unregisterAllISR(): void {
 // --- Cookie-based Cache Variants (#27) ---
 
 const cookieVariantCache = new Map<string, CacheEntry>();
+const cookieVariantTagIndex = new Map<string, Set<string>>();
+
+/** Drops one cookie-variant entry and its tag index links. */
+function deleteCookieVariant(key: string): void {
+  const entry = cookieVariantCache.get(key);
+  cookieVariantCache.delete(key);
+  for (const tag of entry?.tags ?? []) {
+    const keys = cookieVariantTagIndex.get(tag);
+    if (!keys) continue;
+    keys.delete(key);
+    if (keys.size === 0) cookieVariantTagIndex.delete(tag);
+  }
+}
+
+/**
+ * Stores a cookie-variant entry, most recently used last, under the same
+ * cap as the main cache: one entry per session cookie value would otherwise
+ * grow without bound.
+ */
+function storeCookieVariant(key: string, entry: CacheEntry): void {
+  deleteCookieVariant(key);
+  cookieVariantCache.set(key, entry);
+  for (const tag of entry.tags) {
+    if (!cookieVariantTagIndex.has(tag)) cookieVariantTagIndex.set(tag, new Set());
+    cookieVariantTagIndex.get(tag)!.add(key);
+  }
+  while (cookieVariantCache.size > MAX_CACHE_ENTRIES) {
+    const oldest = cookieVariantCache.keys().next().value;
+    if (oldest === undefined) break;
+    deleteCookieVariant(oldest);
+  }
+}
 
 /**
  * Generate a cache key that includes cookie-based variant information.
@@ -447,7 +485,13 @@ export async function cachedFetchWithCookies(
 
   if (cached) {
     const age = (now - cached.timestamp) / 1000;
-    if (age < cached.revalidate) {
+    if (age >= cached.revalidate) {
+      // Expired: drop it now rather than keep it until it is overwritten.
+      deleteCookieVariant(variantKey);
+    } else {
+      // Most recently used goes last, so the cap evicts the coldest entry.
+      cookieVariantCache.delete(variantKey);
+      cookieVariantCache.set(variantKey, cached);
       return new Response(JSON.stringify(cached.data), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -465,7 +509,7 @@ export async function cachedFetchWithCookies(
     });
   }
 
-  cookieVariantCache.set(variantKey, {
+  storeCookieVariant(variantKey, {
     data,
     timestamp: now,
     revalidate: revalidate === -1 ? Infinity : revalidate,
@@ -483,6 +527,7 @@ export async function cachedFetchWithCookies(
  */
 export function clearCookieVariantCache(): void {
   cookieVariantCache.clear();
+  cookieVariantTagIndex.clear();
 }
 
 // --- Stale-While-Revalidate Background Refresh ---

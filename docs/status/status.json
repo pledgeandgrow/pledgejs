@@ -31,8 +31,8 @@
       "name": "pledgestack-auth",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 34,
-      "testFiles": 41
+      "sourceFiles": 35,
+      "testFiles": 42
     },
     {
       "dir": "bundler-pledgepack",
@@ -64,7 +64,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 33,
-      "testFiles": 30
+      "testFiles": 31
     },
     {
       "dir": "content",
@@ -80,7 +80,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 47,
-      "testFiles": 25
+      "testFiles": 28
     },
     {
       "dir": "create-pledge-app",
@@ -120,7 +120,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 8,
-      "testFiles": 4
+      "testFiles": 5
     },
     {
       "dir": "image",
@@ -136,7 +136,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 45,
-      "testFiles": 49
+      "testFiles": 50
     },
     {
       "dir": "mdx",
@@ -176,7 +176,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 4,
-      "testFiles": 2
+      "testFiles": 3
     },
     {
       "dir": "rss",
@@ -208,14 +208,14 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 70,
-      "testFiles": 107
+      "testFiles": 109
     },
     {
       "dir": "shared",
       "name": "pledgestack-shared",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 29,
+      "sourceFiles": 31,
       "testFiles": 25
     },
     {
@@ -232,7 +232,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 10,
-      "testFiles": 4
+      "testFiles": 5
     },
     {
       "dir": "ui",

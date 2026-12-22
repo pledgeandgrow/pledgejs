@@ -1524,6 +1524,7 @@ interface SSRContext {
     tree: RouteTree;
     modules: Map<string, PageModule | LayoutModule | LoadingModule | ErrorModule | NotFoundModule | HeadModule | TemplateModule>;
     searchParams?: Record<string, string>;
+    security?: RenderSecurity;
 }
 
 // SafeHtml
@@ -2230,6 +2231,9 @@ function ipForLog(ip: string | undefined, config?: {
 
 // isAssetSpecifier
 function isAssetSpecifier(specifier: string): boolean;
+
+// isControlFlowError
+function isControlFlowError(err: unknown): boolean;
 
 // isHtmlRenderer
 function isHtmlRenderer(): boolean;

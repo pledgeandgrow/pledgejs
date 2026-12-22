@@ -21,7 +21,7 @@ import type {
   HeadMetadata,
   ClientScriptOptions,
 } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest, pageDataScript, applyScriptSecurity, escapeJsonForScript, scriptSafeStringLiteral, scriptSecurityAttrs, splitDocumentMarkup, progressiveDocument, pledgeAssetUrl } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, type PledgeManifest, pageDataScript, applyScriptSecurity, escapeJsonForScript, scriptSafeStringLiteral, scriptSecurityAttrs, splitDocumentMarkup, progressiveDocument, pledgeAssetUrl, isControlFlowError } from 'pledgestack-shared';
 import type { RouteTree } from 'pledgestack-shared';
 import { setSproutCreateElement, type SproutCreateElement } from 'pledgestack-shared';
 import { getLayoutChain } from './layout-chain';
@@ -190,19 +190,64 @@ function renderToStringAsync(node: ReactNode, nonce?: string): Promise<string> {
   });
 }
 
+/**
+ * True when the page, a layout or a template of the matched chain is an
+ * `async function` component. The synchronous renderToString cannot render
+ * those (it suspends and fails), so such trees go through renderToStringAsync.
+ */
+function chainHasAsync(ctx: RenderContext): boolean {
+  const { match, modules } = ctx;
+  if (isAsyncComponent(asPage(modules.get(match.route.filePath))?.default)) return true;
+  if (match.route.templateFilePath && isAsyncComponent(asTemplate(modules.get(match.route.templateFilePath))?.default)) return true;
+  for (const layout of getLayoutChain(match, ctx.tree as RouteTree)) {
+    if (isAsyncComponent(asLayout(modules.get(layout.filePath))?.default)) return true;
+    if (layout.templateFilePath && isAsyncComponent(asTemplate(modules.get(layout.templateFilePath))?.default)) return true;
+  }
+  return false;
+}
+
+/** Renders with the synchronous renderer, or the async one when the tree needs it. */
+function renderTree(node: ReactNode, useAsync: boolean, nonce?: string): Promise<string> {
+  return useAsync
+    ? renderToStringAsync(createElement(() => node), nonce)
+    : Promise.resolve(renderToString(createElement(() => node)));
+}
+
+/**
+ * An async page is awaited before React renders anything, so a `redirect()`,
+ * `notFound()` or HTTP error it throws rejects the render — instead of
+ * surfacing inside a Suspense boundary (loading.tsx) after a 200 shell went
+ * out. Any other error is rethrown from inside the tree, where React handles
+ * it as it did before.
+ */
+async function resolvePageNode(component: ComponentType<Record<string, unknown>>, props: Record<string, unknown>): Promise<ReactNode> {
+  try {
+    return await (component as unknown as (p: Record<string, unknown>) => Promise<ReactNode>)(props);
+  } catch (err) {
+    if (isControlFlowError(err)) throw err;
+    // Still an async component, so the error surfaces exactly where and
+    // when it did before (after the shell, inside loading.tsx's boundary).
+    const Failed = async (): Promise<ReactNode> => { throw err; };
+    return createElement(Failed);
+  }
+}
+
 // --- Element tree builder ---
 
-function buildElementTree(ctx: RenderContext, forPrerender = false): ReactNode {
+async function buildElementTree(ctx: RenderContext, forPrerender = false): Promise<ReactNode> {
   const { match, modules } = ctx;
   const tree = ctx.tree as RouteTree;
   const pageModule = asPage(modules.get(match.route.filePath));
   if (!pageModule) throw new Error(`Page module not found: ${match.route.filePath}`);
 
   const searchParamsRecord = forPrerender ? {} : (ctx.searchParams ?? {});
-  let element: ReactNode = createElement(pageModule.default, {
+  const pageProps = {
     params: forPrerender ? {} : match.params,
     searchParams: searchParamsRecord,
-  });
+  };
+  let element: ReactNode = !forPrerender && isAsyncComponent(pageModule.default)
+    ? await resolvePageNode(pageModule.default, pageProps)
+    : createElement(pageModule.default, pageProps);
 
   // Error boundary
   if (match.route.errorFilePath) {
@@ -354,13 +399,12 @@ export class ReactRendererAdapter implements RendererAdapter {
     const viewport = await resolveViewport(pageModule);
     const headHtml = await resolveHead(match.route, modules, metadata);
 
-    const element = buildElementTree(ctx);
-    // An async page (a server component, or a definePage() with a loader)
-    // cannot be awaited by the synchronous renderToString — it suspended and
-    // the request failed. Render it to completion with the streaming renderer.
-    const html = isAsyncComponent(pageModule.default)
-      ? await renderToStringAsync(createElement(() => element), ctx.security?.cspNonce)
-      : renderToString(createElement(() => element));
+    const element = await buildElementTree(ctx);
+    // An async page, layout or template (a server component, or a
+    // definePage() with a loader) cannot be awaited by the synchronous
+    // renderToString — it suspended and the request failed. Render it to
+    // completion with the streaming renderer.
+    const html = await renderTree(element, chainHasAsync(ctx), ctx.security?.cspNonce);
     const fullHtml = wrapHtml(html, match.route, metadata, headHtml, viewport, '', {
       params: match.params,
       searchParams: ctx.searchParams ?? {},
@@ -380,19 +424,39 @@ export class ReactRendererAdapter implements RendererAdapter {
     const headHtml = await resolveHead(match.route, modules, metadata);
     const headTags = headHtml ?? renderHeadTags(metadata, match.route);
 
-    const element = buildElementTree(ctx);
+    const element = await buildElementTree(ctx);
+    const routeData = {
+      params: match.params,
+      searchParams: ctx.searchParams ?? {},
+      pattern: match.route.pattern,
+    };
 
     return new Promise((resolve, reject) => {
       let html = '';
       let shellReady = false;
+      let settled = false;
+      // A redirect()/notFound()/HTTP error thrown inside a Suspense boundary
+      // after the shell: this path buffers the whole document, so it can
+      // still refuse to answer 200 with the loading/client-render fallback.
+      let lateControlFlow: unknown;
+      // Set below, once the render has started; read by settle() and the shell.
+      const fallback: { timer?: ReturnType<typeof setTimeout> } = {};
+      const settle = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(fallback.timer);
+        fn();
+      };
 
-      const { pipe } = renderToPipeableStream(createElement(() => element as ReactNode), {
+      const { pipe, abort } = renderToPipeableStream(createElement(() => element as ReactNode), {
         // React stamps this nonce on its own emitted inline scripts (the
         // $RT timing + suspense-boundary scripts) — required by the strict
         // nonce CSP since applyScriptSecurity can't reach React's internals.
         nonce: ctx.security?.cspNonce,
         onShellReady() {
+          if (settled) return;
           shellReady = true;
+          clearTimeout(fallback.timer);
           const stream = new Writable({
             write(chunk, _encoding, callback) {
               html += chunk.toString();
@@ -401,29 +465,26 @@ export class ReactRendererAdapter implements RendererAdapter {
           });
           pipe(stream);
           stream.on('finish', () => {
-            resolve(wrapHtml(html, match.route, metadata, headTags, viewport, '', {
-              params: match.params,
-              searchParams: ctx.searchParams ?? {},
-              pattern: match.route.pattern,
-            }));
+            if (lateControlFlow !== undefined) settle(() => reject(lateControlFlow));
+            else settle(() => resolve(wrapHtml(html, match.route, metadata, headTags, viewport, '', routeData)));
           });
         },
-        onShellError(error) { reject(error); },
-        onError(error) { if (!shellReady) reject(error); },
+        onShellError(error) { settle(() => reject(error)); },
+        onError(error) {
+          if (!shellReady) settle(() => reject(error));
+          else if (isControlFlowError(error) && lateControlFlow === undefined) lateControlFlow = error;
+        },
       });
 
-      // Fallback: if streaming doesn't start in 5s, use renderToString
-      setTimeout(() => {
-        if (!shellReady) {
-          try {
-            const fallbackHtml = renderToString(createElement(() => element as ReactNode));
-            resolve(wrapHtml(fallbackHtml, match.route, metadata, headTags, viewport, '', {
-              params: match.params,
-              searchParams: ctx.searchParams ?? {},
-              pattern: match.route.pattern,
-            }));
-          } catch (err) { reject(err); }
-        }
+      // Fallback: if streaming doesn't start in 5s, stop it and render the
+      // document in one pass instead.
+      fallback.timer = setTimeout(() => {
+        if (shellReady || settled) return;
+        settled = true;
+        abort();
+        renderTree(element, chainHasAsync(ctx), ctx.security?.cspNonce)
+          .then((fallbackHtml) => resolve(wrapHtml(fallbackHtml, match.route, metadata, headTags, viewport, '', routeData)))
+          .catch(reject);
       }, 5000);
     });
   }
@@ -453,11 +514,12 @@ export class ReactRendererAdapter implements RendererAdapter {
 
   const shellAfter = applyScriptSecurity(`</div>
   <script id="${MANIFEST_SCRIPT_ID}" type="application/json">${escapeJsonForScript(JSON.stringify(manifest))}</script>
+  ${pageDataScript('route', { params: match.params, searchParams: ctx.searchParams ?? {}, pattern: match.route.pattern })}
   <script type="module" src="${pledgeAssetUrl('/__pledge__/client.js')}"></script>
 </body>
 </html>`, ctx.security);
 
-    const element = buildElementTree(ctx);
+    const element = await buildElementTree(ctx);
 
     return new Promise<ReadableStream<Uint8Array>>((resolve, reject) => {
       let shellReady = false;
@@ -531,18 +593,28 @@ export class ReactRendererAdapter implements RendererAdapter {
       element = createElement('div', null, '404 - Page Not Found');
     }
 
-    const html = renderToString(createElement(() => element as ReactNode));
+    // An async layout (or not-found component) needs the async renderer.
+    const anyAsync = isAsyncComponent(notFoundModule?.default)
+      || (notFoundModule !== undefined && layouts.some((l) => isAsyncComponent(asLayout(modules.get(l.filePath))?.default)));
+    const html = await renderTree(element, anyAsync, ctx.security?.cspNonce);
     return wrapHtml(html, notFoundRoute, { title: 'Not Found' });
   }
 
   async renderRSC(ctx: RenderContext): Promise<string> {
-    // Real RSC: use react-server-dom-webpack/server to generate flight payload
-    const element = buildElementTree(ctx);
-
-    // Try real RSC flight serialization
+    // Real RSC: use react-server-dom-webpack/server to generate flight payload.
+    // Only the import may fall back: a render error (and above all a
+    // redirect()/notFound()/HTTP error) must reach the request handler, not
+    // trigger a second render through the streaming path.
+    let rscServer: typeof import('react-server-dom-webpack/server') | undefined;
     try {
-      const rscServer = await import('react-server-dom-webpack/server');
+      rscServer = await import('react-server-dom-webpack/server');
+    } catch {
+      rscServer = undefined;
+    }
+
+    if (rscServer) {
       if (typeof rscServer.renderToReadableStream === 'function') {
+        const element = await buildElementTree(ctx);
         const flightStream = rscServer.renderToReadableStream(element);
         const reader = flightStream.getReader();
         const decoder = new TextDecoder();
@@ -563,7 +635,7 @@ export class ReactRendererAdapter implements RendererAdapter {
         const headHtml = await resolveHead(match.route, modules, metadata);
 
         // Also render the HTML for initial paint (SSR + RSC flight data)
-        const htmlContent = renderToString(createElement(() => element as ReactNode));
+        const htmlContent = await renderTree(element, chainHasAsync(ctx), ctx.security?.cspNonce);
         const clientRefs = escapeJsonForScript(JSON.stringify(this.extractClientReferences(ctx)));
         const serializedManifest = escapeJsonForScript(JSON.stringify(ctx.clientManifest ?? {}));
 
@@ -584,11 +656,10 @@ export class ReactRendererAdapter implements RendererAdapter {
           pattern: match.route.pattern,
         });
       }
-    } catch {
-      // react-server-dom-webpack/server not available — fall back to streaming SSR
     }
 
-    // Fallback: use streaming SSR (not real RSC, but still works)
+    // react-server-dom-webpack/server not available — fall back to
+    // streaming SSR (not real RSC, but still works)
     return this.renderToStream(ctx);
   }
 
@@ -621,10 +692,10 @@ export class ReactRendererAdapter implements RendererAdapter {
     const serializedManifest = escapeJsonForScript(JSON.stringify(ctx.clientManifest ?? {}));
     const clientRefs = escapeJsonForScript(JSON.stringify(this.extractClientReferences(ctx)));
 
-    const element = buildElementTree(ctx);
+    const element = await buildElementTree(ctx);
     // Render the initial HTML for first paint. The flight stream (read below)
     // carries the data needed to reconcile a live RSC tree on the client.
-    const rendered = renderToString(createElement(() => element as ReactNode));
+    const rendered = await renderTree(element, chainHasAsync(ctx), ctx.security?.cspNonce);
     // Root layouts that render a full <html> document own head/body — hoist
     // the head children into the shell head, mount only the body children.
     const doc = splitDocumentMarkup(rendered);
@@ -648,6 +719,7 @@ export class ReactRendererAdapter implements RendererAdapter {
   <script id="${MANIFEST_SCRIPT_ID}" type="application/json">${escapeJsonForScript(JSON.stringify(manifest))}</script>
   <script id="__pledge_manifest__" type="application/json">${serializedManifest}</script>
   <script id="__pledge_client_refs__" type="application/json">${clientRefs}</script>
+  ${pageDataScript('route', { params: match.params, searchParams: ctx.searchParams ?? {}, pattern: match.route.pattern })}
 `;
 
     const shellAfter = `  <script type="module"${scriptSecurityAttrs(ctx.security, pledgeAssetUrl('/__pledge__/rsc-client.js'))} src="${pledgeAssetUrl('/__pledge__/rsc-client.js')}"></script>
@@ -692,7 +764,7 @@ export class ReactRendererAdapter implements RendererAdapter {
     const viewportTags = renderViewportTags(viewport);
 
     // Build element tree with empty params for prerender
-    const element = buildElementTree(ctx, true);
+    const element = await buildElementTree(ctx, true);
 
     return new Promise((resolve, reject) => {
       let html = '';
@@ -723,6 +795,7 @@ export class ReactRendererAdapter implements RendererAdapter {
 <body>
   <div id="__pledge_root__" data-ppr="1">${html}</div>
   ${manifestScript}
+  ${pageDataScript('route', { params: {}, searchParams: {}, pattern: match.route.pattern })}
   <script type="module" src="${pledgeAssetUrl('/__pledge__/client.js')}"></script>
 </body>
 </html>`);

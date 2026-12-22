@@ -39,6 +39,7 @@ export const MIME_TYPES: Record<string, string> = {
   '.ogg': 'audio/ogg',
   '.wav': 'audio/wav',
   '.map': 'application/json',
+  '.webmanifest': 'application/manifest+json',
 };
 
 /** Default MIME type for unknown extensions */

@@ -293,9 +293,11 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     response (`finalizeResponse` → `ensureVaryCookie`). Dynamic
     responses default to `Cache-Control: no-store`.
     Test: `server/src/request-pipeline-audit.test.ts`.
-39. [x] **CORS credentials pairing.** `generateCorsHeaders` already
-    reflects the request origin instead of emitting `*` when credentials
-    are on; corpus tests in `pipeline-security.test.ts` cover the
+39. [x] **CORS credentials pairing.** `generateCorsHeaders` never pairs
+    `*` with credentials: the wildcard answers `*` without
+    `Allow-Credentials` (reflecting every origin with credentials let any
+    site read authenticated responses), and only origins listed by name get
+    credentials. Corpus tests in `pipeline-security.test.ts` cover the
     wildcard+creds pairing, disallowed origins, and preflight rejection.
 40. [x] **HTTP method/verb surface.** TRACE/TRACK/CONNECT are 405'd
     before any routing in `handler.ts` (the single funnel for node/edge

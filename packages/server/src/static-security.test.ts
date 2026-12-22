@@ -34,7 +34,9 @@ describe('parseCookies', () => {
   });
   it('ignores __proto__ cookie names', () => {
     const c = parseCookies({ cookie: '__proto__=evil; x=1' });
-    expect(Object.getPrototypeOf(c)).toBe(Object.prototype);
+    // PJR-19: null prototype, and no own __proto__ key.
+    expect(Object.getPrototypeOf(c)).toBe(null);
+    expect(Object.prototype.hasOwnProperty.call(c, '__proto__')).toBe(false);
     expect(c.x).toBe('1');
   });
 });

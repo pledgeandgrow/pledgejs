@@ -77,6 +77,8 @@ export async function renderSSRStream(ctx: StreamSSRContext): Promise<string> {
         tree: ctx.tree,
         modules: ctx.modules as unknown as Map<string, AnyGenericModule>,
         searchParams: ctx.searchParams,
+        // React stamps the CSP nonce on the inline scripts it emits.
+        security: ctx.security,
       });
     }
   } catch {

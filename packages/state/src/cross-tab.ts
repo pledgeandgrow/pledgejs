@@ -26,9 +26,19 @@ export function useCrossTabState<T>(
     }
   }, [fullKey, defaultValue]);
 
-  const [state, setState] = useState<T>(readValue);
+  // The first render uses the default on the server and in the browser
+  // alike, so hydration matches; the stored value is read after mount.
+  const [state, setState] = useState<T>(defaultValue);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const readValueRef = useRef(readValue);
+  readValueRef.current = readValue;
+
+  useEffect(() => {
+    const stored = readValueRef.current();
+    stateRef.current = stored;
+    setState(stored);
+  }, [fullKey]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;

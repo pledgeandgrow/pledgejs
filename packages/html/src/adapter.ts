@@ -9,6 +9,7 @@
  */
 import {
   getLayoutChain,
+  isControlFlowError,
   mergeHeadMetadata,
   pledgeAssetUrl,
   renderMetadataHeadTags,
@@ -161,6 +162,9 @@ export class HtmlRendererAdapter implements RendererAdapter {
     try {
       body = await renderToHtml(node, { onSprout: (s) => pageSprouts.push(s) });
     } catch (err) {
+      // redirect(), notFound() and HTTP errors are answers, not failures:
+      // they go to the request handler (3xx/404/4xx), never to error.tsx.
+      if (isControlFlowError(err)) throw err;
       // The nearest error.tsx replaces the failed segment, inside the layouts
       // above it. Without one the error reaches the server's 500 handling.
       const fallback = errorPageFor(route, layouts, modules);

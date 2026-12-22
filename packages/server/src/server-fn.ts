@@ -253,7 +253,7 @@ export function createServerFn(options?: {
           if (inputValidators.length > 0) {
             const inputValidatorMw: MiddlewareFn<unknown> = async (ctx, next) => {
               for (const iv of inputValidators) {
-                await iv(ctx.data);
+                try { await iv(ctx.data); } catch (err) { throw new ServerFnValidationError(err); }
               }
               return next();
             };
@@ -294,7 +294,7 @@ export function createServerFn(options?: {
       if (inputValidators.length > 0) {
         const inputValidatorMw: MiddlewareFn<unknown> = async (ctx, next) => {
           for (const iv of inputValidators) {
-            await iv(ctx.data);
+            try { await iv(ctx.data); } catch (err) { throw new ServerFnValidationError(err); }
           }
           return next();
         };
@@ -383,6 +383,11 @@ function createCallable<TInput, TData, TOutput>(
     }
 
     const result = await response.json();
+    // redirect() inside the handler: the server validated the destination.
+    if (result && typeof result.redirect === 'string') {
+      window.location.assign(result.redirect);
+      return undefined as TOutput;
+    }
     return result.result as TOutput;
   };
 
@@ -403,6 +408,15 @@ function createCallable<TInput, TData, TOutput>(
 // Server-side: dispatch
 // ---------------------------------------------------------------------------
 
+/** The input of a server function call failed its validator. */
+class ServerFnValidationError extends Error {
+  readonly status = 400;
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : 'Invalid input', { cause });
+    this.name = 'ServerFnValidationError';
+  }
+}
+
 /**
  * Dispatches a server function call by ID. Called by the action endpoint
  * handler when a request comes in with `X-Pledge-Action-Id`.
@@ -419,7 +433,16 @@ export async function dispatchServerFn(
 
   const meta = callable.__pledgeServerFn;
   const input = args[0];
-  const data = meta.validator ? meta.validator(input) : input;
+  let data: unknown = input;
+  if (meta.validator) {
+    // Rejected input is the caller's fault: the action endpoint answers 400,
+    // not 500 (the handler recognises this error by name).
+    try {
+      data = meta.validator(input);
+    } catch (err) {
+      throw new ServerFnValidationError(err);
+    }
+  }
 
   const fullCtx: ServerFnContext<unknown> = {
     data,

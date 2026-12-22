@@ -24,6 +24,8 @@ export interface CorsConfig {
 const DEFAULT_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'];
 const DEFAULT_HEADERS = ['Content-Type', 'Authorization', 'X-Pledge-CSRF'];
 
+let warnedWildcardCredentials = false;
+
 /**
  * Generates CORS headers for a given request origin.
  * Returns an object with Access-Control-* headers, or empty object if origin not allowed.
@@ -33,22 +35,24 @@ export function generateCorsHeaders(
   config: CorsConfig,
 ): Record<string, string> {
   const headers: Record<string, string> = {};
+  // Credentials go only to origins that are listed by name.
+  let allowCredentials = false;
 
   // Handle origin
-  if (config.origins.includes('*')) {
-    // `Access-Control-Allow-Origin: *` is invalid together with
-    // `Allow-Credentials: true` — browsers reject the pair and the request
-    // fails. When credentials are enabled we must reflect the specific request
-    // origin instead of the wildcard (and Vary on Origin for caches).
-    if (config.credentials && requestOrigin) {
-      headers['Access-Control-Allow-Origin'] = requestOrigin;
-      headers['Vary'] = 'Origin';
-    } else {
-      headers['Access-Control-Allow-Origin'] = '*';
-    }
-  } else if (requestOrigin && config.origins.includes(requestOrigin)) {
+  if (requestOrigin && requestOrigin !== '*' && config.origins.includes(requestOrigin)) {
     headers['Access-Control-Allow-Origin'] = requestOrigin;
     headers['Vary'] = 'Origin';
+    allowCredentials = config.credentials === true;
+  } else if (config.origins.includes('*')) {
+    // The wildcard never carries credentials. Reflecting every origin with
+    // `Allow-Credentials: true` would let any site read authenticated
+    // responses with the visitor's cookies. List the trusted origins by name
+    // to allow credentialed requests from them.
+    headers['Access-Control-Allow-Origin'] = '*';
+    if (config.credentials && !warnedWildcardCredentials) {
+      warnedWildcardCredentials = true;
+      console.warn("[pledgestack] cors: origins ['*'] with credentials: true — credentials are not allowed for the wildcard. List trusted origins by name to allow credentialed requests.");
+    }
   } else {
     // Origin not allowed — return empty headers (CORS check will fail)
     return {};
@@ -66,7 +70,7 @@ export function generateCorsHeaders(
   }
 
   // Credentials
-  if (config.credentials) {
+  if (allowCredentials) {
     headers['Access-Control-Allow-Credentials'] = 'true';
   }
 

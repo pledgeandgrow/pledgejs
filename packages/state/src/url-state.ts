@@ -27,9 +27,19 @@ export function useUrlState<T>(
     }
   }, [key, defaultValue]);
 
-  const [state, setState] = useState<T>(readValue);
+  // The first render uses the default on the server and in the browser
+  // alike, so hydration matches; the URL value is read after mount.
+  const [state, setState] = useState<T>(defaultValue);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const readValueRef = useRef(readValue);
+  readValueRef.current = readValue;
+
+  useEffect(() => {
+    const fromUrl = readValueRef.current();
+    stateRef.current = fromUrl;
+    setState(fromUrl);
+  }, [key]);
 
   const setValue = useCallback(
     (value: T | ((prev: T) => T)) => {

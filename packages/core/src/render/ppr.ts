@@ -15,7 +15,7 @@ import { renderToPipeableStream } from 'react-dom/server';
 import { createElement, Suspense, Component, type ReactNode, type ComponentType } from 'react';
 import { Writable } from 'node:stream';
 import type { RouteMatch, ResolvedRoute, PledgeConfig, RenderSecurity } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, type PledgeManifest, pageDataScript, isControlFlowError } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, HeadMetadata, TemplateModule } from '../router/types';
 import { getLayoutChain } from '../router/router';
 import type { RouteTree } from '../router/types';
@@ -139,7 +139,7 @@ export async function prerenderStaticShell(ctx: PPRContext): Promise<string> {
         pipe(writable);
       },
       onAllReady() {
-        const wrapped = wrapPPRHtml(html, match.route, metadata, headHtml, viewportTags, ctx.security);
+        const wrapped = wrapPPRHtml(html, match.route, metadata, headHtml, viewportTags, ctx.security, match.params as Record<string, string>);
         resolve(wrapped);
       },
       onShellError(error) {
@@ -268,6 +268,14 @@ export async function renderDynamicHoles(ctx: PPRContext): Promise<ReadableStrea
   // can't be post-processed — stamp nonce/integrity at emit time. The reused
   // staticShell has no nonce frozen into it, so stamping here keeps the
   // per-request CSP nonce intact.
+  // The client rebuilds the tree from the route data block: this request's
+  // params and search params replace whatever the prerendered shell froze.
+  shellAfter = shellAfter.replace(ROUTE_DATA_BLOCK, '');
+  shellAfter = shellAfter.replace('</div>', () => `</div>\n  ${pageDataScript('route', {
+    params: match.params,
+    searchParams: ctx.searchParams ?? {},
+    pattern: match.route.pattern,
+  })}`);
   shellBefore = applyScriptSecurity(shellBefore, ctx.security);
   shellAfter = applyScriptSecurity(shellAfter, ctx.security);
 
@@ -316,12 +324,21 @@ export async function renderDynamicHoles(ctx: PPRContext): Promise<ReadableStrea
         reject(error);
       },
       onError(error) {
-        if (!shellReady) reject(error);
+        // The response is only handed out at onAllReady, so a redirect(),
+        // notFound() or HTTP error thrown inside a Suspense boundary still
+        // reaches the request handler instead of a 200 page.
+        if (!shellReady || (isControlFlowError(error) && !resolved)) {
+          resolved = true;
+          reject(error);
+        }
       },
     });
     void pipe;
   });
 }
+
+/** The `__pledge_route__` JSON data block a prerendered shell may carry. */
+const ROUTE_DATA_BLOCK = /\s*<script type="application\/json" id="__pledge_route__">[\s\S]*?<\/script>/g;
 
 // --- Error Boundary (same pattern as other render modules) ---
 
@@ -424,6 +441,7 @@ function wrapPPRHtml(
   headHtml: string | undefined,
   viewportTags: string,
   security?: RenderSecurity,
+  params: Record<string, string> = {},
 ): string {
   const headTags = headHtml ?? renderHeadTags(metadata, route);
   const manifest: PledgeManifest = { pledges: [] };
@@ -440,6 +458,7 @@ function wrapPPRHtml(
 <body>
   <div id="__pledge_root__" data-ppr="1">${content}</div>
   ${manifestScript}
+  ${pageDataScript('route', { params, searchParams: {}, pattern: route.pattern })}
   <script type="module"${scriptSecurityAttrs(security, pledgeAssetUrl('/__pledge__/client.js'))} src="${pledgeAssetUrl('/__pledge__/client.js')}"></script>
 </body>
 </html>`;

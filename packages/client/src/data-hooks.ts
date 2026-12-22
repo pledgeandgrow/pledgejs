@@ -18,7 +18,16 @@ const requestCache = new Map<string, Promise<Response>>();
 export const responseCache = new Map<string, { data: unknown; timestamp: number }>();
 
 export function dedupFetch(url: string, options?: RequestInit): Promise<Response> {
-  const key = `${options?.method ?? 'GET'}:${url}`;
+  const method = (options?.method ?? 'GET').toUpperCase();
+  // Only reads without a body are shared: two POSTs (or two requests with
+  // different bodies) are different requests and must both reach the server.
+  if ((method !== 'GET' && method !== 'HEAD') || options?.body != null) {
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: browser-side fetch of an app-supplied URL; not a server-side SSRF vector
+    return fetch(url, options);
+  }
+  // Different headers (e.g. Authorization) can mean a different response.
+  const headerKey = options?.headers ? JSON.stringify([...new Headers(options.headers)]) : '';
+  const key = `${method}:${url}:${headerKey}`;
   // Every caller gets its own clone: a Response body can be read once, so
   // handing the same object to two callers made the second `.json()` throw
   // "body already used".
