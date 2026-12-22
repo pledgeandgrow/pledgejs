@@ -105,12 +105,14 @@ describe('header parsing fuzz (ROADMAP goal 94)', () => {
         // eslint-disable-next-line no-control-regex -- asserting no CTLs survive
         expect(out).not.toMatch(/[\r\n\x00]/);
         expect(sanitizeHeaderValue(out)).toBe(out);
-        // Subsequence check: every output char appears, in order, in the input.
+        // Subsequence check: every output UTF-16 unit appears, in order, in the
+        // input. By unit, not by code point: removing a control character
+        // between two lone surrogates joins them into a pair the input never had.
         let j = 0;
-        for (const ch of out) {
-          j = value.indexOf(ch, j);
+        for (let i = 0; i < out.length; i++) {
+          j = value.indexOf(out.charAt(i), j);
           expect(j).toBeGreaterThanOrEqual(0);
-          j += ch.length;
+          j += 1;
         }
       },
     );
