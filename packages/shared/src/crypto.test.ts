@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sha256Hex, hmacSha256Hex, timingSafeEqualStr } from './crypto';
+import { sha256Hex, sha256HexPortable, hmacSha256Hex, hmacSha256HexPortable, timingSafeEqualStr } from './crypto';
 
 describe('sha256Hex', () => {
   it('matches the well-known "abc" vector', () => {
@@ -31,5 +31,16 @@ describe('timingSafeEqualStr', () => {
     expect(timingSafeEqualStr('abc', 'abc')).toBe(true);
     expect(timingSafeEqualStr('abc', 'abd')).toBe(false);
     expect(timingSafeEqualStr('abc', 'abcd')).toBe(false);
+  });
+});
+
+describe('without Node (edge runtimes)', () => {
+  it('gives the same digests as Node for every padding length and for text beyond ASCII', () => {
+    const texts = [...Array.from({ length: 130 }, (_, i) => 'a'.repeat(i)), 'é€😀\ud800', '😀'.repeat(40)];
+    for (const text of texts) {
+      expect(sha256HexPortable(text)).toBe(sha256Hex(text));
+      expect(hmacSha256HexPortable(text, 'msg')).toBe(hmacSha256Hex(text, 'msg'));
+      expect(hmacSha256HexPortable('key', text)).toBe(hmacSha256Hex('key', text));
+    }
   });
 });

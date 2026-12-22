@@ -18,7 +18,9 @@
  *   LOAD_MAX_HEAP_MB    load: fail when post-GC heap grows more than this [64]
  *   SOAK_MAX_GROWTH_MB  soak: fail when post-GC heap grows more than this
  *                       between the end of warm-up and the end [16]
- *   LOAD_PORT           server port [4206]
+ *   LOAD_MIN_RATIO      load: fail when pages per second, as a share of plain
+ *                       React's on the same machine, fall under this [0: only report]
+ *   LOAD_PORT           server port [4206]; plain React uses the next one
  *   LOAD_OUT            write the JSON result here (CI uploads it)
  *
  * Needs `pnpm build:packages` and PLEDGEPACK_BINARY.
@@ -39,6 +41,7 @@ const DURATION_S = Number(soak ? env.SOAK_DURATION_S ?? 600 : env.LOAD_DURATION_
 const P99_MS = Number(env.LOAD_P99_MS ?? 250);
 const MAX_HEAP_MB = Number(env.LOAD_MAX_HEAP_MB ?? 64);
 const SOAK_MAX_GROWTH_MB = Number(env.SOAK_MAX_GROWTH_MB ?? 16);
+const MIN_RATIO = Number(env.LOAD_MIN_RATIO ?? 0);
 const PORT = Number(env.LOAD_PORT ?? 4206);
 const DEFAULT_PATHS = {
   default: ['/', '/blog', '/features', '/api/health'],
@@ -62,6 +65,49 @@ if (process.send) {
   process.channel && process.channel.unref && process.channel.unref();
 }
 `;
+
+/** The least a React server can do: no routes, no protections. The yardstick. */
+const PLAIN_REACT = `
+const { createServer } = require('node:http');
+const { createRequire } = require('node:module');
+const app = createRequire(process.argv[2]);
+const { createElement: h } = app('react');
+const { renderToString } = app('react-dom/server');
+const page = () => h('html', null, h('head', null, h('title', null, 'Home')), h('body', null, h('main', null, h('h1', null, 'Hello'),
+  ...Array.from({ length: 20 }, (_, i) => h('p', { key: i, className: 'text' }, 'Paragraph ', i)))));
+createServer((_req, res) => { res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html>' + renderToString(page())); }).listen(Number(process.argv[3]), '127.0.0.1');
+`;
+
+const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+
+/**
+ * Pages per second as a share of plain React's. The two take turns, so a
+ * machine that slows down slows both, and the median drops a bad turn.
+ */
+async function compareWithReact(dir, scratch, path) {
+  const file = join(scratch, 'plain-react.cjs');
+  writeFileSync(file, PLAIN_REACT);
+  const react = spawn(process.execPath, [file, join(dir, 'package.json'), String(PORT + 1)], { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, NODE_ENV: 'production' } });
+  try {
+    for (let i = 0; (await get(undefined, '/', PORT + 1)).status !== 200; i++) {
+      if (i === 50 || react.exitCode !== null) throw new Error('the plain React server did not start');
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const turns = [];
+    for (let i = 0; i < 6; i++) {
+      const rps = {};
+      for (const [name, port] of [['ours', PORT], ['react', PORT + 1]]) {
+        const t0 = performance.now();
+        const run = await drive([path], t0 + 2000, undefined, port);
+        rps[name] = run.requests / ((performance.now() - t0) / 1000);
+      }
+      if (i > 0) turns.push(rps); // the first turn warms both up
+    }
+    return { path, pages: Math.round(median(turns.map((t) => t.ours))), react: Math.round(median(turns.map((t) => t.react))), ratio: +median(turns.map((t) => t.ours / t.react)).toFixed(3) };
+  } finally {
+    react.kill();
+  }
+}
 
 export function percentile(sorted, p) {
   if (!sorted.length) return 0;
@@ -103,10 +149,10 @@ function startServer(dir, preloadPath) {
   return { child, memory, log: () => log };
 }
 
-function get(agent, path) {
+function get(agent, path, port = PORT) {
   return new Promise((resolve) => {
     const t0 = performance.now();
-    const req = request({ host: '127.0.0.1', port: PORT, path, agent, headers: { accept: 'text/html' } }, (res) => {
+    const req = request({ host: '127.0.0.1', port, path, agent, headers: { accept: 'text/html' } }, (res) => {
       res.resume();
       res.on('end', () => resolve({ ms: performance.now() - t0, status: res.statusCode ?? 0 }));
     });
@@ -117,7 +163,7 @@ function get(agent, path) {
 }
 
 /** Runs `CONCURRENCY` keep-alive clients over `paths` until `untilMs`. */
-async function drive(paths, untilMs, onSecond) {
+async function drive(paths, untilMs, onSecond, port) {
   const agent = new Agent({ keepAlive: true, maxSockets: CONCURRENCY });
   const latencies = [];
   const statuses = {};
@@ -126,7 +172,7 @@ async function drive(paths, untilMs, onSecond) {
   const workers = Array.from({ length: CONCURRENCY }, async (_, w) => {
     let i = w;
     while (performance.now() < untilMs) {
-      const r = await get(agent, paths[i++ % paths.length]);
+      const r = await get(agent, paths[i++ % paths.length], port);
       latencies.push(r.ms);
       statuses[r.status] = (statuses[r.status] ?? 0) + 1;
       if (r.error) errors[r.error] = (errors[r.error] ?? 0) + 1;
@@ -218,6 +264,12 @@ async function main() {
     console.log(`\n  ${run.requests} requests (${result.rps}/s): p50 ${result.p50Ms} ms, p95 ${result.p95Ms} ms, p99 ${result.p99Ms} ms, max ${result.maxMs} ms`);
     console.log(`  statuses ${JSON.stringify(run.statuses)}${errorsTotal ? `, errors ${JSON.stringify(run.errors)}` : ''}`);
     console.log(`  heap after GC: ${result.heapStartMb} → ${result.heapEndMb} MB (${result.heapGrowthMb >= 0 ? '+' : ''}${result.heapGrowthMb} MB; trend ${result.heapSlopeMbPerHour} MB/h)`);
+
+    if (!soak) {
+      const speed = result.speed = await compareWithReact(dir, scratch, paths[0]);
+      console.log(`  speed: ${speed.pages} pages/s on ${speed.path}, plain React ${speed.react}/s: ${(speed.ratio * 100).toFixed(1)}% of it`);
+      if (speed.ratio < MIN_RATIO) failures.push(`${(speed.ratio * 100).toFixed(1)}% of plain React's speed is under the ${(MIN_RATIO * 100).toFixed(1)}% threshold`);
+    }
 
     if (errorsTotal || bad) failures.push(`${errorsTotal} connection error(s) and ${bad} 5xx response(s)`);
     if (!soak && result.p99Ms > P99_MS) failures.push(`p99 ${result.p99Ms} ms is over the ${P99_MS} ms threshold`);

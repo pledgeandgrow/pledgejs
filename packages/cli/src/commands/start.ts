@@ -220,7 +220,11 @@ export function runsStartupVerification(p: { sandboxed: boolean; worker: boolean
   return !p.sandboxed;
 }
 
-export async function startCommand(options: { port?: number; hostname?: string; static?: boolean; sandbox?: boolean; verify?: boolean; reload?: boolean; workers?: number } = {}): Promise<void> {
+export async function startCommand(options: { port?: number; hostname?: string; static?: boolean; sandbox?: boolean; verify?: boolean; reload?: boolean; workers?: number; profile?: boolean; seconds?: number } = {}): Promise<void> {
+  if (options.profile && (options.static || options.reload || options.sandbox || underNodePermission())) {
+    console.error('\n  ✖ --profile measures one plain server process: use it without --static, --reload, --sandbox or Node\'s --permission.\n');
+    process.exit(2);
+  }
   const { loadConfig } = await import('../config-loader');
   let config;
   try {
@@ -426,10 +430,16 @@ export async function startCommand(options: { port?: number; hostname?: string; 
     return;
   }
 
-  // ROADMAP goal 48: optional OS sandbox (Linux Landlock via landrun/bwrap).
-  if (!worker && (options.sandbox === true || config.sandbox === 'landlock') && relaunchInOsSandbox(config, runtime.capabilities, port)) return;
+  if (options.profile) {
+    // Node refuses its own profiler inside the permission sandbox. Every
+    // other protection stays on, so what is measured is what visitors get.
+    console.warn('  ⚠ --profile: the file sandbox is off while recording, because Node.js does not allow its profiler inside it. Do not use this for real traffic.\n');
+  }
 
-  if (relaunchUnderPermission(config, runtime.capabilities)) return;
+  // ROADMAP goal 48: optional OS sandbox (Linux Landlock via landrun/bwrap).
+  if (!options.profile && !worker && (options.sandbox === true || config.sandbox === 'landlock') && relaunchInOsSandbox(config, runtime.capabilities, port)) return;
+
+  if (!options.profile && relaunchUnderPermission(config, runtime.capabilities)) return;
 
   // ROADMAP goal 46: outbound requests limited to declared hosts, on top of
   // the SSRF guard (ROADMAP-2 goal 147, on by default).
@@ -451,7 +461,7 @@ export async function startCommand(options: { port?: number; hostname?: string; 
   // Resolve the adapter for module loading
   const adapter = await resolveBundlerAdapter(bundlerName);
 
-  startNodeServer({
+  const server = startNodeServer({
     config,
     port,
     hostname,
@@ -459,4 +469,12 @@ export async function startCommand(options: { port?: number; hostname?: string; 
     adapter,
     runtimeCsp: runtime.csp,
   });
+
+  if (options.profile) {
+    const { profileUntilExit } = await import('../profile');
+    // From the first request on: start-up would hide what a page costs.
+    const record = () => profileUntilExit(config.rootDir, options.seconds);
+    if (server.listening) record();
+    else server.once('listening', record);
+  }
 }

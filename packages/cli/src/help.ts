@@ -10,7 +10,7 @@ export const COMMANDS: ReadonlyArray<readonly [string, string]> = [
   ['init', 'Add PledgeStack to an existing project (detects Next.js, Vite, CRA)'],
   ['dev', 'Start the development server'],
   ['build', 'Build for production. build --release: into a fresh .pledge-releases/ folder, switched to atomically once the build succeeds'],
-  ['start', 'Start the production server (Node — first-class self-hosting target). start --reload [--workers <n>]: switch to each new verified release (pledge build --release) without dropping a request'],
+  ['start', 'Start the production server (Node — first-class self-hosting target). start --reload [--workers <n>]: switch to each new verified release (pledge build --release) without dropping a request. start --profile [--seconds <n>]: record where the time goes and write a flame graph to .pledge-profile/'],
   ['release', 'Releases from pledge build --release: release status, release rollback (the previous release, picked up by start --reload), release prune'],
   ['egress', 'Outbound hosts pledge dev saw the app reach that egress.allow does not cover, with the routes that reached them (--json). egress --write: approve them in pledge.egress.json, a one-file diff to review'],
   ['add', 'pledge add list: every add-on (pledgestack/<subpath>) and generator. Generators: pledge add resource <name> [field:type…] | auth | payments'],

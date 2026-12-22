@@ -1,7 +1,7 @@
 import { ONION_PEER_PREFIX, onionClientIdentifier } from './onion';
 import { resolveTripwires } from './tripwire';
 import { join } from 'node:path';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { closestNotFoundOwner } from './not-found-owner';
 import type { PledgeConfig, PledgeResponse, MiddlewareResult, ResolvedRoute, PledgeRequest, PluginRenderContext, BundlerAdapter, RenderSecurity } from 'pledgestack-shared';
 import { scanAppDir, resolveRoutes, createRouter, renderSSR, renderNotFound } from 'pledgestack-core';
@@ -33,7 +33,7 @@ import { tryServeOgImage } from './og-image';
 import { CspReportCollector, cspReportFile, parseCspReports } from './csp-reports';
 import { generateETag, isETagMatch } from './etag';
 import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize, validateCsrfToken } from 'pledgestack-auth';
-import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setImageVersions, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, escapeHtml, isControlFlowError } from 'pledgestack-shared';
+import { randomBase64, hmacSha256Hex, sha256Hex, timingSafeEqualStr, setImageVersions, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, escapeHtml, isControlFlowError } from 'pledgestack-shared';
 import { corsMiddleware, isPreflightRequest, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
 import { setBruteForceStore } from './safety-net';
 import { requestTimeoutMs } from './env-limits';
@@ -2359,7 +2359,7 @@ function finalizeResponse(resp: PledgeResponse, req: TransportRequest, config: P
       const jar = req._pledgeReq?.cookies ?? parseCookies(req.headers);
       const existing = out.cookies ?? [];
       if (!jar[name] && !existing.some((c) => c.startsWith(`${name}=`))) {
-        out = { ...out, cookies: [...existing, `${name}=${randomBytes(24).toString('base64url')}; SameSite=Strict; Path=/${secure ? '; Secure' : ''}`] };
+        out = { ...out, cookies: [...existing, `${name}=${randomBase64(24).replace(/\+/g, '-').replace(/\//g, '_')}; SameSite=Strict; Path=/${secure ? '; Secure' : ''}`] };
       }
     }
   }

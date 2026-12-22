@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse, type Server, r
 import { createServer as createHttpsServer } from 'node:https';
 import { join, extname } from 'node:path';
 import { readFile, stat } from 'node:fs/promises';
-import { createReadStream, existsSync } from 'node:fs';
+import { createReadStream, existsSync, statSync } from 'node:fs';
 import { timingSafeEqualStr, inlineScriptHashes, isPlaceholderSecurityTxt, trySafePath } from 'pledgestack-shared';
 import type { PledgeConfig, BundlerAdapter, SafePath } from 'pledgestack-shared';
 import { createRequestHandler } from './handler';
@@ -472,7 +472,13 @@ export function startNodeServer(options: NodeServerOptions) {
         stripOnionHeaders(headers);
         if (config.onion?.noClearnet !== false) restrictCspToOnion(headers);
       }
-      res.writeHead(response.status, headers);
+      // With its length, a body leaves in one write with the headers.
+      if (responseBody !== null && response.status !== 204 && response.status !== 304) {
+        for (const name of Object.keys(headers)) if (/^(?:content-length|transfer-encoding)$/i.test(name)) delete headers[name];
+        headers['Content-Length'] = String(Buffer.byteLength(responseBody));
+      }
+      const streams = req.method !== 'HEAD' && responseBody === null && response.body !== null && typeof response.body === 'object';
+      if (!streams) res.writeHead(response.status, headers);
       if (req.method === 'HEAD') {
         // HEAD must return headers only — Content-Length still reflects the
         // would-be body, but nothing is written to the socket. A streamed
@@ -488,7 +494,10 @@ export function startNodeServer(options: NodeServerOptions) {
         // A client that disconnects while we wait for `drain` ends the wait
         // and cancels the source (bug 14: it used to hang forever).
         try {
-          await pipeWebStreamToResponse(response.body, res);
+          await pipeWebStreamToResponse(response.body, res, (length) => {
+            if (length !== undefined && response.status !== 204 && response.status !== 304 && !Object.keys(headers).some((name) => /^(?:content-length|transfer-encoding)$/i.test(name))) headers['Content-Length'] = String(length);
+            res.writeHead(response.status, headers);
+          });
         } catch (streamErr) {
           console.error('[pledgestack] Stream pipe error:', streamErr);
         }
@@ -808,6 +817,37 @@ function appFavicon(config: PledgeConfig): SafePath | null {
 /**
  * Attempts to serve a static file from the public directory.
  */
+/**
+ * Request paths that were no public file a moment ago, per app. Pages ask for
+ * the same missing file on every request, so in production a "no" is kept for
+ * a second; a file added to public/ later is found after that.
+ */
+const notPublic = new WeakMap<PledgeConfig, Map<string, number>>();
+const NOT_PUBLIC_MS = 1000;
+const NOT_PUBLIC_MAX = 5000;
+const NOT_PUBLIC_URL_MAX = 512;
+
+function knownNotPublic(config: PledgeConfig, rawUrl: string): boolean {
+  const until = notPublic.get(config)?.get(rawUrl);
+  return until !== undefined && Date.now() < until;
+}
+
+function rememberNotPublic(config: PledgeConfig, rawUrl: string): void {
+  if (rawUrl.length > NOT_PUBLIC_URL_MAX) return;
+  let paths = notPublic.get(config);
+  if (!paths) notPublic.set(config, paths = new Map());
+  if (paths.size >= NOT_PUBLIC_MAX) paths.clear();
+  paths.set(rawUrl, Date.now() + NOT_PUBLIC_MS);
+}
+
+function isFile(path: string): boolean {
+  try {
+    return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+  } catch {
+    return false;
+  }
+}
+
 async function tryServeStatic(
   _req: IncomingMessage,
   res: ServerResponse,
@@ -818,6 +858,8 @@ async function tryServeStatic(
   if (rawUrl === '/' || rawUrl.includes('/__pledge__/')) return false;
   // Files answer GET and HEAD only; other methods go on to the routes.
   if (_req.method !== 'GET' && _req.method !== 'HEAD') return false;
+  // Only a path that passed every check below is ever remembered.
+  if (!isDev && knownNotPublic(config, rawUrl)) return false;
 
   let pathname: string;
   try {
@@ -846,9 +888,15 @@ async function tryServeStatic(
   const publicDir = join(config.rootDir, config.publicDir);
   // ROADMAP goal 37: only a SafePath (contained in public/, no symlink
   // escape, no drive letters/NUL) reaches readFile.
-  let filePath = trySafePath(publicDir, pathname.replace(/^\/+/, ''));
+  // Most requests are pages: one lookup says there is no such file, and the
+  // symlink check (many lookups) runs only for a file that may be sent.
+  const relative = pathname.replace(/^\/+/, '');
+  let filePath = isFile(join(publicDir, relative)) ? trySafePath(publicDir, relative) : null;
   if (pathname === '/favicon.ico' && !(filePath && existsSync(filePath))) filePath = appFavicon(config);
-  if (!filePath) return false;
+  if (!filePath) {
+    if (!isDev) rememberNotPublic(config, rawUrl);
+    return false;
+  }
 
   try {
     const info = await stat(filePath);

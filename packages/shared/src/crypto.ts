@@ -70,6 +70,12 @@ function sha256Bytes(data: Uint8Array): Uint8Array {
   return out;
 }
 
+type NodeHash = { update(text: string, encoding: 'utf8'): NodeHash; digest(encoding: 'hex'): string };
+/** Node's own implementation where there is one: same digests, much faster. */
+const native = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process?.getBuiltinModule?.('node:crypto') as
+  | { createHash(name: string): NodeHash; createHmac(name: string, key: string): NodeHash }
+  | undefined;
+
 function utf8(text: string): Uint8Array {
   return new TextEncoder().encode(text);
 }
@@ -80,13 +86,25 @@ function toHex(bytes: Uint8Array): string {
   return s;
 }
 
+/** The same without Node: edge runtimes. */
+export function sha256HexPortable(text: string): string {
+  return toHex(sha256Bytes(utf8(text)));
+}
+
 /** SHA-256 hex digest of a UTF-8 string. */
 export function sha256Hex(text: string): string {
-  return toHex(sha256Bytes(utf8(text)));
+  if (native?.createHash) return native.createHash('sha256').update(text, 'utf8').digest('hex');
+  return sha256HexPortable(text);
 }
 
 /** HMAC-SHA256 hex digest of `message` under `key` (both UTF-8 strings). */
 export function hmacSha256Hex(key: string, message: string): string {
+  if (native?.createHmac) return native.createHmac('sha256', key).update(message, 'utf8').digest('hex');
+  return hmacSha256HexPortable(key, message);
+}
+
+/** The same without Node: edge runtimes. */
+export function hmacSha256HexPortable(key: string, message: string): string {
   const keyBytes = utf8(key);
   const blockKey = keyBytes.length > 64 ? sha256Bytes(keyBytes) : keyBytes;
   const ipad = new Uint8Array(64).fill(0x36);

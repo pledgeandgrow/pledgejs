@@ -161,6 +161,7 @@ function renderToStringAsync(node: ReactNode, nonce?: string): Promise<string> {
       onAllReady() {
         if (failed) return;
         const sink = new Writable({
+          ...COLLECT,
           write(chunk, _encoding, callback) {
             html += chunk.toString();
             callback();
@@ -343,6 +344,24 @@ function wrapHtml(
 
 // --- Adapter implementation ---
 
+/**
+ * A stream that only gathers a finished page. React takes "close" for a
+ * visitor who left and builds an error for it on every page; this one is
+ * never closed early, so it does not say so.
+ */
+const COLLECT = { emitClose: false } as const;
+
+type RscServer = typeof import('react-server-dom-webpack/server');
+let rscServerLoad: Promise<RscServer | undefined> | undefined;
+
+/**
+ * The optional flight renderer. Node does not remember a failed import: asking
+ * again on every page searched the disk each time, 40% of a page's cost.
+ */
+function loadRscServer(): Promise<RscServer | undefined> {
+  return (rscServerLoad ??= import('react-server-dom-webpack/server').then((mod) => mod as RscServer, () => undefined));
+}
+
 export class ReactRendererAdapter implements RendererAdapter {
   readonly framework: Framework = 'react';
   readonly fileExtension = 'tsx';
@@ -415,6 +434,7 @@ export class ReactRendererAdapter implements RendererAdapter {
           shellReady = true;
           clearTimeout(fallback.timer);
           const stream = new Writable({
+            ...COLLECT,
             write(chunk, _encoding, callback) {
               html += chunk.toString();
               callback();
@@ -561,12 +581,7 @@ export class ReactRendererAdapter implements RendererAdapter {
     // Only the import may fall back: a render error (and above all a
     // redirect()/notFound()/HTTP error) must reach the request handler, not
     // trigger a second render through the streaming path.
-    let rscServer: typeof import('react-server-dom-webpack/server') | undefined;
-    try {
-      rscServer = await import('react-server-dom-webpack/server');
-    } catch {
-      rscServer = undefined;
-    }
+    const rscServer = await loadRscServer();
 
     if (rscServer) {
       if (typeof rscServer.renderToReadableStream === 'function') {
@@ -623,12 +638,7 @@ export class ReactRendererAdapter implements RendererAdapter {
     // the flight payload chunk-by-chunk as inline scripts so the client can
     // start reconstructing the RSC tree before the whole payload has arrived.
     // Falls back to regular SSR streaming if react-server-dom-webpack isn't available.
-    let rscServer: typeof import('react-server-dom-webpack/server') | undefined;
-    try {
-      rscServer = await import('react-server-dom-webpack/server');
-    } catch {
-      rscServer = undefined;
-    }
+    const rscServer = await loadRscServer();
 
     if (!rscServer || typeof rscServer.renderToReadableStream !== 'function') {
       return this.renderToReadableStream(ctx);
@@ -722,6 +732,7 @@ export class ReactRendererAdapter implements RendererAdapter {
     return new Promise((resolve, reject) => {
       let html = '';
       const writable = new Writable({
+        ...COLLECT,
         write(chunk: Buffer, _encoding, callback) {
           html += chunk.toString('utf-8');
           callback();

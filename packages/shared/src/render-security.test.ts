@@ -1,3 +1,4 @@
+import { randomBase64 } from './render-security';
 import { describe, it, expect } from 'vitest';
 import {
   generateCspNonce,
@@ -253,5 +254,23 @@ describe('SECURITY-100 #78: CSP/SRI stamping composes with build-time SRI', () =
     const prestamped = '<script nonce="other" type="module" src="/__pledge__/client.js"></script>';
     const out = applyScriptSecurity(prestamped, security);
     expect(out.match(/nonce=/g)).toHaveLength(1);
+  });
+});
+
+describe('randomBase64', () => {
+  it('never hands out the same bytes twice, across refills and mixed sizes', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 2000; i++) {
+      const size = i % 2 ? 16 : 24;
+      const text = randomBase64(size);
+      expect(atob(text)).toHaveLength(size);
+      expect(atob(text)).not.toMatch(/^\0+$/);
+      seen.add(text);
+    }
+    expect(seen.size).toBe(2000);
+  });
+
+  it('refuses sizes it cannot serve', () => {
+    for (const size of [0, -1, 65, 1.5, NaN]) expect(() => randomBase64(size)).toThrow(RangeError);
   });
 });

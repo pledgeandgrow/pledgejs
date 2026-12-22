@@ -2434,6 +2434,9 @@ function promoteBlueGreen(config: BlueGreenConfig, healthEndpoint?: string): Pro
 // pruneExpiredEntries
 function pruneExpiredEntries(maxAgeSeconds?: number): number;
 
+// randomBase64
+function randomBase64(size: number): string;
+
 // rateLimitGuard
 function rateLimitGuard(options: {
     windowMs: number;

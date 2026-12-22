@@ -53,6 +53,9 @@ const { values, positionals } = parseArgs({
     security: { type: 'boolean' },
     reload: { type: 'boolean' },
     workers: { type: 'string' },
+    // pledge start: record where the time goes.
+    profile: { type: 'boolean' },
+    seconds: { type: 'string' },
     // Incident tooling (ROADMAP-2 goal 190).
     all: { type: 'boolean' },
     user: { type: 'string' },
@@ -119,7 +122,12 @@ async function main() {
         console.error('  ✖ --workers must be a whole number from 1 to 64');
         process.exit(2);
       }
-      await startCommand({ ...opts, static: values.static as boolean | undefined, sandbox: values.sandbox as boolean | undefined, verify: values.verify as boolean | undefined, reload: values.reload as boolean | undefined, workers });
+      const seconds = values.seconds ? Number(values.seconds) : undefined;
+      if (seconds !== undefined && (!values.profile || !(seconds > 0 && seconds <= 3600))) {
+        console.error('  ✖ --seconds goes with --profile and must be from 1 to 3600');
+        process.exit(2);
+      }
+      await startCommand({ ...opts, profile: values.profile as boolean | undefined, seconds, static: values.static as boolean | undefined, sandbox: values.sandbox as boolean | undefined, verify: values.verify as boolean | undefined, reload: values.reload as boolean | undefined, workers });
       break;
     }
     case 'doctor': {

@@ -68,16 +68,42 @@ load and soak tests (196, 197), 1.0 review (200).
 
 ## B. Speed at run time (313–322)
 
-313. [ ] **Find where the time goes.** *Done when:* `pledge start --profile` writes a flame graph, and a table here gives the cost of each step for one page and one API route.
-314. [ ] **Pages ten times faster.** 325–450 requests per second today for a trivial page (seen). *Done when:* the same test gives over 4,000 with every protection still on.
-315. [ ] **API routes ten times faster.** 912 per second today (seen). *Done when:* over 9,000 in the same test.
+313. [x] **Find where the time goes.** *Done when:* `pledge start --profile` writes a flame graph, and a table here gives the cost of each step for one page and one API route.
+    *Done:* `pledge start --profile [--seconds <n>]` writes `.pledge-profile/start.html` and the raw profile. The table is below. Limit: Node refuses its profiler inside the permission sandbox, so that one layer is off while recording, and the command says so.
+314. [~] **Pages ten times faster.** 325–450 requests per second today for a trivial page (seen). *Done when:* the same test gives over 4,000 with every protection still on.
+    *So far:* 2,742 (six to eight times faster), all protections on. No single large cost is left: the rest is spread over React, the checks on the final answer and the page shell.
+315. [~] **API routes ten times faster.** 912 per second today (seen). *Done when:* over 9,000 in the same test.
+    *So far:* 4,644 (five times faster), all protections on. Plain Node sending headers of the same size reached 9,000 to 12,400 on that laptop, so 9,000 is about the ceiling of one process there. Judge this goal by the share of plain Node, or by 319.
 316. [ ] **Protections with a known price.** Hashing, CSP, tokens and the permission model all cost time. *Done when:* a benchmark shows each one's cost per request, and none takes over 5% of a page.
-317. [ ] **Speed cannot slip back.** The load test only fails above 250 ms at p99, which hides today's gap (read). *Done when:* CI compares requests per second with plain React on the same runner and fails when the ratio drops 10%.
+317. [~] **Speed cannot slip back.** The load test only fails above 250 ms at p99, which hides today's gap (read). *Done when:* CI compares requests per second with plain React on the same runner and fails when the ratio drops 10%.
+    *So far:* the load test takes turns with plain React and reports the share (14.4% on the laptop, starter home page). It fails under `LOAD_MIN_RATIO`, which CI does not set yet: the limit has to come from results on the CI machine.
 318. [ ] **Fair comparison with others.** *Done when:* one script runs the same small app on PledgeStack, Next.js, React Router and TanStack Start, and the published results include the ones we lose.
 319. [ ] **Uses every core.** *Done when:* `--workers auto` gives at least 3 times the throughput on 4 cores, and sessions and rate limits hold.
 320. [ ] **Small in memory.** *Done when:* the idle and loaded memory of the admin starter is published, and CI fails above 150 MB idle.
 321. [ ] **Fast cold start.** *Done when:* a built app answers its first request within 500 ms on a small container.
 322. [ ] **Overload is survivable.** *Done when:* at twice the capacity, the server answers 503 to the excess, health checks still pass, and speed recovers within 10 seconds.
+
+**Where the time goes** (goal 313; 2026-12-22, Node 24 on a Windows laptop, 32 connections, a trivial page and `Response.json({ ok: true })`, before the last fix of goal 314):
+
+| Step | Page | API route |
+|---|---|---|
+| React render | 19.4% | – |
+| Reading requests, garbage collection, the rest of Node | 18.9% | 23.5% |
+| Writing the answer to the network | 15.9% | 22.9% |
+| Final checks of the answer, action and CSRF tokens | 10.6% | 1.6% |
+| Titles, metadata, page shell | 9.8% | 0.1% |
+| Request pipeline: context, timeout, egress scope | 8.2% | 18.3% |
+| Nonce, integrity and script checks | 5.4% | 1.9% |
+| Client address, rate limit, cookies, input | 3.2% | 4.3% |
+| Security headers and CSP | 2.6% | 3.9% |
+| Metrics | 1.9% | 3.7% |
+| Maintenance check, address parsing | 1.7% | 3.0% |
+| Route match | 1.6% | 1.8% |
+| Public file lookup | 0.7% | 1.0% |
+| The route's own code | – | 8.3% |
+| Sending a streamed body | – | 5.5% |
+
+What was slow before: a package that is not installed was searched for on every page (about 40% of a page), and links were checked for a public file that did not exist (27% of a page, 68% of an API answer).
 
 ## C. Reliable in production (323–336)
 

@@ -10,7 +10,7 @@ export * from './renderer';
 export * from './render-security';
 export * from './asset-manifest';
 export * from './escape';
-export * from './crypto';
+export { sha256Hex, hmacSha256Hex, timingSafeEqualStr } from './crypto';
 export * from './audit-chain';
 export * from './safe-html';
 export * from './safe-url';

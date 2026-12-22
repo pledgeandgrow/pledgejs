@@ -6,7 +6,7 @@
  * docs link. The browser e2e (scripts/dev-e2e-checks.mjs, run by
  * e2e-smoke.mjs) proves the same against pledgepack's dev server.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -146,7 +146,8 @@ describe('dev overlay (installDevOverlay)', () => {
     expect(sections()[0].getAttribute('data-pledge-kind')).toBe('build');
     bus.dispatchEvent(new CustomEvent('pledge:update', { detail: { kind: 'refresh', modules: ['app/components/Counter.tsx'] } }));
     bus.dispatchEvent(new CustomEvent('pledge:hmr-success', { detail: null }));
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(reloads).toBe(1), { timeout: 3000, interval: 5 });
+    await new Promise((r) => setTimeout(r, 50)); // and nothing more after it
     expect(fetches).toEqual(['http://127.0.0.1:3000/', 'http://127.0.0.1:3000/', 'http://127.0.0.1:3000/']);
     expect(reloads).toBe(1);
   });

@@ -24,7 +24,20 @@ export function createMetricsCollector(): MetricsCollector {
   const quoteLabelValue = (v: string): string =>
     `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
 
+  // The same few series are counted on every request: build each key once.
+  const keys = new Map<string, string>();
   function key(name: string, tags?: Record<string, string>): string {
+    let id = name;
+    if (tags) for (const k in tags) id += `\0${k}\0${tags[k]}`;
+    let known = keys.get(id);
+    if (known === undefined) {
+      known = buildKey(name, tags);
+      if (keys.size < 5000) keys.set(id, known);
+    }
+    return known;
+  }
+
+  function buildKey(name: string, tags?: Record<string, string>): string {
     const safeName = sanitizeName(name);
     if (!tags) return safeName;
     const tagStr = Object.entries(tags)

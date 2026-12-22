@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { request as httpRequest, type Server } from 'node:http';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { AddressInfo } from 'node:net';
@@ -60,6 +60,27 @@ describe('public/ files', () => {
     expect(getMimeType('/x/site.webmanifest')).toBe('application/manifest+json');
     expect((await send(port, '/site.webmanifest')).headers['content-type']).toBe('application/manifest+json');
     expect((await send(port, '/LOGO.PNG')).headers['content-type']).toBe('image/png');
+  });
+
+  it('finds a file added after it was asked for, once the short memory of the miss is over', async () => {
+    expect((await send(port, '/late.txt')).status).toBe(404);
+    writeFileSync(join(rootDir, 'public', 'late.txt'), 'here now');
+    await new Promise((r) => setTimeout(r, 1100));
+    expect((await send(port, '/late.txt')).body).toBe('here now');
+  });
+
+  it('refuses a link out of public/, and hidden files, every time they are asked for', async () => {
+    mkdirSync(join(rootDir, 'private'), { recursive: true });
+    writeFileSync(join(rootDir, 'private', 'secret.txt'), 'secret');
+    writeFileSync(join(rootDir, 'public', '.env'), 'KEY=secret');
+    symlinkSync(join(rootDir, 'private'), join(rootDir, 'public', 'link'), 'junction');
+    for (let i = 0; i < 3; i++) {
+      for (const path of ['/link/secret.txt', '/.env', '/%2e%2e/private/secret.txt']) {
+        const reply = await send(port, path);
+        expect(reply.status).toBeGreaterThanOrEqual(400);
+        expect(reply.body).not.toContain('secret');
+      }
+    }
   });
 
   it('answers 304 to a matching If-None-Match and serves the body otherwise', async () => {

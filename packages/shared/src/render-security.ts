@@ -18,11 +18,29 @@ import type { RenderSecurity } from './types';
  * Uses globalThis.crypto so it works in Node.js and edge runtimes.
  */
 export function generateCspNonce(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  let binary = '';
-  for (const b of bytes) binary += String.fromCharCode(b);
-  return btoa(binary);
+  return randomBase64(16);
+}
+
+let randomPool: Uint8Array<ArrayBuffer> | undefined;
+let randomAt = 0;
+
+/**
+ * `size` (at most 64) random bytes as base64. Asking the system for a few
+ * bytes costs about as much as for 4096, so one call serves many requests.
+ * Every byte is used once, then erased.
+ */
+export function randomBase64(size: number): string {
+  if (!Number.isInteger(size) || size < 1 || size > 64) throw new RangeError('randomBase64: size must be 1 to 64');
+  if (!randomPool || randomAt + size > randomPool.length) {
+    randomPool ??= new Uint8Array(4096);
+    crypto.getRandomValues(randomPool);
+    randomAt = 0;
+  }
+  const bytes = randomPool.subarray(randomAt, randomAt + size);
+  randomAt += size;
+  const text = btoa(String.fromCharCode(...bytes));
+  bytes.fill(0);
+  return text;
 }
 
 /**
