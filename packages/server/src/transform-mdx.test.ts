@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,6 +27,21 @@ describe('MDX transform', () => {
       // Node caches ESM imports by URL; a reused URL would serve stale content.
       expect(second).not.toBe(first);
       expect(readFileSync(fileURLToPath(second), 'utf-8')).toContain('Two');
+    });
+
+    it('writes a new module URL for two recompiles in the same millisecond', async () => {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+      try {
+        for (const [name, port] of [['same.mdx', 4321], ['same.ts', 0]] as const) {
+          const file = join(dir, name);
+          writeFileSync(file, 'export const a = 1;\n');
+          const first = await transformFile(file, true, port, dir);
+          const second = await transformFile(file, true, port, dir);
+          expect(second, name).not.toBe(first);
+        }
+      } finally {
+        now.mockRestore();
+      }
     });
   });
 });

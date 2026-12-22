@@ -1,5 +1,8 @@
-import { describe, it, expect } from 'vitest';
-import { stubAssetImports, isAssetSpecifier, devImportMapScript } from './transforms';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it, expect, vi } from 'vitest';
+import { stubAssetImports, isAssetSpecifier, devImportMapScript, writeTransformedCode } from './transforms';
 import { splitDocumentMarkup } from './renderer';
 
 describe('isAssetSpecifier', () => {
@@ -123,5 +126,20 @@ describe('devImportMapScript', () => {
     expect(map.imports['react-dom/client']).toBe('https://esm.sh/react-dom@19.3.0/client?dev&external=react');
     // Without .pledge-deps nothing changes.
     expect(devImportMapScript({ react: '19.3.0' }, { fastRefresh: true }, [])).toContain('"react":"https://esm.sh/react@19.3.0?dev"');
+  });
+});
+
+describe('writeTransformedCode', () => {
+  it('gives each dev write its own URL, even in the same millisecond', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pledge-write-'));
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    try {
+      const file = join(dir, 'page.tsx');
+      const first = await writeTransformedCode(file, 'export default 1;', true);
+      expect(await writeTransformedCode(file, 'export default 2;', true)).not.toBe(first);
+    } finally {
+      now.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

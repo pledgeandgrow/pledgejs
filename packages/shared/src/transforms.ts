@@ -344,8 +344,13 @@ export async function clearTransformCacheDir(dir: string): Promise<void> {
   }
 }
 
+let devOutputCount = 0;
+
 /**
  * Writes transformed code to the cache directory and returns a file:// URL.
+ *
+ * In dev the URL is new on every call, even within one millisecond: Node
+ * caches ESM imports by URL, so a reused one keeps serving the old code.
  */
 export async function writeTransformedCode(
   sourcePath: string,
@@ -359,11 +364,9 @@ export async function writeTransformedCode(
   await mkdir(cacheDir, { recursive: true });
 
   if (isDev) {
-    const devOutPath = join(cacheDir, basename(sourcePath, ext) + `.${Date.now()}.js`);
+    const devOutPath = join(cacheDir, basename(sourcePath, ext) + `.${Date.now()}-${devOutputCount++}.js`);
     await writeFile(devOutPath, transformedCode, 'utf-8');
-    const fileUrl = pathToFileURL(devOutPath).href;
-    if (cache) cache.set(`${sourcePath}:${Date.now()}`, fileUrl);
-    return fileUrl;
+    return pathToFileURL(devOutPath).href;
   }
 
   const outFileName = basename(sourcePath, ext) + `.${hash}.js`;

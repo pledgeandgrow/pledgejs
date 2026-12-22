@@ -16,6 +16,17 @@ import {
 
 const TRANSFORM_CACHE = new BoundedLRUMap<string, string>(MAX_TRANSFORM_CACHE_ENTRIES);
 
+let devOutputCount = 0;
+
+/**
+ * A stamp no other dev output has. Node caches ESM imports by URL, and two
+ * recompiles can land in the same millisecond, so the clock alone is not
+ * enough: the second one would keep serving the first one's code.
+ */
+function devStamp(): string {
+  return `${Date.now()}-${devOutputCount++}`;
+}
+
 /**
  * Transforms a TypeScript/TSX file to JavaScript using PledgePack's Rust compiler (Oxc).
  *
@@ -44,8 +55,8 @@ export async function transformFile(
     return pathToFileURL(sourcePath).href;
   }
 
-  const cacheKey = isDev ? `${sourcePath}:${Date.now()}` : sourcePath;
-  const cached = TRANSFORM_CACHE.get(cacheKey);
+  // Dev always recompiles: the file may have changed.
+  const cached = isDev ? undefined : TRANSFORM_CACHE.get(sourcePath);
   if (cached) return cached;
 
   const port = pledgepackPort ?? PLEDGEPACK_DEFAULT_PORT;
@@ -72,16 +83,14 @@ export async function transformFile(
   await mkdir(cacheDir, { recursive: true });
 
   if (isDev) {
-    const devOutPath = join(cacheDir, basename(sourcePath, ext) + `.${Date.now()}.js`);
+    const devOutPath = join(cacheDir, basename(sourcePath, ext) + `.${devStamp()}.js`);
     await writeFile(devOutPath, transformedCode, 'utf-8');
-    const fileUrl = pathToFileURL(devOutPath).href;
-    TRANSFORM_CACHE.set(cacheKey, fileUrl);
-    return fileUrl;
+    return pathToFileURL(devOutPath).href;
   }
 
   await writeFile(outPath, transformedCode, 'utf-8');
   const fileUrl = pathToFileURL(outPath).href;
-  TRANSFORM_CACHE.set(cacheKey, fileUrl);
+  TRANSFORM_CACHE.set(sourcePath, fileUrl);
   return fileUrl;
 }
 
@@ -140,7 +149,7 @@ async function transformMDX(
   if (isDev && pledgepackPort) {
     // Unique file name per compile: Node caches ESM imports by URL, so reusing
     // one path would keep serving the first version after the .mdx is edited.
-    const devOutPath = join(cacheDir, `${moduleName}.dev.${Date.now()}.js`);
+    const devOutPath = join(cacheDir, `${moduleName}.dev.${devStamp()}.js`);
     await writeFile(devOutPath, compiledCode, 'utf-8');
     return pathToFileURL(devOutPath).href;
   }
