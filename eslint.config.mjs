@@ -78,6 +78,8 @@ export default tseslint.config(
     files: [
       'packages/create-pledge-app/templates/dashboard/app/**/page.tsx',
       'packages/create-pledge-app/templates/ecommerce/app/**/page.tsx',
+      // Its root layout reads the role, to show the admin links only to staff.
+      'packages/create-pledge-app/templates/ecommerce/app/layout.tsx',
       'packages/create-pledge-app/templates/portal/app/**/page.tsx',
       // Admin starter (ROADMAP-2 goal 168): its root layout loads the notification bell too.
       'packages/create-pledge-app/templates/admin/app/**/page.tsx',
