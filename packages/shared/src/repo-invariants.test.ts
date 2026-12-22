@@ -94,6 +94,17 @@ describe('SECURITY-100 #94: npm publish provenance', () => {
     // Sigstore provenance requires the OIDC token permission.
     expect(wf).toMatch(/id-token:\s*write/);
   });
+
+  it('release.yml publishes from main only, never through a version PR', () => {
+    const wf = read('.github', 'workflows', 'release.yml');
+    const publish = wf.slice(wf.indexOf('- name: Publish to npm'));
+    // changesets/action opens a PR (and pushes a branch) when changesets wait.
+    expect(publish).toMatch(/if: steps\.pending\.outputs\.count == '0' && github\.ref == 'refs\/heads\/main'/);
+    expect(publish).not.toMatch(/^\s*version:/m);
+    expect(wf).not.toMatch(/pull-requests:/);
+    // A version bump must pass the release check without hand edits.
+    expect(read('package.json')).toMatch(/"version-packages": "changeset version && node scripts\/sync-version\.mjs && /);
+  });
 });
 
 describe('SECURITY-100 #95: per-package coverage floors', () => {

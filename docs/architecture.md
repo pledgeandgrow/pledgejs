@@ -228,7 +228,7 @@ Two bundler adapters exist (`bundler` in `pledge.config.ts`):
 | Workflow | Purpose |
 |----------|---------|
 | `ci.yml` | Security-test check, build, typecheck, lint, `pnpm check:release`, security docs, generated-status check; tests with coverage floors; parser fuzzing; dev-startup and test-loop time budgets; `pledge audit --diff` |
-| `release.yml` | On push to `main`: build → typecheck → lint → test → `pnpm check:release` → Changesets action (Version Packages PR, or publish to npm) |
+| `release.yml` | On push to `main`: build → typecheck → lint → test → `pnpm check:release` → publish to npm when no changeset is waiting |
 | `audit.yml` | Dependency audit (`pnpm audit --audit-level=high`) |
 | `contract.yml` | Cross-repo contract check against the sibling `pledgepack` repo |
 | `quality.yml` | Cross-browser Playwright suite (security, a11y, client, uploads, perf), mutation score, docs examples, public API report, web vitals and load test |
@@ -237,10 +237,12 @@ Two bundler adapters exist (`bundler` in `pledge.config.ts`):
 
 ### Release Flow
 
-1. Contributors add a changeset (`pnpm changeset`) with each PR.
-2. On push to `main` the release workflow runs the full gate, then the Changesets
-   action opens/updates a "Version Packages" PR (`pnpm version-packages`).
-3. Merging that PR publishes every public package (`pnpm release` = build all
+1. Contributors add a changeset (`pnpm changeset`) with each change.
+2. On push to `main` the release workflow runs the full gate. While changesets
+   are waiting it publishes nothing.
+3. To release, a maintainer runs `pnpm version-packages`, commits and pushes to
+   `main`. With no changeset left, the workflow publishes every version npm does
+   not have yet (`pnpm release` = build all
    packages → `scripts/check-release.mjs --dist` → `changeset publish`).
 4. Core packages share one version (Changesets `fixed` group); experimental ones are released outside it
    while `create-pledge-app` versions independently on its own npm line;

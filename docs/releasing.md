@@ -26,6 +26,17 @@ Rules:
   `.github/workflows/release.yml`), so `npm audit signatures` can verify the
   tarball was built by this repository's CI.
 
+## Cutting a release
+
+1. `pnpm version-packages` bumps the versions and folds the waiting changesets
+   into each `CHANGELOG.md`.
+2. Commit and push to `main`.
+3. `.github/workflows/release.yml` runs the full gate, publishes the versions
+   npm does not have yet, pushes the tags and creates the GitHub releases.
+
+There is no version PR. While changesets are waiting, the workflow publishes
+nothing and says so in its run summary. It needs the `NPM_TOKEN` secret.
+
 ## Status
 
 The channel policy above is decided; running it needs published releases,

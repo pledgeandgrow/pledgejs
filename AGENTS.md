@@ -98,10 +98,12 @@ known, listed exception for now).
 Release flow:
 
 1. Add a changeset describing your change: `pnpm changeset`.
-2. Push to `main`: `.github/workflows/release.yml` runs the full gate and the
-   Changesets action opens a "Version Packages" PR (`pnpm version-packages`).
-3. Merging that PR publishes to npm (`pnpm release`). Agents must not run
-   `npm publish` / `changeset publish` locally.
+2. Push to `main`: `.github/workflows/release.yml` runs the full gate. While
+   changesets are waiting it publishes nothing.
+3. To release, run `pnpm version-packages`, commit and push to `main`: the
+   workflow publishes the new versions to npm (`pnpm release`). There is no
+   version PR. Agents must not run `npm publish` / `changeset publish` locally,
+   and push a version bump only when the maintainer asks for a release.
 
 ## Optional runtime dependencies
 

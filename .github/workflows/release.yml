@@ -1,20 +1,22 @@
 # PledgeStack release workflow
 #
-# Publishes every public package (34 packages, one shared version — see the
-# `fixed` group in .changeset/config.json) to npm through Changesets.
+# Publishes the two public packages, `pledgestack` and `create-pledge-app`, to
+# npm through Changesets, straight from main: no pull request, no other branch.
 #
 # Flow:
-#   1. Contributors add a changeset (`pnpm changeset`) with each PR.
-#   2. On every push to main this workflow runs the full quality gate, then the
-#      Changesets action either
-#        - opens/updates a "Version Packages" PR (bumps versions, writes each
-#          package's CHANGELOG.md), or
-#        - when that PR is merged and no changesets remain, publishes to npm
-#          (`pnpm release` = build all packages -> release check -> `changeset publish`)
-#          and pushes the git tags.
-#   3. Versions are plain semver `0.x.y` published under the `latest` dist-tag.
-#      If a prerelease line is ever needed, `pnpm changeset pre enter <tag>`
-#      re-enters prerelease mode (versions like 0.3.0-rc.N under that dist-tag).
+#   1. A change comes with a changeset (`pnpm changeset`).
+#   2. To release, run `pnpm version-packages` (bumps the versions, folds the
+#      changesets into each CHANGELOG.md), then commit and push to main.
+#   3. On every push to main this workflow runs the full quality gate. Then
+#        - while changesets are waiting, it publishes nothing and says so;
+#        - when none are left, it publishes the versions npm does not have yet
+#          (`pnpm release` = build all packages -> release check ->
+#          `changeset publish`), pushes the git tags and creates the GitHub
+#          releases. With nothing new to publish it does nothing.
+#
+# Versions are plain semver `0.x.y` published under the `latest` dist-tag.
+# If a prerelease line is ever needed, `pnpm changeset pre enter <tag>`
+# re-enters prerelease mode (versions like 0.3.0-rc.N under that dist-tag).
 #
 # Requires the repository secret NPM_TOKEN (an npm automation token with publish
 # rights to the `pledgestack*` names and `create-pledge-app`).
@@ -32,12 +34,11 @@ concurrency:
 
 permissions:
   contents: write
-  pull-requests: write
   id-token: write
 
 jobs:
   release:
-    name: Version or publish
+    name: Publish
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -75,14 +76,24 @@ jobs:
       - name: Release check (metadata, versions, dist entry points)
         run: pnpm check:release
 
-      - name: Create version PR or publish to npm
-        id: changesets
+      # Waiting changesets mean main holds changes no version covers yet, so
+      # publishing now would ship them under a version that does not list them.
+      - name: Look for waiting changesets
+        id: pending
+        run: |
+          count=$(find .changeset -maxdepth 1 -name '*.md' ! -iname 'README.md' | wc -l | tr -d ' ')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          if [ "$count" != 0 ]; then
+            echo "::notice title=Nothing published::$count changeset(s) waiting. To release, run 'pnpm version-packages', commit and push to main."
+          fi
+
+      # With no changesets left this action only publishes; it opens a version
+      # PR when some are waiting, which the condition rules out.
+      - name: Publish to npm
+        if: steps.pending.outputs.count == '0' && github.ref == 'refs/heads/main'
         uses: changesets/action@v1
         with:
-          version: pnpm version-packages
           publish: pnpm release
-          commit: "chore: version packages"
-          title: "chore: version packages"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
