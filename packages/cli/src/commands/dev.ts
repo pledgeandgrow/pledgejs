@@ -77,6 +77,9 @@ export async function devCommand(options: { port?: number; hostname?: string; ht
     process.exit(1);
   }
 
+  // Dev-only surfaces (e.g. the kit dev inbox) are enabled by an explicit
+  // NODE_ENV=development rather than by "anything but production".
+  process.env.NODE_ENV ??= 'development';
   loadEnv(config.rootDir, 'development');
 
   // Validate required env vars before starting dev — fail fast with a clear

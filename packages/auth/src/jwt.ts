@@ -98,6 +98,20 @@ function ecCurveToAlg(crv: string | undefined): string {
   }
 }
 
+/** The JWS algorithms a public key can sign for, preferred first. */
+function keyAlgorithms(publicKey: string): JWTAlgorithm[] {
+  const jwk = createPublicKey(publicKey).export({ format: 'jwk' }) as { kty?: string; crv?: string };
+  if (jwk.kty === 'RSA') return ['RS256', 'RS384', 'RS512'];
+  if (jwk.kty === 'EC') {
+    switch (jwk.crv) {
+      case 'P-256': return ['ES256'];
+      case 'P-384': return ['ES384'];
+      case 'P-521': return ['ES512'];
+    }
+  }
+  throw new Error(`Unsupported JWT signing key type ${jwk.kty ?? 'unknown'}${jwk.crv ? ` (${jwk.crv})` : ''}`);
+}
+
 function base64urlDecode(input: string): Buffer {
   return Buffer.from(input, 'base64url');
 }
@@ -315,10 +329,21 @@ export class JWKSManager {
     return { keys };
   }
 
+  /**
+   * Sign with the current key. The algorithm defaults to the one the key's
+   * type implies (RS256 for RSA, ES256/ES384/ES512 by EC curve); an explicit
+   * `algorithm` that does not fit the key throws instead of producing a
+   * token nobody can verify.
+   */
   sign(payload: JWTPayload, options: JWTSignOptions = {}): string {
     const key = this.getCurrentKey();
     if (!key) throw new Error('No signing key available');
-    return signJWT(payload, key.privateKey, { ...options, keyid: key.kid, algorithm: options.algorithm ?? 'RS256' });
+    const allowed = keyAlgorithms(key.publicKey);
+    const algorithm = options.algorithm ?? allowed[0];
+    if (!allowed.includes(algorithm)) {
+      throw new Error(`JWT algorithm ${algorithm} does not match signing key ${key.kid} (allowed: ${allowed.join(', ')})`);
+    }
+    return signJWT(payload, key.privateKey, { ...options, keyid: key.kid, algorithm });
   }
 
   verify(token: string, options: JWTVerifyOptions = {}): JWTPayload | null {

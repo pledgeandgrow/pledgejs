@@ -197,6 +197,32 @@ describe('ApiKeyManager', () => {
     expect(m.validate(short.key).valid).toBe(false);
   });
 
+  it('validates against the record named by the key id only (PJK-19)', () => {
+    const m = new ApiKeyManager('hmac');
+    const a = m.create({ name: 'a', userId: 'u', scopes: {} });
+    const b = m.create({ name: 'b', userId: 'u', scopes: {} });
+    expect(a.record.publicId).toBe(a.key.split('.')[0]);
+    // b's secret under a's id is not a valid key.
+    const mixed = `${a.key.split('.')[0]}.${b.key.split('.')[1]}`;
+    expect(m.validate(mixed)).toEqual({ valid: false, reason: 'Invalid API key' });
+    expect(m.validate(b.key).key?.id).toBe(b.record.id);
+  });
+
+  it('revoke and cleanup drop per-key rate-limit state (PJK-19)', () => {
+    const m = new ApiKeyManager('hmac');
+    const state = (m as unknown as { rateLimitState: Map<string, unknown> }).rateLimitState;
+    const a = m.create({ name: 'a', userId: 'u', scopes: {}, rateLimit: { maxRequests: 5, windowSeconds: 10 } });
+    const b = m.create({ name: 'b', userId: 'u', scopes: {}, rateLimit: { maxRequests: 5, windowSeconds: 10 }, expiresIn: 1 });
+    m.validate(a.key);
+    m.validate(b.key);
+    expect(state.size).toBe(2);
+    m.revoke(a.record.id);
+    expect(state.has(a.record.id)).toBe(false);
+    vi.advanceTimersByTime(2000);
+    m.cleanup();
+    expect(state.size).toBe(0);
+  });
+
   it('cleanup removes revoked and expired keys only', () => {
     const m = new ApiKeyManager('hmac');
     const a = m.create({ name: 'a', userId: 'u', scopes: {} });
@@ -233,6 +259,15 @@ describe('ApiKeyManager', () => {
       const r = mk({ routes: ['/file.*'] });
       expect(m.canAccess(r, '/file.txt', 'GET')).toBe(true);
       expect(m.canAccess(r, '/fileXtxt', 'GET')).toBe(false);
+    });
+
+    it('an inner * stays within one segment and ? is literal (PJK-19)', () => {
+      const r = mk({ routes: ['/v*/users', '/q?x*'] });
+      expect(m.canAccess(r, '/v2/users', 'GET')).toBe(true);
+      expect(m.canAccess(r, '/v2/admin/x/users', 'GET')).toBe(false);
+      expect(m.canAccess(r, '/q?x1', 'GET')).toBe(true);
+      expect(m.canAccess(r, '/x1', 'GET')).toBe(false);
+      expect(m.canAccess(r, '/qx1', 'GET')).toBe(false);
     });
 
     it('matches methods case-insensitively', () => {

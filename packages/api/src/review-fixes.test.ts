@@ -36,7 +36,7 @@ describe('handleUpload', () => {
       fd.append('file', new File(['aaa'], 'note.txt', { type: 'text/plain' }));
       fd.append('file', new File(['bbb'], 'note.txt', { type: 'text/plain' }));
       const req = new Request('http://x/upload', { method: 'POST', body: fd });
-      const results = await handleUpload(req, { uploadDir: dir });
+      const results = await handleUpload(req, { uploadDir: dir, allowedTypes: ['text/plain'] });
       expect(new Set(results.map((r) => r.filename)).size).toBe(2);
       expect((await readdir(dir)).length).toBe(2);
     } finally {

@@ -142,18 +142,24 @@ function buildApiRoute(
   const rlWindow = options.rateLimit;
   const buckets = new Map<string, { count: number; resetAt: number }>();
   let lastSweep = 0;
+  let warnedMissingIp = false;
 
   return async (req: PledgeRequest): Promise<PledgeResponse> => {
     // Rate limiting (previously the whole options object was ignored, so
     // rateLimit/middleware never ran).
     if (rlWindow) {
-      // Prefer the handler-resolved IP (which honors the trustedProxies
-      // config) — raw forwarded headers are client-spoofable when no
-      // trusted proxy is configured.
-      const key = req.ip
-        ?? req.headers['x-forwarded-for']?.split(',')[0]?.trim()
-        ?? req.headers['x-real-ip']
-        ?? 'unknown';
+      // Key only on the handler-resolved IP (which honors the trustedProxies
+      // config). Raw X-Forwarded-For / X-Real-IP are client-controlled: a
+      // fallback to them lets a client mint a fresh bucket per request.
+      // Without an IP every request shares one 'unknown' bucket (fails safe).
+      let key = req.ip;
+      if (!key) {
+        if (!warnedMissingIp) {
+          warnedMissingIp = true;
+          console.warn('[pledgestack] defineApiRoute rateLimit: request has no resolved ip; all such requests share one bucket. Configure trustedProxies or set req.ip.');
+        }
+        key = 'unknown';
+      }
       const now = Date.now();
       // Sweep expired entries so long-running servers don't grow the map
       // unboundedly with keys that never return.

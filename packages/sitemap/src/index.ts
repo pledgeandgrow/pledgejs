@@ -103,12 +103,12 @@ export function sitemapPlugin(options: SitemapPluginOptions): PledgePlugin {
 export function generateSitemapXML(entries: SitemapEntry[]): string {
   const urls = entries.map((entry) => {
     const parts: string[] = [`  <url>`, `    <loc>${escapeXml(entry.loc)}</loc>`];
-    if (entry.lastmod) parts.push(`    <lastmod>${entry.lastmod}</lastmod>`);
-    if (entry.changefreq) parts.push(`    <changefreq>${entry.changefreq}</changefreq>`);
+    if (entry.lastmod) parts.push(`    <lastmod>${escapeXml(String(entry.lastmod))}</lastmod>`);
+    if (entry.changefreq) parts.push(`    <changefreq>${escapeXml(String(entry.changefreq))}</changefreq>`);
     if (entry.priority !== undefined) parts.push(`    <priority>${entry.priority.toFixed(1)}</priority>`);
     if (entry.alternates) {
       for (const alt of entry.alternates) {
-        parts.push(`    <xhtml:link rel="alternate" hreflang="${alt.hreflang}" href="${escapeXml(alt.href)}"/>`);
+        parts.push(`    <xhtml:link rel="alternate" hreflang="${escapeXml(alt.hreflang)}" href="${escapeXml(alt.href)}"/>`);
       }
     }
     parts.push(`  </url>`);

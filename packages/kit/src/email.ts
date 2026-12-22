@@ -62,7 +62,12 @@ function assertAddress(a: string): void {
   if (!ADDRESS_RE.test(a)) throw new Error(`invalid email address: ${JSON.stringify(a)}`);
 }
 
-/** In-memory dev inbox; `route()` serves it as an HTML page (refused in production). */
+/**
+ * In-memory dev inbox; `route()` serves it as an HTML page only when
+ * NODE_ENV is `development` or `test` (or `route({ enabled: true })`), and
+ * answers 404 otherwise, so an unset or misspelled NODE_ENV on a deployed
+ * server never exposes captured mail.
+ */
 export function devInbox() {
   const messages: EmailMessage[] = [];
   return {
@@ -73,9 +78,11 @@ export function devInbox() {
     },
     clear() { messages.length = 0; },
     /** GET handler for e.g. `/__pledge/inbox` in `pledge dev`. */
-    route() {
+    route(options: { enabled?: boolean } = {}) {
       return async (): Promise<Response> => {
-        if (process.env.NODE_ENV === 'production') return new Response('Not Found', { status: 404 });
+        const env = process.env.NODE_ENV;
+        const enabled = options.enabled ?? (env === 'development' || env === 'test');
+        if (!enabled) return new Response('Not Found', { status: 404 });
         const items = [...messages].reverse().map((m) => html`<article><h2>${m.subject}</h2><p>To: ${m.to.join(', ')} · From: ${m.from}</p><pre>${m.text}</pre></article>`);
         const body = `<!doctype html><meta charset="utf-8"><title>Dev inbox</title><h1>Dev inbox (${messages.length})</h1>${items.join('')}`;
         return new Response(body, {

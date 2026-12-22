@@ -36,12 +36,75 @@ export interface RBACContext {
 
 export type RouteRoleMap = Record<string, RouteRoleConfig>;
 
+export interface RBACManagerOptions {
+  /**
+   * Deny routes that match no configured pattern (default false: unknown
+   * routes are allowed, as before). Turn on for allow-list style configs.
+   */
+  defaultDeny?: boolean;
+}
+
+interface RouteEntry {
+  segments: string[];
+  /** Pattern ends in `*` (or `[...rest]`): matches any remaining segments. */
+  catchAll: boolean;
+  /** Literal (non-param) segments — the more, the more specific. */
+  literals: number;
+  config: RouteRoleConfig;
+}
+
+/**
+ * Normalise a request path for matching: drop query/hash, decode once,
+ * collapse repeated slashes, resolve `.`/`..` and strip a trailing slash, so
+ * `/admin/`, `//admin` and `/x/../admin` all hit the `/admin` rule.
+ */
+function normalizeRoutePath(route: string): string {
+  let path = route.split(/[?#]/, 1)[0] ?? '';
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // Malformed escapes: match on the raw text.
+  }
+  path = path.replace(/\\/g, '/');
+  const out: string[] = [];
+  for (const seg of path.split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') out.pop();
+    else out.push(seg);
+  }
+  return `/${out.join('/')}`;
+}
+
+function routeEntry(pattern: string, config: RouteRoleConfig): RouteEntry {
+  const segments = normalizePattern(pattern).split('/').filter(Boolean);
+  const last = segments[segments.length - 1];
+  const catchAll = last === '*' || /^\[\.\.\.[^\]]+\]$/.test(last ?? '');
+  if (catchAll) segments.pop();
+  const literals = segments.filter((s) => !/^\[[^\]]+\]$/.test(s)).length;
+  return { segments, catchAll, literals, config };
+}
+
+function normalizePattern(pattern: string): string {
+  const segs = pattern.split('/').filter(Boolean);
+  return `/${segs.join('/')}`;
+}
+
+function entryMatches(entry: RouteEntry, path: string[]): boolean {
+  if (entry.catchAll ? path.length < entry.segments.length : path.length !== entry.segments.length) return false;
+  return entry.segments.every((s, i) => /^\[[^\]]+\]$/.test(s) || s === path[i]);
+}
+
 /**
  * RBAC manager — role definitions, hierarchy, and permission checking.
  */
 export class RBACManager {
   private roles: Map<string, RoleDefinition> = new Map();
-  private routeConfig: RouteRoleMap = {};
+  private routeConfig = new Map<string, RouteEntry>();
+  private defaultDeny: boolean;
+
+  constructor(options: RBACManagerOptions = {}) {
+    this.defaultDeny = options.defaultDeny ?? false;
+  }
 
   /**
    * Register a role definition.
@@ -58,10 +121,33 @@ export class RBACManager {
   }
 
   /**
-   * Configure route-level access control.
+   * Configure route-level access control. Keys are paths (`/admin`), may use
+   * `[param]` for one segment, and may end in `*` (or `[...rest]`) to cover
+   * everything below; the most specific matching pattern wins.
    */
   configureRoutes(routes: RouteRoleMap): void {
-    this.routeConfig = { ...this.routeConfig, ...routes };
+    for (const [pattern, config] of Object.entries(routes)) {
+      this.routeConfig.set(normalizePattern(pattern), routeEntry(pattern, config));
+    }
+  }
+
+  /** The most specific configured rule for `route`, if any. */
+  private matchRoute(route: string): RouteRoleConfig | undefined {
+    const path = normalizeRoutePath(route);
+    const segs = path.split('/').filter(Boolean);
+    let best: RouteEntry | undefined;
+    for (const entry of this.routeConfig.values()) {
+      if (!entryMatches(entry, segs)) continue;
+      if (
+        !best ||
+        entry.literals > best.literals ||
+        (entry.literals === best.literals && entry.segments.length > best.segments.length) ||
+        (entry.literals === best.literals && entry.segments.length === best.segments.length && best.catchAll && !entry.catchAll)
+      ) {
+        best = entry;
+      }
+    }
+    return best?.config;
   }
 
   /**
@@ -132,8 +218,8 @@ export class RBACManager {
    * Check if a context has access to a route.
    */
   canAccessRoute(context: RBACContext, route: string): boolean {
-    const config = this.routeConfig[route];
-    if (!config) return true;
+    const config = this.matchRoute(route);
+    if (!config) return !this.defaultDeny;
 
     if (config.roles && config.roles.length > 0) {
       const match = config.match ?? 'any';
@@ -155,7 +241,7 @@ export class RBACManager {
    * Get the route configuration for a route.
    */
   getRouteConfig(route: string): RouteRoleConfig | undefined {
-    return this.routeConfig[route];
+    return this.matchRoute(route);
   }
 
   /**
@@ -196,9 +282,9 @@ export function createUsePermissions(rbac: RBACManager) {
       hasAllPermissions: (permissions: string[]) => rbac.hasAllPermissions(context, permissions),
       hasRole: (role: string) => rbac.hasRole(context, role),
       canAccessRoute: (route: string) => rbac.canAccessRoute(context, route),
-      permissions: context.permissions.length > 0
-        ? context.permissions
-        : rbac.getUserPermissions(context.roles),
+      // Direct grants and role grants together: a user with one extra
+      // permission still has everything their roles give them.
+      permissions: [...new Set([...context.permissions, ...rbac.getUserPermissions(context.roles)])],
     };
   };
 }

@@ -102,7 +102,7 @@ describe('multipart upload fuzz (ROADMAP goal 94)', () => {
       headers: { 'content-type': `multipart/form-data; boundary=${b}` },
       body: `--${b}\r\nContent-Disposition: form-data; name="file"; filename="a.txt"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--${b}--\r\n`,
     });
-    const pinned = await handleUpload(valid, { uploadDir, uniqueNames: true, maxSize: 1024, maxFiles: 5 });
+    const pinned = await handleUpload(valid, { uploadDir, uniqueNames: true, maxSize: 1024, maxFiles: 5, allowedTypes: ['text/plain'] });
     expect(pinned.length).toBe(1);
     expect(resolve(pinned[0].path).startsWith(base + sep)).toBe(true);
     accepted += pinned.length;

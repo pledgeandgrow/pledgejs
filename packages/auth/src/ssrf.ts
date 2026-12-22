@@ -3,51 +3,126 @@ import { isIP } from 'node:net';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 
-/**
- * Normalise an IP literal: strip URL brackets / zone id and unwrap IPv4-mapped
- * IPv6 addresses (::ffff:a.b.c.d or ::ffff:hhhh:hhhh) to plain dotted IPv4 so
- * the IPv4 range checks apply to them.
- */
-function normalizeIp(raw: string): string {
+type IpCategory = 'loopback' | 'private' | 'linkLocal' | 'reserved' | 'public';
+
+/** Strip URL brackets and an IPv6 zone id. */
+function stripIpDecorations(raw: string): string {
   let ip = raw.trim().toLowerCase();
   if (ip.startsWith('[') && ip.endsWith(']')) ip = ip.slice(1, -1);
   const zone = ip.indexOf('%');
   if (zone !== -1) ip = ip.slice(0, zone);
-  const dotted = /^(?:0{0,4}:){0,5}:?ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(ip);
-  if (dotted) return dotted[1];
-  const hex = /^(?:0{0,4}:){0,5}:?ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ip);
-  if (hex) {
-    const hi = parseInt(hex[1], 16);
-    const lo = parseInt(hex[2], 16);
-    return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
-  }
   return ip;
 }
 
-function isLoopback(ip: string): boolean {
-  // 0.0.0.0/8 and :: ("this host") reach the local machine on most platforms.
-  return ip === '::1' || ip === '::' || ip.startsWith('127.') || ip.startsWith('0.');
+function parseIPv4(ip: string): number[] | null {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  const bytes: number[] = [];
+  for (const p of parts) {
+    if (!/^\d{1,3}$/.test(p)) return null;
+    const n = Number(p);
+    if (n > 255) return null;
+    bytes.push(n);
+  }
+  return bytes;
 }
 
-function isPrivate(ip: string): boolean {
-  if (ip.startsWith('10.')) return true;
-  if (ip.startsWith('192.168.')) return true;
-  if (ip.startsWith('172.')) {
-    const second = parseInt(ip.split('.')[1], 10);
-    if (second >= 16 && second <= 31) return true;
+/** Parse an IPv6 literal (with optional trailing dotted IPv4) into 16 bytes. */
+function parseIPv6(ip: string): number[] | null {
+  let tail: number[] = [];
+  let head = ip;
+  const lastColon = ip.lastIndexOf(':');
+  if (lastColon !== -1 && ip.slice(lastColon + 1).includes('.')) {
+    const v4 = parseIPv4(ip.slice(lastColon + 1));
+    if (!v4) return null;
+    tail = v4;
+    head = ip.slice(0, lastColon + 1);
+    // "::1.2.3.4" -> head "::" ; "64:ff9b::1.2.3.4" -> head "64:ff9b::"
+    if (head.endsWith(':') && !head.endsWith('::')) head = head.slice(0, -1);
   }
-  if (ip.startsWith('100.')) {
-    // 100.64.0.0/10 � carrier-grade NAT / shared address space
-    const second = parseInt(ip.split('.')[1], 10);
-    if (second >= 64 && second <= 127) return true;
+  const groupsNeeded = 8 - tail.length / 2;
+  const toGroups = (s: string): number[] | null => {
+    if (s === '') return [];
+    const out: number[] = [];
+    for (const g of s.split(':')) {
+      if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
+      out.push(parseInt(g, 16));
+    }
+    return out;
+  };
+  let groups: number[] | null;
+  const dbl = head.indexOf('::');
+  if (dbl !== -1) {
+    if (head.indexOf('::', dbl + 1) !== -1) return null;
+    const left = toGroups(head.slice(0, dbl));
+    const right = toGroups(head.slice(dbl + 2));
+    if (!left || !right) return null;
+    const fill = groupsNeeded - left.length - right.length;
+    if (fill < 0) return null;
+    groups = [...left, ...new Array<number>(fill).fill(0), ...right];
+  } else {
+    groups = toGroups(head);
+    if (!groups || groups.length !== groupsNeeded) return null;
   }
-  if (ip.startsWith('169.254.')) return true;
-  if (ip.includes(':') && (ip.startsWith('fc') || ip.startsWith('fd'))) return true;
-  return false;
+  const bytes: number[] = [];
+  for (const g of groups) bytes.push(g >> 8, g & 255);
+  return [...bytes, ...tail];
 }
 
-function isLinkLocal(ip: string): boolean {
-  return ip.startsWith('169.254.') || ip.startsWith('fe80:');
+function classifyIPv4(b: number[]): IpCategory {
+  const [a, c] = b;
+  // 0.0.0.0/8 ("this host") reaches the local machine on most platforms.
+  if (a === 127 || a === 0) return 'loopback';
+  if (a === 169 && c === 254) return 'linkLocal';
+  if (a === 10) return 'private';
+  if (a === 172 && c >= 16 && c <= 31) return 'private';
+  if (a === 192 && c === 168) return 'private';
+  // 100.64.0.0/10: carrier-grade NAT / shared address space.
+  if (a === 100 && c >= 64 && c <= 127) return 'private';
+  // 198.18.0.0/15: benchmarking networks, often routed internally.
+  if (a === 198 && (c === 18 || c === 19)) return 'private';
+  // 224.0.0.0/4 multicast, 240.0.0.0/4 reserved (includes 255.255.255.255 broadcast).
+  if (a >= 224) return 'reserved';
+  return 'public';
+}
+
+function classifyIPv6(b: number[]): IpCategory {
+  const zeroPrefix = (n: number) => b.slice(0, n).every((x) => x === 0);
+  // :: (unspecified) and ::1 (loopback)
+  if (zeroPrefix(15) && (b[15] === 0 || b[15] === 1)) return 'loopback';
+  // IPv4-mapped ::ffff:a.b.c.d
+  if (zeroPrefix(10) && b[10] === 0xff && b[11] === 0xff) return classifyIPv4(b.slice(12));
+  // IPv4-compatible ::a.b.c.d (deprecated, still routed by some stacks)
+  if (zeroPrefix(12)) return classifyIPv4(b.slice(12));
+  // NAT64 well-known prefix 64:ff9b::/96
+  if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b && b.slice(4, 12).every((x) => x === 0)) {
+    return classifyIPv4(b.slice(12));
+  }
+  // 6to4 2002::/16 embeds the IPv4 address in bytes 2..5
+  if (b[0] === 0x20 && b[1] === 0x02) return classifyIPv4(b.slice(2, 6));
+  // fe80::/10 link-local
+  if (b[0] === 0xfe && (b[1] & 0xc0) === 0x80) return 'linkLocal';
+  // fec0::/10 site-local (deprecated) and fc00::/7 unique-local
+  if (b[0] === 0xfe && (b[1] & 0xc0) === 0xc0) return 'private';
+  if ((b[0] & 0xfe) === 0xfc) return 'private';
+  // ff00::/8 multicast
+  if (b[0] === 0xff) return 'reserved';
+  return 'public';
+}
+
+/** Classify an IP literal; unparseable input is treated as reserved (blocked). */
+function classifyIp(raw: string): IpCategory {
+  const ip = stripIpDecorations(raw);
+  const v = isIP(ip);
+  if (v === 4) {
+    const b = parseIPv4(ip);
+    return b ? classifyIPv4(b) : 'reserved';
+  }
+  if (v === 6) {
+    const b = parseIPv6(ip);
+    return b ? classifyIPv6(b) : 'reserved';
+  }
+  return 'reserved';
 }
 
 export interface SsrfCheckOptions {
@@ -65,10 +140,26 @@ export interface SsrfCheckOptions {
   dnsTimeout?: number;
 }
 
-export async function isSafeUrl(
-  url: string,
-  options: SsrfCheckOptions = {},
-): Promise<{ safe: boolean; reason?: string }> {
+export interface SafeFetchOptions extends SsrfCheckOptions {
+  /** Maximum response body size in bytes (default: 10 MiB). Larger responses reject. */
+  maxResponseBytes?: number;
+  /** Total time budget for the request, including redirects, in ms (default: 30000). */
+  timeoutMs?: number;
+}
+
+interface ResolvedTarget {
+  safe: boolean;
+  reason?: string;
+  /** Validated addresses to connect to (empty for IP-literal hosts). */
+  addresses: { address: string; family: number }[];
+}
+
+/**
+ * Validate a URL and resolve its host once. The returned addresses are the
+ * exact ones that were checked, so callers can pin the connection to them.
+ * Resolution failure is reported as unsafe (fail closed).
+ */
+async function resolveAndCheck(url: string, options: SsrfCheckOptions): Promise<ResolvedTarget> {
   const {
     allowLoopback = false,
     allowPrivate = false,
@@ -82,41 +173,53 @@ export async function isSafeUrl(
   try {
     parsed = new URL(url);
   } catch {
-    return { safe: false, reason: 'Invalid URL' };
+    return { safe: false, reason: 'Invalid URL', addresses: [] };
   }
 
   // Protocol first: a file:/data: URL has no host to resolve.
   const protocol = parsed.protocol;
   if (protocol !== 'http:' && protocol !== 'https:') {
-    return { safe: false, reason: `Protocol ${protocol} not allowed` };
+    return { safe: false, reason: `Protocol ${protocol} not allowed`, addresses: [] };
   }
 
   const hostname = parsed.hostname;
 
   if (allowlist && !allowlist.includes(hostname)) {
-    return { safe: false, reason: `Hostname ${hostname} not in allowlist` };
+    return { safe: false, reason: `Hostname ${hostname} not in allowlist`, addresses: [] };
   }
 
   if (blocklist.includes(hostname)) {
-    return { safe: false, reason: `Hostname ${hostname} is blocklisted` };
+    return { safe: false, reason: `Hostname ${hostname} is blocklisted`, addresses: [] };
   }
 
+  const opts = { allowLoopback, allowPrivate, allowLinkLocal };
   if (isIP(stripBrackets(hostname))) {
-    const check = checkIp(hostname, { allowLoopback, allowPrivate, allowLinkLocal });
-    if (!check.safe) return check;
-  } else {
-    try {
-      const addresses = await withTimeout(lookup(hostname, { all: true }), dnsTimeout);
-      for (const addr of addresses) {
-        const check = checkIp(addr.address, { allowLoopback, allowPrivate, allowLinkLocal });
-        if (!check.safe) return check;
-      }
-    } catch {
-      return { safe: false, reason: 'DNS resolution failed' };
-    }
+    const check = checkIp(hostname, opts);
+    return { ...check, addresses: [] };
   }
 
-  return { safe: true };
+  let addresses: { address: string; family: number }[];
+  try {
+    addresses = await withTimeout(lookup(hostname, { all: true }), dnsTimeout);
+  } catch {
+    return { safe: false, reason: 'DNS resolution failed', addresses: [] };
+  }
+  if (addresses.length === 0) {
+    return { safe: false, reason: 'DNS resolution failed', addresses: [] };
+  }
+  for (const addr of addresses) {
+    const check = checkIp(addr.address, opts);
+    if (!check.safe) return { ...check, addresses: [] };
+  }
+  return { safe: true, addresses };
+}
+
+export async function isSafeUrl(
+  url: string,
+  options: SsrfCheckOptions = {},
+): Promise<{ safe: boolean; reason?: string }> {
+  const { safe, reason } = await resolveAndCheck(url, options);
+  return reason === undefined ? { safe } : { safe, reason };
 }
 
 function stripBrackets(h: string): string {
@@ -127,15 +230,20 @@ function checkIp(
   ip: string,
   opts: { allowLoopback: boolean; allowPrivate: boolean; allowLinkLocal: boolean },
 ): { safe: boolean; reason?: string } {
-  ip = normalizeIp(ip);
-  if (isLoopback(ip) && !opts.allowLoopback) {
+  const category = classifyIp(ip);
+  if (category === 'loopback' && !opts.allowLoopback) {
     return { safe: false, reason: 'Loopback address blocked' };
   }
-  if (isPrivate(ip) && !opts.allowPrivate) {
+  if (category === 'private' && !opts.allowPrivate) {
     return { safe: false, reason: 'Private network address blocked' };
   }
-  if (isLinkLocal(ip) && !opts.allowLinkLocal) {
+  if (category === 'linkLocal' && !(opts.allowLinkLocal && opts.allowPrivate)) {
+    // 169.254/16 and fe80::/10 were historically treated as both private and
+    // link-local, so both opt-ins are needed to reach them.
     return { safe: false, reason: 'Link-local address blocked' };
+  }
+  if (category === 'reserved') {
+    return { safe: false, reason: 'Multicast/reserved address blocked' };
   }
   return { safe: true };
 }
@@ -153,9 +261,12 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 const MAX_REDIRECTS = 10;
+const DEFAULT_MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
+const DEFAULT_TIMEOUT_MS = 30_000;
 
-export function createSafeFetch(options: SsrfCheckOptions = {}): typeof fetch {
+export function createSafeFetch(options: SafeFetchOptions = {}): typeof fetch {
   return async (input: RequestInfo | URL, init?: RequestInit) => {
+    const deadline = Date.now() + (options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
     if (typeof input === 'object' && !(input instanceof URL) && 'url' in input) {
       // Request object — merge its own method/headers/body with init (init wins).
       const merged: RequestInit = {
@@ -165,10 +276,10 @@ export function createSafeFetch(options: SsrfCheckOptions = {}): typeof fetch {
         signal: init?.signal ?? input.signal,
         redirect: init?.redirect ?? input.redirect,
       };
-      return safeRequest(input.url, merged, options, 0);
+      return safeRequest(input.url, merged, options, 0, deadline);
     }
     const url = typeof input === 'string' ? input : input.href;
-    return safeRequest(url, init, options, 0);
+    return safeRequest(url, init, options, 0, deadline);
   };
 }
 
@@ -184,32 +295,28 @@ export function createSafeFetch(options: SsrfCheckOptions = {}): typeof fetch {
 async function safeRequest(
   url: string,
   init: RequestInit | undefined,
-  options: SsrfCheckOptions,
+  options: SafeFetchOptions,
   redirectCount: number,
+  deadline: number,
 ): Promise<Response> {
-  const check = await isSafeUrl(url, options);
-  if (!check.safe) {
-    throw new Error(`SSRF blocked: ${check.reason}`);
+  // Resolve and validate once, then pin the connection to exactly the
+  // addresses that were checked. A second lookup would let a malicious DNS
+  // server answer with a safe IP for the check and a private IP (e.g.
+  // 169.254.169.254) for the connection.
+  const target = await resolveAndCheck(url, options);
+  if (!target.safe) {
+    throw new Error(`SSRF blocked: ${target.reason}`);
   }
 
   const parsed = new URL(url);
-  const hostname = parsed.hostname;
-
-  // Pin the resolved IP to prevent DNS rebinding (TOCTOU): isSafeUrl resolved
-  // the hostname and validated the IP, but a naive request would re-resolve
-  // DNS — allowing a malicious DNS server to return a safe IP for the check
-  // and a private IP (e.g. 169.254.169.254) for the actual connection.
-  let resolvedIp: string | null = null;
-  if (!isIP(stripBrackets(hostname))) {
-    try {
-      const addresses = await withTimeout(lookup(hostname, { all: true }), options.dnsTimeout ?? 5000);
-      // isSafeUrl already validated all addresses; use the first.
-      if (addresses.length > 0) resolvedIp = addresses[0].address;
-    } catch {
-      // If DNS fails here, isSafeUrl would have caught it. Fall through —
-      // Node will resolve normally.
-    }
+  const pinned = target.addresses;
+  if (!isIP(stripBrackets(parsed.hostname)) && pinned.length === 0) {
+    // Never fall back to Node's own resolver for a hostname.
+    throw new Error('SSRF blocked: DNS resolution failed');
   }
+  const maxBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new Error('SSRF fetch timed out');
 
   return new Promise<Response>((resolve, reject) => {
     const mod = parsed.protocol === 'https:' ? httpsRequest : httpRequest;
@@ -221,35 +328,63 @@ async function safeRequest(
       });
     }
 
+    let settled = false;
+    // Assigned right after the request is created; only read from callbacks.
+    const timerRef: { current?: ReturnType<typeof setTimeout> } = {};
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      if (timerRef.current) clearTimeout(timerRef.current);
+      fn();
+    };
+    const fail = (err: unknown) => finish(() => reject(err));
+
     const req = mod(
       url,
       {
         method: init?.method ?? 'GET',
         headers,
-        // Pin DNS: return the validated IP for the hostname. The hostname
+        // Pin DNS: return the validated IPs for the hostname. The hostname
         // itself stays in the request, so TLS SNI and certificate
         // validation still see the real domain — only the TCP connection
-        // goes to the pinned address.
-        lookup: resolvedIp
+        // goes to the pinned addresses.
+        lookup: pinned.length > 0
           ? (
               _host: string,
               opts: { all?: boolean } | undefined,
               cb: (err: Error | null, address: string | import('node:dns').LookupAddress[], family?: number) => void,
             ) => {
-              const family = isIP(resolvedIp) === 6 ? 6 : 4;
               // Node calls lookup with all:true for some connection paths
               // (expecting [{address,family}]) and all:false for others
               // (expecting (address, family)). Handle both.
-              if (opts?.all) cb(null, [{ address: resolvedIp, family }]);
-              else cb(null, resolvedIp, family);
+              if (opts?.all) cb(null, pinned.map((a) => ({ address: a.address, family: a.family })));
+              else cb(null, pinned[0].address, pinned[0].family);
             }
           : undefined,
       },
       (res) => {
+        const declared = Number(res.headers['content-length']);
+        if (Number.isFinite(declared) && declared > maxBytes) {
+          res.destroy();
+          req.destroy();
+          fail(new Error(`SSRF fetch response exceeds ${maxBytes} bytes`));
+          return;
+        }
         const chunks: Buffer[] = [];
-        res.on('data', (c: Buffer) => chunks.push(c));
-        res.on('error', reject);
+        let received = 0;
+        res.on('data', (c: Buffer) => {
+          received += c.length;
+          if (received > maxBytes) {
+            res.destroy();
+            req.destroy();
+            fail(new Error(`SSRF fetch response exceeds ${maxBytes} bytes`));
+            return;
+          }
+          chunks.push(c);
+        });
+        res.on('error', fail);
         res.on('end', async () => {
+          if (settled) return;
           try {
           const body = Buffer.concat(chunks);
           const status = res.statusCode ?? 0;
@@ -260,12 +395,14 @@ async function safeRequest(
             if (init?.redirect === 'manual') {
               // Fall through to return the 3xx response as-is.
             } else if (init?.redirect === 'error') {
-              reject(new Error(`SSRF fetch encountered a redirect (${status})`));
+              fail(new Error(`SSRF fetch encountered a redirect (${status})`));
               return;
             } else if (redirectCount >= MAX_REDIRECTS) {
-              reject(new Error('SSRF fetch exceeded maximum redirects'));
+              fail(new Error('SSRF fetch exceeded maximum redirects'));
               return;
             } else {
+              // The next hop runs under its own timer against the shared deadline.
+              if (timerRef.current) clearTimeout(timerRef.current);
               try {
                 const redirectUrl = new URL(res.headers.location, url).href;
                 // Per fetch spec, 301/302/303 downgrade non-GET/HEAD to GET.
@@ -286,10 +423,10 @@ async function safeRequest(
                   method: downgrade && method !== 'GET' && method !== 'HEAD' ? 'GET' : method,
                   body: downgrade && method !== 'GET' && method !== 'HEAD' ? undefined : init?.body,
                 };
-                const next = await safeRequest(redirectUrl, redirectInit, options, redirectCount + 1);
-                resolve(next);
+                const next = await safeRequest(redirectUrl, redirectInit, options, redirectCount + 1, deadline);
+                finish(() => resolve(next));
               } catch (err) {
-                reject(err);
+                fail(err);
               }
               return;
             }
@@ -301,32 +438,37 @@ async function safeRequest(
           }
 
           const bodiless = status === 101 || status === 204 || status === 205 || status === 304;
-          resolve(
-            new Response(bodiless ? null : body, {
-              status,
-              statusText: res.statusMessage,
-              headers: resHeaders,
-            }),
-          );
+          const response = new Response(bodiless ? null : body, {
+            status,
+            statusText: res.statusMessage,
+            headers: resHeaders,
+          });
+          finish(() => resolve(response));
           } catch (err) {
-            reject(err);
+            fail(err);
           }
         });
       },
     );
 
-    req.on('error', reject);
+    timerRef.current = setTimeout(() => {
+      const err = new Error(`SSRF fetch timed out after ${options.timeoutMs ?? DEFAULT_TIMEOUT_MS}ms`);
+      req.destroy(err);
+      fail(err);
+    }, remaining);
+
+    req.on('error', fail);
     // Honour AbortSignal like fetch does.
     const signal = init?.signal;
     if (signal) {
       if (signal.aborted) {
         req.destroy();
-        reject(signal.reason ?? new Error('The operation was aborted'));
+        fail(signal.reason ?? new Error('The operation was aborted'));
         return;
       }
       signal.addEventListener('abort', () => {
         req.destroy();
-        reject(signal.reason ?? new Error('The operation was aborted'));
+        fail(signal.reason ?? new Error('The operation was aborted'));
       }, { once: true });
     }
 
@@ -348,7 +490,7 @@ async function safeRequest(
       .then(() => req.end())
       .catch((err) => {
         req.destroy(err);
-        reject(err);
+        fail(err);
       });
   });
 }

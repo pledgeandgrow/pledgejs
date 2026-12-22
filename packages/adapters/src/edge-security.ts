@@ -310,6 +310,13 @@ const FORCED_REFRESH_COOLDOWN_MS = 10_000;
 // for another issuer's tokens whenever a `kid` collides — so each distinct
 // jwksUri (i.e. each issuer) gets its own cache entry.
 const jwksCacheByUri = new Map<string, CachedJwks>();
+/** One fetch per URI at a time: concurrent cache misses share it. */
+const jwksInFlight = new Map<string, Promise<Record<string, JsonWebKey>>>();
+
+/** JWKS fetch timeout, so a hung IdP cannot pile up edge requests. */
+const JWKS_FETCH_TIMEOUT_MS = 5_000;
+/** After a failed refresh, keep serving the stale set this long before retrying. */
+const JWKS_FAILURE_RETRY_MS = 30_000;
 
 /**
  * Fetches and caches JWKS keys with automatic rotation.
@@ -318,14 +325,38 @@ const jwksCacheByUri = new Map<string, CachedJwks>();
 const MAX_JWKS_URIS = 64;
 
 export async function getJwks(config: EdgeJwtConfig, forceRefresh = false): Promise<Record<string, JsonWebKey>> {
-  const ttl = (config.cacheTtl ?? 3600) * 1000;
   const cached = jwksCacheByUri.get(config.jwksUri);
   if (cached && cached.expiresAt > Date.now() && !forceRefresh) {
     return cached.keys;
   }
+  const pending = jwksInFlight.get(config.jwksUri);
+  if (pending) return pending;
+  const p = refreshJwks(config).finally(() => {
+    if (jwksInFlight.get(config.jwksUri) === p) jwksInFlight.delete(config.jwksUri);
+  });
+  jwksInFlight.set(config.jwksUri, p);
+  return p;
+}
 
+async function refreshJwks(config: EdgeJwtConfig): Promise<Record<string, JsonWebKey>> {
+  try {
+    return await fetchJwks(config);
+  } catch (err) {
+    // Keep serving the last good key set through an IdP outage, and back off
+    // instead of refetching on every request.
+    const stale = jwksCacheByUri.get(config.jwksUri);
+    if (stale) {
+      stale.expiresAt = Date.now() + JWKS_FAILURE_RETRY_MS;
+      return stale.keys;
+    }
+    throw err;
+  }
+}
+
+async function fetchJwks(config: EdgeJwtConfig): Promise<Record<string, JsonWebKey>> {
+  const ttl = (config.cacheTtl ?? 3600) * 1000;
   // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: jwksUri is deployment config (the IdP JWKS endpoint), never request input
-  const response = await fetch(config.jwksUri);
+  const response = await fetch(config.jwksUri, { signal: AbortSignal.timeout(JWKS_FETCH_TIMEOUT_MS) });
   // Reject non-2xx responses instead of trying to JSON.parse an HTML error page
   // (which throws and forces a refetch on every subsequent request).
   if (!response.ok) {
@@ -345,7 +376,8 @@ export async function getJwks(config: EdgeJwtConfig, forceRefresh = false): Prom
   jwksCacheByUri.set(config.jwksUri, {
     keys,
     expiresAt: Date.now() + ttl,
-    lastForcedRefreshAt: forceRefresh ? Date.now() : (cached?.lastForcedRefreshAt ?? 0),
+    // Read now, not before the await: a forced refresh records its time up front.
+    lastForcedRefreshAt: jwksCacheByUri.get(config.jwksUri)?.lastForcedRefreshAt ?? 0,
   });
   return keys;
 }
@@ -401,8 +433,12 @@ export async function verifyEdgeJwt(
     if (!key) {
       // The IdP may have rotated in a new signing key since we cached the set —
       // refetch once (rate-limited) before rejecting.
-      const last = jwksCacheByUri.get(config.jwksUri)?.lastForcedRefreshAt ?? 0;
+      const entry = jwksCacheByUri.get(config.jwksUri);
+      const last = entry?.lastForcedRefreshAt ?? 0;
       if (Date.now() - last >= FORCED_REFRESH_COOLDOWN_MS) {
+        // Claim the cooldown before awaiting, so a burst of unknown kids
+        // arriving together triggers one refetch, not one each.
+        if (entry) entry.lastForcedRefreshAt = Date.now();
         keys = await getJwks(config, true);
         key = keys[header.kid];
       }

@@ -45,7 +45,7 @@ describe('handleUpload body limit', () => {
       const fd = new FormData();
       fd.append('file', new File(['hello'], 'a.txt', { type: 'text/plain' }));
       const req = new Request('http://localhost/upload', { method: 'POST', body: fd });
-      const res = await handleUpload(req, { uploadDir: dir, maxSize: 1024 });
+      const res = await handleUpload(req, { uploadDir: dir, maxSize: 1024, allowedTypes: ['text/plain'] });
       expect(res).toHaveLength(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });

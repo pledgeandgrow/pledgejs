@@ -1,6 +1,7 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { safePath } from 'pledgestack-shared';
+import { readLimitedBody, BodyTooLargeError } from 'pledgestack-shared/limited-body';
 import { randomBytes } from 'node:crypto';
 
 /**
@@ -33,28 +34,53 @@ const TYPE_EXTENSIONS: Record<string, string[]> = {
   'text/csv': ['csv'],
 };
 
-/** Extensions a browser or server may execute or render as active content. */
-const ACTIVE_EXTENSIONS = new Set([
-  'html', 'htm', 'xhtml', 'xht', 'shtml', 'mht', 'mhtml', 'hta', 'svg', 'svgz', 'xml', 'xsl', 'xslt',
-  'js', 'mjs', 'cjs', 'wasm', 'swf', 'php', 'phtml', 'asp', 'aspx', 'jsp', 'cgi', 'pl', 'py', 'sh',
-  'exe', 'bat', 'cmd', 'ps1', 'htaccess', 'appcache', 'manifest', 'webmanifest',
-]);
+/**
+ * Types accepted when `allowedTypes` is not given: raster images whose
+ * content is verified by signature. SVG (active content), text and CSV have
+ * no signature and are accepted only when listed in `allowedTypes`.
+ */
+const DEFAULT_ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+
+/** Types with no binary signature, checked by content heuristics instead. */
+const TEXTUAL_TYPES = new Set(['image/svg+xml', 'text/plain', 'text/csv']);
 
 /**
  * The extension to store `name` under, given its verified MIME `type`:
  * the client's extension when it is one of the type's own, else the
- * type's canonical one. For types with no entry, an active-content
- * extension is refused.
+ * type's canonical one. Types with no entry get no extension at all, so a
+ * client-chosen `.html`/`.js`/`.php` can never decide how the file is served.
  */
 function storedExtension(name: string, type: string): string {
   const raw = (name.includes('.') ? name.split('.').pop() ?? '' : '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 16);
   const lower = raw.toLowerCase();
   const known = TYPE_EXTENSIONS[type];
   if (known) return known.includes(lower) ? lower : known[0];
-  if (ACTIVE_EXTENSIONS.has(lower)) {
-    throw new Error(`File ${name}: extension .${lower} is not allowed for type ${type || 'unknown'}`);
+  return '';
+}
+
+/** The MIME type the file's bytes identify by signature (binary formats only). */
+function sniffType(buffer: Buffer): string | null {
+  if (matchesMagicBytes(buffer, 'image/webp')) return 'image/webp';
+  for (const type of Object.keys(MAGIC_BYTES)) {
+    if (matchesMagicBytes(buffer, type)) return type;
   }
-  return raw;
+  return null;
+}
+
+/**
+ * The verified type of an upload. A recognised signature wins over the
+ * client's claim. Without one, a claimed signature type (e.g. image/png) is
+ * a spoof and a textual type must pass its content check; any other type is
+ * taken as claimed (and must be explicitly allowed by the caller).
+ */
+function verifiedType(buffer: Buffer, claimed: string, fileName: string): string {
+  const sniffed = sniffType(buffer);
+  if (sniffed) return sniffed;
+  const hasSignature = claimed in MAGIC_BYTES || claimed === 'image/webp';
+  if (hasSignature || (TEXTUAL_TYPES.has(claimed) && !matchesMagicBytes(buffer, claimed))) {
+    throw new Error(`File ${fileName}: content does not match claimed type ${claimed}`);
+  }
+  return claimed;
 }
 
 /**
@@ -101,11 +127,20 @@ function matchesMagicBytes(buffer: Buffer, mimeType: string): boolean {
 export interface UploadOptions {
   /** Max file size in bytes (default: 10MB) */
   maxSize?: number;
-  /** Allowed MIME types (default: all) */
+  /**
+   * Allowed MIME types, checked against the type verified from the file's
+   * content (default: image/png, image/jpeg, image/gif, image/webp). SVG,
+   * text/plain and text/csv are accepted only when listed here; any other
+   * listed type has no content check and is stored without an extension.
+   */
   allowedTypes?: string[];
   /** Upload directory (default: 'public/uploads') */
   uploadDir?: string;
-  /** Generate unique filename (default: true) */
+  /**
+   * Generate unique filename (default: true). With `false` the sanitized
+   * original name is used; an existing file is never overwritten (a random
+   * suffix is added instead).
+   */
   uniqueNames?: boolean;
   /** Max number of files (default: 10) */
   maxFiles?: number;
@@ -128,43 +163,37 @@ const MULTIPART_OVERHEAD_BYTES = 256 * 1024;
  * oversized upload is never fully buffered.
  */
 async function parseFormDataLimited(request: Request, limit: number): Promise<FormData> {
-  if (!request.body) return request.formData();
-
-  let received = 0;
-  const reader = request.body.getReader();
-  const limited = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      const { done, value } = await reader.read();
-      if (done) {
-        controller.close();
-        return;
-      }
-      received += value.byteLength;
-      if (received > limit) {
-        await reader.cancel().catch(() => undefined);
-        controller.error(new Error(`Upload too large: exceeds ${limit} bytes`));
-        return;
-      }
-      controller.enqueue(value);
-    },
-    cancel(reason) {
-      return reader.cancel(reason);
-    },
-  });
-
-  const bounded = new Request(request.url, {
-    method: request.method,
-    headers: request.headers,
-    body: limited,
-    // Required by undici for stream request bodies.
-    duplex: 'half',
-  } as RequestInit & { duplex: 'half' });
-
   try {
-    return await bounded.formData();
+    return await readLimitedBody(request, limit, (bounded) => bounded.formData());
   } catch (err) {
-    if (received > limit) throw new Error(`Upload too large: exceeds ${limit} bytes`);
+    if (err instanceof BodyTooLargeError) throw new Error(`Upload too large: exceeds ${limit} bytes`);
     throw err;
+  }
+}
+
+/**
+ * Write `buffer` under `filename` in `uploadDir` without ever replacing an
+ * existing file (`wx`). On a name clash a random suffix is added before the
+ * extension.
+ */
+async function writeNew(uploadDir: string, filename: string, buffer: Buffer): Promise<{ filename: string; filepath: string }> {
+  for (let attempt = 0; ; attempt++) {
+    let name = filename;
+    if (attempt > 0) {
+      const dot = filename.lastIndexOf('.');
+      const suffix = `-${randomBytes(4).toString('hex')}`;
+      name = dot > 0 ? `${filename.slice(0, dot)}${suffix}${filename.slice(dot)}` : `${filename}${suffix}`;
+    }
+    // ROADMAP goal 37: the write target is a SafePath inside uploadDir
+    // (throws PathEscapeError rather than writing outside it).
+    const filepath = safePath(uploadDir, name);
+    await mkdir(dirname(filepath), { recursive: true });
+    try {
+      await writeFile(filepath, buffer, { flag: 'wx' });
+      return { filename: name, filepath };
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || attempt >= 5) throw err;
+    }
   }
 }
 
@@ -174,7 +203,7 @@ export async function handleUpload(
 ): Promise<UploadResult[]> {
   const {
     maxSize = 10 * 1024 * 1024,
-    allowedTypes,
+    allowedTypes = DEFAULT_ALLOWED_TYPES,
     uploadDir = 'public/uploads',
     uniqueNames = true,
     maxFiles = 10,
@@ -209,24 +238,20 @@ export async function handleUpload(
       throw new Error(`File ${file.name} exceeds max size of ${maxSize} bytes`);
     }
 
-    if (allowedTypes && !allowedTypes.includes(file.type)) {
-      throw new Error(`File type ${file.type} not allowed`);
-    }
-
     const buffer = Buffer.from(await file.arrayBuffer());
 
-    // Verify the file's magic bytes match the claimed MIME type. The
-    // browser-supplied Content-Type is trivially spoofed — an attacker can
-    // upload a malicious file with a benign MIME type. This catches the
-    // common image/PDF spoofing vectors.
-    if (!matchesMagicBytes(buffer, file.type)) {
-      throw new Error(`File ${file.name}: content does not match claimed type ${file.type}`);
+    // The browser-supplied Content-Type is trivially spoofed — an attacker
+    // can upload a malicious file with a benign MIME type — so the type that
+    // is allow-listed, stored and reported is the one verified from the bytes.
+    const type = verifiedType(buffer, file.type, file.name);
+    if (!allowedTypes.includes(type)) {
+      throw new Error(`File type ${type || 'unknown'} not allowed`);
     }
 
     let filename = file.name;
     // Alphanumeric only (so it can never escape uploadDir) and tied to the
     // verified type (so it can't turn an "image" into served HTML).
-    const ext = storedExtension(file.name, file.type);
+    const ext = storedExtension(file.name, type);
     if (uniqueNames) {
       // Random, not derived from name+timestamp: same-named files in one
       // request (same millisecond) used to collide and overwrite each other.
@@ -235,23 +260,19 @@ export async function handleUpload(
     } else {
       // Sanitize filename to prevent path traversal
       const safe = file.name.replace(/[/\\]/g, '_').replace(/\.\./g, '_');
-      const stem = safe.includes('.') ? safe.slice(0, safe.lastIndexOf('.')) : safe;
+      // No dots left in the stem: "x.html.zip" must never be stored as "x.html".
+      const stem = (safe.includes('.') ? safe.slice(0, safe.lastIndexOf('.')) : safe).replace(/\./g, '_') || 'file';
       filename = ext ? `${stem}.${ext}` : stem;
     }
 
-    // ROADMAP goal 37: the write target is a SafePath inside uploadDir
-    // (throws PathEscapeError rather than writing outside it).
-    const filepath = safePath(uploadDir, filename);
-    await mkdir(dirname(filepath), { recursive: true });
-
-    await writeFile(filepath, buffer);
+    const written = await writeNew(uploadDir, filename, buffer);
 
     results.push({
-      filename,
+      filename: written.filename,
       originalName: file.name,
       size: file.size,
-      mimeType: file.type,
-      path: filepath,
+      mimeType: type,
+      path: written.filepath,
     });
   }
 

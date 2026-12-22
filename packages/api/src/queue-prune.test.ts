@@ -34,3 +34,29 @@ describe('JobQueue pruning', () => {
     }
   });
 });
+
+describe('JobQueue retries (PJK-15)', () => {
+  it('retries with exponential backoff, capped, and unpredictable ids', async () => {
+    vi.useFakeTimers();
+    try {
+      const q = new JobQueue<number>(1, { retryBaseDelayMs: 100, retryMaxDelayMs: 250 });
+      const at: number[] = [];
+      const start = Date.now();
+      q.setHandler(async () => {
+        at.push(Date.now() - start);
+        throw new Error('down');
+      });
+      const id = await q.add(1, { maxAttempts: 4 });
+      expect(id).toMatch(/^job_[0-9a-f-]{36}$/);
+      await vi.advanceTimersByTimeAsync(5);
+      expect(at).toEqual([0]); // no immediate retry
+      await vi.advanceTimersByTimeAsync(2000);
+      // Delays 100, 200, then capped at 250 (not 400).
+      expect(at).toEqual([0, 100, 300, 550]);
+      expect(q.get(id)?.status).toBe('failed');
+      q.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { PledgeRequest } from 'pledgestack-shared';
 import { binary } from './response-typing';
 import { defineApiRoute } from './route';
@@ -56,6 +56,23 @@ describe('defineApiRoute options (#defineApiRoute)', () => {
     expect((await handler(spoof('1.1.1.1'))).status).toBe(200);
     expect((await handler(spoof('2.2.2.2'))).status).toBe(429);
     expect((await handler(spoof('3.3.3.3'))).status).toBe(429);
+  });
+
+  it('never falls back to client forwarding headers when req.ip is missing (PJK-5)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const handler = defineApiRoute(
+        () => ({ status: 200, headers: {}, body: 'ok' }),
+        { rateLimit: { windowMs: 60000, max: 1 } },
+      );
+      const noIp = (xff: string): PledgeRequest =>
+        ({ headers: { 'x-forwarded-for': xff, 'x-real-ip': xff } }) as unknown as PledgeRequest;
+      expect((await handler(noIp('1.1.1.1'))).status).toBe(200);
+      expect((await handler(noIp('2.2.2.2'))).status).toBe(429);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('returns the handler unchanged when no options are given', () => {

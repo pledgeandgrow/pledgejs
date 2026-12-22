@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -52,5 +52,21 @@ describe('stageStaticSite', () => {
       'logo.png',
     ]);
     expect(n).toBe(staged.length);
+  });
+
+  it('ships root-level sitemap.xml and robots.txt written by plugins; public/ wins on a clash (PJK-25)', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'pledge-static-'));
+    const w = (rel: string, body = 'x') => {
+      mkdirSync(join(dir, rel, '..'), { recursive: true });
+      writeFileSync(join(dir, rel), body);
+    };
+    w('index.html');
+    w('sitemap.xml', '<urlset/>');
+    w('robots.txt', 'from-plugin');
+    w('public/robots.txt', 'from-public');
+    w('bom.cdx.json');
+    await stageStaticSite(dir);
+    expect(files(join(dir, 'static'))).toEqual(['index.html', 'robots.txt', 'sitemap.xml']);
+    expect(readFileSync(join(dir, 'static', 'robots.txt'), 'utf8')).toBe('from-public');
   });
 });

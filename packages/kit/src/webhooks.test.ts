@@ -69,4 +69,38 @@ describe("webhook('stripe', handler) (ROADMAP goal 72)", () => {
     expect(seen).toEqual(['invoice.paid']);
     expect(() => webhook('stripe', () => {}, { secret: '' })).toThrow(/secret/);
   });
+
+  it('answers 413 for an oversized chunked body without buffering it (PJK-20)', async () => {
+    let calls = 0;
+    const h = webhook('stripe', () => { calls++; }, { secret: SECRET, maxBytes: 1024, now: () => NOW * 1000 });
+    let pulled = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++;
+        if (pulled > 1000) return controller.close();
+        controller.enqueue(new Uint8Array(512));
+      },
+    });
+    const req = new Request('http://localhost/', {
+      method: 'POST',
+      body: stream,
+      headers: { 'stripe-signature': 't=1,v1=00' },
+      duplex: 'half',
+    } as RequestInit & { duplex: 'half' });
+    expect(req.headers.get('content-length')).toBeNull();
+    expect((await h(req)).status).toBe(413);
+    expect(pulled).toBeLessThan(10);
+    expect(calls).toBe(0);
+  });
+
+  it('reports handler crashes through onError before answering 500 (PJK-20)', async () => {
+    const errors: unknown[] = [];
+    const boom = new Error('db down');
+    const h = webhook('stripe', () => { throw boom; }, { secret: SECRET, now: () => NOW * 1000, onError: (e) => errors.push(e) });
+    expect((await h(stripeReq(body, stripeSignatureHeader(body, SECRET, NOW)))).status).toBe(500);
+    expect(errors).toEqual([boom]);
+    // WebhookErrors (bad signature etc.) are expected traffic, not reported.
+    expect((await h(stripeReq(body, 'garbage'))).status).toBe(400);
+    expect(errors).toHaveLength(1);
+  });
 });

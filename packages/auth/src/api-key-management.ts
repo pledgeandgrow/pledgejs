@@ -32,6 +32,8 @@ export interface ApiKeyRateLimit {
 
 export interface ManagedApiKeyRecord {
   id: string;
+  /** The public `pk_…` part of the key: validation looks the record up by it. */
+  publicId?: string;
   keyHash: string;
   name: string;
   userId: string;
@@ -65,6 +67,8 @@ export interface ApiKeyValidationResult {
  */
 export class ApiKeyManager {
   private keys: Map<string, ManagedApiKeyRecord> = new Map();
+  /** publicId (`pk_…`) -> record id, so validation checks exactly one hash. */
+  private byPublicId: Map<string, string> = new Map();
   private rateLimitState: Map<string, { count: number; windowStart: number }> = new Map();
   private hashSecret: string;
 
@@ -83,6 +87,7 @@ export class ApiKeyManager {
 
     const record: ManagedApiKeyRecord = {
       id,
+      publicId: pair.keyId,
       keyHash: keyHash,
       name: options.name,
       userId: options.userId,
@@ -94,6 +99,7 @@ export class ApiKeyManager {
     };
 
     this.keys.set(id, record);
+    this.byPublicId.set(pair.keyId, id);
     return { key: pair.fullKey, record };
   }
 
@@ -103,28 +109,31 @@ export class ApiKeyManager {
   validate(plaintextKey: string, ip?: string): ApiKeyValidationResult {
     const parts = plaintextKey.split('.');
     if (parts.length !== 2) return { valid: false, reason: 'Invalid key format' };
-    const [, keySecret] = parts;
+    const [publicId, keySecret] = parts;
 
-    for (const record of this.keys.values()) {
-      if (record.revokedAt) continue;
-      if (record.expiresAt && Date.now() > record.expiresAt) continue;
+    // One lookup and one constant-time compare: the previous loop ran an
+    // HMAC per stored key on every request (CPU amplification with many
+    // keys) and let any record's secret match regardless of the key id.
+    const recordId = this.byPublicId.get(publicId);
+    const record = recordId === undefined ? undefined : this.keys.get(recordId);
+    if (!record || record.revokedAt || (record.expiresAt && Date.now() > record.expiresAt)) {
+      return { valid: false, reason: 'Invalid API key' };
+    }
+    if (!verifyApiKey(keySecret, record.keyHash, this.hashSecret)) {
+      return { valid: false, reason: 'Invalid API key' };
+    }
 
-      if (verifyApiKey(keySecret, record.keyHash, this.hashSecret)) {
-        if (record.rateLimit) {
-          if (!this.checkRateLimit(record.id, record.rateLimit)) {
-            return { valid: false, reason: 'Rate limit exceeded' };
-          }
-        }
-
-        record.lastUsedAt = Date.now();
-        record.usageCount++;
-        if (ip) record.lastIp = ip;
-
-        return { valid: true, key: record };
+    if (record.rateLimit) {
+      if (!this.checkRateLimit(record.id, record.rateLimit)) {
+        return { valid: false, reason: 'Rate limit exceeded' };
       }
     }
 
-    return { valid: false, reason: 'Invalid API key' };
+    record.lastUsedAt = Date.now();
+    record.usageCount++;
+    if (ip) record.lastIp = ip;
+
+    return { valid: true, key: record };
   }
 
   /**
@@ -184,6 +193,7 @@ export class ApiKeyManager {
     const newRecord: ManagedApiKeyRecord = {
       ...oldRecord,
       id: newId,
+      publicId: pair.keyId,
       keyHash: keyHash,
       createdAt: Date.now(),
       rotatedFrom: keyId,
@@ -192,6 +202,7 @@ export class ApiKeyManager {
     };
 
     this.keys.set(newId, newRecord);
+    this.byPublicId.set(pair.keyId, newId);
 
     // The grace period only ever shortens the old key's life, never extends it.
     oldRecord.expiresAt = Math.min(oldRecord.expiresAt ?? Infinity, now + gracePeriodSeconds * 1000);
@@ -206,6 +217,7 @@ export class ApiKeyManager {
     const record = this.keys.get(keyId);
     if (!record) return false;
     record.revokedAt = Date.now();
+    this.rateLimitState.delete(keyId);
     return true;
   }
 
@@ -230,11 +242,10 @@ export class ApiKeyManager {
     let removed = 0;
     const now = Date.now();
     for (const [id, record] of this.keys) {
-      if (record.revokedAt) {
+      if (record.revokedAt || (record.expiresAt && now > record.expiresAt)) {
         this.keys.delete(id);
-        removed++;
-      } else if (record.expiresAt && now > record.expiresAt) {
-        this.keys.delete(id);
+        this.rateLimitState.delete(id);
+        if (record.publicId) this.byPublicId.delete(record.publicId);
         removed++;
       }
     }
@@ -260,7 +271,9 @@ export class ApiKeyManager {
 
 /**
  * Match a route pattern against a route path.
- * Supports * as a wildcard.
+ * `*` alone matches everything; a trailing `/*` matches the prefix and
+ * everything below it; any other `*` matches within one path segment (it
+ * never crosses a `/`). All other characters, `?` included, are literal.
  */
 function matchRoute(pattern: string, route: string): boolean {
   if (pattern === route) return true;
@@ -271,7 +284,7 @@ function matchRoute(pattern: string, route: string): boolean {
     return route === prefix || route.startsWith(prefix + '/');
   }
   if (pattern.includes('*')) {
-    const regex = new RegExp('^' + pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
+    const regex = new RegExp('^' + pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*') + '$');
     return regex.test(route);
   }
   return false;

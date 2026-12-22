@@ -21,6 +21,7 @@
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { recordAccessCheck, traceSpan, readCsrfCookie, csrfCookieSecure } from 'pledgestack-shared';
+import { readLimitedBody, BodyTooLargeError } from 'pledgestack-shared/limited-body';
 import { generateCsrfToken, csrfCookie, validateCsrfToken, checkStepUp, type StepUpPolicy, type StepUpSession } from 'pledgestack-auth';
 import { auditDiff, getDefaultAuditLog, type AuditLog } from './audit';
 import { HttpError, type Actor, type Permissions } from './permissions';
@@ -392,7 +393,8 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
       let readField: (name: string) => string | undefined = () => undefined;
       try {
         if (type.includes('application/json')) {
-          body = await request.json();
+          // Byte-limited read: Content-Length can be absent (chunked) or lie.
+          body = await readLimitedBody(request, MAX_FORM_BYTES, (r) => r.json());
           if (body && typeof body === 'object') {
             const b = body as Record<string, unknown>;
             if (typeof b[CSRF_FIELD] === 'string') csrf ??= b[CSRF_FIELD] as string;
@@ -402,7 +404,7 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
             readField = (name) => (typeof b[name] === 'string' ? (b[name] as string) : undefined);
           }
         } else {
-          const data = await request.formData();
+          const data = await readLimitedBody(request, MAX_FORM_BYTES, (r) => r.formData());
           const c = data.get(CSRF_FIELD);
           if (typeof c === 'string') csrf ??= c;
           const s = data.get(SUBMISSION_FIELD);
@@ -419,7 +421,8 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
           for (const k of pii) delete values[k];
           body = data;
         }
-      } catch {
+      } catch (e) {
+        if (e instanceof BodyTooLargeError) return { ok: false, status: 413, error: 'Payload Too Large' };
         return { ok: false, status: 400, error: 'Malformed body' };
       }
       const cookies = parseCookies(request.headers.get('cookie'));

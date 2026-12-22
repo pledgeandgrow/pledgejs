@@ -11,6 +11,7 @@
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { recordAccessCheck } from 'pledgestack-shared';
+import { readLimitedBody, BodyTooLargeError } from 'pledgestack-shared/limited-body';
 
 export interface IdempotencyStore {
   /** Atomically claims `id`; false when it was already claimed/processed. */
@@ -127,6 +128,11 @@ export interface WebhookOptions {
   /** Max raw body size (default 1 MiB). */
   maxBytes?: number;
   now?: () => number;
+  /**
+   * Called with any error that is not a `WebhookError` (a handler crash, a
+   * store outage) before the 500 is returned. Default: `console.error`.
+   */
+  onError?: (error: unknown) => void;
 }
 
 /**
@@ -147,12 +153,20 @@ export function webhook<T = unknown>(
   const ttl = options.idempotencyTtlSeconds ?? 7 * 24 * 3600;
   const maxBytes = options.maxBytes ?? 1024 * 1024;
   const now = options.now ?? Date.now;
+  const onError = options.onError ?? ((e: unknown) => console.error('[pledgestack] webhook handler failed:', e));
 
   return async (request) => {
     try {
       if (request.method !== 'POST') throw new WebhookError('method not allowed', 405);
       if (Number(request.headers.get('content-length') ?? 0) > maxBytes) throw new WebhookError('payload too large', 413);
-      const raw = await request.text();
+      // Byte-limited read: a chunked body has no Content-Length to check.
+      let raw: string;
+      try {
+        raw = await readLimitedBody(request, maxBytes, (r) => r.text());
+      } catch (e) {
+        if (e instanceof BodyTooLargeError) throw new WebhookError('payload too large', 413);
+        throw e;
+      }
       if (Buffer.byteLength(raw) > maxBytes) throw new WebhookError('payload too large', 413);
       let timestamp: number;
       try {
@@ -178,6 +192,11 @@ export function webhook<T = unknown>(
       return Response.json({ received: true });
     } catch (e) {
       if (e instanceof WebhookError) return Response.json({ error: e.message }, { status: e.status });
+      try {
+        onError(e);
+      } catch {
+        // A failing logger must not turn the 500 into an unhandled rejection.
+      }
       return Response.json({ error: 'webhook handler failed' }, { status: 500 });
     }
   };

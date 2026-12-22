@@ -107,4 +107,18 @@ describe.each(adapters)('%s adapter contract', (_name, make) => {
     expect(rotated).not.toBe(ct.split('.')[1]);
     expect(await decryptField(a, 'users', 'email', ct)).toBe('ada@example.com');
   });
+
+  it('envelope keyring: a failed KMS wrap is retried, not cached (PJK-11)', async () => {
+    const { kms } = make();
+    let fail = true;
+    const flaky: KmsClient = {
+      name: 'flaky',
+      wrap: (k) => (fail ? Promise.reject(new Error('KMS unavailable')) : kms.wrap(k)),
+      unwrap: (w) => kms.unwrap(w),
+    };
+    const ring = kmsFieldKeyring(flaky, memoryWrappedKeyStore());
+    await expect(ring.currentKeyId()).rejects.toThrow(/KMS unavailable/);
+    fail = false;
+    expect(await ring.currentKeyId()).toMatch(/^kms-[0-9a-f]{24}$/);
+  });
 });

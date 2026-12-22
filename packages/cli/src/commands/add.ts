@@ -849,7 +849,7 @@ export async function POST(request: Request) {
  * replays outside a 5-minute window rejected, each event id processed once.
  * Use a shared IdempotencyStore (DB/Redis) when running several instances.
  */
-const handler = webhook<{ type?: string; data?: unknown }>('${provider}', async (event) => {
+async function onEvent(event: { type: string }): Promise<void> {
   switch (event.type) {
     case 'checkout.session.completed':
       // Mark the payment paid here (look it up by provider reference).
@@ -857,10 +857,17 @@ const handler = webhook<{ type?: string; data?: unknown }>('${provider}', async 
     default:
       break;
   }
-}, { secret: process.env.PAYMENTS_WEBHOOK_SECRET ?? '' });
+}
+
+// Built on first use, after the secret check: webhook() refuses an empty
+// secret, so building it at import time would crash the module instead of
+// answering 503.
+let handler: ((request: Request) => Promise<Response>) | undefined;
 
 export async function POST(request: Request) {
-  if (!process.env.PAYMENTS_WEBHOOK_SECRET) return new Response('Webhook secret not configured', { status: 503 });
+  const secret = process.env.PAYMENTS_WEBHOOK_SECRET;
+  if (!secret) return new Response('Webhook secret not configured', { status: 503 });
+  handler ??= webhook<{ type?: string; data?: unknown }>('${provider}', onEvent, { secret });
   return handler(request);
 }
 `,

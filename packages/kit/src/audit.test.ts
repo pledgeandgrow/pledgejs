@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { action } from './action';
-import { actionAuditHook, auditDiff, createAuditLog, MemoryAuditSink, REDACTED } from './audit';
+import { verifyAuditChain } from 'pledgestack-shared';
+import { actionAuditHook, auditDiff, createAuditLog, MemoryAuditSink, REDACTED, type AuditEvent } from './audit';
 import { Money } from './money';
 import { defineSchema, f } from './schema';
 import { tenantScope } from './tenancy';
@@ -92,6 +93,25 @@ describe('audit log (ROADMAP goal 70)', () => {
     expect(b).toHaveLength(1);
     const ev = await log.record({ actor: 'u', action: 'login', outcome: 'success', meta: { ip_hash: 'abc', email: 'x@y.z' } });
     expect(ev.meta).toEqual({ ip_hash: 'abc', email: REDACTED });
+  });
+
+  it('a failed sink write does not advance the chain, and the caller diff is not mutated (PJK-8)', async () => {
+    const stored: AuditEvent[] = [];
+    let fail = false;
+    const log = createAuditLog({
+      sinks: [{ write: (ev) => { if (fail) throw new Error('disk full'); stored.push(ev); } }],
+    });
+    await log.record({ actor: 'u', action: 'a.one', outcome: 'success' });
+    fail = true;
+    await expect(log.record({ actor: 'u', action: 'a.two', outcome: 'success' })).rejects.toThrow('disk full');
+    fail = false;
+    const diff = { password: { from: 'old', to: 'new' }, status: { from: 'a', to: 'b' } };
+    const third = await log.record({ actor: 'u', action: 'a.three', outcome: 'success', diff });
+    expect(third.seq).toBe(2);
+    expect(stored.map((e) => e.seq)).toEqual([1, 2]);
+    expect(verifyAuditChain(stored).ok).toBe(true);
+    expect(third.diff?.password).toEqual({ from: REDACTED, to: REDACTED });
+    expect(diff.password).toEqual({ from: 'old', to: 'new' });
   });
 
   it('bridges the framework action endpoint hook (plain serverAction calls) without logging the client IP', async () => {

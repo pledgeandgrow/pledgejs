@@ -1,6 +1,24 @@
 import { describe, it, expect } from 'vitest';
 import { generateSitemapXML, routesToSitemapEntries, generateRobotsTxt } from './index';
 
+describe('generateSitemapXML escaping (PJK-25)', () => {
+  it('escapes lastmod, changefreq and hreflang as well as URLs', () => {
+    const xml = generateSitemapXML([
+      {
+        loc: 'https://example.com/?a=1&b=2',
+        lastmod: '2026-01-01</lastmod><x>',
+        changefreq: 'weekly<evil/>' as never,
+        alternates: [{ hreflang: 'en" onload="x', href: 'https://example.com/en?a&b' }],
+      },
+    ]);
+    expect(xml).not.toContain('<x>');
+    expect(xml).not.toContain('<evil/>');
+    expect(xml).not.toContain('" onload="');
+    expect(xml).toContain('&amp;b=2');
+    expect(xml).toContain('hreflang="en&quot; onload=&quot;x"');
+  });
+});
+
 describe('generateSitemapXML', () => {
   it('generates valid XML for single entry', () => {
     const xml = generateSitemapXML([{ loc: 'https://example.com/' }]);

@@ -11,6 +11,7 @@
 import { purposeBound } from './token-purpose';
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { generateToken } from './index';
+import { isSafeRedirect } from './oauth-redirect';
 
 /**
  * Encrypt the PKCE code_verifier so it can travel inside the OAuth `state`
@@ -442,24 +443,4 @@ function normalizeUserInfo(data: any, provider: string): OAuthUserInfo {
   const avatar = data.picture ?? data.avatar_url ?? data.avatar;
 
   return { id, email, emailVerified: data.email_verified === true, name, avatar, provider, raw: data };
-}
-
-/**
- * Validate that a redirect URL is safe (same-origin relative path or matches
- * the allowed base). Prevents open redirect via crafted OAuth state.
- */
-function isSafeRedirect(redirect: string, allowedBase: string): boolean {
-  // Backslashes and control characters are normalised by browsers ("/\evil.com"
-  // becomes "//evil.com"), so they must never appear in a same-origin path.
-  // eslint-disable-next-line no-control-regex
-  if (/[\\\x00-\x20]/.test(redirect)) return false;
-  // Relative paths (starting with /) are same-origin.
-  if (redirect.startsWith('/') && !redirect.startsWith('//')) return true;
-  try {
-    const redirectUrl = new URL(redirect);
-    const baseUrl = new URL(allowedBase);
-    return redirectUrl.origin === baseUrl.origin;
-  } catch {
-    return false;
-  }
 }

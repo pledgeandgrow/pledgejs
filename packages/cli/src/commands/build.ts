@@ -256,6 +256,10 @@ export async function buildCommand(): Promise<void> {
   // 7. Copy public directory
   await copyPublicDir(config);
 
+  // Plugin buildEnd hooks run before staging: they write files the static
+  // site must ship (the sitemap plugin's sitemap.xml / robots.txt).
+  await pluginRunner.runBuildEnd(config);
+
   // 8. The folder static hosts publish (`pledge deploy` to Cloudflare
   // Pages, Netlify, Vercel): pages, client assets and public/ only.
   const staged = await stageStaticSite(outDir);
@@ -281,8 +285,6 @@ export async function buildCommand(): Promise<void> {
     console.warn(`  ⚠ External-origin scan skipped: ${err instanceof Error ? err.message : err}`);
   }
 
-  // Run plugin buildEnd hooks
-  await pluginRunner.runBuildEnd(config);
 
   // Generate SBOM for supply chain security (+ sha256 sidecar so deploy
   // pipelines can pin the artifact — SECURITY-100 G-67; full sigstore
@@ -544,6 +546,13 @@ export async function stageStaticSite(outDir: string): Promise<number> {
     }
   }
   await pages(outDir, '');
+  // Root-level crawler files written by plugins (sitemap plugin). public/
+  // is copied after, so an app's own robots.txt still wins.
+  for (const entry of await readdir(outDir, { withFileTypes: true })) {
+    if (entry.isFile() && (entry.name === 'robots.txt' || /^sitemap[\w-]*\.xml$/.test(entry.name))) {
+      await copyInto(join(outDir, entry.name), join(dest, entry.name));
+    }
+  }
   await tree(join(outDir, '__pledge__'), join(dest, '__pledge__'), (n) => !STATIC_SITE_SKIP_ASSETS.has(n) && !n.endsWith('.map'));
   // public/ was already filtered for dotfiles by copyPublicDir.
   await tree(join(outDir, 'public'), dest, () => true);

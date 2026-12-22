@@ -111,13 +111,25 @@ export function secretFromEnv(name: string, env: Record<string, string | undefin
 /**
  * Deep copy of `value` with every `Secret` replaced by `'[REDACTED]'` — for
  * loggers, error reporters and the dev overlay. Cycles become '[Circular]'.
+ * Dates, URLs and RegExps are kept (copied); a Map becomes an array of
+ * `[key, value]` entries and a Set an array, both redacted; binary data
+ * (Buffers, typed arrays, ArrayBuffers) becomes `'[Binary n bytes]'`.
  */
 export function redactSecrets(value: unknown, seen = new WeakSet<object>()): unknown {
   if (isSecret(value)) return '[REDACTED]';
   if (value === null || typeof value !== 'object') return value;
+  if (value instanceof Date) return new Date(value.getTime());
+  if (value instanceof URL) return new URL(value.href);
+  if (value instanceof RegExp) return new RegExp(value.source, value.flags);
+  if (ArrayBuffer.isView(value)) return `[Binary ${value.byteLength} bytes]`;
+  if (value instanceof ArrayBuffer || (typeof SharedArrayBuffer !== 'undefined' && value instanceof SharedArrayBuffer)) {
+    return `[Binary ${value.byteLength} bytes]`;
+  }
   if (seen.has(value)) return '[Circular]';
   seen.add(value);
   if (Array.isArray(value)) return value.map((v) => redactSecrets(v, seen));
+  if (value instanceof Map) return Array.from(value, ([k, v]) => [redactSecrets(k, seen), redactSecrets(v, seen)]);
+  if (value instanceof Set) return Array.from(value, (v) => redactSecrets(v, seen));
   if (value instanceof Error) {
     return { name: value.name, message: value.message };
   }
@@ -162,7 +174,15 @@ export interface RotatingSecretOptions {
   now?: () => number;
   /** Called after the value changed. */
   onRotate?: (info: { label: string; previous: number }) => void;
+  /**
+   * Called when a timed refresh fails (the last good value is kept).
+   * Default: a `console.warn`, at most once every 5 minutes.
+   */
+  onError?: (error: unknown, info: { label: string }) => void;
 }
+
+/** Minimum gap between default refresh-failure warnings. */
+const REFRESH_WARN_INTERVAL_MS = 5 * 60_000;
 
 /**
  * A secret whose value can change while the process runs. `current()` signs
@@ -176,6 +196,7 @@ export class RotatingSecret {
   private timer: ReturnType<typeof setInterval> | null = null;
   private readonly label: string;
   private readonly now: () => number;
+  private lastWarnAt = -Infinity;
 
   private constructor(private readonly source: SecretSource, private readonly opts: RotatingSecretOptions) {
     this.label = opts.label ?? '<rotating>';
@@ -188,10 +209,28 @@ export class RotatingSecret {
     r.cur = new Secret(await source(), r.label);
     const every = opts.refreshMs ?? 60_000;
     if (every > 0) {
-      r.timer = setInterval(() => void r.reload().catch(() => { /* keep the last good value */ }), every);
+      // A failing source keeps the last good value, but is never silent:
+      // a secret that silently stops rotating is an outage waiting to happen.
+      r.timer = setInterval(() => void r.reload().catch((err: unknown) => r.reportRefreshError(err)), every);
       r.timer.unref?.();
     }
     return r;
+  }
+
+  private reportRefreshError(err: unknown): void {
+    try {
+      if (this.opts.onError) {
+        this.opts.onError(err, { label: this.label });
+        return;
+      }
+      const t = this.now();
+      if (t - this.lastWarnAt < REFRESH_WARN_INTERVAL_MS) return;
+      this.lastWarnAt = t;
+      const message = err instanceof Error ? err.message : String(err);
+      console.warn(`[pledgestack] RotatingSecret ${this.label}: refresh failed, keeping the last good value (${message})`);
+    } catch {
+      // Reporting must never crash the refresh timer.
+    }
   }
 
   current(): Secret<string> {

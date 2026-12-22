@@ -6971,6 +6971,7 @@ const MIN_SESSION_SECRET_LENGTH = 32;
 // ManagedApiKeyRecord
 interface ManagedApiKeyRecord {
     id: string;
+    publicId?: string;
     keyHash: string;
     name: string;
     userId: string;
@@ -7156,6 +7157,7 @@ interface RBACContext {
 
 // RBACManager
 class RBACManager {
+    constructor(options?: RBACManagerOptions);
     defineRole(role: RoleDefinition): void;
     defineRoles(roles: RoleDefinition[]): void;
     configureRoutes(routes: RouteRoleMap): void;
@@ -7304,6 +7306,12 @@ const STRONG_AUTH_METHODS: readonly [
     "webauthn",
     "totp"
 ];
+
+// SafeFetchOptions
+interface SafeFetchOptions extends SsrfCheckOptions {
+    maxResponseBytes?: number;
+    timeoutMs?: number;
+}
 
 // SecurityHeadersOptions
 interface SecurityHeadersOptions {
@@ -7473,6 +7481,14 @@ interface TrustedTypesViolation {
     timestamp: number;
 }
 
+// VerifyOAuthStateOptions
+interface VerifyOAuthStateOptions {
+    maxAgeSeconds?: number;
+    browserBinding?: string;
+    requireBinding?: boolean;
+    allowedRedirectBase?: string;
+}
+
 // WebAuthnConfig
 interface WebAuthnConfig {
     rpName: string;
@@ -7563,7 +7579,7 @@ function createFileSandbox(rootDir: string): {
 };
 
 // createOAuthState
-function createOAuthState(redirect: string, secret: string): string;
+function createOAuthState(redirect: string, secret: string, browserBinding?: string): string;
 
 // createOAuthStateParam
 function createOAuthStateParam(provider: string, redirect: string, codeVerifier: string, secret: string, browserBinding?: string): string;
@@ -7572,7 +7588,7 @@ function createOAuthStateParam(provider: string, redirect: string, codeVerifier:
 function createPolicy(name: string, rules: ABACRule[], defaultEffect?: 'allow' | 'deny'): ABACPolicy;
 
 // createSafeFetch
-function createSafeFetch(options?: SsrfCheckOptions): typeof fetch;
+function createSafeFetch(options?: SafeFetchOptions): typeof fetch;
 
 // createSafeObject
 function createSafeObject<T = Record<string, unknown>>(): T;
@@ -7974,7 +7990,7 @@ function verifyEmailToken(token: string, secret: string): {
 function verifyJWT(token: string, publicKey: string, options?: JWTVerifyOptions): JWTPayload | null;
 
 // verifyOAuthState
-function verifyOAuthState(state: string, secret: string, maxAgeSeconds?: number): {
+function verifyOAuthState(state: string, secret: string, maxAgeOrOptions?: number | VerifyOAuthStateOptions): {
     redirect: string;
     nonce: string;
 } | null;
@@ -12019,7 +12035,7 @@ interface PermissionsConfig<P extends string> {
 // PgPoolLike
 interface PgPoolLike extends PgQueryable {
     connect(): Promise<PgQueryable & {
-        release(): void;
+        release(err?: Error | boolean): void;
     }>;
     end?(): Promise<void>;
 }
@@ -12702,6 +12718,7 @@ interface WebhookOptions {
     idempotencyTtlSeconds?: number;
     maxBytes?: number;
     now?: () => number;
+    onError?: (error: unknown) => void;
 }
 
 // WebhookScheme
@@ -12986,7 +13003,9 @@ function devInbox(): {
     messages: EmailMessage[];
     send(message: EmailMessage): Promise<void>;
     clear(): void;
-    route(): () => Promise<Response>;
+    route(options?: {
+        enabled?: boolean;
+    }): () => Promise<Response>;
 };
 
 // difficultyFor
@@ -13873,6 +13892,9 @@ interface RotatingSecretOptions {
     onRotate?: (info: {
         label: string;
         previous: number;
+    }) => void;
+    onError?: (error: unknown, info: {
+        label: string;
     }) => void;
 }
 

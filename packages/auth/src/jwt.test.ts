@@ -115,6 +115,21 @@ describe('JWT', () => {
       expect(verifyJWT(ecToken, rsa.publicKey)).toBeNull();
       expect(verifyJWT(rsaToken, ec.publicKey, { algorithms: ['ES256'] })).toBeNull();
     });
+
+    it('JWKSManager.sign derives the algorithm from the key and refuses a mismatch (PJK-10)', () => {
+      const jwks = new JWKSManager();
+      jwks.addKey(generateECKeyPair('ec-1'), true);
+      const token = jwks.sign({ sub: 'u' });
+      expect(decodeJWT(token)?.header.alg).toBe('ES256');
+      expect(jwks.verify(token, { algorithms: ['ES256'] })).not.toBeNull();
+      expect(() => jwks.sign({ sub: 'u' }, { algorithm: 'RS256' })).toThrow(/does not match/);
+
+      const rsa = new JWKSManager();
+      rsa.addKey(generateKeyPair('rsa-1'), true);
+      expect(decodeJWT(rsa.sign({ sub: 'u' }))?.header.alg).toBe('RS256');
+      expect(decodeJWT(rsa.sign({ sub: 'u' }, { algorithm: 'RS512' }))?.header.alg).toBe('RS512');
+      expect(() => rsa.sign({ sub: 'u' }, { algorithm: 'ES256' })).toThrow(/does not match/);
+    });
   });
 
   describe('decodeJWT', () => {

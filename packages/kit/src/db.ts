@@ -120,7 +120,8 @@ export interface PgQueryable {
   query(text: string, values?: unknown[]): Promise<{ rows: unknown[]; rowCount?: number | null }>;
 }
 export interface PgPoolLike extends PgQueryable {
-  connect(): Promise<PgQueryable & { release(): void }>;
+  /** `release(err)` (as in `pg`) destroys a connection that may be broken instead of pooling it. */
+  connect(): Promise<PgQueryable & { release(err?: Error | boolean): void }>;
   end?(): Promise<void>;
 }
 
@@ -143,16 +144,28 @@ export function postgresAdapter(client: PgQueryable | PgPoolLike): Database {
       const pool = c as PgPoolLike;
       const conn = typeof pool.connect === 'function' ? await pool.connect() : null;
       const tc = conn ?? c;
-      await tc.query('BEGIN');
+      // Set when ROLLBACK itself fails: the connection's state is unknown,
+      // so it is destroyed rather than handed back to the pool mid-transaction.
+      let broken: Error | null = null;
       try {
+        // BEGIN inside the try so a failed BEGIN still releases the connection.
+        await tc.query('BEGIN');
         const out = await fn(make(tc, true));
         await tc.query('COMMIT');
         return out;
       } catch (e) {
-        await tc.query('ROLLBACK');
+        try {
+          await tc.query('ROLLBACK');
+        } catch (rollbackErr) {
+          // Never let a ROLLBACK failure mask the original error.
+          broken = rollbackErr instanceof Error ? rollbackErr : new Error(String(rollbackErr));
+        }
         throw e;
       } finally {
-        conn?.release();
+        if (conn) {
+          if (broken) conn.release(broken);
+          else conn.release();
+        }
       }
     },
     async close() {
@@ -215,7 +228,12 @@ export function sqliteAdapter(handle: SqliteLike): Database {
           handle.exec('COMMIT');
           return out;
         } catch (e) {
-          handle.exec('ROLLBACK');
+          try {
+            handle.exec('ROLLBACK');
+          } catch {
+            // SQLite may already have rolled back (e.g. after SQLITE_FULL);
+            // the original error is the one that matters.
+          }
           throw e;
         }
       };

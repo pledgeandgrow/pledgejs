@@ -88,6 +88,29 @@ describe('SessionManager — revocation (store)', () => {
     expect(await m.verifySessionAsync(other)).not.toBeNull();
   });
 
+  it('revokeAllForUser catches sessions issued concurrently (PJK-9)', async () => {
+    const m = new SessionManager({ secret: SECRET, store: new InMemorySecurityStore() });
+    const tokens = await Promise.all(Array.from({ length: 20 }, () => m.issueSession({ userId: 'u1' })));
+    await m.revokeAllForUser('u1');
+    for (const t of tokens) expect(await m.verifySessionAsync(t)).toBeNull();
+  });
+
+  it('prunes revoked sessions from the index and caps it at 100, revoking the oldest (PJK-9)', async () => {
+    const store = new InMemorySecurityStore();
+    const m = new SessionManager({ secret: SECRET, store });
+    const index = async () => JSON.parse((await store.get('pledge:user-sessions:u1')) ?? '[]') as string[];
+    const first = await m.issueSession({ userId: 'u1' });
+    await m.revokeSession(first);
+    await m.issueSession({ userId: 'u1' });
+    expect(await index()).toHaveLength(1);
+    const tokens: string[] = [];
+    for (let i = 0; i < 105; i++) tokens.push(await m.issueSession({ userId: 'u1' }));
+    expect(await index()).toHaveLength(100);
+    // The oldest sessions beyond the cap were revoked, the newest still work.
+    expect(await m.verifySessionAsync(tokens[0]!)).toBeNull();
+    expect(await m.verifySessionAsync(tokens[104]!)).not.toBeNull();
+  });
+
   it('destroySession revokes and clears the cookie', async () => {
     const m = new SessionManager({ secret: SECRET, store: new InMemorySecurityStore() });
     const token = await m.issueSession({ userId: 'u1' });

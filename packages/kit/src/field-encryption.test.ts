@@ -82,4 +82,15 @@ describe('field-level encryption', () => {
     expect(() => f.int().encrypted()).toThrow(/text fields/);
     expect(f.email().encrypted().config.pii).toBe(true);
   });
+
+  it('rejects truncated GCM tags and odd IV lengths (PJK-4)', async () => {
+    const ring = staticFieldKeyring({ k1 }, 'k1');
+    const stored = await encryptField(ring, 'patients', 'ssn', 'secret');
+    const [p, id, iv, tag, ct] = stored.split('.');
+    const shortTag = Buffer.from(tag!, 'base64url').subarray(0, 4).toString('base64url');
+    await expect(decryptField(ring, 'patients', 'ssn', [p, id, iv, shortTag, ct].join('.'))).rejects.toBeInstanceOf(FieldDecryptionError);
+    const longIv = Buffer.concat([Buffer.from(iv!, 'base64url'), Buffer.alloc(4)]).toString('base64url');
+    await expect(decryptField(ring, 'patients', 'ssn', [p, id, longIv, tag, ct].join('.'))).rejects.toBeInstanceOf(FieldDecryptionError);
+    expect(await decryptField(ring, 'patients', 'ssn', stored)).toBe('secret');
+  });
 });

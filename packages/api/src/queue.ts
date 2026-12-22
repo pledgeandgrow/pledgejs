@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 export interface Job<T = unknown> {
   id: string;
   data: T;
@@ -16,6 +18,13 @@ export interface JobQueueOptions {
   maxRetained?: number;
   /** Drop completed/failed jobs older than this many ms (default: 1 hour). */
   retentionMs?: number;
+  /**
+   * Delay before the first retry of a failed job, in ms (default: 1000). Each
+   * further retry doubles it (exponential backoff), up to `retryMaxDelayMs`.
+   */
+  retryBaseDelayMs?: number;
+  /** Upper bound for the retry delay, in ms (default: 60000). */
+  retryMaxDelayMs?: number;
 }
 
 export interface JobOptions {
@@ -66,10 +75,30 @@ export class JobQueue<T = unknown> {
 
   private maxRetained: number;
   private retentionMs: number;
+  private retryBaseDelayMs: number;
+  private retryMaxDelayMs: number;
 
   constructor(private concurrency = 1, options: JobQueueOptions = {}) {
     this.maxRetained = options.maxRetained ?? 1000;
     this.retentionMs = options.retentionMs ?? 60 * 60 * 1000;
+    this.retryBaseDelayMs = Math.max(0, options.retryBaseDelayMs ?? 1000);
+    this.retryMaxDelayMs = Math.max(this.retryBaseDelayMs, options.retryMaxDelayMs ?? 60_000);
+  }
+
+  /** Make job `id` runnable after `delay` ms and wake the queue then. */
+  private schedule(id: string, delay: number): void {
+    this.runAt.set(id, Date.now() + delay);
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      void this.process();
+    }, delay);
+    this.timers.add(timer);
+  }
+
+  /** Backoff before retry number `attempts` (1 = first retry). */
+  private retryDelay(attempts: number): number {
+    const exp = this.retryBaseDelayMs * 2 ** Math.min(Math.max(attempts - 1, 0), 30);
+    return Math.min(exp, this.retryMaxDelayMs);
   }
 
   /**
@@ -122,7 +151,8 @@ export class JobQueue<T = unknown> {
     if (serialized.length > MAX_JOB_PAYLOAD_BYTES) {
       throw new Error(`Job payload exceeds ${MAX_JOB_PAYLOAD_BYTES} bytes`);
     }
-    const id = `job_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
+    // Unpredictable ids: a job id may be handed to clients for status polling.
+    const id = `job_${randomUUID()}`;
     const job: Job<T> = {
       id,
       data,
@@ -134,12 +164,7 @@ export class JobQueue<T = unknown> {
     this.jobs.set(id, job);
 
     if (options.delay) {
-      this.runAt.set(id, Date.now() + options.delay);
-      const timer = setTimeout(() => {
-        this.timers.delete(timer);
-        this.process();
-      }, options.delay);
-      this.timers.add(timer);
+      this.schedule(id, options.delay);
     } else {
       this.process();
     }
@@ -177,7 +202,10 @@ export class JobQueue<T = unknown> {
             job.finishedAt = Date.now();
             job.error = err instanceof Error ? err.message : String(err);
           } else {
+            // Retry with exponential backoff instead of hammering a failing
+            // dependency in a tight loop.
             job.status = 'pending';
+            this.schedule(job.id, this.retryDelay(job.attempts));
           }
         }
       }));

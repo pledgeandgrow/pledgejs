@@ -1,9 +1,10 @@
 import { recordAccessCheck } from 'pledgestack-shared';
-import { createCipheriv, createDecipheriv, createHmac, randomBytes, scryptSync, timingSafeEqual, scrypt as scryptCb } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scryptSync, timingSafeEqual, scrypt as scryptCb } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { PledgeRequest } from 'pledgestack-shared';
 import { InMemorySecurityStore, type SecurityKeyValueStore } from './security-store';
 import { purposeBound } from './token-purpose';
+import { isSafeRedirect } from './oauth-redirect';
 
 const scrypt = promisify(scryptCb) as (
   password: string | Buffer,
@@ -101,6 +102,8 @@ const SCRYPT_PARAMS = { N: 1 << 14, r: 8, p: 1 } as const;
 export const MIN_SESSION_SECRET_LENGTH = 32;
 const SESSION_STORE_PREFIX = 'pledge:session:';
 const USER_SESSIONS_PREFIX = 'pledge:user-sessions:';
+/** Most concurrent server-side sessions kept per user; older ones are revoked. */
+const MAX_SESSIONS_PER_USER = 100;
 const USER_EPOCH_PREFIX = 'pledge:user-epoch:';
 /** ROADMAP-2 goal 190: sessions issued at or before this time (ms) are dead (`pledge sessions revoke --all`). */
 export const GLOBAL_SESSION_EPOCH_KEY = 'pledge:sessions:epoch';
@@ -338,6 +341,11 @@ export class SessionManager {
    */
   async revokeAllForUser(userId: string): Promise<void> {
     if (!this.store) return;
+    return this.serializeUser(userId, () => this.revokeAllForUserUnlocked(userId));
+  }
+
+  private async revokeAllForUserUnlocked(userId: string): Promise<void> {
+    if (!this.store) return;
     const indexKey = USER_SESSIONS_PREFIX + userId;
     const raw = await this.store.get(indexKey);
     if (raw) {
@@ -351,21 +359,53 @@ export class SessionManager {
     await this.store.delete(indexKey);
   }
 
-  private async addUserSession(userId: string, jti: string): Promise<void> {
-    if (!this.store) return;
-    const indexKey = USER_SESSIONS_PREFIX + userId;
-    let jtis: string[] = [];
-    const raw = await this.store.get(indexKey);
-    if (raw) {
-      try {
-        const parsed = JSON.parse(raw) as unknown;
-        if (Array.isArray(parsed)) jtis = parsed.filter((j): j is string => typeof j === 'string');
-      } catch {
-        jtis = [];
+  /**
+   * Per-user lock for the session index's read-modify-write: without it two
+   * concurrent logins both read the same list and one jti is lost, so
+   * `revokeAllForUser` would miss that session. (In-process only, like
+   * `AccountLockoutManager`.)
+   */
+  private userLocks = new Map<string, Promise<unknown>>();
+
+  private serializeUser<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.userLocks.get(userId) ?? Promise.resolve();
+    const run = prev.then(fn, fn);
+    const tail = run.catch(() => undefined);
+    this.userLocks.set(userId, tail);
+    void tail.then(() => {
+      if (this.userLocks.get(userId) === tail) this.userLocks.delete(userId);
+    });
+    return run;
+  }
+
+  private addUserSession(userId: string, jti: string): Promise<void> {
+    return this.serializeUser(userId, async () => {
+      const store = this.store;
+      if (!store) return;
+      const indexKey = USER_SESSIONS_PREFIX + userId;
+      let jtis: string[] = [];
+      const raw = await store.get(indexKey);
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as unknown;
+          if (Array.isArray(parsed)) jtis = parsed.filter((j): j is string => typeof j === 'string');
+        } catch {
+          jtis = [];
+        }
       }
-    }
-    jtis.push(jti);
-    await this.store.set(indexKey, JSON.stringify(jtis), this.ttl * 1000);
+      // Prune jtis whose session record has expired or been revoked, so the
+      // index does not grow for the life of the account.
+      const live = await Promise.all(jtis.map(async (j) => ((await store.get(SESSION_STORE_PREFIX + j)) !== null ? j : null)));
+      jtis = live.filter((j): j is string => j !== null && j !== jti);
+      jtis.push(jti);
+      // Cap the number of concurrent sessions: the oldest are revoked, not
+      // just forgotten (a forgotten one would survive revokeAllForUser).
+      if (jtis.length > MAX_SESSIONS_PER_USER) {
+        const dropped = jtis.splice(0, jtis.length - MAX_SESSIONS_PER_USER);
+        await Promise.all(dropped.map((j) => store.delete(SESSION_STORE_PREFIX + j)));
+      }
+      await store.set(indexKey, JSON.stringify(jtis), this.ttl * 1000);
+    });
   }
 
   /** Generate Set-Cookie header for a new session.
@@ -781,17 +821,64 @@ export class AccountLockoutManager {
   }
 }
 
+export interface VerifyOAuthStateOptions {
+  /** Maximum state age in seconds (default 600). */
+  maxAgeSeconds?: number;
+  /**
+   * The binding secret from the initiating browser's cookie. Required when
+   * the state was created with one; a missing or different value fails.
+   */
+  browserBinding?: string;
+  /** Refuse states created without a browser binding (default false, for old states). */
+  requireBinding?: boolean;
+  /**
+   * An absolute URL (e.g. the app's own origin) whose origin absolute
+   * redirects may use. Without it only same-origin relative paths pass.
+   */
+  allowedRedirectBase?: string;
+}
+
+function hashOAuthBinding(binding: string): string {
+  return createHash('sha256').update(binding).digest('base64url');
+}
+
 /**
  * OAuth state validation helper.
+ *
+ * Pass a per-browser `browserBinding` secret (also set as an HttpOnly cookie)
+ * and give it back to `verifyOAuthState`, as `OAuthManager` does, so a state
+ * started by an attacker cannot be completed in a victim's browser.
+ *
+ * @deprecated Use `OAuthManager` (`initiateAuth` / `handleCallback`), which
+ * adds PKCE and always binds the state to the browser.
  */
-export function createOAuthState(redirect: string, secret: string): string {
-  const payload = { redirect, nonce: generateToken(16), ts: Date.now() };
+export function createOAuthState(redirect: string, secret: string, browserBinding?: string): string {
+  const payload = {
+    redirect,
+    nonce: generateToken(16),
+    ts: Date.now(),
+    ...(browserBinding ? { bind: hashOAuthBinding(browserBinding) } : {}),
+  };
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const signature = createHmac('sha256', secret).update(purposeBound('oauth-state', encoded)).digest('base64url');
   return `${encoded}.${signature}`;
 }
 
-export function verifyOAuthState(state: string, secret: string, maxAgeSeconds = 600): { redirect: string; nonce: string } | null {
+/**
+ * Verifies a state from `createOAuthState`. Returns null when the signature,
+ * age or browser binding does not check out, or when the redirect is not a
+ * same-origin path (or on `allowedRedirectBase`'s origin) — the same open
+ * redirect rule as `OAuthManager`.
+ *
+ * @deprecated Use `OAuthManager.handleCallback`.
+ */
+export function verifyOAuthState(
+  state: string,
+  secret: string,
+  maxAgeOrOptions: number | VerifyOAuthStateOptions = 600,
+): { redirect: string; nonce: string } | null {
+  const opts: VerifyOAuthStateOptions = typeof maxAgeOrOptions === 'number' ? { maxAgeSeconds: maxAgeOrOptions } : maxAgeOrOptions;
+  const maxAgeSeconds = opts.maxAgeSeconds ?? 600;
   const parts = state.split('.');
   if (parts.length !== 2) return null;
   const [encoded, signature] = parts;
@@ -801,10 +888,20 @@ export function verifyOAuthState(state: string, secret: string, maxAgeSeconds = 
   if (sigBuf.length !== expBuf.length) return null;
   if (!timingSafeEqual(sigBuf, expBuf)) return null;
   try {
-    const data = JSON.parse(Buffer.from(encoded, 'base64url').toString()) as { redirect: string; nonce: string; ts: number };
+    const data = JSON.parse(Buffer.from(encoded, 'base64url').toString()) as { redirect: string; nonce: string; ts: number; bind?: string };
     // Enforce expiry to prevent replay attacks (the oauth.ts version does this;
     // the index.ts helper previously did not).
-    if (data.ts && Date.now() - data.ts > maxAgeSeconds * 1000) return null;
+    if (typeof data.ts !== 'number' || Date.now() - data.ts > maxAgeSeconds * 1000) return null;
+    // Browser binding (login-CSRF defense), as in OAuthManager.handleCallback.
+    if (data.bind || opts.requireBinding) {
+      if (!data.bind || !opts.browserBinding) return null;
+      const a = Buffer.from(hashOAuthBinding(opts.browserBinding));
+      const b = Buffer.from(data.bind);
+      if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+    }
+    // Same open-redirect rule as OAuthManager: the signed redirect is still
+    // whatever the caller put in, so check it before anyone follows it.
+    if (!isSafeRedirect(data.redirect, opts.allowedRedirectBase)) return null;
     return { redirect: data.redirect, nonce: data.nonce };
   } catch {
     return null;
@@ -841,7 +938,7 @@ export function requireRole(session: SessionData | null, role: string): SessionD
 }
 
 export { generateCspHeader, generateCspMetaTag, DEFAULT_CSP, cspMiddleware, type CspDirectives } from './csp';
-export { isSafeUrl, createSafeFetch, type SsrfCheckOptions } from './ssrf';
+export { isSafeUrl, createSafeFetch, type SsrfCheckOptions, type SafeFetchOptions } from './ssrf';
 export { sanitizeHtml, sanitizeText, stripHtml, sanitizeInput, sanitizeObject } from './xss';
 export { AuditLogger, getDefaultAuditLogger, type AuditEntry, type AuditLoggerOptions } from './audit';
 export { validateEnv, getPublicEnv, isPublicEnvKey, createEnvGuard, type EnvSchema, type EnvValidationResult } from './env';

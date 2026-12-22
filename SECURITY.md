@@ -128,6 +128,16 @@ test file is listed at least once. Add an entry with the fix.
 - **SR-026** `path-traversal` — CDN purge built API paths from unchecked zone/service ids (path injection). Test: `packages/server/src/cdn-purge.test.ts` › "rejects path-injecting zoneId/serviceId values"
 - **SR-027** `xss` — Spreadsheet formula injection in CSV exports. Test: `packages/kit/src/data-table.test.tsx` › "exports CSV with formula-injection protection and safe headers"
 - **SR-028** `unvalidated-input` — Email header injection through CR/LF in addresses or subjects. Test: `packages/kit/src/email.test.ts` › "refuses header injection and bad addresses"
+- **SR-029** `ssrf` — The safe fetch re-resolved DNS after the check and pinned an unchecked address (DNS rebinding), falling back to the system resolver on failure. Test: `packages/auth/src/ssrf-hardening.test.ts` › "resolves once and connects to exactly the validated address"
+- **SR-030** `ssrf` — IPv4 addresses embedded in NAT64, 6to4 and IPv4-compatible IPv6 literals skipped the private-range checks. Test: `packages/auth/src/ssrf-hardening.test.ts` › "blocks IPv4 embedded in NAT64, 6to4 and IPv4-compatible IPv6"
+- **SR-031** `xss` — Uploads were validated against the client's claimed type, and SVG was accepted by default. Test: `packages/api/src/upload-ext.test.ts` › "cannot smuggle SVG through an allowed type"
+- **SR-032** `brute-force` — Without a resolved IP, API rate limits fell back to client-controlled X-Forwarded-For / X-Real-IP. Test: `packages/api/src/tier3-fixes.test.ts` › "never falls back to client forwarding headers when req.ip is missing (PJK-5)"
+- **SR-033** `open-redirect` — The legacy `verifyOAuthState` returned any signed redirect target, including other origins. Test: `packages/auth/src/token-purpose.test.ts` › "refuses redirects that leave the origin, like OAuthManager"
+- **SR-034** `csrf` — The legacy OAuth state had no browser binding, so a state started by an attacker could be completed by a victim. Test: `packages/auth/src/token-purpose.test.ts` › "binds the state to the initiating browser when a binding is given"
+- **SR-035** `secret-leak` — The dev email inbox was served whenever NODE_ENV was not exactly "production". Test: `packages/kit/src/email.test.ts` › "serves the dev inbox only in development/test or when enabled explicitly (PJK-6)"
+- **SR-036** `unvalidated-input` — RBAC route rules were exact-string lookups, so `/admin/`, `//admin` or `/x/../admin` skipped them. Test: `packages/auth/src/rbac-abac.coverage.test.ts` › "canAccessRoute normalises paths and matches [param] and * patterns, most specific first (PJK-18)"
+- **SR-037** `unvalidated-input` — Field decryption accepted truncated AES-GCM tags, making forgeries far cheaper. Test: `packages/kit/src/field-encryption.test.ts` › "rejects truncated GCM tags and odd IV lengths (PJK-4)"
+- **SR-038** `brute-force` — Form actions and webhooks fully buffered chunked bodies with no Content-Length (memory DoS). Test: `packages/kit/src/action-body-limit.test.ts` › "answers 413 for an oversized chunked urlencoded body"
 
 ## Threat model and cryptographic policy
 

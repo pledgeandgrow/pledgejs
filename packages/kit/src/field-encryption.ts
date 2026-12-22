@@ -73,11 +73,18 @@ export async function decryptField(keyring: FieldKeyring, table: string, column:
   if (parts.length !== 5 || parts[0] !== FIELD_CIPHER_PREFIX || !KEY_ID_RE.test(parts[1])) {
     throw new FieldDecryptionError(`${table}.${column}: value is not field-encrypted`);
   }
-  const [, id, iv, tag, ct] = parts;
+  const [, id, ivB64, tagB64, ct] = parts;
+  const iv = Buffer.from(ivB64, 'base64url');
+  const tag = Buffer.from(tagB64, 'base64url');
+  // GCM accepts truncated tags (down to 4 bytes) unless told otherwise, which
+  // makes forgery far cheaper; insist on exactly what encryptField writes.
+  if (iv.length !== 12 || tag.length !== 16) {
+    throw new FieldDecryptionError(`${table}.${column}: malformed value (bad IV or tag length)`);
+  }
   try {
-    const d = createDecipheriv('aes-256-gcm', await keyring.key(id), Buffer.from(iv, 'base64url'));
+    const d = createDecipheriv('aes-256-gcm', await keyring.key(id), iv, { authTagLength: 16 });
     d.setAAD(aad(table, column));
-    d.setAuthTag(Buffer.from(tag, 'base64url'));
+    d.setAuthTag(tag);
     return Buffer.concat([d.update(Buffer.from(ct, 'base64url')), d.final()]).toString('utf8');
   } catch (e) {
     if (e instanceof FieldDecryptionError) throw e;
@@ -122,6 +129,15 @@ export function memoryWrappedKeyStore(): WrappedKeyStore & { readonly entries: M
 export function kmsFieldKeyring(kms: KmsClient, store: WrappedKeyStore): FieldKeyring & { rotate(): Promise<string> } {
   const cache = new Map<string, Uint8Array>();
   let current: Promise<string> | null = null;
+  // A failed KMS call must not be cached: the next call retries.
+  const start = (): Promise<string> => {
+    const p = create();
+    current = p;
+    p.catch(() => {
+      if (current === p) current = null;
+    });
+    return p;
+  };
   const create = async (): Promise<string> => {
     const dek = randomBytes(32);
     const wrapped = Buffer.from(await kms.wrap(dek)).toString('base64');
@@ -131,7 +147,7 @@ export function kmsFieldKeyring(kms: KmsClient, store: WrappedKeyStore): FieldKe
     return id;
   };
   return {
-    currentKeyId: () => (current ??= create()),
+    currentKeyId: () => current ?? start(),
     async key(id) {
       const hit = cache.get(id);
       if (hit) return hit;
@@ -143,8 +159,7 @@ export function kmsFieldKeyring(kms: KmsClient, store: WrappedKeyStore): FieldKe
       return dek;
     },
     async rotate() {
-      current = create();
-      return current;
+      return start();
     },
   };
 }

@@ -55,6 +55,30 @@ describe('Secret helpers', () => {
     expect(redactSecrets(secret('x'))).toBe('[REDACTED]');
     expect(redactSecrets('plain')).toBe('plain');
   });
+
+  it('redactSecrets keeps dates/URLs/RegExps, walks Maps and Sets, and summarises binary (PJK-23)', () => {
+    const at = new Date('2026-01-02T03:04:05Z');
+    const out = redactSecrets({
+      at,
+      url: new URL('https://example.com/x?y=1'),
+      re: /a+b/gi,
+      map: new Map<unknown, unknown>([['k', secret('v')], [secret('key'), 1]]),
+      set: new Set([secret('s'), 2]),
+      buf: Buffer.from('abcd'),
+      bytes: new Uint8Array(3),
+      ab: new ArrayBuffer(5),
+    }) as Record<string, unknown>;
+    expect(out.at).toBeInstanceOf(Date);
+    expect((out.at as Date).toISOString()).toBe(at.toISOString());
+    expect(out.at).not.toBe(at);
+    expect(String(out.url)).toBe('https://example.com/x?y=1');
+    expect(String(out.re)).toBe('/a+b/gi');
+    expect(out.map).toEqual([['k', '[REDACTED]'], ['[REDACTED]', 1]]);
+    expect(out.set).toEqual(['[REDACTED]', 2]);
+    expect(out.buf).toBe('[Binary 4 bytes]');
+    expect(out.bytes).toBe('[Binary 3 bytes]');
+    expect(out.ab).toBe('[Binary 5 bytes]');
+  });
 });
 
 describe('secret sources', () => {
@@ -122,6 +146,42 @@ describe('RotatingSecret (goal 148)', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(r.current().reveal()).toBe('b');
     r.stop();
+  });
+
+  it('reports refresh failures through onError, or a throttled console.warn (PJK-24)', async () => {
+    vi.useFakeTimers();
+    const errors: unknown[] = [];
+    const boom = new Error('vault down');
+    let failing = false;
+    const r = await RotatingSecret.create(() => {
+      if (failing) throw boom;
+      return 'a';
+    }, { refreshMs: 1000, label: 'S', onError: (e, info) => errors.push([e, info.label]) });
+    failing = true;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(errors).toEqual([[boom, 'S'], [boom, 'S']]);
+    r.stop();
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const q = await RotatingSecret.create(() => { throw boom; }, { refreshMs: 1000, label: 'Q' }).catch(() => null);
+      expect(q).toBeNull(); // boot failure still throws
+      let fail = false;
+      const w = await RotatingSecret.create(() => {
+        if (fail) throw boom;
+        return 'a';
+      }, { refreshMs: 1000, label: 'W' });
+      fail = true;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]![0])).toMatch(/RotatingSecret W: refresh failed.*vault down/);
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(w.current().reveal()).toBe('a');
+      w.stop();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('fails at boot when the source is unavailable', async () => {

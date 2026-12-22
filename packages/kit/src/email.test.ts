@@ -31,6 +31,25 @@ describe('email() (ROADMAP goal 75)', () => {
     expect(body).not.toContain('<script>x');
   });
 
+  it('serves the dev inbox only in development/test or when enabled explicitly (PJK-6)', async () => {
+    const inbox = devInbox();
+    const prev = process.env.NODE_ENV;
+    try {
+      for (const env of [undefined, 'production', 'staging', 'prod']) {
+        if (env === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = env;
+        expect((await inbox.route()()).status, String(env)).toBe(404);
+      }
+      expect((await inbox.route({ enabled: true })()).status).toBe(200);
+      process.env.NODE_ENV = 'development';
+      expect((await inbox.route()()).status).toBe(200);
+      expect((await inbox.route({ enabled: false })()).status).toBe(404);
+    } finally {
+      if (prev === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prev;
+    }
+  });
+
   it('refuses header injection and bad addresses', () => {
     const mailer = createMailer({ from: 'app@example.com', transport: devInbox(), templates });
     expect(() => mailer.render('welcome', 'a@x.io\r\nBcc: victim@x.io', { name: 'x' })).toThrow(/line breaks/);

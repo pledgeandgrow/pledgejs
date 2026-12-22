@@ -100,7 +100,40 @@ describe('RBACManager', () => {
     expect(p.hasRole('viewer')).toBe(true);
     expect(p.canAccessRoute('/admin')).toBe(false);
     expect(p.permissions.sort()).toEqual(['read', 'update', 'write']);
-    expect(usePermissions({ roles: ['editor'], permissions: ['custom'] }).permissions).toEqual(['custom']);
+    // PJK-22: direct permissions are added to the role's, not substituted.
+    expect(usePermissions({ roles: ['editor'], permissions: ['custom'] }).permissions.sort()).toEqual(['custom', 'read', 'update', 'write']);
+  });
+
+  it('canAccessRoute normalises paths and matches [param] and * patterns, most specific first (PJK-18)', () => {
+    const m = rbac();
+    m.configureRoutes({
+      '/admin': { roles: ['admin'] },
+      '/admin/*': { roles: ['admin'] },
+      '/admin/help/*': { roles: ['viewer'] },
+      '/users/[id]/billing': { roles: ['owner'] },
+    });
+    const viewer = { roles: ['viewer'], permissions: [] };
+    const owner = { roles: ['owner'], permissions: [] };
+    for (const p of ['/admin/', '//admin', '/admin//', '/x/../admin', '/%61dmin', '/admin?x=1', '/admin/users/1', '/admin/./users']) {
+      expect(m.canAccessRoute(viewer, p), p).toBe(false);
+      expect(m.canAccessRoute(owner, p), p).toBe(true);
+    }
+    expect(m.canAccessRoute(viewer, '/admin/help/faq')).toBe(true);
+    expect(m.canAccessRoute(viewer, '/users/42/billing')).toBe(false);
+    expect(m.canAccessRoute(owner, '/users/42/billing/')).toBe(true);
+    expect(m.canAccessRoute(viewer, '/users/42')).toBe(true);
+    // Object.prototype keys are not configs.
+    expect(m.canAccessRoute(viewer, 'constructor')).toBe(true);
+    expect(m.getRouteConfig('__proto__')).toBeUndefined();
+  });
+
+  it('defaultDeny refuses routes no rule covers', () => {
+    const m = new RBACManager({ defaultDeny: true });
+    m.defineRoles(COMMON_ROLES);
+    m.configureRoutes({ '/public/*': {} });
+    const viewer = { roles: ['viewer'], permissions: [] };
+    expect(m.canAccessRoute(viewer, '/public/page')).toBe(true);
+    expect(m.canAccessRoute(viewer, '/secret')).toBe(false);
   });
 });
 

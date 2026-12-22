@@ -49,6 +49,7 @@ function typecheck(root: string, files: string[]): string[] {
       'pledgestack-shared/safe-html': [join(REPO, 'packages/shared/src/safe-html.ts')],
       'pledgestack-shared/pledge': [join(REPO, 'packages/shared/src/pledge.ts')],
       'pledgestack-shared/access-evidence': [join(REPO, 'packages/shared/src/access-evidence.ts')],
+      'pledgestack-shared/limited-body': [join(REPO, 'packages/shared/src/limited-body.ts')],
       'pledgestack/auth': [join(REPO, 'packages/auth/src/index.ts')],
       'pledgestack/server': [stub],
       'pledgestack/client': [join(REPO, 'packages/client/src/index.ts')],
@@ -182,6 +183,11 @@ describe('pledge add auth / payments (ROADMAP goal 82)', () => {
     expect(byPath['app/api/checkout/route.ts']).toContain("action({ name: 'checkout.start', input: Checkout }");
     expect(byPath['app/api/checkout/route.ts']).toContain('the client sends SKUs and quantities, never prices');
     expect(byPath['app/api/webhooks/payments/route.ts']).toContain("webhook<{ type?: string; data?: unknown }>('stripe'");
+    // PJK-12: webhook() throws on an empty secret, so it must not run at import time.
+    const route = byPath['app/api/webhooks/payments/route.ts']!;
+    expect(route).not.toMatch(/^const handler = webhook/m);
+    expect(route.indexOf('if (!secret) return new Response')).toBeLessThan(route.indexOf('handler ??= webhook'));
+    expect(route).not.toContain("?? ''");
     expect(generatePayments({ provider: 'generic' }).find((f) => f.path.endsWith('payments/route.ts'))!.contents).toContain("'generic'");
     expect(() => generatePayments({ currency: 'usd' })).toThrow(/ISO/);
   });

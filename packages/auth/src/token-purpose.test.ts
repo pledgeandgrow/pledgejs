@@ -73,3 +73,30 @@ describe('signed tokens only verify for the purpose they were signed for', () =>
     expect(new SessionManager({ secret: SECRET }).verifySession(bare)).toBeNull();
   });
 });
+
+describe('legacy createOAuthState / verifyOAuthState (PJK-14)', () => {
+  it('refuses redirects that leave the origin, like OAuthManager', () => {
+    for (const bad of ['https://evil.test/', '//evil.test/x', '/\\evil.test', 'javascript:alert(1)']) {
+      expect(verifyOAuthState(createOAuthState(bad, SECRET), SECRET), bad).toBeNull();
+    }
+    expect(verifyOAuthState(createOAuthState('/account', SECRET), SECRET)).toMatchObject({ redirect: '/account' });
+    const abs = createOAuthState('https://app.test/account', SECRET);
+    expect(verifyOAuthState(abs, SECRET)).toBeNull();
+    expect(verifyOAuthState(abs, SECRET, { allowedRedirectBase: 'https://app.test/' })).toMatchObject({ redirect: 'https://app.test/account' });
+  });
+
+  it('binds the state to the initiating browser when a binding is given', () => {
+    const state = createOAuthState('/', SECRET, 'browser-secret');
+    expect(verifyOAuthState(state, SECRET)).toBeNull();
+    expect(verifyOAuthState(state, SECRET, { browserBinding: 'other-browser' })).toBeNull();
+    expect(verifyOAuthState(state, SECRET, { browserBinding: 'browser-secret' })).not.toBeNull();
+    // requireBinding refuses an unbound state outright.
+    expect(verifyOAuthState(createOAuthState('/', SECRET), SECRET, { requireBinding: true, browserBinding: 'x' })).toBeNull();
+  });
+
+  it('still accepts a max age as the third argument', () => {
+    const state = createOAuthState('/', SECRET);
+    expect(verifyOAuthState(state, SECRET, 600)).not.toBeNull();
+    expect(verifyOAuthState(state, SECRET, -1)).toBeNull();
+  });
+});

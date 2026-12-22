@@ -139,28 +139,34 @@ export function createAuditLog(options: AuditLogOptions = {}): AuditLog {
     sinks,
     async record(input) {
       const { pii = [], ...rest } = input;
-      const event: AuditEvent = { ...rest, seq: ++seq, at: now().toISOString() };
-      if (event.diff) {
-        for (const k of Object.keys(event.diff)) {
-          const d = event.diff[k];
-          if (pii.includes(k) || SENSITIVE_DIFF_KEYS.test(k) || isPii(d.from) || isPii(d.to)) {
-            event.diff[k] = { from: d.from === null ? null : REDACTED, to: d.to === null ? null : REDACTED };
-          }
+      const base: Omit<AuditEvent, 'seq'> = { ...rest, at: now().toISOString() };
+      if (rest.diff) {
+        // A copy: the caller's diff object is never modified.
+        const diff: Record<string, { from: unknown; to: unknown }> = {};
+        for (const [k, d] of Object.entries(rest.diff)) {
+          diff[k] = pii.includes(k) || SENSITIVE_DIFF_KEYS.test(k) || isPii(d.from) || isPii(d.to)
+            ? { from: d.from === null ? null : REDACTED, to: d.to === null ? null : REDACTED }
+            : { from: d.from, to: d.to };
         }
+        base.diff = diff;
       }
-      if (event.meta) {
+      if (rest.meta) {
         const meta: Record<string, unknown> = {};
-        for (const [k, v] of Object.entries(event.meta)) meta[k] = pii.includes(k) || PII_META_KEYS.test(k) ? REDACTED : plain(v);
-        event.meta = meta;
+        for (const [k, v] of Object.entries(rest.meta)) meta[k] = pii.includes(k) || PII_META_KEYS.test(k) ? REDACTED : plain(v);
+        base.meta = meta;
       }
       const write = async (): Promise<AuditEvent> => {
+        const event: AuditEvent = { ...base, seq: seq + 1 };
         if (chain) {
           event.prevHash = prevHash;
           event.hash = auditEntryHash(event);
-          prevHash = event.hash;
         }
         Object.freeze(event);
         for (const sink of sinks) await sink.write(event);
+        // Advance the chain only once every sink has the entry: a failed
+        // write must not leave a gap that later looks like tampering.
+        seq = event.seq;
+        if (chain && event.hash) prevHash = event.hash;
         return event;
       };
       const p = tail.then(write, write);

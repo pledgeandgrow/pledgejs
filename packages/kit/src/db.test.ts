@@ -57,6 +57,35 @@ describe('data layer (ROADMAP goal 78)', () => {
     expect(released()).toBe(2);
   });
 
+  it('Postgres transactions release (and destroy) the connection when BEGIN or ROLLBACK fails (PJK-7)', async () => {
+    const releases: Array<Error | boolean | undefined> = [];
+    const failOn = new Set<string>();
+    const conn = {
+      async query(text: string) {
+        if (failOn.has(text)) throw new Error(`${text} failed`);
+        return { rows: [], rowCount: 0 };
+      },
+      release: (err?: Error | boolean) => { releases.push(err); },
+    };
+    const pool: PgPoolLike = { query: conn.query, connect: async () => conn };
+    const db = postgresAdapter(pool);
+
+    failOn.add('BEGIN');
+    failOn.add('ROLLBACK');
+    await expect(db.transaction(async () => 1)).rejects.toThrow('BEGIN failed');
+    expect(releases).toHaveLength(1);
+    expect(releases[0]).toBeInstanceOf(Error); // broken connection destroyed, not pooled
+
+    failOn.delete('BEGIN');
+    await expect(db.transaction(async () => { throw new Error('original'); })).rejects.toThrow('original');
+    expect(releases).toHaveLength(2);
+    expect(releases[1]).toBeInstanceOf(Error);
+
+    failOn.clear();
+    await expect(db.transaction(async () => { throw new Error('plain'); })).rejects.toThrow('plain');
+    expect(releases[2]).toBeUndefined(); // healthy connection goes back to the pool
+  });
+
   it('rewrites $n to ?n for SQLite outside string literals', () => {
     expect(toSqlitePlaceholders("SELECT * FROM t WHERE a = $1 AND b = '$2' AND c = $2")).toBe("SELECT * FROM t WHERE a = ?1 AND b = '$2' AND c = ?2");
   });
