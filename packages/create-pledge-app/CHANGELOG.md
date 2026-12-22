@@ -12,7 +12,7 @@
   - portal: invites carry a single-use, hashed token that expires after 7 days, with an accept page; the team page shows each invite's status.
   - dashboard: a new order always starts `pending`; a client can no longer set its status.
   - ecommerce: admin links show only to staff, an empty cart gives a 422 instead of a 500, the search box is labelled, and empty results say so.
-  - blog, portfolio: content lives in one typed file; blog and api get error pages, admin gets a loading page.
+  - blog, portfolio: content lives in one typed file; blog and api get error pages.
   - Every template: error pages reload without JavaScript, navs wrap on small screens, skip links, heading order, table header scopes, and working footer links.
 
 ### Minor Changes

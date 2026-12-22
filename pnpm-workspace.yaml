@@ -31,6 +31,8 @@ overrides:
   "postcss@>=8 <8.5.23": ">=8.5.23 <9"
   "devalue@<5.9.1": ">=5.9.1 <6"
   "baseline-browser-mapping@<2.11.0": ">=2.11.0 <3"
+  # GHSA-wp8c-jm64-5g84 (2026-12-22): parse5 DoS, via jsdom (tests only).
+  "parse5@>=7 <8.1.1": ">=8.1.1 <9"
   # 2026-12-14 advisory pins (cross-spawn command/argument injection on
   # Windows, source-map-js and ws denial of service, vite launch-editor).
   "cross-spawn@>=7 <7.1.0": ">=7.1.0 <8"
