@@ -371,7 +371,7 @@ Self-hosting comes first. `pledge build && pledge start` runs the Node server, a
 | **Security** | [Overview](docs/security-overview.md) · [Full docs](docs/security.md) · [Register](docs/SECURITY-100.md) · [Policy](SECURITY.md) · [Network](docs/network.md) · [Verify a build](docs/verify-a-build.md) |
 | **Run it** | [Deploy targets](docs/deploy/targets.md) · [Ops hardening](docs/ops-hardening.md) · [Diagnostics](docs/diagnostics.md) |
 | **Understand it** | [Vision](VISION.md) · [Architecture](docs/architecture.md) · [Sprouts design](docs/design/html-renderer-and-sprouts.md) · [Data-flow guarantees](docs/design/data-flow-guarantees.md) · [Benchmarks](docs/benchmarks.md) |
-| **Follow it** | [Status](docs/status/STATUS.md) · [Roadmap](ROADMAP.md) · [Roadmap 2](ROADMAP-2.md) · [Roadmap 3](ROADMAP-3.md) · [Changelog](docs/changelog.md) |
+| **Follow it** | [Status](docs/status/STATUS.md) · [Roadmap](ROADMAP.md) · [Roadmap 2](ROADMAP-2.md) · [Roadmap 3](ROADMAP-3.md) · [Roadmap 4](ROADMAP-4.md) · [Changelog](docs/changelog.md) |
 
 ## Status and roadmap
 
@@ -387,7 +387,7 @@ PledgeStack is pre-1.0 and its API still changes. On npm, `pledgestack` is at **
 **Where to look.**
 
 - **Live numbers:** tests, coverage per package and goal progress, generated from the repo, are in [docs/status/STATUS.md](docs/status/STATUS.md).
-- **Goals:** [ROADMAP.md](ROADMAP.md) · [ROADMAP-2.md](ROADMAP-2.md) · [ROADMAP-3.md](ROADMAP-3.md). A goal is ticked only when a named test proves it.
+- **Goals:** [ROADMAP.md](ROADMAP.md) · [ROADMAP-2.md](ROADMAP-2.md) · [ROADMAP-3.md](ROADMAP-3.md) · [ROADMAP-4.md](ROADMAP-4.md). A goal is ticked only when a named test proves it.
 - **Next:** native route handlers. `route.rs` (and later `route.zig`) would sit next to `route.ts`, be compiled by pledgepack into one executable, and run in a separate process behind PledgeStack's auth and permission checks. This is a proposal, not shipped code.
 
 ## Contributing
