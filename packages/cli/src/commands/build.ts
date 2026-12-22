@@ -6,10 +6,10 @@ import type { PledgeConfig } from 'pledgestack-shared';
 import { PluginRunner } from 'pledgestack-shared';
 import { resolveBundlerAdapter } from '../bundler-resolver';
 import { scanAppDir, resolveRoutes, generateStaticPages, generateStaticExport, renderSSR, writeRouteTypes, detectRouteConflicts, formatRouteConflicts } from 'pledgestack-core';
-import { createModuleLoader, loadEnv, reportProductionPosture, computeAssetIntegrity, fingerprintPledgeAssets } from 'pledgestack-server';
+import { createModuleLoader, loadEnv, reportProductionPosture, computeAssetIntegrity, tryServeOgImage, fingerprintPledgeAssets, writeImageVersions } from 'pledgestack-server';
 import { processTailwind, ensureTailwindConfig } from '../tailwind';
 import { precompileStyles } from '../styles';
-import { assertEnv, setPledgeAssetManifest, externalOriginKind, findExternalOrigins, type ExternalOriginRef } from 'pledgestack-shared';
+import { assertEnv, isPlaceholderSecurityTxt, setImageVersions, setPledgeAssetManifest, externalOriginKind, findExternalOrigins, type ExternalOriginRef } from 'pledgestack-shared';
 
 /**
  * Builds the project for production.
@@ -114,6 +114,10 @@ export async function buildCommand(): Promise<void> {
     console.warn(formatRouteConflicts(conflicts));
   }
 
+  if (!config.siteUrl) {
+    console.warn('  ⚠ siteUrl is not set in pledge.config.ts: there is no sitemap or feed, and social images and canonical links have relative addresses that crawlers ignore.');
+  }
+
   // #221: Generate route types
   await writeRouteTypes(config);
   console.log('  ✓ Generated route types');
@@ -143,6 +147,9 @@ export async function buildCommand(): Promise<void> {
     // Stable URLs keep working — a fingerprinting failure must not fail builds.
     console.warn(`  ⚠ Asset fingerprinting skipped: ${err instanceof Error ? err.message : err}`);
   }
+
+  // Image addresses in the pages carry the file's content hash.
+  setImageVersions(await writeImageVersions(config));
 
   // 5. Load all bundled modules for SSG (reads from .pledge/ output, not esbuild)
   const moduleLoader = createModuleLoader(config, false, undefined, adapter);
@@ -229,7 +236,7 @@ export async function buildCommand(): Promise<void> {
 
     // A static host has no /_pledge/image endpoint: render the variants the
     // pages reference now and point the pages at the files.
-    const { optimizeStaticImages } = await import('./static-images');
+    const { optimizeStaticImages, exportSocialImages } = await import('./static-images');
     const images = await optimizeStaticImages({
       outDir,
       publicDir: join(config.rootDir, config.publicDir),
@@ -240,6 +247,18 @@ export async function buildCommand(): Promise<void> {
     }
     if (images.fallbacks > 0) {
       console.warn(`  ⚠ Images: sharp is not installed — ${images.fallbacks} image URL(s) point at the unresized original (or were dropped from srcset). Add sharp to optimize them.`);
+    }
+    const cards = await exportSocialImages({
+      outDir,
+      skipDirs: new Set([...STATIC_SITE_SKIP_DIRS, '__pledge__']),
+      render: async (pathname) => {
+        const card = await tryServeOgImage(pathname, config, routes, moduleLoader);
+        return card?.status === 200 && card.headers['Content-Type'] === 'image/png' ? Buffer.from(String(card.body), 'base64') : null;
+      },
+    });
+    if (cards.written > 0) console.log(`  ✓ Social images: ${cards.written} in __pledge__/img/`);
+    for (const path of cards.failed.slice(0, 5)) {
+      console.warn(`  ⚠ Social image not drawn, its tag was left out: ${path}`);
     }
     for (const url of images.missing.slice(0, 5)) {
       console.warn(`  ⚠ Image source not found in public/: ${url}`);
@@ -337,7 +356,7 @@ export async function buildCommand(): Promise<void> {
   const supplyChainMode = config.supplyChain ?? 'warn';
   if (supplyChainMode !== 'off') {
     try {
-      const { scanForSecrets, checkLicenseCompliance } = await import('pledgestack-server');
+      const { scanForSecrets, checkLicenseCompliance, isImageLibraryLicense } = await import('pledgestack-server');
       let findings = 0;
 
       const secrets = scanForSecrets(config.rootDir);
@@ -369,11 +388,15 @@ export async function buildCommand(): Promise<void> {
         }
       }
 
-      const licenses = checkLicenseCompliance(config.rootDir);
-      if (!licenses.passed) {
-        findings += licenses.violations.length;
-        console.warn(`\n  ⚠ Supply chain: ${licenses.violations.length} license violation(s):`);
-        for (const v of licenses.violations.slice(0, 10)) {
+      const licenses = checkLicenseCompliance(config.rootDir).violations;
+      const violations = licenses.filter((v) => !isImageLibraryLicense(v));
+      if (violations.length < licenses.length) {
+        console.log('  → Licenses: the image library (sharp, libvips) is LGPL-3.0-or-later, used as a separate library');
+      }
+      if (violations.length > 0) {
+        findings += violations.length;
+        console.warn(`\n  ⚠ Supply chain: ${violations.length} license violation(s):`);
+        for (const v of violations.slice(0, 10)) {
           console.warn(`    ${v.packageName}@${v.version} — ${v.license} (${v.category})`);
         }
       }
@@ -565,7 +588,7 @@ export async function stageStaticSite(outDir: string): Promise<number> {
   return count;
 }
 
-async function copyPublicDir(config: PledgeConfig): Promise<void> {
+export async function copyPublicDir(config: PledgeConfig): Promise<void> {
   const publicDir = join(config.rootDir, config.publicDir);
   const outPublic = join(config.rootDir, config.outDir, 'public');
 
@@ -583,6 +606,10 @@ async function copyPublicDir(config: PledgeConfig): Promise<void> {
       }
       const srcPath = join(src, entry.name);
       const destPath = join(dest, entry.name);
+      if (relative(publicDir, srcPath).replace(/\\/g, '/') === '.well-known/security.txt' && isPlaceholderSecurityTxt(await readFile(srcPath, 'utf-8'))) {
+        console.warn('  ⚠ Skipped .well-known/security.txt: it still names security@example.com. Put your own security contact in it to publish it.');
+        continue;
+      }
       if (entry.isDirectory()) {
         count += await copyDir(srcPath, destPath, false);
       } else {

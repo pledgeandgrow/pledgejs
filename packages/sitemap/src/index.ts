@@ -1,5 +1,7 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import type { PledgeConfig, PledgePlugin } from 'pledgestack-shared';
 import { escapeXml } from 'pledgestack-shared';
 import { scanAppDir, resolveRoutes } from 'pledgestack-core';
@@ -34,7 +36,11 @@ export interface SitemapPluginOptions {
   priority?: number;
   /** Custom route metadata for specific paths */
   routes?: Record<string, SitemapEntry>;
-  /** Include lastmod date (default: true) */
+  /**
+   * Include each page's last change (default: true): the date of the last git
+   * commit that touched its file. Left out when git cannot tell (no
+   * repository, a shallow clone), never guessed.
+   */
   lastmod?: boolean;
 }
 
@@ -60,19 +66,32 @@ export function sitemapPlugin(options: SitemapPluginOptions): PledgePlugin {
       const files = await scanAppDir(appDir);
       const resolved = resolveRoutes(files, config);
 
-      const pagePaths = resolved
-        .filter((route) => !route.isLayout && !route.isNotFound && route.mode !== 'api')
-        .map((route) => route.pattern);
+      const pages = resolved.filter((route) => !route.isLayout && !route.isNotFound && route.mode !== 'api');
+      const built = await builtPages(join(config.rootDir, config.outDir));
+      const listed = new Map<string, string>();
+      for (const page of pages) {
+        if (!isDynamicRoute(page.pattern)) {
+          const html = built.get(page.pattern);
+          // A static export has no page where the build wrote no file.
+          if (html === undefined && config.output === 'export') continue;
+          if (html === undefined || !isNoindex(html)) listed.set(page.pattern, page.filePath);
+          continue;
+        }
+        // The pages generateStaticParams() produced.
+        const matches = dynamicMatcher(page.pattern);
+        for (const [path, html] of built) if (!listed.has(path) && matches(path) && !isNoindex(html)) listed.set(path, page.filePath);
+      }
 
       const siteUrl = options.siteUrl.replace(/\/$/, '');
-      const entries = routesToSitemapEntries(pagePaths, siteUrl, {
+      const dates = options.lastmod === false ? () => undefined : await commitDates(config.rootDir);
+      const routes: Record<string, Partial<SitemapEntry>> = {};
+      for (const [path, file] of listed) routes[path] = { lastmod: await dates(file), ...options.routes?.[path] };
+      const finalEntries = routesToSitemapEntries([...listed.keys()], siteUrl, {
         changefreq: options.changefreq,
         priority: options.priority,
         exclude: options.exclude,
-        routes: options.routes,
-      });
-      const finalEntries =
-        options.lastmod === false ? entries.map(({ lastmod: _lastmod, ...rest }) => rest) : entries;
+        routes,
+      }).map(({ lastmod, ...rest }) => (options.lastmod === false || !lastmod ? rest : { ...rest, lastmod }));
 
       const outDir = join(config.rootDir, config.outDir);
       await mkdir(outDir, { recursive: true });
@@ -95,6 +114,61 @@ export function sitemapPlugin(options: SitemapPluginOptions): PledgePlugin {
       return html;
     },
   };
+}
+
+/** Router patterns mark params as `:name` and catch-alls as `*name` (`[name]` is the file form). */
+function isDynamicRoute(pattern: string): boolean {
+  return pattern.includes('[') || pattern.split('/').some((s) => s.startsWith(':') || s.startsWith('*'));
+}
+
+function dynamicMatcher(pattern: string): (path: string) => boolean {
+  const source = pattern
+    .split('/')
+    .filter(Boolean)
+    .map((s) => (s.startsWith('*') ? '(?:/.*)?' : s.startsWith(':') ? '/[^/]+' : `/${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
+    .join('');
+  const re = new RegExp(`^${source}$`);
+  return (path) => re.test(path);
+}
+
+/** Output folders that hold no pages of their own. */
+const NOT_PAGES = new Set(['__pledge__', 'server', 'client', 'report', 'static', 'public', 'node_modules', 'cache', 'ppr-shells']);
+
+/** The HTML pages the build wrote: path → document. */
+async function builtPages(outDir: string): Promise<Map<string, string>> {
+  const pages = new Map<string, string>();
+  const walk = async (dir: string, prefix: string): Promise<void> => {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || (!prefix && NOT_PAGES.has(entry.name))) continue;
+      if (entry.isDirectory()) await walk(join(dir, entry.name), `${prefix}/${entry.name}`);
+      else if (entry.isFile() && entry.name.endsWith('.html')) {
+        const path = `${prefix}/${entry.name.slice(0, -'.html'.length)}`;
+        pages.set(path === '/index' ? '/' : path, await readFile(join(dir, entry.name), 'utf-8'));
+      }
+    }
+  };
+  await walk(outDir, '');
+  return pages;
+}
+
+/** Whether a document (or its head) asks search engines not to list it. */
+export function isNoindex(html: string): boolean {
+  return (html.match(/<meta\b[^>]*>/gi) ?? []).some((tag) => /\bname=["'](?:robots|googlebot)["']/i.test(tag) && /\b(?:noindex|none)\b/i.test(tag));
+}
+
+/** The date of the last commit of a file, when the repository has its full history. */
+async function commitDates(rootDir: string): Promise<(file: string) => Promise<string | undefined>> {
+  const git = async (...args: string[]): Promise<string | undefined> => {
+    try {
+      return (await promisify(execFile)('git', args, { cwd: rootDir, timeout: 10_000, windowsHide: true })).stdout.trim();
+    } catch {
+      return undefined;
+    }
+  };
+  // In a shallow clone (most CI checkouts) every file seems changed by the last commit.
+  if ((await git('rev-parse', '--is-shallow-repository')) !== 'false') return async () => undefined;
+  return async (file) => (await git('log', '-1', '--format=%cs', '--', file)) || undefined;
 }
 
 /**
@@ -159,7 +233,7 @@ export function routesToSitemapEntries(
         loc: `${siteUrl}${route === '/' ? '' : route}`,
         changefreq: custom?.changefreq ?? changefreq,
         priority: custom?.priority ?? priority,
-        lastmod: custom?.lastmod ?? (process.env.SOURCE_DATE_EPOCH && /^\d+$/.test(process.env.SOURCE_DATE_EPOCH) ? new Date(Number(process.env.SOURCE_DATE_EPOCH) * 1000) : new Date()).toISOString().split('T')[0],
+        lastmod: custom?.lastmod,
       };
     });
 }

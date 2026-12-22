@@ -485,6 +485,7 @@ interface HeadMetadata {
     };
     structuredData?: Record<string, unknown> | Record<string, unknown>[];
     other?: Record<string, string>;
+    lastModified?: string;
 }
 
 // HeadModule
@@ -872,6 +873,13 @@ interface PledgeConfig {
     alias?: Record<string, string>;
     bundler?: 'pledgepack' | 'vite';
     siteUrl?: string;
+    trailingSlash?: boolean | 'ignore';
+    feed?: {
+        title?: string;
+        description?: string;
+        author?: string;
+        language?: string;
+    };
     security?: 'standard' | 'strict';
     session?: PledgeSessionConfig;
     securityHeaders?: boolean;
@@ -1230,6 +1238,7 @@ interface RenderContext {
     tree: RouteTree;
     modules: Map<string, AnyGenericModule>;
     searchParams?: Record<string, string>;
+    siteUrl?: string;
     rsc?: boolean;
     clientManifest?: Record<string, string>;
     security?: import('./types').RenderSecurity;
@@ -1815,6 +1824,9 @@ interface Viewport {
     viewportFit?: 'auto' | 'cover' | 'contain';
 }
 
+// absoluteUrl
+function absoluteUrl(path: string, siteUrl: string | undefined): string;
+
 // addLocalePrefix
 function addLocalePrefix(pathname: string, locale: string, config: I18nConfig): string;
 
@@ -2094,6 +2106,12 @@ function findExternalOrigins(source: string, kind: ExternalOriginKind, options?:
     allow?: readonly string[];
 }): ExternalOriginRef[];
 
+// finishHeadMetadata
+function finishHeadMetadata(metadata: HeadMetadata, viewport: Viewport | undefined, params: Record<string, string>, site?: {
+    route?: ResolvedRoute;
+    siteUrl?: string;
+}): HeadMetadata;
+
 // flattenRouteTree
 function flattenRouteTree(tree: RouteTree): ResolvedRoute[];
 
@@ -2209,6 +2227,9 @@ function html(strings: TemplateStringsArray, ...values: HtmlInterpolation[]): Sa
 // hydrateRSC
 function hydrateRSC(payload: RSCPayload): Promise<ReactNode>;
 
+// imageVersion
+function imageVersion(src: string): string | undefined;
+
 // immutableResponse
 function immutableResponse(body: string, contentType: string, maxAge?: number): PledgeResponse;
 
@@ -2257,6 +2278,9 @@ function isParallelSlot(segment: string): boolean;
 
 // isPii
 function isPii(value: unknown): value is Pii<unknown>;
+
+// isPlaceholderSecurityTxt
+function isPlaceholderSecurityTxt(text: string): boolean;
 
 // isRendererInitialized
 function isRendererInitialized(): boolean;
@@ -2459,9 +2483,6 @@ function renderMetadataHeadTags(metadata: HeadMetadata, route: ResolvedRoute): s
 // renderNotFound
 function renderNotFound(ctx: SSRContext): Promise<string>;
 
-// renderOgImage
-function renderOgImage(module: PageModule, params?: Record<string, string>): string;
-
 // renderPlaceholderHead
 function renderPlaceholderHead(route: ResolvedRoute): string;
 
@@ -2518,7 +2539,10 @@ function resetRendererRegistry(): void;
 function resolveConfig(userConfig: UserConfig): PledgeConfig;
 
 // resolveRouteHead
-function resolveRouteHead(page: unknown, layouts: readonly unknown[], params: Record<string, string>, merge?: (base: HeadMetadata, override: HeadMetadata) => HeadMetadata): Promise<{
+function resolveRouteHead(page: unknown, layouts: readonly unknown[], params: Record<string, string>, merge?: (base: HeadMetadata, override: HeadMetadata) => HeadMetadata, site?: {
+    route?: ResolvedRoute;
+    siteUrl?: string;
+}): Promise<{
     metadata: HeadMetadata;
     viewport: Viewport | undefined;
 }>;
@@ -2549,6 +2573,9 @@ function route<const P extends PatternArg>(pattern: P, ...args: RouteArgs<P>): R
 
 // routeParamsFor
 function routeParamsFor(pattern: string, raw: Readonly<Record<string, unknown>> | undefined): Record<string, string | string[]>;
+
+// routePath
+function routePath(pattern: string, params?: Record<string, string>): string;
 
 // routeTreePath
 function routeTreePath(route: ResolvedRoute): string[];
@@ -2583,11 +2610,17 @@ function scrubError<E extends Error>(error: E, options?: ScrubOptions, depth?: n
 // scrubSensitiveText
 function scrubSensitiveText(text: string, options?: ScrubOptions): string;
 
+// serializeOgElement
+function serializeOgElement(element: unknown, depth?: number): unknown;
+
 // serializeSearch
 function serializeSearch(values: Readonly<Record<string, unknown>> | undefined): string;
 
 // serializeSproutProps
 function serializeSproutProps(sprout: string, props: Record<string, unknown>, maxBytes?: number): string;
+
+// setImageVersions
+function setImageVersions(versions: Record<string, string> | null | undefined): void;
 
 // setIsr
 function setIsr(key: string, html: string, revalidateSeconds: number): void;
@@ -3239,6 +3272,9 @@ type HtmlInterpolation = SafeHtml | string | number | bigint | boolean | null | 
 
 // IDENTIFYING_HEADERS
 const IDENTIFYING_HEADERS: readonly string[];
+
+// IMAGE_HELPER_ENV
+const IMAGE_HELPER_ENV = "PLEDGE_IMAGE_HELPER";
 
 // InferServerFnInput
 type InferServerFnInput<T> = T extends ServerFnCallable<infer I, unknown> ? I : never;
@@ -3996,6 +4032,13 @@ interface SecurityWarning {
     fix?: string;
 }
 
+// SeoContext
+interface SeoContext {
+    isDev?: boolean;
+    modules?: ReadonlyMap<string, unknown>;
+    probe?: (path: string) => Promise<string | null>;
+}
+
 // ServerFnBuilder
 interface ServerFnBuilder<TValidatorInput = never> {
     validator<TInput, TOutput>(fn: ValidatorFn<TInput, TOutput>): ServerFnBuilderWithValidator<TInput, TOutput>;
@@ -4302,6 +4345,9 @@ function cachedFetchWithCookies(url: string | URL, options?: RequestInit & {
     variantCookies?: string[];
 }): Promise<Response>;
 
+// canWriteBack
+function canWriteBack(body: PledgeResponse['body']): boolean;
+
 // captchaChallengePage
 function captchaChallengePage(action: string): string;
 
@@ -4443,6 +4489,12 @@ function createHealthCheck(options?: HealthCheckOptions): {
         body: string;
     }>;
 };
+
+// createImageHelper
+function createImageHelper(rootDir: string, resolveFrom?: readonly string[]): {
+    serve(client: ImageClient): void;
+    close(): void;
+} | null;
 
 // createKyselyAdapter
 function createKyselyAdapter(options?: KyselyAdapterOptions): Promise<DatabaseAdapter<unknown>>;
@@ -4817,6 +4869,9 @@ function isETagMatch(ifNoneMatch: string | undefined, etag: string): boolean;
 // isIdentifyingHeader
 function isIdentifyingHeader(name: string): boolean;
 
+// isImageLibraryLicense
+function isImageLibraryLicense(v: Pick<LicenseViolation, 'packageName' | 'license'>): boolean;
+
 // isLoopbackHost
 function isLoopbackHost(hostname: string): boolean;
 
@@ -4864,6 +4919,9 @@ function loadDevRouteAssets(config: Pick<PledgeConfig, 'rootDir'>): DevRouteAsse
 
 // loadEnv
 function loadEnv(rootDir: string, mode?: string): void;
+
+// loadImageVersions
+function loadImageVersions(config: PledgeConfig): Record<string, string> | null;
 
 // loadInstrumentation
 function loadInstrumentation(config: import('../../shared/src/index').PledgeConfig, server: unknown, isDev: boolean): Promise<void>;
@@ -4941,6 +4999,9 @@ function normalizePath(path: string): string;
 // notFound
 function notFound(): never;
 
+// ogElementToSvg
+function ogElementToSvg(element: unknown, width: number, height: number): string;
+
 // onShutdown
 function onShutdown(fn: () => Promise<void> | void): () => void;
 
@@ -4969,6 +5030,9 @@ function osSandboxCommand(profile: OsSandboxProfile, launcher: {
 
 // osSandboxProfile
 function osSandboxProfile(input: OsSandboxInput): OsSandboxProfile;
+
+// otherSlashForm
+function otherSlashForm(path: string, trailingSlash: boolean | 'ignore', isRouteHandler?: boolean): string | null;
 
 // pageAssetsFor
 function pageAssetsFor(assets: RouteAssets, rootDir: string, pageFilePath: string): PageAssets | null;
@@ -5335,7 +5399,7 @@ function tryServePledgeVirtual(req: IncomingMessage, res: ServerResponse, config
 function tryServeRouterModule(req: IncomingMessage, res: ServerResponse, config: PledgeConfig): boolean;
 
 // tryServeSeoRoute
-function tryServeSeoRoute(pathname: string, config: PledgeConfig, tree: RouteTree | null): Promise<PledgeResponse | null>;
+function tryServeSeoRoute(pathname: string, config: PledgeConfig, tree: RouteTree | null, ctx?: SeoContext): Promise<PledgeResponse | null>;
 
 // underNodePermission
 function underNodePermission(): boolean;
@@ -5427,6 +5491,9 @@ function writeBuildIntegrity(outDirAbs: string, env?: NodeJS.ProcessEnv): BuildI
 
 // writeEgressLearned
 function writeEgressLearned(rootDir: string, doc: EgressLearned): void;
+
+// writeImageVersions
+function writeImageVersions(config: PledgeConfig): Promise<Record<string, string>>;
 
 // writeSBOM
 function writeSBOM(rootDir: string, outDir: string, format?: SBOMFormat): string;
@@ -9403,6 +9470,9 @@ function generateRobotsTxt(options: {
 // generateSitemapXML
 function generateSitemapXML(entries: SitemapEntry[]): string;
 
+// isNoindex
+function isNoindex(html: string): boolean;
+
 // routesToSitemapEntries
 function routesToSitemapEntries(routes: string[], siteUrl: string, options?: {
     changefreq?: string;
@@ -10601,6 +10671,13 @@ interface PledgeConfig {
     alias?: Record<string, string>;
     bundler?: 'pledgepack' | 'vite';
     siteUrl?: string;
+    trailingSlash?: boolean | 'ignore';
+    feed?: {
+        title?: string;
+        description?: string;
+        author?: string;
+        language?: string;
+    };
     security?: 'standard' | 'strict';
     session?: PledgeSessionConfig;
     securityHeaders?: boolean;

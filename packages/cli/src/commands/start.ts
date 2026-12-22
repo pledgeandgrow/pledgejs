@@ -3,6 +3,8 @@ import { dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import {
   compileSeccompFilter,
+  createImageHelper,
+  IMAGE_HELPER_ENV,
   seccompArch,
   startNodeServer,
   loadEnv,
@@ -74,11 +76,15 @@ function relaunchUnderPermission(config: PledgeConfig, capabilities: string[]): 
   });
   if (!args) return false;
   console.log(`  → Sandbox: Node permission model (${args.filter((a) => a.startsWith('--allow-fs-write')).length} writable path(s))\n`);
+  const images = createImageHelper(config.rootDir);
   const child = spawn(process.execPath, [...args, ...process.execArgv, entry, ...process.argv.slice(2)], {
-    stdio: 'inherit',
+    // The extra channel carries image jobs: the sandbox refuses the native
+    // image library, so this process does that work (see image-helper.ts).
+    stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
     // jiti's on-disk transform cache would need write access to node_modules.
-    env: { ...process.env, PLEDGE_SANDBOXED: '1', JITI_FS_CACHE: 'false' },
+    env: { ...process.env, PLEDGE_SANDBOXED: '1', JITI_FS_CACHE: 'false', ...(images ? { [IMAGE_HELPER_ENV]: '1' } : {}) },
   });
+  images?.serve(child);
   for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => child.kill(sig));
   child.on('exit', (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
   return true;

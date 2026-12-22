@@ -42,7 +42,7 @@ Generated from commit `working tree` on 2026-12-22.
 | `pledgestack` | 0.3.2 | yes | 81 | 53 | 60.15 | 59.9 |
 | `pledgestack-client` | 0.2.0 | no | 33 | 31 | 94.7 | 81.98 |
 | `pledgestack-content` | 0.2.0 | no | 1 | 2 | 97.47 | 87.1 |
-| `pledgestack-core` | 0.2.0 | no | 47 | 28 | 41.69 | 31.23 |
+| `pledgestack-core` | 0.2.0 | no | 46 | 28 | 41.69 | 31.23 |
 | `create-pledge-app` | 0.2.1 | yes | 1 | 7 | 87.45 | 77.87 |
 | `pledgestack-deploy` | 0.2.0 | no | 1 | 3 | 82.73 | 54.9 |
 | `pledgestack-eslint-plugin` | 0.2.0 | no | 3 | 3 | 94.71 | 79.53 |
@@ -58,14 +58,14 @@ Generated from commit `working tree` on 2026-12-22.
 | `pledgestack-rss` | 0.2.0 | no | 1 | 2 | 70.59 | 59.72 |
 | `@pledgestack/secret` | 0.2.0 | no | 1 | 2 | 100 | 90.63 |
 | `pledgestack-seo` | 0.2.0 | no | 4 | 1 | 25 | 20 |
-| `pledgestack-server` | 0.2.0 | no | 71 | 110 | 86.98 | 77.92 |
-| `pledgestack-shared` | 0.2.0 | no | 31 | 26 | 86.87 | 77.61 |
-| `pledgestack-sitemap` | 0.2.0 | no | 1 | 1 | 68.52 | 79.25 |
+| `pledgestack-server` | 0.2.0 | no | 73 | 112 | 86.98 | 77.92 |
+| `pledgestack-shared` | 0.2.0 | no | 33 | 26 | 86.87 | 77.61 |
+| `pledgestack-sitemap` | 0.2.0 | no | 1 | 2 | 68.52 | 79.25 |
 | `pledgestack-state` | 0.2.0 | no | 10 | 5 | 42.46 | 39.31 |
 | `@pledgestack/ui` | 0.2.0 | no | 2 | 1 | 87.5 | 76.8 |
 | `pledgestack-ws` | 0.2.0 | no | 2 | 2 | 45 | 36.49 |
 
-31 packages, 453 source files, 437 test files under packages/*/src.
+31 packages, 456 source files, 440 test files under packages/*/src.
 
 ## Coverage by package
 

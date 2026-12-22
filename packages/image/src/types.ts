@@ -1,3 +1,5 @@
+import { imageVersion } from 'pledgestack-shared';
+
 export type ImageFormat = 'avif' | 'webp' | 'jpeg' | 'png';
 
 export interface ImageProps {
@@ -21,6 +23,12 @@ export interface ImageProps {
 const DEFAULT_SIZES = [640, 750, 828, 1080, 1200, 1920];
 const DEFAULT_FORMATS: ImageFormat[] = ['avif', 'webp', 'jpeg'];
 
+/** `v`: the file's content hash, so a changed image has a new address. */
+function versionParam(src: string): { v?: string } {
+  const v = imageVersion(src);
+  return v ? { v } : {};
+}
+
 export function generateSrcSet(
   src: string,
   widths: number[],
@@ -34,6 +42,7 @@ export function generateSrcSet(
         w: String(width),
         q: String(quality),
         f: format,
+        ...versionParam(src),
       });
       entries.push(`/_pledge/image?src=${encodeURIComponent(src)}&${params} ${width}w`);
     }
@@ -65,6 +74,7 @@ export function optimizeUrl(
     w: String(width),
     q: String(options?.quality ?? 75),
     f: options?.format ?? 'webp',
+    ...versionParam(src),
   });
   return `/_pledge/image?${params}`;
 }
@@ -111,6 +121,7 @@ export function generateBlurPlaceholder(src: string, options?: BlurPlaceholderOp
     q: String(quality),
     f: 'jpeg',
     blur: String(options?.blurRadius ?? 20),
+    ...versionParam(src),
   });
   return `/_pledge/image?${params}`;
 }

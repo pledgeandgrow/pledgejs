@@ -27,6 +27,10 @@ export interface FeedOptions {
   title: string;
   description: string;
   link: string;
+  /** The feed's own address: its self link, which readers and validators expect. */
+  feedUrl?: string;
+  /** Who writes it (Atom and JSON Feed; RSS has no field for a name). */
+  author?: string;
   language?: string;
   copyright?: string;
   managingEditor?: string;
@@ -101,6 +105,7 @@ export function generateRSSFeed(options: FeedOptions): string {
     `    <title>${escapeXml(options.title)}</title>`,
     `    <description>${escapeXml(options.description)}</description>`,
     `    <link>${escapeXml(options.link)}</link>`,
+    ...(options.feedUrl ? [`    <atom:link href="${escapeXml(options.feedUrl)}" rel="self" type="application/rss+xml"/>`] : []),
   ];
 
   if (options.language) channelParts.push(`    <language>${escapeXml(options.language)}</language>`);
@@ -168,10 +173,10 @@ export function generateAtomFeed(options: FeedOptions): string {
 <feed xmlns="http://www.w3.org/2005/Atom">
   <title>${escapeXml(options.title)}</title>
   <subtitle>${escapeXml(options.description)}</subtitle>
-  <link href="${escapeXml(options.link)}"/>
+  <link href="${escapeXml(options.link)}"/>${options.feedUrl ? `\n  <link rel="self" type="application/atom+xml" href="${escapeXml(options.feedUrl)}"/>` : ''}
   <id>${escapeXml(options.link)}</id>
   <updated>${feedUpdated}</updated>
-  <author><name>${escapeXml(options.managingEditor ?? options.title)}</name></author>
+  <author><name>${escapeXml(options.author ?? options.managingEditor ?? options.title)}</name></author>
 ${entries}
 </feed>`;
 }
@@ -185,7 +190,9 @@ export function generateJSONFeed(options: FeedOptions): string {
     title: options.title,
     description: options.description,
     home_page_url: options.link,
-    feed_url: `${options.link}/feed.json`,
+    feed_url: options.feedUrl ?? `${options.link}/feed.json`,
+    authors: options.author ? [{ name: options.author }] : undefined,
+    language: options.language,
     items: options.items.map((item) => ({
       id: item.guid ?? item.link,
       url: item.link,

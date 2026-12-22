@@ -158,6 +158,19 @@ function flatten(children: unknown, out: unknown[] = [], depth = 0): unknown[] {
   return out;
 }
 
+/** `Hi {name}` is two children in JSX but one line of text, as in a browser. */
+function joinText(children: unknown[]): unknown[] {
+  const out: unknown[] = [];
+  let open = false;
+  for (const child of children) {
+    const isText = typeof child === 'string' || typeof child === 'number';
+    if (isText && open) out[out.length - 1] = `${String(out[out.length - 1])}${String(child)}`;
+    else out.push(child);
+    open = isText;
+  }
+  return out;
+}
+
 function build(element: unknown, parentText: TextProps, counter: { n: number }, depth: number): LNode | null {
   if (depth > MAX_DEPTH) throw new OgLayoutError('OG element tree is nested too deeply');
   if (++counter.n > MAX_NODES) throw new OgLayoutError('OG element tree has too many nodes');
@@ -196,7 +209,7 @@ function build(element: unknown, parentText: TextProps, counter: { n: number }, 
   const n = newNode('box', style, tp);
   // Headings render bold by default.
   if (/^h[1-6]$/.test(type) && style.fontWeight === undefined) n.textProps = { ...tp, fontWeight: 700 };
-  for (const child of flatten(props.children)) {
+  for (const child of joinText(flatten(props.children))) {
     const c = build(child, n.textProps, counter, depth + 1);
     if (c) n.children.push(c);
   }

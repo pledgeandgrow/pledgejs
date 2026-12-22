@@ -1,6 +1,9 @@
 import { defineConfig } from 'pledgestack';
 
 export default defineConfig({
+  // Your public address: the sitemap, feeds, canonical links and social
+  // images need it.
+  // siteUrl: 'https://www.your-domain.com',
   // Pages render with PledgeStack's own HTML renderer: they ship no
   // JavaScript and run no React on the server. Interactive parts are
   // sprouts (*.sprout.tsx), the only place React runs: in the browser.

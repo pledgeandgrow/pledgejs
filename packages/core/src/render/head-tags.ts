@@ -143,6 +143,7 @@ export function mergeMetadata(parent: HeadMetadata, child: HeadMetadata): HeadMe
   if (child.description !== undefined) result.description = child.description;
   if (child.robots !== undefined) result.robots = child.robots;
   if (child.themeColor !== undefined) result.themeColor = child.themeColor;
+  if (child.lastModified !== undefined) result.lastModified = child.lastModified;
 
   // Arrays — concatenate (parent first, child after)
   if (child.keywords) {

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateSBOM, checkLicenseCompliance, scanForSecrets } from './supply-chain';
+import { generateSBOM, checkLicenseCompliance, isImageLibraryLicense, scanForSecrets } from './supply-chain';
 
 const PNPM_LOCK_V9 = `lockfileVersion: '9.0'
 
@@ -127,5 +127,16 @@ describe('secret scanning robustness', () => {
     const result = scanForSecrets(dir);
     expect(result.findings.length).toBeGreaterThan(0);
     for (const f of result.findings) expect(f.snippet).not.toContain(secret.slice(0, 20));
+  });
+});
+
+describe('the image library pledgestack installs', () => {
+  it('is exempt under its known licence only', () => {
+    const of = (packageName: string, license: string) => isImageLibraryLicense({ packageName, license });
+    expect(of('@img/sharp-libvips-linux-x64', 'LGPL-3.0-or-later')).toBe(true);
+    expect(of('@img/sharp-win32-x64', 'Apache-2.0 AND LGPL-3.0-or-later')).toBe(true);
+    expect(of('@img/sharp-win32-x64', 'AGPL-3.0-only')).toBe(false);
+    expect(of('@img/sharp-win32-x64', 'Apache-2.0 AND GPL-3.0')).toBe(false);
+    expect(of('sharp-libvips', 'LGPL-3.0-or-later')).toBe(false);
   });
 });

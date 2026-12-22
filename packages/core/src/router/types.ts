@@ -100,4 +100,6 @@ export interface HeadMetadata {
   icons?: { icon?: string; apple?: string; favicon?: string };
   structuredData?: Record<string, unknown> | Record<string, unknown>[];
   other?: Record<string, string>;
+  /** When the page's content last changed (ISO date): the sitemap's `lastmod`. */
+  lastModified?: string;
 }

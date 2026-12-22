@@ -58,6 +58,7 @@ export async function prerenderStaticShell(ctx: PPRContext): Promise<string> {
     getLayoutChain(match, tree).map((layout) => modules.get(layout.filePath)),
     match.params,
     mergeMetadata,
+    { route: match.route, siteUrl: ctx.config.siteUrl },
   );
 
   // Build element tree with Suspense around dynamic content

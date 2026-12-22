@@ -76,6 +76,7 @@ export async function renderRSCStream(ctx: RSCStreamContext): Promise<ReadableSt
           tree: ctx.tree,
           modules: ctx.modules as unknown as Map<string, AnyGenericModule>,
           searchParams: ctx.searchParams,
+          siteUrl: ctx.config.siteUrl,
           rsc: ctx.config.rsc,
           security: ctx.security,
         });
@@ -85,6 +86,7 @@ export async function renderRSCStream(ctx: RSCStreamContext): Promise<ReadableSt
         tree: ctx.tree,
         modules: ctx.modules as unknown as Map<string, AnyGenericModule>,
         searchParams: ctx.searchParams,
+        siteUrl: ctx.config.siteUrl,
         security: ctx.security,
       });
     }
@@ -105,6 +107,7 @@ export async function renderRSCStream(ctx: RSCStreamContext): Promise<ReadableSt
     getLayoutChain(match, tree).map((layout) => modules.get(layout.filePath)),
     match.params,
     mergeMetadata,
+    { route: match.route, siteUrl: ctx.config.siteUrl },
   );
 
   // Pass params and searchParams as props (Next.js 15 style)

@@ -10,10 +10,10 @@
 import {
   getLayoutChain,
   isControlFlowError,
-  mergeHeadMetadata,
   pledgeAssetUrl,
   renderMetadataHeadTags,
   renderViewportMetaTags,
+  resolveRouteHead,
   splitDocumentMarkup,
   type AnyGenericModule,
   type ClientScriptOptions,
@@ -43,30 +43,6 @@ function component<M extends { default?: unknown }>(modules: Map<string, AnyGene
   if (!file) return undefined;
   const mod = modules.get(file) as M | undefined;
   return typeof mod?.default === 'function' ? mod : undefined;
-}
-
-async function metadataOf(mod: MetadataModule | undefined, params: Record<string, string>): Promise<HeadMetadata> {
-  if (!mod) return {};
-  if (mod.generateMetadata) return mod.generateMetadata(params);
-  return mod.metadata ?? {};
-}
-
-async function viewportOf(mod: MetadataModule | undefined): Promise<Viewport | undefined> {
-  if (!mod) return undefined;
-  if (mod.generateViewport) return mod.generateViewport();
-  return mod.viewport;
-}
-
-function addSocialImages(metadata: HeadMetadata, route: ResolvedRoute): void {
-  const base = route.pattern === '/' ? '' : route.pattern;
-  if (route.opengraphImageFilePath) {
-    const url = `${base}/opengraph-image`;
-    metadata.openGraph = { ...metadata.openGraph, images: [...new Set([...(metadata.openGraph?.images ?? []), url])] };
-  }
-  if (route.twitterImageFilePath) {
-    const url = `${base}/twitter-image`;
-    metadata.twitter = { ...metadata.twitter, images: [...new Set([...(metadata.twitter?.images ?? []), url])] };
-  }
 }
 
 /** The route's own error file, else the nearest layout's, with the layouts that stay around it. */
@@ -141,17 +117,10 @@ export class HtmlRendererAdapter implements RendererAdapter {
     if (!page) throw new Error(`Page module not found (or has no default export): ${route.filePath}`);
     const layouts = getLayoutChain(match, ctx.tree as RouteTree);
 
-    let metadata: HeadMetadata = {};
-    for (const layout of layouts) {
-      metadata = mergeHeadMetadata(metadata, await metadataOf(modules.get(layout.filePath) as MetadataModule | undefined, match.params));
-    }
-    metadata = mergeHeadMetadata(metadata, await metadataOf(page, match.params));
-    let viewport: Viewport | undefined;
-    for (const mod of [...layouts.map((l) => modules.get(l.filePath) as MetadataModule | undefined), page]) {
-      const own = await viewportOf(mod);
-      if (own) viewport = { ...viewport, ...own };
-    }
-    addSocialImages(metadata, route);
+    const { metadata, viewport } = await resolveRouteHead(page, layouts.map((l) => modules.get(l.filePath)), match.params, undefined, {
+      route,
+      siteUrl: ctx.siteUrl,
+    });
 
     let node: Child = createNode(page.default as Component<never>, { params: match.params, searchParams: ctx.searchParams ?? {} });
     const template = component<WrapperModule>(modules, route.templateFilePath);

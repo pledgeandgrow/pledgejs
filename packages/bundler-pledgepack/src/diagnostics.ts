@@ -58,7 +58,7 @@ const HINTS: Record<string, string> = {
   'PP-CAP-001': 'grant it with `export const capabilities = [...]` in the route, or `capabilities.modules` / `capabilities.packages` in pledge.config.ts',
   'PP-SEC-001': 'secrets must stay on the server: import them only from server modules, actions or route handlers',
   'PP-SEC-002': 'only PUBLIC_* variables may be read from client code',
-  'PP-BND-001': 'move the import behind a server action or into a server-only module',
+  'PP-BND-001': "the page runs in the browser too, so everything it imports is sent there. If it needs no script of its own, add `export const hydration = 'none'` to the page and put interactive parts in sprouts (*.sprout.tsx); otherwise move the import behind a server action or an API route",
   'PP-BUD-001': 'split the route into islands, lazy-load heavy widgets, or raise `jsBudgets` deliberately',
   'PP-CSP-001': 'move the inline script into a module file; inline scripts break the strict CSP',
   'PP-POL-001': 'this is a framework bug or a hand-edited .pledge/build-policy.json; delete it and rebuild',

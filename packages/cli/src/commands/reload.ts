@@ -19,6 +19,7 @@
 import cluster, { type Worker } from 'node:cluster';
 import { watchFile, unwatchFile } from 'node:fs';
 import { join } from 'node:path';
+import { createImageHelper, IMAGE_HELPER_ENV } from 'pledgestack-server';
 import { RELEASE_POINTER, readReleasePointer, writeServingState, type ServingState } from './release';
 
 export interface ReloadOptions {
@@ -58,11 +59,23 @@ export function startReloadSupervisor(opts: ReloadOptions): Promise<ReloadSuperv
   let switching: Promise<boolean> | null = null;
   let stopped = false;
 
+  // The workers' sandbox refuses the native image library: this process has
+  // their image work done (see pledgestack-server's image-helper).
+  const images = createImageHelper(opts.rootDir);
+  const fork = (outDir: string): Worker => {
+    const worker = cluster.fork({
+      PLEDGE_OUT_DIR: outDir,
+      PLEDGE_RELOAD_WORKER: '1',
+      PLEDGE_SANDBOXED: '1',
+      ...(images ? { [IMAGE_HELPER_ENV]: '1' } : {}),
+    });
+    images?.serve(worker.process);
+    return worker;
+  };
+
   const spawnGeneration = (outDir: string): Promise<Worker[] | null> => {
     cluster.setupPrimary({ exec: opts.exec, args: opts.args, execArgv: opts.execArgvFor(outDir), silent: false });
-    const workers = Array.from({ length: perRelease }, () =>
-      cluster.fork({ PLEDGE_OUT_DIR: outDir, PLEDGE_RELOAD_WORKER: '1', PLEDGE_SANDBOXED: '1' }),
-    );
+    const workers = Array.from({ length: perRelease }, () => fork(outDir));
     return new Promise((resolve) => {
       let listening = 0;
       let done = false;
@@ -173,7 +186,7 @@ export function startReloadSupervisor(opts: ReloadOptions): Promise<ReloadSuperv
     setTimeout(() => {
       if (stopped) return;
       cluster.setupPrimary({ exec: opts.exec, args: opts.args, execArgv: opts.execArgvFor(current) });
-      generation.push(cluster.fork({ PLEDGE_OUT_DIR: current, PLEDGE_RELOAD_WORKER: '1', PLEDGE_SANDBOXED: '1' }));
+      generation.push(fork(current));
     }, 1000).unref();
   });
 

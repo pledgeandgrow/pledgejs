@@ -17,7 +17,7 @@ pledgejs/
 │   ├── privacy/         # GDPR, CCPA, PII redaction, retention, encryption
 │   ├── ws/              # WebSocket routes, rooms, compression
 │   ├── seo/             # JSON-LD, meta tags, social cards
-│   ├── og/              # OpenGraph image generation (JSX → SVG → PNG via optional sharp)
+│   ├── og/              # OpenGraph image generation (JSX → SVG → PNG via sharp)
 │   ├── rss/             # RSS 2.0, Atom 1.0, JSON Feed 1.1 (experimental)
 │   ├── sitemap/         # Build-time sitemap.xml + robots.txt
 │   ├── image/           # Responsive image optimization
@@ -120,9 +120,10 @@ Request → handler.ts
 The framework runtime is plain TypeScript on Node (and the edge adapters).
 There is no native addon layer: compression uses Node's zlib, rate limiting
 is a token bucket (in-process, or shared through `redisRateLimitStore`), the ISR/fetch-cache persistence is a Map with
-an atomic JSON snapshot, and OG images are rasterized with the optional
-`sharp` package. The only native component in the toolchain is the
-PledgePack bundler binary used by `pledge dev`/`pledge build`.
+an atomic JSON snapshot, and images are resized and drawn with `sharp`,
+an optional dependency that runs outside the sandboxed server process (see
+[security.md](security.md)). The other native component is the PledgePack
+bundler binary used by `pledge dev`/`pledge build`.
 
 ## Routing System
 

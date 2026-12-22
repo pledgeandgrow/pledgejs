@@ -246,7 +246,7 @@ console.log('\n§7 reproducible build and verify');
 // ── CONTRACT-V3: policy v2 → manifest v3, entries, HTML, server bundles ──
 // Only with a binary that speaks v3 (pledgepack >= 0.5.0).
 const v3Version = /(\d+)\.(\d+)\.(\d+)/.exec(version.stdout || '');
-const speaksV3 = v3Version && (Number(v3Version[1]) > 0 || Number(v3Version[2]) >= 6);
+const speaksV3 = v3Version && (Number(v3Version[1]) > 0 || Number(v3Version[2]) >= 5);
 if (!speaksV3) {
   console.log('\nCONTRACT-V3 skipped: binary is older than 0.5.0');
 } else {

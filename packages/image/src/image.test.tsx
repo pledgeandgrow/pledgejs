@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { setImageVersions } from 'pledgestack-shared';
 import {
   Image,
   generateSrcSet,
@@ -14,6 +15,18 @@ import {
   DEFAULT_SIZES,
   DEFAULT_FORMATS,
 } from './index';
+
+describe('content hashes in image addresses (goal 216)', () => {
+  it('every builder adds the hash of a known file, and only of that', () => {
+    setImageVersions({ '/a.png': 'abc123' });
+    expect(generateSrcSet('/a.png', [640], ['webp'], 75)).toContain('&v=abc123 640w');
+    expect(optimizeUrl('/a.png', 640)).toContain('&v=abc123');
+    expect(generateBlurPlaceholder('/a.png')).toContain('&v=abc123');
+    expect(optimizeUrl('/b.png', 640)).not.toContain('v=');
+    setImageVersions(null);
+    expect(optimizeUrl('/a.png', 640)).not.toContain('v=');
+  });
+});
 
 describe('generateSrcSet', () => {
   it('emits one candidate per width with the descriptor and encoded src', () => {

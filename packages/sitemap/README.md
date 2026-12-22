@@ -33,7 +33,7 @@ export default defineConfig({
 
 ## API
 
-- `sitemapPlugin(options)`: a `PledgePlugin`. On `buildEnd` it scans the page routes (layouts, not-found and API routes are skipped) and writes `sitemap.xml` and `robots.txt` to the output directory. It also adds `<link rel="sitemap">` to each page's `<head>`. Options: `siteUrl` (required), `exclude` (glob patterns), `changefreq` (default `'weekly'`), `priority` (default `0.7`), `routes` (per-path overrides), `lastmod` (default `true`).
+- `sitemapPlugin(options)`: a `PledgePlugin`. On `buildEnd` it scans the page routes (layouts, not-found and API routes are skipped) and writes `sitemap.xml` and `robots.txt` to the output directory. It also adds `<link rel="sitemap">` to each page's `<head>`. Options: `siteUrl` (required), `exclude` (glob patterns), `changefreq` (default `'weekly'`), `priority` (default `0.7`), `routes` (per-path overrides), `lastmod` (default `true`: the date of the last git commit of the page's file, left out when git cannot tell). Prerendered dynamic pages are listed; pages with a `noindex` robots tag are not.
 - `generateSitemapXML(entries)`: XML from `SitemapEntry[]` (`loc`, `lastmod`, `changefreq`, `priority`, `alternates`).
 - `routesToSitemapEntries(paths, siteUrl, options?)`: turns route paths into entries.
 - `generateRobotsTxt({ sitemapUrl?, allow?, disallow?, crawlDelay? })`: `robots.txt` content.

@@ -13,7 +13,7 @@ import { createRequestHandler } from './handler';
 
 const ROUTE_JS = `
 export async function GET() {
-  return new Response('<!doctype html><html><body>hi</body></html>', { headers: { 'content-type': 'text/html' } });
+  return new Response('<!doctype html><html><body><form method="post"></form></body></html>', { headers: { 'content-type': 'text/html' } });
 }
 export async function POST() {
   return new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } });

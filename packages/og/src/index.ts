@@ -1,11 +1,11 @@
 import type { CSSProperties } from 'react';
-import { escapeHtml } from 'pledgestack-shared';
+import { escapeHtml, serializeOgElement } from 'pledgestack-shared';
 
 /**
  * OpenGraph image generation for PledgeStack.
  *
  * Converts a JSX tree to SVG with a built-in flexbox layout (server side), then rasterizes to PNG.
- * Rasterization uses the optional `sharp` package.
+ * Rasterization uses `sharp`, an optional dependency of `pledgestack`.
  *
  * Usage in an API route:
  * ```typescript
@@ -56,7 +56,7 @@ export interface OGFont {
  * `X-Pledge-OG-Rendered: false`. The PledgeStack server (`maybeRenderOgResponse`
  * in pledgestack-server) intercepts such responses, lays the tree out
  * (a flexbox subset: see the README for supported CSS), and rasterizes it to a
- * real PNG with the optional `sharp` package. If it is not installed the server answers 501 with an actionable
+ * real PNG with `sharp`. If it is not installed the server answers 501 with an actionable
  * message instead of returning fake image bytes. If you consume an
  * ImageResponse outside the PledgeStack server (e.g. a unit test), check
  * `X-Pledge-OG-Rendered` rather than assuming PNG bytes.
@@ -72,7 +72,7 @@ export class ImageResponse extends Response {
 
     // Serialize the JSX element for PledgePack's OG renderer
     const serialized = JSON.stringify({
-      element: serializeElement(element),
+      element: serializeOgElement(element),
       width,
       height,
       fonts: options.fonts?.map((f) => ({
@@ -106,63 +106,6 @@ export class ImageResponse extends Response {
       headers,
     });
   }
-}
-
-/**
- * Serialize a React-like element tree into a plain object for rendering.
- * Depth-capped to prevent stack overflow on deeply nested trees.
- */
-const MAX_ELEMENT_DEPTH = 100;
-
-function serializeElement(element: unknown, depth = 0): unknown {
-  if (depth > MAX_ELEMENT_DEPTH) {
-    return '[max depth exceeded]';
-  }
-  if (element === null || element === undefined || typeof element === 'string' || typeof element === 'number') {
-    return element;
-  }
-  // React renders nothing for booleans (`{cond && <X/>}`) — String(false) used
-  // to leak a literal "false" into the image.
-  if (typeof element === 'boolean') return null;
-  if (Array.isArray(element)) {
-    return element.map((e) => serializeElement(e, depth + 1));
-  }
-  if (typeof element === 'object' && element !== null) {
-    const el = element as { type?: unknown; props?: Record<string, unknown> };
-    // Function components are expanded by calling them with their props (they must
-    // be pure — hooks are not available here, exactly as with Satori). A component
-    // that throws degrades to an empty box rather than failing the whole image.
-    if (typeof el.type === 'function') {
-      try {
-        return serializeElement((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}), depth + 1);
-      } catch {
-        return { type: 'div', props: {} };
-      }
-    }
-    // Fragments (React.Fragment is a symbol) contribute only their children.
-    if (typeof el.type === 'symbol') {
-      return serializeElement(el.props?.children, depth + 1);
-    }
-    return {
-      type: typeof el.type === 'string' ? el.type : 'div',
-      props: serializeProps(el.props ?? {}, depth + 1),
-    };
-  }
-  return String(element);
-}
-
-function serializeProps(props: Record<string, unknown>, depth = 0): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(props)) {
-    if (key === 'children') {
-      result.children = serializeElement(value, depth);
-    } else if (typeof value === 'string' || typeof value === 'number') {
-      result[key] = value;
-    } else if (typeof value === 'object' && value !== null) {
-      result[key] = value;
-    }
-  }
-  return result;
 }
 
 /**

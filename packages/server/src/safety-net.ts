@@ -5,10 +5,10 @@
  * SECURITY-100 Section C (auth, sessions & identity) for brute-force limits.
  */
 
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { InMemorySecurityStore, type SecurityKeyValueStore } from 'pledgestack-auth';
-import { escapeHtml, redactPii, type PledgeConfig } from 'pledgestack-shared';
+import { escapeHtml, isPlaceholderSecurityTxt, redactPii, type PledgeConfig } from 'pledgestack-shared';
 
 
 // ---------------------------------------------------------------------------
@@ -621,6 +621,12 @@ export function checkProductionPosture(config: PledgeConfig): ProductionPostureI
         severity: 'warn',
         message: 'No /.well-known/security.txt — security researchers have no documented contact channel.',
         fix: 'Add public/.well-known/security.txt (served automatically)',
+      });
+    } else if (isPlaceholderSecurityTxt(readFileSync(securityTxt, 'utf-8'))) {
+      issues.push({
+        severity: 'warn',
+        message: 'public/.well-known/security.txt still has the starter address (security@example.com), so it is not published: reports would go to a stranger.',
+        fix: 'Put your own security contact in it',
       });
     }
   } catch {

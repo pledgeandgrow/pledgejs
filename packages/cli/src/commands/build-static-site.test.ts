@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { stageStaticSite } from './build';
+import type { PledgeConfig } from 'pledgestack-shared';
+import { copyPublicDir, stageStaticSite } from './build';
 
 let dir = '';
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -19,6 +20,21 @@ function files(root: string): string[] {
   walk(root);
   return out.sort();
 }
+
+describe('copyPublicDir (goal 215)', () => {
+  it('leaves out the starter security contact until it is changed', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'pledge-public-'));
+    const contact = join(dir, 'public', '.well-known', 'security.txt');
+    mkdirSync(join(contact, '..'), { recursive: true });
+    const config = { rootDir: dir, publicDir: 'public', appDir: 'app', outDir: '.pledge' } as PledgeConfig;
+    writeFileSync(contact, 'Contact: mailto:security@example.com\n');
+    await copyPublicDir(config);
+    expect(files(dir)).toEqual(['public/.well-known/security.txt']);
+    writeFileSync(contact, 'Contact: mailto:security@acme.test\n');
+    await copyPublicDir(config);
+    expect(files(dir)).toContain('.pledge/public/.well-known/security.txt');
+  });
+});
 
 /** 2026-12-17 audit: static deploys shipped only public/ (no pages). */
 describe('stageStaticSite', () => {

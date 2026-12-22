@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { html } from 'pledgestack-shared';
 
-vi.mock('./og-response', () => ({ rasterizeSvgToPng: vi.fn(async () => null) }));
+vi.mock('./og-response', async (original) => ({ ...(await original<typeof import('./og-response')>()), rasterizeSvgToPng: vi.fn(async () => null) }));
 
 import {
   REQUEST_ID_HEADER, fetchWithRequestId, generateRequestId, getRequestId, requestIdMiddleware, resolveRequestId, withRequestId,

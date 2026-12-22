@@ -213,6 +213,9 @@
     "postcss": "^8.4.0",
     "autoprefixer": "^10.4.0"
   },
+  "optionalDependencies": {
+    "sharp": "^0.35.5"
+  },
   "peerDependencies": {
     "react": ">=19.0.0",
     "react-dom": ">=19.0.0",

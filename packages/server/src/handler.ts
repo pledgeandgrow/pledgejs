@@ -27,12 +27,13 @@ import { dispatchServerFn, hasServerFn } from './server-fn';
 import { ACTION_ENDPOINT, FORM_ACTION_FIELD, FORM_REDIRECT_FIELD, FORM_CSRF_FIELD, FORM_DECOY_FIELD, CSRF_HEADER, CSRF_HEADER_COOKIE, ACCESS_CHECKS_SLOT, maskCsrfToken, readCsrfCookie, type AccessCheck } from 'pledgestack-shared';
 import { PluginRunner, PLEDGE_API_ROUTE } from 'pledgestack-shared';
 import type { WsRouteHandler } from './ws-upgrade';
+import { isNoindex } from 'pledgestack-sitemap';
 import { tryServeSeoRoute } from './seo-routes';
 import { tryServeOgImage } from './og-image';
 import { CspReportCollector, cspReportFile, parseCspReports } from './csp-reports';
 import { generateETag, isETagMatch } from './etag';
 import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize, validateCsrfToken } from 'pledgestack-auth';
-import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, escapeHtml, isControlFlowError } from 'pledgestack-shared';
+import { hmacSha256Hex, sha256Hex, timingSafeEqualStr, setImageVersions, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, escapeHtml, isControlFlowError } from 'pledgestack-shared';
 import { corsMiddleware, isPreflightRequest, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
 import { setBruteForceStore } from './safety-net';
 import { requestTimeoutMs } from './env-limits';
@@ -645,12 +646,13 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     // bundles don't statically pull in node:fs via virtual-modules.ts.
     let assetIntegrity: Record<string, string> = {};
     try {
-      const { computeAssetIntegrity, loadPledgeAssetManifest } = await import('./virtual-modules');
+      const { computeAssetIntegrity, loadImageVersions, loadPledgeAssetManifest } = await import('./virtual-modules');
       // Install the build's asset manifest so renderers resolve
       // /__pledge__/client.js-style URLs to their content-hashed names.
       // Explicitly cleared in dev: the virtual module serves generated code
       // at the stable paths and a stale prod manifest must not leak in.
       setPledgeAssetManifest(isDev ? null : loadPledgeAssetManifest(config));
+      setImageVersions(isDev ? null : loadImageVersions(config));
       assetIntegrity = await computeAssetIntegrity(config, isDev, pledgepackPort);
     } catch {
       // Hashing is best-effort — never block startup on it.
@@ -717,6 +719,41 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     }
 
     return localCtx;
+  }
+
+  /** The requests made by `probePublicPage`: they have no client to limit or challenge. */
+  const probes = new WeakSet<object>();
+  const publicPages = new Map<string, { until: number; answer: Promise<string | null> }>();
+
+  /**
+   * Asks for a page as a visitor who is not signed in, for the sitemap: the
+   * page's address when it answers 200 and may be listed, else null. A page
+   * is asked again after ten minutes in production.
+   */
+  function probePublicPage(path: string, origin: string): Promise<string | null> {
+    const known = publicPages.get(path);
+    if (known && known.until > Date.now()) return known.answer;
+    const ask = async (pathname: string, redirects: number): Promise<string | null> => {
+      const url = new URL(origin);
+      url.pathname = pathname;
+      const probe: TransportRequest = { url, method: 'GET', headers: {} };
+      probes.add(probe);
+      const hook = egressScopeHook();
+      const run = () => withTimeout((signal) => innerHandler(probe, signal), REQUEST_TIMEOUT_MS);
+      const res = await (hook ? hook.run(run) : run());
+      const header = (name: string) => res.headers[Object.keys(res.headers).find((k) => k.toLowerCase() === name) ?? ''];
+      // With locales in the path, `/about` answers with its default one.
+      const location = header('location');
+      if (config.i18n && redirects === 0 && res.status >= 300 && res.status < 400 && location?.startsWith('/') && !location.startsWith('//')) {
+        return ask(location.split('?')[0], 1);
+      }
+      const head = await documentHead(res.body);
+      if (res.status !== 200 || /\b(?:noindex|none)\b/i.test(header('x-robots-tag') ?? '') || isNoindex(head)) return null;
+      return pathname;
+    };
+    const answer = ask(path, 0).catch(() => null);
+    if (!isDev) publicPages.set(path, { until: Date.now() + 10 * 60_000, answer });
+    return answer;
   }
 
   async function innerHandler(req: TransportRequest, signal?: AbortSignal): Promise<PledgeResponse> {
@@ -1226,7 +1263,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       }
 
       // Auto-apply bot detection (if enabled in config)
-      if (config.botDetection) {
+      if (config.botDetection && !probes.has(req)) {
         const { detectBot } = await import('./safety-net');
         const botResult = detectBot({
           headers: req.headers,
@@ -1248,6 +1285,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       const rateLimitCfg = typeof config.rateLimit === 'object' ? config.rateLimit : {};
       const rateLimitApplies =
         config.rateLimit &&
+        !probes.has(req) &&
         (!rateLimitCfg.methods ||
           rateLimitCfg.methods.some((m) => m.toUpperCase() === req.method));
       if (rateLimitApplies) {
@@ -1311,7 +1349,11 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       }
 
       // Serve robots.txt and sitemap.xml automatically
-      const seoResponse = await tryServeSeoRoute(req.url.pathname, context.config, context.tree);
+      const seoResponse = await tryServeSeoRoute(req.url.pathname, context.config, context.tree, {
+        isDev,
+        modules: context.modules,
+        probe: (path) => probePublicPage(path, req.url.origin),
+      });
       if (seoResponse) {
         return seoResponse;
       }
@@ -1350,6 +1392,10 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       }
 
       const match = router.match(matchPathname);
+      if (match && (req.method === 'GET' || req.method === 'HEAD')) {
+        const location = otherSlashForm(req.url.pathname, config.trailingSlash ?? false, match.route.mode === 'api');
+        if (location) return { status: 308, headers: { Location: location + req.url.search }, body: null };
+      }
       if (!match) {
         // Try to render not-found page
         return await renderNotFoundResponse(context, req.url.pathname, security, cspNonce);
@@ -1521,6 +1567,8 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           body: 'Method Not Allowed',
         };
       }
+
+      (req as PageRequest)._pledgePage = true;
 
       // SSR or RSC page
       try {
@@ -2106,7 +2154,8 @@ function ensureCacheControl(resp: PledgeResponse): PledgeResponse {
  *  1. mergeResponseState — fold in cookies()/headers() mutations
  *  2. header sanitization — strip CR/LF/CTLs that would split the response
  *  3. default Content-Type — a body without one invites sniffing
- *  4. Cache-Control: no-store — dynamic responses are never CDN-cacheable
+ *  4. Cache-Control: no-store — dynamic responses are never CDN-cacheable,
+ *     except a page that is the same for everyone (see publicPagePolicy)
  *  5. maskForbidden — optional 403→404 to prevent resource enumeration
  *  6. action token — HTML responses carry the signed `pledge_at` cookie
  */
@@ -2142,6 +2191,74 @@ export function stripInternalResponseHeaders(headers: Record<string, string>): R
   const out = { ...headers };
   for (const key of internalKeys) delete out[key];
   return out;
+}
+
+/** Set on a request once a page (not a route handler) renders for it. */
+type PageRequest = TransportRequest & { _pledgePage?: boolean };
+
+/**
+ * The address `path` redirects to when it has the wrong trailing slash, or
+ * null. The result always stays on this site: `//host/` is never sent on.
+ */
+export function otherSlashForm(path: string, trailingSlash: boolean | 'ignore', isRouteHandler = false): string | null {
+  if (trailingSlash === 'ignore' || path === '/') return null;
+  if (path.endsWith('/') === trailingSlash) return null;
+  if (trailingSlash && (isRouteHandler || /\.[^/]*$/.test(path))) return null;
+  const target = trailingSlash ? `${path}/` : path.replace(/\/+$/, '') || '/';
+  return target.replace(/^[/\\]+/, '/');
+}
+
+/** The first part of a document, up to the end of its head. A stream is stopped there. */
+async function documentHead(body: PledgeResponse['body']): Promise<string> {
+  if (typeof body === 'string') return body.split('</head>', 1)[0];
+  if (!(body instanceof ReadableStream)) return '';
+  const reader = (body as ReadableStream<Uint8Array>).getReader();
+  const decoder = new TextDecoder();
+  let head = '';
+  try {
+    while (!head.includes('</head>') && head.length < 1_000_000) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      head += typeof value === 'string' ? value : decoder.decode(value, { stream: true });
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  return head;
+}
+
+/**
+ * Whether a document can send anything back: it has a form or a script that
+ * runs. Only then does it need the CSRF and action cookies. A stream cannot
+ * be looked at, so it counts as one that can.
+ */
+export function canWriteBack(body: PledgeResponse['body']): boolean {
+  if (typeof body !== 'string') return body != null;
+  if (/<form\b/i.test(body)) return true;
+  return (body.match(/<script\b[^>]*>/gi) ?? []).some((tag) => !/\btype=["']application\/(?:ld\+)?json["']/i.test(tag));
+}
+
+/** Shared caches may keep it, but ask on every request whether it still holds. */
+const PUBLIC_PAGE_CACHE = 'public, max-age=0, must-revalidate';
+
+/**
+ * A page that is the same for everyone gets an ETag instead of `no-store`, so
+ * browsers and CDNs can reuse it and Back is instant. Everything must agree:
+ * no cookies or credentials came with the request, the render read nothing
+ * about the visitor, no cookie is set, and the page has no form or script
+ * (those carry per-request tokens and nonces). Anything else stays `no-store`.
+ */
+function publicPagePolicy(resp: PledgeResponse, req: TransportRequest): PledgeResponse {
+  const cacheControl = Object.keys(resp.headers).find((k) => k.toLowerCase() === 'cache-control');
+  if (cacheControl && resp.headers[cacheControl] !== 'no-store') return resp;
+  if (!(req as PageRequest)._pledgePage || resp.status !== 200 || typeof resp.body !== 'string' || !req._pledgeReq) return resp;
+  if (Object.keys(req.headers).some((k) => /^(?:cookie|authorization)$/i.test(k))) return resp;
+  if (usedRequestData(req._pledgeReq) || (resp.cookies?.length ?? 0) > 0 || Object.keys(resp.headers).some((k) => k.toLowerCase() === 'set-cookie')) return resp;
+  if (canWriteBack(resp.body) || (resp.cspNonce && resp.body.includes(resp.cspNonce))) return resp;
+  const etag = generateETag(resp.body);
+  const headers = { ...resp.headers, [cacheControl ?? 'Cache-Control']: PUBLIC_PAGE_CACHE, ETag: etag };
+  if (isETagMatch(req.headers['if-none-match'] ?? req.headers['If-None-Match'], etag)) return { ...resp, status: 304, headers, body: null };
+  return { ...resp, headers };
 }
 
 function finalizeResponse(resp: PledgeResponse, req: TransportRequest, config: PledgeConfig, devImportMap?: string): PledgeResponse {
@@ -2183,7 +2300,8 @@ function finalizeResponse(resp: PledgeResponse, req: TransportRequest, config: P
   }
 
   // 4. Cache policy.
-  out = ensureCacheControl(out);
+  const writesBack = canWriteBack(out.body);
+  out = ensureCacheControl(publicPagePolicy(out, req));
 
   // 5. Optional enumeration masking — 403s leak that a resource exists but
   //    is forbidden; operators who prefer indistinguishable misses opt in.
@@ -2195,7 +2313,7 @@ function finalizeResponse(resp: PledgeResponse, req: TransportRequest, config: P
   //    secret is configured. The cookie rides along on same-site fetches;
   //    the action endpoint requires it (see innerHandler). v2 tokens are
   //    bound to the request's session cookie and self-expire.
-  if (hasConfiguredSecret()) {
+  if (hasConfiguredSecret() && writesBack) {
     const contentType = out.headers['Content-Type'] ?? out.headers['content-type'] ?? '';
     if (contentType.includes('text/html')) {
       const secure = actionTokenSecure(req);
@@ -2230,10 +2348,11 @@ function finalizeResponse(resp: PledgeResponse, req: TransportRequest, config: P
   }
 
   // 6b. The readable double-submit token behind the CSRF header fallback
-  //     (passesCsrf): issued once on HTML pages, kept for the session.
+  //     (passesCsrf): issued once on HTML pages that can send something back,
+  //     kept for the session.
   {
     const contentType = out.headers['Content-Type'] ?? out.headers['content-type'] ?? '';
-    if (contentType.includes('text/html')) {
+    if (writesBack && contentType.includes('text/html')) {
       warnWebKitLoopback(req);
       const secure = actionTokenSecure(req);
       const name = secure ? `__Host-${CSRF_HEADER_COOKIE}` : CSRF_HEADER_COOKIE;

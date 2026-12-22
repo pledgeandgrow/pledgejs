@@ -62,6 +62,14 @@ export interface PledgeConfig {
   /** Site URL for SEO (sitemap, robots.txt, canonical URLs) */
   siteUrl?: string;
   /**
+   * The address form of pages (default `false`: `/about`). The other form
+   * (`/about/`) redirects to it with a 308, so search engines see one page.
+   * `true` picks `/about/`; `'ignore'` answers both, without a redirect.
+   */
+  trailingSlash?: boolean | 'ignore';
+  /** What `/rss.xml`, `/atom.xml` and `/feed.json` say about themselves. The title and description default to the root layout's. */
+  feed?: { title?: string; description?: string; author?: string; language?: string };
+  /**
    * Security posture profile (default: 'standard').
    *
    * 'strict' is the high-security profile: it fails config resolution if any

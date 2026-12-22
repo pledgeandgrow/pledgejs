@@ -46,7 +46,7 @@ export async function GET(request: Request) {
 
 ## API
 
-- `new ImageResponse(element, options?)`: a `Response` subclass that carries the serialized JSX tree. The PledgeStack server renders it to a PNG: a built-in flexbox subset lays the tree out as SVG, and the optional `sharp` package rasterizes it (`pnpm add sharp`). Without it the server answers `501` with an actionable message. Function components are called with their props (no hooks); only inline `data:` images are drawn; custom font bytes are not embedded.
+- `new ImageResponse(element, options?)`: a `Response` subclass that carries the serialized JSX tree. The PledgeStack server renders it to a PNG: a built-in flexbox subset lays the tree out as SVG, and `sharp`, an optional dependency of `pledgestack`, rasterizes it. Without it the server answers `501` with an actionable message. Function components are called with their props (no hooks); only inline `data:` images are drawn; custom font bytes are not embedded.
   Options: `width` (default 1200), `height` (default 630), `cacheTtl` in seconds (default 86400), `status`, `headers`, `fonts`.
 - `ogMetaTags({ title, description?, url?, image?, siteName?, twitterCard? })`: returns OG and Twitter Card `<meta>` tag strings, with values HTML-escaped.
 

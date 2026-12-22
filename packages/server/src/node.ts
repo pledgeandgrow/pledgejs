@@ -3,7 +3,7 @@ import { createServer as createHttpsServer } from 'node:https';
 import { join, extname } from 'node:path';
 import { readFile, stat } from 'node:fs/promises';
 import { createReadStream, existsSync } from 'node:fs';
-import { timingSafeEqualStr, inlineScriptHashes, trySafePath } from 'pledgestack-shared';
+import { timingSafeEqualStr, inlineScriptHashes, isPlaceholderSecurityTxt, trySafePath } from 'pledgestack-shared';
 import type { PledgeConfig, BundlerAdapter, SafePath } from 'pledgestack-shared';
 import { createRequestHandler } from './handler';
 import { showErrorDetails } from './error-details';
@@ -342,12 +342,12 @@ export function startNodeServer(options: NodeServerOptions) {
           return;
         }
         // app/favicon.ico and public/ files are pledgejs's to serve.
-        if (/\.ico$/i.test(url.pathname) && await tryServeStatic(req, res, config)) return;
+        if (/\.ico$/i.test(url.pathname) && await tryServeStatic(req, res, config, isDev)) return;
         proxyRequest(req, res, proxyTarget);
         return;
       }
 
-      if (await tryServeStatic(req, res, config)) return;
+      if (await tryServeStatic(req, res, config, isDev)) return;
 
       // Read the request body for any method that can carry one, preserving
       // raw bytes as a Buffer so binary/multipart uploads aren't corrupted by
@@ -812,6 +812,7 @@ async function tryServeStatic(
   _req: IncomingMessage,
   res: ServerResponse,
   config: PledgeConfig,
+  isDev = false,
 ): Promise<boolean> {
   const rawUrl = _req.url ?? '/';
   if (rawUrl === '/' || rawUrl.includes('/__pledge__/')) return false;
@@ -852,6 +853,8 @@ async function tryServeStatic(
   try {
     const info = await stat(filePath);
     if (!info.isFile()) return false;
+    // The starter's contact address belongs to nobody here: no file is better.
+    if (!isDev && pathname === '/.well-known/security.txt' && isPlaceholderSecurityTxt(await readFile(filePath, 'utf-8'))) return false;
     const ext = extname(filePath).toLowerCase();
     const contentType = getMimeType(filePath);
 

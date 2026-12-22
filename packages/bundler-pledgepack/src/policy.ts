@@ -80,6 +80,7 @@ const PROTOTYPE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 export const SERVER_ONLY_MARKERS = [
   'server-only',
   'pledgestack/server-only',
+  'pledgestack/server',
   'pledgestack-server',
   'pledgestack-auth',
   '@pledgestack/server',

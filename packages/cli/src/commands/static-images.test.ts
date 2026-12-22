@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateSources, optimizeUrl } from 'pledgestack-image';
-import { findImageUrls, parseImageUrl, optimizeStaticImages, rewriteHtml, type ImageTransform } from './static-images';
+import { exportSocialImages, findImageUrls, parseImageUrl, optimizeStaticImages, rewriteHtml, type ImageTransform } from './static-images';
 
 function site(html: string, files: Record<string, string> = { 'hero.png': 'PNGDATA' }) {
   const root = mkdtempSync(join(tmpdir(), 'pledge-static-img-'));
@@ -19,6 +19,28 @@ function site(html: string, files: Record<string, string> = { 'hero.png': 'PNGDA
 
 /** A fake renderer: the output names the request, so tests can read it. */
 const fake: ImageTransform = async (input, req) => Buffer.from(`${input}|${req.width}|${req.quality}|${req.format}`);
+
+describe('static export social images (goal 201)', () => {
+  it('draws each card once, keeps the site address, and drops tags it cannot draw', async () => {
+    const tag = (url: string, attr = 'property="og:image"') => `<meta ${attr} content="${url}" />`;
+    const { root, outDir } = site(
+      tag('https://a.test/post/x/opengraph-image') + tag('/post/x/opengraph-image', 'name="twitter:image"') + tag('/broken/twitter-image', 'name="twitter:image"') + tag('/photo.png'),
+    );
+    try {
+      const asked: string[] = [];
+      const render = async (p: string) => { asked.push(p); return p.startsWith('/post') ? Buffer.from('CARD') : null; };
+      expect(await exportSocialImages({ outDir, skipDirs: new Set(['server', '__pledge__']), render })).toEqual({ written: 1, failed: ['/broken/twitter-image'] });
+      expect(asked).toEqual(['/post/x/opengraph-image', '/broken/twitter-image']);
+      const [name] = readdirSync(join(outDir, '__pledge__', 'img'));
+      expect(readFileSync(join(outDir, 'blog', 'index.html'), 'utf8')).toBe(
+        tag(`https://a.test/__pledge__/img/${name}`) + tag(`/__pledge__/img/${name}`, 'name="twitter:image"') + tag('/photo.png'),
+      );
+      expect(readFileSync(join(outDir, 'server', 'skip.html'), 'utf8')).toContain('opengraph-image');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('static export images', () => {
   it('finds and parses the URLs pledgestack/image emits, attribute-encoded or not', () => {

@@ -21,7 +21,7 @@ import { createServerFn } from './server-fn';
 const SECRET = 'test-section-b-secret';
 const ROUTE_JS = `
 export async function GET() {
-  return new Response('<!doctype html><html><body>hi</body></html>', {
+  return new Response('<!doctype html><html><body><form method="post"></form></body></html>', {
     headers: { 'content-type': 'text/html' },
   });
 }

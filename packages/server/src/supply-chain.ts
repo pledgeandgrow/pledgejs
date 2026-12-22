@@ -267,6 +267,17 @@ export interface LicenseViolation {
   category: LicenseCategory;
 }
 
+/**
+ * The image library pledgestack itself installs: `sharp`'s prebuilt libvips,
+ * LGPL, loaded as a separate shared library that can be replaced, so the
+ * app's own code is not affected. Reported, but not a finding. Any other
+ * licence under these names is.
+ */
+export function isImageLibraryLicense(v: Pick<LicenseViolation, 'packageName' | 'license'>): boolean {
+  return /^@img\/sharp-/.test(v.packageName)
+    && v.license.split(/\s+AND\s+/i).every((id) => /^(?:LGPL-3\.0-or-later|Apache-2\.0|MIT)$/.test(id.trim()));
+}
+
 export interface LicenseCheckResult {
   passed: boolean;
   violations: LicenseViolation[];

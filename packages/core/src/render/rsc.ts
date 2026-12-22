@@ -63,6 +63,7 @@ export async function renderRSCToHTMLStream(ctx: RSCContext): Promise<ReadableSt
           tree: ctx.tree,
           modules: ctx.modules as unknown as Map<string, AnyGenericModule>,
           searchParams: ctx.searchParams,
+          siteUrl: ctx.config.siteUrl,
           rsc: ctx.config.rsc,
           clientManifest: ctx.clientManifest,
           security: ctx.security,
@@ -73,6 +74,7 @@ export async function renderRSCToHTMLStream(ctx: RSCContext): Promise<ReadableSt
         tree: ctx.tree,
         modules: ctx.modules as unknown as Map<string, AnyGenericModule>,
         searchParams: ctx.searchParams,
+        siteUrl: ctx.config.siteUrl,
         security: ctx.security,
       });
     }
@@ -190,6 +192,7 @@ export async function renderRSCToHTML(ctx: RSCContext): Promise<string> {
           tree: ctx.tree,
           modules: ctx.modules as unknown as Map<string, AnyGenericModule>,
           searchParams: ctx.searchParams,
+          siteUrl: ctx.config.siteUrl,
           rsc: ctx.config.rsc,
           clientManifest: ctx.clientManifest,
           security: ctx.security,

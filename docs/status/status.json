@@ -79,7 +79,7 @@
       "name": "pledgestack-core",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 47,
+      "sourceFiles": 46,
       "testFiles": 28
     },
     {
@@ -207,15 +207,15 @@
       "name": "pledgestack-server",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 71,
-      "testFiles": 110
+      "sourceFiles": 73,
+      "testFiles": 112
     },
     {
       "dir": "shared",
       "name": "pledgestack-shared",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 31,
+      "sourceFiles": 33,
       "testFiles": 26
     },
     {
@@ -224,7 +224,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 1,
-      "testFiles": 1
+      "testFiles": 2
     },
     {
       "dir": "state",

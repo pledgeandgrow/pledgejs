@@ -8,10 +8,8 @@
  * rewrite `<` as `<`, which JSON.parse/JS string decoding reverses exactly.
  */
 import { describe, it, expect } from 'vitest';
-import { createElement } from 'react';
 import { scriptSafeStringLiteral } from 'pledgestack-shared';
 import { createMetadataInjectorScript } from './streaming-metadata';
-import { renderOgImage } from './og-image';
 
 const HOSTILE = [
   '</script><script>alert(1)</script>',
@@ -71,17 +69,5 @@ describe('createMetadataInjectorScript (streaming metadata)', () => {
   it('stamps the request CSP nonce on the inline executable script', () => {
     const out = createMetadataInjectorScript({ title: 'x' }, 'N0NCE');
     expect(out.startsWith('<script nonce="N0NCE">')).toBe(true);
-  });
-});
-
-describe('renderOgImage (React renderToString path)', () => {
-  it('React attribute/text escaping keeps hostile content inside the SVG envelope', () => {
-    const mod = {
-      default: (props: { params: Record<string, string> }) =>
-        createElement('div', { title: props.params.x }, props.params.x),
-    } as never;
-    const svg = renderOgImage(mod, { x: HOSTILE[0] });
-    expect(svg).not.toContain('<script>alert');
-    expect(svg).toContain('&lt;');
   });
 });

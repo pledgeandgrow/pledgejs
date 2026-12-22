@@ -2,7 +2,7 @@ import { renderToString, renderToPipeableStream } from 'react-dom/server';
 import { Writable } from 'node:stream';
 import { createElement, Suspense, Component, type ReactNode, type ComponentType } from 'react';
 import type { RouteMatch, ResolvedRoute, PledgeConfig, Viewport, AnyGenericModule, RenderSecurity } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest, splitDocumentMarkup, pledgeAssetUrl, escapeJsonForScript } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, type PledgeManifest, splitDocumentMarkup, pledgeAssetUrl, escapeJsonForScript, resolveRouteHead } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, HeadMetadata, TemplateModule } from '../router/types';
 import { getLayoutChain } from '../router/router';
 import type { RouteTree } from '../router/types';
@@ -80,6 +80,7 @@ export async function renderSSR(ctx: SSRContext): Promise<string> {
         tree: ctx.tree,
         modules: ctx.modules as unknown as Map<string, AnyGenericModule>,
         searchParams: ctx.searchParams,
+        siteUrl: ctx.config.siteUrl,
         rsc: ctx.config.rsc,
         security: ctx.security,
       });
@@ -117,42 +118,14 @@ export async function renderSSR(ctx: SSRContext): Promise<string> {
     );
   }
 
-  // Resolve page metadata (from generateMetadata or static metadata export)
-  const pageMetadata = await resolveMetadata(pageModule, match.params);
-
-  // Resolve layout metadata and merge with page metadata (layout → page inheritance)
   const layouts = getLayoutChain(match, tree);
-  let layoutMetadata: HeadMetadata = {};
-  for (const layout of layouts) {
-    const layoutModule = modules.get(layout.filePath) as LayoutModule | undefined;
-    if (layoutModule) {
-      const meta = await resolveLayoutMetadata(layoutModule, match.params);
-      layoutMetadata = mergeMetadata(layoutMetadata, meta);
-    }
-  }
-  const metadata = mergeMetadata(layoutMetadata, pageMetadata);
-
-  // Auto-inject OG/Twitter image URLs from opengraph-image.tsx / twitter-image.tsx.
-  // Use the concrete request pathname, not the route pattern — otherwise a
-  // dynamic route emits a literal `/blog/:slug/opengraph-image` URL that points
-  // at no real resource.
-  const ogBasePath = match.pathname === '/' ? '' : match.pathname.replace(/\/$/, '');
-  if (match.route.opengraphImageFilePath) {
-    const ogImageUrl = `${ogBasePath}/opengraph-image`;
-    if (!metadata.openGraph) metadata.openGraph = {};
-    if (!metadata.openGraph.images) metadata.openGraph.images = [];
-    if (!metadata.openGraph.images.includes(ogImageUrl)) {
-      metadata.openGraph.images.push(ogImageUrl);
-    }
-  }
-  if (match.route.twitterImageFilePath) {
-    const twImageUrl = `${ogBasePath}/twitter-image`;
-    if (!metadata.twitter) metadata.twitter = {};
-    if (!metadata.twitter.images) metadata.twitter.images = [];
-    if (!metadata.twitter.images.includes(twImageUrl)) {
-      metadata.twitter.images.push(twImageUrl);
-    }
-  }
+  const { metadata, viewport } = await resolveRouteHead(
+    pageModule,
+    layouts.map((layout) => modules.get(layout.filePath)),
+    match.params,
+    mergeMetadata,
+    { route: match.route, siteUrl: ctx.config.siteUrl },
+  );
 
   // Build the element tree: page wrapped in loading/error boundaries, then layouts
   // Pass params and searchParams as props (Next.js 15 style)
@@ -225,17 +198,6 @@ export async function renderSSR(ctx: SSRContext): Promise<string> {
       element = layoutContent;
     }
   }
-
-  // Resolve viewport (static export or generateViewport) — page overrides layout
-  const pageViewport = await resolveViewport(pageModule);
-  let layoutViewport: Viewport | undefined;
-  for (const layout of layouts) {
-    const layoutModule = modules.get(layout.filePath) as LayoutModule | undefined;
-    if (layoutModule?.viewport) {
-      layoutViewport = layoutModule.viewport;
-    }
-  }
-  const viewport = pageViewport ?? layoutViewport;
 
   // Resolve head: head.tsx component or generateMetadata
   const headHtml = await resolveHead(match.route, modules, metadata);
@@ -335,42 +297,6 @@ function renderAllToString(node: ReactNode): Promise<string> {
 }
 
 /**
- * Resolves metadata from generateMetadata() or static metadata export.
- */
-async function resolveMetadata(pageModule: PageModule, params: Record<string, string>): Promise<HeadMetadata> {
-  if (pageModule.generateMetadata) {
-    try {
-      return await pageModule.generateMetadata(params);
-    } catch (err) {
-      console.warn('[pledgestack] generateMetadata() failed, using static metadata:', err);
-    }
-  }
-
-  if (pageModule.metadata) {
-    return pageModule.metadata as HeadMetadata;
-  }
-
-  return {};
-}
-
-/**
- * Resolves metadata from a layout module (generateMetadata or static metadata).
- */
-async function resolveLayoutMetadata(layoutModule: LayoutModule, params: Record<string, string>): Promise<HeadMetadata> {
-  if (layoutModule.generateMetadata) {
-    try {
-      return await layoutModule.generateMetadata(params);
-    } catch (err) {
-      console.warn('[pledgestack] Layout generateMetadata() failed, using static metadata:', err);
-    }
-  }
-  if (layoutModule.metadata) {
-    return layoutModule.metadata;
-  }
-  return {};
-}
-
-/**
  * Resolves head content from head.tsx component or falls back to metadata tags.
  */
 async function resolveHead(
@@ -424,21 +350,4 @@ function wrapHtml(content: string, route: ResolvedRoute, metadata: HeadMetadata,
   <script type="module" src="${pledgeAssetUrl('/__pledge__/client.js')}"></script>
 </body>
 </html>`;
-}
-
-/**
- * Resolves viewport from generateViewport() or static viewport export.
- */
-async function resolveViewport(pageModule: PageModule): Promise<Viewport | undefined> {
-  if (pageModule.generateViewport) {
-    try {
-      return await pageModule.generateViewport();
-    } catch (err) {
-      console.warn('[pledgestack] generateViewport() failed, using static viewport:', err);
-    }
-  }
-  if (pageModule.viewport) {
-    return pageModule.viewport;
-  }
-  return undefined;
 }

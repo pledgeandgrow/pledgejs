@@ -116,7 +116,10 @@ class ErrorBoundary extends Component<
 /** Metadata and viewport of the page, layouts included. */
 function headFor(ctx: RenderContext, pageModule: ReactPageModule) {
   const layouts = getLayoutChain(ctx.match, ctx.tree as RouteTree);
-  return resolveRouteHead(pageModule, layouts.map((l) => asLayout(ctx.modules.get(l.filePath))), ctx.match.params);
+  return resolveRouteHead(pageModule, layouts.map((l) => asLayout(ctx.modules.get(l.filePath))), ctx.match.params, undefined, {
+    route: ctx.match.route,
+    siteUrl: ctx.siteUrl,
+  });
 }
 
 async function resolveHead(
@@ -351,20 +354,6 @@ export class ReactRendererAdapter implements RendererAdapter {
     if (!pageModule) throw new Error(`Page module not found: ${match.route.filePath}`);
 
     const { metadata, viewport } = await headFor(ctx, pageModule);
-
-    // Auto-inject OG/Twitter image URLs
-    if (match.route.opengraphImageFilePath) {
-      const ogImageUrl = `${match.route.pattern === '/' ? '' : match.route.pattern}/opengraph-image`;
-      if (!metadata.openGraph) metadata.openGraph = {};
-      if (!metadata.openGraph.images) metadata.openGraph.images = [];
-      if (!metadata.openGraph.images.includes(ogImageUrl)) metadata.openGraph.images.push(ogImageUrl);
-    }
-    if (match.route.twitterImageFilePath) {
-      const twImageUrl = `${match.route.pattern === '/' ? '' : match.route.pattern}/twitter-image`;
-      if (!metadata.twitter) metadata.twitter = {};
-      if (!metadata.twitter.images) metadata.twitter.images = [];
-      if (!metadata.twitter.images.includes(twImageUrl)) metadata.twitter.images.push(twImageUrl);
-    }
 
     const headHtml = await resolveHead(match.route, modules, metadata);
 

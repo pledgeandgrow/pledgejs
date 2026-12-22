@@ -240,7 +240,8 @@ lockouts, and refuses fields outside the form. See
       untrusted-network-derived)
 - [ ] `envSchema` declares every required secret (fails fast at boot)
 - [ ] `allowedRedirects` lists external OAuth/IdP hosts only
-- [ ] `security.txt` at `public/.well-known/security.txt` (served
+- [ ] Your own contact in `public/.well-known/security.txt` (the starter's
+      `security@example.com` is never published; served
       automatically)
 - [ ] `pledge build` run with `supplyChain: 'strict'` in CI
 - [ ] HTTPS termination + HSTS (auto when the request is HTTPS)
@@ -474,6 +475,19 @@ protection and remove the cost.
   Pages need no CSP nonce for them, and a cached page needs no script hashes.
   The dev import map still carries the nonce (dev only), and
   `createStreamingMetadata` (an opt-in core API) still emits an inline script.
+- **Images are decoded outside the server process.** `pledge start` runs the
+  app under Node's permission model, which refuses native modules. Resizing
+  and drawing images needs one (`sharp`), so the launcher does it in a helper
+  process: the app sends bytes and a fixed set of options (format, width,
+  height, quality) and gets bytes back. The helper gets no app environment
+  variables, and a crash in it does not stop the site. It is not itself
+  sandboxed: native code cannot be. `--sandbox` puts it inside the OS sandbox
+  with the rest.
+- **What may be cached.** A page is sent as `public, max-age=0,
+  must-revalidate` with an ETag only when the request had no cookies or
+  credentials, the render read nothing about the visitor, no cookie is set,
+  and the page has no form and no script. Such a page also gets no CSRF or
+  action cookie. Every other page is `no-store`, as before.
 - **Releases instead of hotfixes.**
   - `pledge build --release` builds into a new folder and switches a pointer
     file atomically.

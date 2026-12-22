@@ -115,6 +115,8 @@ export interface HeadMetadata {
   icons?: { icon?: string; apple?: string; favicon?: string };
   structuredData?: Record<string, unknown> | Record<string, unknown>[];
   other?: Record<string, string>;
+  /** When the page's content last changed (ISO date): the sitemap's `lastmod`. */
+  lastModified?: string;
 }
 
 // MiddlewareResult is defined in ./types and re-exported via index.ts
@@ -131,6 +133,8 @@ export interface RenderContext {
   modules: Map<string, AnyGenericModule>;
   /** Search params for the current request */
   searchParams?: Record<string, string>;
+  /** The site's public address (`siteUrl` in the config), for absolute URLs in the head. */
+  siteUrl?: string;
   /** Whether RSC is enabled (React only) */
   rsc?: boolean;
   /** Client manifest for RSC (React only) */

@@ -5,18 +5,17 @@
  * (and /twitter-image or /<path>/twitter-image).
  *
  * If the matched route has an opengraph-image.tsx (or twitter-image.tsx)
- * file, the component is rendered to an SVG image and returned with the
- * appropriate content-type.
- *
- * The component's default export receives { params } as props and should
- * return a React element that renders an SVG-like image. The rendered HTML
- * is wrapped in an SVG envelope.
+ * file, its default export is called with { params }. It returns JSX (laid
+ * out with the same engine as `ImageResponse`: a flexbox subset) or an
+ * `ImageResponse`, and the answer is a PNG. A `size` export
+ * (`{ width, height }`) changes the default 1200 by 630.
  */
 
 import type { PledgeConfig, PledgeResponse, ResolvedRoute } from 'pledgestack-shared';
 import type { PageModule } from 'pledgestack-core';
-import { renderOgImage, compilePattern } from 'pledgestack-core';
-import { rasterizeSvgToPng } from './og-response';
+import { compilePattern } from 'pledgestack-core';
+import { serializeOgElement } from 'pledgestack-shared';
+import { maybeRenderOgResponse, ogElementToSvg, rasterizeSvgToPng } from './og-response';
 import type { ModuleLoader } from './module-loader';
 
 /**
@@ -63,11 +62,26 @@ export async function tryServeOgImage(
     const mod = await moduleLoader.load(filePath) as PageModule | undefined;
     if (!mod || typeof mod.default !== 'function') return null;
 
-    const svg = renderOgImage(mod, params);
+    // Called, not rendered: the tree is data for the layout engine.
+    const card = await (mod.default as unknown as (props: { params: Record<string, string> }) => unknown)({ params });
+    if (card instanceof Response) {
+      const rendered = await maybeRenderOgResponse(card);
+      return {
+        status: rendered.status,
+        headers: Object.fromEntries(rendered.headers),
+        body: Buffer.from(await rendered.arrayBuffer()).toString('base64'),
+        isBase64: true,
+      };
+    }
 
-    // Rasterize with the optional `sharp` package when installed; otherwise
-    // serve the SVG itself.
-    const png = await rasterizeSvgToPng(svg, 1200, 630);
+    const size = (mod as { size?: { width?: unknown; height?: unknown } }).size;
+    const width = cardSide(size?.width, 1200);
+    const height = cardSide(size?.height, 630);
+    const svg = ogElementToSvg(serializeOgElement(card), width, height);
+
+    // Without `sharp` the SVG itself is served: browsers show it, most
+    // social networks do not.
+    const png = await rasterizeSvgToPng(svg, width, height);
     const buffer = png ?? Buffer.from(svg, 'utf-8');
     const contentType = png ? 'image/png' : 'image/svg+xml';
 
@@ -84,6 +98,10 @@ export async function tryServeOgImage(
     console.error('[pledgestack] OG image render error:', err);
     return null;
   }
+}
+
+function cardSide(value: unknown, fallback: number): number {
+  return typeof value === 'number' && value >= 1 && value <= 4096 ? Math.floor(value) : fallback;
 }
 
 function safeDecodeParam(v: string): string {

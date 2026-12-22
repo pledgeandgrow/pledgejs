@@ -1,3 +1,4 @@
+import { transformImage } from './image-transform';
 import { layoutTreeToSvg, OgLayoutError, esc as escapeXml } from './og-layout';
 
 /**
@@ -10,7 +11,7 @@ import { layoutTreeToSvg, OgLayoutError, esc as escapeXml } from './og-layout';
  *  1. SVG-rooted trees are converted to SVG directly; div/span/img trees are
  *     laid out with a small flexbox engine (see og-layout.ts) and converted
  *     to SVG.
- *  2. The SVG is rasterized to PNG with the optional `sharp` package.
+ *  2. The SVG is rasterized to PNG with `sharp` (an optional dependency of `pledgestack`).
  *  3. If neither rasterizer is available the response is a clear `501` with an
  *     actionable message — the body is never serialized JSX labelled image/png.
  */
@@ -49,16 +50,6 @@ function ogError(status: number, message: string, base: Response): Response {
   return new Response(JSON.stringify({ error: 'og_render_failed', message }), { status, headers });
 }
 
-async function defaultLoadSharp(): Promise<unknown | null> {
-  try {
-    const name = 'sharp';
-    const mod = await import(name);
-    return (mod as { default?: unknown }).default ?? mod;
-  } catch {
-    return null;
-  }
-}
-
 /** Rasterizes an SVG string to PNG bytes, or returns null when no rasterizer is available. */
 export async function rasterizeSvgToPng(
   svg: string,
@@ -66,15 +57,18 @@ export async function rasterizeSvgToPng(
   _height: number,
   deps: OgRasterizers = {},
 ): Promise<Buffer | null> {
-  const sharp = await (deps.loadSharp ?? defaultLoadSharp)();
-  if (typeof sharp === 'function') {
-    const png = await (sharp as (input: Buffer, opts?: object) => { png: () => { toBuffer: () => Promise<Buffer> } })(
-      Buffer.from(svg, 'utf-8'),
-      { limitInputPixels: MAX_DIMENSION * MAX_DIMENSION },
-    ).png().toBuffer();
-    return png;
-  }
-  return null;
+  if (!deps.loadSharp) return transformImage(Buffer.from(svg, 'utf-8'), { format: 'png' });
+  const sharp = await deps.loadSharp();
+  if (typeof sharp !== 'function') return null;
+  return (sharp as (input: Buffer, opts?: object) => { png: () => { toBuffer: () => Promise<Buffer> } })(
+    Buffer.from(svg, 'utf-8'),
+    { limitInputPixels: MAX_DIMENSION * MAX_DIMENSION },
+  ).png().toBuffer();
+}
+
+/** The SVG of a serialized element tree: an `<svg>` as it is, anything else laid out. */
+export function ogElementToSvg(element: unknown, width: number, height: number): string {
+  return elementTreeToSvg(element) ?? layoutTreeToSvg(element, width, height);
 }
 
 /**
@@ -98,7 +92,7 @@ export async function maybeRenderOgResponse(response: Response, deps: OgRasteriz
 
   let svg: string | null;
   try {
-    svg = elementTreeToSvg(body.element) ?? layoutTreeToSvg(body.element, width, height);
+    svg = ogElementToSvg(body.element, width, height);
   } catch (err) {
     const msg = err instanceof OgLayoutError ? err.message : 'Unsupported element tree.';
     return ogError(422, `Cannot render ImageResponse: ${msg}`, response);
@@ -114,7 +108,7 @@ export async function maybeRenderOgResponse(response: Response, deps: OgRasteriz
     return ogError(
       501,
       'ImageResponse cannot be rendered to PNG: no rasterizer is available. ' +
-        'Install the optional `sharp` package (npm install sharp).',
+        'Reinstall with optional dependencies, or run `npm install sharp`.',
       response,
     );
   }

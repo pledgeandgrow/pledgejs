@@ -1,6 +1,9 @@
 import { defineConfig } from 'pledgestack';
 
 export default defineConfig({
+  // Your public address: the sitemap, feeds, canonical links and social
+  // images need it.
+  // siteUrl: 'https://www.your-domain.com',
   rsc: true,
   tailwind: true,
   // Pages ship no JavaScript: they are server-rendered HTML. Interactive

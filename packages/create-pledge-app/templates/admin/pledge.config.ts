@@ -1,6 +1,9 @@
 import { defineConfig } from 'pledgestack';
 
 export default defineConfig({
+  // Your public address: the sitemap, feeds, canonical links and social
+  // images need it.
+  // siteUrl: 'https://www.your-domain.com',
   rsc: true,
   // The high-security profile: strict build policy, strict CSP and headers.
   security: 'strict',

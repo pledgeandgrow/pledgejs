@@ -66,6 +66,7 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
         tree: router.tree,
         modules: ctx.modules as unknown as Map<string, AnyGenericModule>,
         searchParams: {},
+        siteUrl: ctx.config.siteUrl,
       });
     } catch (err) {
       throw prerenderError(route, pathname, ctx.config.rootDir, err);
@@ -90,10 +91,10 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
   };
 
   /** Metadata and viewport of one page, its layouts included. */
-  const headFor = (mod: PageModule, params: Record<string, string>, pathname: string) => {
+  const headFor = (route: ResolvedRoute, mod: PageModule, params: Record<string, string>, pathname: string) => {
     const match = router.match(pathname);
     const layouts = match ? router.getLayouts(match).map((layout) => ctx.modules.get(layout.filePath)) : [];
-    return resolveRouteHead(mod, layouts, params, mergeMetadata);
+    return resolveRouteHead(mod, layouts, params, mergeMetadata, { route, siteUrl: ctx.config.siteUrl });
   };
 
   /**
@@ -148,7 +149,7 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
           continue;
         }
         const { content, headExtra } = prerender(route, mod, params, path);
-        const { metadata, viewport } = await headFor(mod, params, path);
+        const { metadata, viewport } = await headFor(route, mod, params, path);
         output.set(path, wrapStaticHtml(content, route, metadata, viewport, headExtra));
       }
     } else {
@@ -158,7 +159,7 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
         continue;
       }
       const { content, headExtra } = prerender(route, mod, {}, route.pattern);
-      const { metadata, viewport } = await headFor(mod, {}, route.pattern);
+      const { metadata, viewport } = await headFor(route, mod, {}, route.pattern);
       output.set(route.pattern, wrapStaticHtml(content, route, metadata, viewport, headExtra));
     }
   }

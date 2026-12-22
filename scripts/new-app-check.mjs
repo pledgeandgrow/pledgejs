@@ -13,6 +13,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -24,6 +25,9 @@ const template = arg('--template', 'dashboard');
 const work = mkdtempSync(join(tmpdir(), 'pledge-new-app-'));
 const app = join(work, 'app');
 const shell = process.platform === 'win32';
+// This repository's copy, to make and read test images: loading the app's own
+// would keep its files open, so Windows could not delete the folder.
+const sharp = createRequire(join(ROOT, 'packages/server/package.json'))('sharp');
 const failures = [];
 const check = (name, ok, detail = '') => {
   console.log(`  ${ok ? '✓' : '✗'} ${name}${ok || !detail ? '' : ` — ${detail}`}`);
@@ -95,6 +99,37 @@ async function checkPage(base, title, more = []) {
   check('an API route answers', api.ok && (await api.json()).pong === true, `status ${api.status}`);
 }
 
+/** What search engines, social networks and browsers get from a built app. */
+async function checkSharing(base) {
+  const get = async (path) => {
+    const res = await fetch(base + path, { redirect: 'manual' });
+    return { res, body: Buffer.from(await res.arrayBuffer()) };
+  };
+
+  const shared = await get('/share/hello');
+  const head = shared.body.toString().split('</head>')[0];
+  check('the page names its own social image, in full', head.includes('<meta property="og:image" content="https://site.test/share/hello/opengraph-image" />'));
+  check('the page is shared under its own title', head.includes('<meta property="og:title" content="Shared" />'));
+  check('one theme-color tag', (head.match(/name="theme-color"/g) ?? []).length <= 1);
+  check('a page without forms or scripts can be cached', /^public, max-age=0/.test(shared.res.headers.get('cache-control')) && !shared.res.headers.has('set-cookie'), `${shared.res.headers.get('cache-control')} ${shared.res.headers.get('set-cookie')}`);
+
+  const card = await get('/share/hello/opengraph-image');
+  const pixels = await sharp(card.body).removeAlpha().raw().toBuffer({ resolveWithObject: true }).catch(() => null);
+  check('the social image is a drawn PNG', card.res.headers.get('content-type') === 'image/png' && pixels?.info.width === 1200 && pixels.data[1] === 255 && pixels.data[0] === 0, card.res.headers.get('content-type'));
+
+  const url = /\/_pledge\/image\?[^" ]*w=640[^" ]*f=avif[^" ]*/.exec(shared.body.toString())?.[0].replaceAll('&amp;', '&');
+  const image = await get(url ?? '/no-image-url');
+  const meta = await sharp(image.body).metadata().catch(() => ({}));
+  check('images are resized: 640 px AVIF, kept for a year', image.res.headers.get('content-type') === 'image/avif' && meta.width === 640 && /immutable/.test(image.res.headers.get('cache-control')), `${url} ${image.res.headers.get('content-type')} ${meta.width}`);
+
+  const sitemap = (await get('/sitemap.xml')).body.toString();
+  check('the sitemap lists public pages, generated ones too', sitemap.includes('https://site.test/share/hello<') && sitemap.includes('https://site.test/check<'));
+  check('the sitemap has no hidden or login page', !/hidden|orders|audit/.test(sitemap));
+  const slash = await get('/check/');
+  check('the address with a slash redirects', slash.res.status === 308 && slash.res.headers.get('location') === '/check');
+  check('the starter security contact is not published', (await get('/.well-known/security.txt')).res.status === 404);
+}
+
 try {
   console.log(`New ${template} app in ${work}`);
   for (const dir of ['cli', 'create-pledge-app']) run('pnpm', ['pack', '--pack-destination', work], join(ROOT, 'packages', dir));
@@ -117,6 +152,16 @@ try {
   writeFileSync(join(app, 'app/check/page.tsx'), 'export default function Check() {\n  return <h1 className="p-4 text-brand bg-[var(--accent)] md:hover:underline">check</h1>;\n}\n');
   writeFileSync(join(app, 'app/api/check/route.ts'), "const marker = 'server-code-marker';\nexport async function GET() {\n  return Response.json({ pong: marker.length > 0 });\n}\n");
   writeFileSync(join(app, 'app/favicon.ico'), 'ICON');
+  const page = (dir, code) => {
+    mkdirSync(join(app, 'app', dir), { recursive: true });
+    writeFileSync(join(app, 'app', dir, 'page.tsx'), code);
+  };
+  page('hidden', "export const metadata = { robots: 'noindex' };\nexport default function Hidden() {\n  return <h1>hidden</h1>;\n}\n");
+  page('share/[slug]', "import { Image } from 'pledgestack/image';\nexport const hydration = 'none';\nexport const metadata = { title: 'Shared', themeColor: '#123456' };\nexport const generateStaticParams = async () => [{ slug: 'hello' }];\nexport default function Share({ params }: { params: { slug: string } }) {\n  return <div><h1>{params.slug}</h1><Image src=\"/photo.png\" alt=\"A photo\" width={800} height={400} /></div>;\n}\n");
+  writeFileSync(join(app, 'app/share/[slug]/opengraph-image.tsx'), "export default function Card({ params }: { params: { slug: string } }) {\n  return <div style={{ display: 'flex', width: 1200, height: 630, background: '#00ff00' }}>Hi {params.slug}</div>;\n}\n");
+  await sharp({ create: { width: 800, height: 400, channels: 3, background: '#cc0000' } }).png().toFile(join(app, 'public/photo.png'));
+  const config = join(app, 'pledge.config.ts');
+  writeFileSync(config, readFileSync(config, 'utf8').replace('defineConfig({', "defineConfig({\n  siteUrl: 'https://site.test',"));
   appendFileSync(join(app, 'app/globals.css'), '\n@theme { --color-brand: #123456; }\n');
 
   console.log('\npledge dev');
@@ -142,7 +187,20 @@ try {
   check('app/favicon.ico is in the output', existsSync(join(app, '.pledge/public/favicon.ico')));
 
   console.log('\npledge start');
-  await withServer('start', (base) => checkPage(base, title));
+  await withServer('start', async (base) => {
+    await checkPage(base, title);
+    await checkSharing(base);
+  });
+
+  console.log('\nserver code in a page that runs in the browser');
+  page('mixed', "import { cookies } from 'pledgestack/server';\nexport default function Mixed() {\n  return <h1>{typeof cookies}</h1>;\n}\n");
+  let refused = '';
+  try {
+    run('node', [join(app, 'node_modules/pledgestack/dist/bin.js'), 'build'], app);
+  } catch (err) {
+    refused = `${err.stdout}${err.stderr}`;
+  }
+  check('the build names the page, the import and the fix', refused.includes('app/mixed/page.tsx:1') && refused.includes('pledgestack/server') && refused.includes("hydration = 'none'"), refused.slice(-400));
 } catch (err) {
   console.error(err.stdout?.slice?.(-3000) ?? '', err.stderr?.slice?.(-3000) ?? '');
   console.error(err);

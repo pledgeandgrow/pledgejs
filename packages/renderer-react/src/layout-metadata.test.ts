@@ -6,9 +6,10 @@ import { ReactRendererAdapter } from './index';
 /** Every way of rendering a page must use its layout's title. */
 describe('layout metadata reaches every render path', () => {
   const root = { filePath: '/app/layout.tsx', pattern: '/', isLayout: true };
-  const route = { filePath: '/app/page.tsx', pattern: '/', isLayout: false };
+  const route = { filePath: '/app/blog/[slug]/page.tsx', pattern: '/blog/:slug', isLayout: false, opengraphImageFilePath: '/app/blog/[slug]/opengraph-image.tsx' };
   const ctx = {
-    match: { pathname: '/', params: {}, route },
+    match: { pathname: '/blog/hello', params: { slug: 'hello' }, route },
+    siteUrl: 'https://a.test',
     tree: { root: { segment: '', layouts: [root], children: [] } },
     modules: new Map<string, unknown>([
       [root.filePath, { default: ({ children }: { children: unknown }) => createElement('main', null, children as never), metadata: { title: 'Admin', description: 'About' }, viewport: { width: 'device-width', colorScheme: 'dark' } }],
@@ -28,5 +29,8 @@ describe('layout metadata reaches every render path', () => {
     expect(html).toContain('<title>Admin</title>');
     expect(html).toContain('content="About"');
     expect(html).toContain('name="color-scheme" content="dark"');
+    // Goals 201, 202: the page's own address, not the pattern.
+    expect(html).toContain('<meta property="og:image" content="https://a.test/blog/hello/opengraph-image"');
+    expect(html.match(/<title>|name="description"|property="og:title"|property="og:image"|name="twitter:card"/g)!.sort()).toEqual([...new Set(html.match(/<title>|name="description"|property="og:title"|property="og:image"|name="twitter:card"/g))].sort());
   });
 });

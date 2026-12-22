@@ -1,13 +1,15 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CLIENT_CHUNK_PREFIX } from './route-assets';
 import { loadRouteAssets, readClientChunk } from './route-assets-fs';
-import { readFile, writeFile, mkdir, rm } from 'node:fs/promises';
+import { readFile, readdir, writeFile, mkdir, rm } from 'node:fs/promises';
 import { join, relative, sep, extname } from 'node:path';
 import { readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import type { PledgeConfig, RendererAdapter, ClientScriptOptions, PledgeAssetManifest } from 'pledgestack-shared';
 import { FILE_CONVENTIONS, getRendererRegistry, devImportMapScript, trySafePath } from 'pledgestack-shared';
 import { devOverlayModuleSource } from './dev-overlay';
+import { isETagMatch } from './etag';
+import { IMAGE_FORMATS, transformImage } from './image-transform';
 
 /** Cache-Control for content-hashed assets — safe to cache forever. */
 const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
@@ -211,6 +213,42 @@ function resolveImageSource(config: PledgeConfig, imagePath: string): string | n
   return trySafePath(publicDir, imagePath.replace(/^\/+/, ''));
 }
 
+/** Short content hash of an image file: the `v` of its addresses. */
+function imageContentHash(data: Buffer): string {
+  return createHash('sha256').update(data).digest('hex').slice(0, 12);
+}
+
+const IMAGE_VERSIONS_FILE = 'image-versions.json';
+
+/** Records the content hash of every image in `public/` (build step), for `imageVersion()`. */
+export async function writeImageVersions(config: PledgeConfig): Promise<Record<string, string>> {
+  const publicDir = join(config.rootDir, config.publicDir);
+  const versions: Record<string, string> = {};
+  const walk = async (dir: string, prefix: string): Promise<void> => {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (entry.name.startsWith('.')) continue;
+      const url = `${prefix}/${entry.name}`;
+      if (entry.isDirectory()) await walk(join(dir, entry.name), url);
+      else if (entry.isFile() && /\.(?:png|jpe?g|webp|avif|gif|svg)$/i.test(entry.name)) versions[url] = imageContentHash(await readFile(join(dir, entry.name)));
+    }
+  };
+  await walk(publicDir, '');
+  await mkdir(join(config.rootDir, config.outDir), { recursive: true });
+  await writeFile(join(config.rootDir, config.outDir, IMAGE_VERSIONS_FILE), JSON.stringify(versions));
+  return versions;
+}
+
+/** The hashes the build recorded, or null for a build without them. */
+export function loadImageVersions(config: PledgeConfig): Record<string, string> | null {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(config.rootDir, config.outDir, IMAGE_VERSIONS_FILE), 'utf-8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, string>) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function serveOptimizedImage(
   req: IncomingMessage,
   res: ServerResponse,
@@ -259,13 +297,22 @@ async function serveOptimizedImage(
     const height = rawHeight ? Math.min(Math.max(1, rawHeight), MAX_DIMENSION) : undefined;
     const rawQuality = url.searchParams.get('q') ? parseInt(url.searchParams.get('q')!, 10) : undefined;
     const quality = rawQuality ? Math.min(Math.max(1, rawQuality), 100) : undefined;
-    // Validate format against an allowlist to prevent passing arbitrary strings to sharp.
-    const ALLOWED_FORMATS = ['jpeg', 'png', 'webp', 'avif', 'gif', 'tiff'];
     // `f` is what pledgestack/image emits (optimizeUrl); `format` is the
     // long form. Reading only `format` left every avif/webp <source>
     // serving the original bytes.
     const rawFormat = url.searchParams.get('f') ?? url.searchParams.get('format') ?? undefined;
-    const format = rawFormat && ALLOWED_FORMATS.includes(rawFormat.toLowerCase()) ? rawFormat.toLowerCase() : undefined;
+    const format = IMAGE_FORMATS.find((f) => f === rawFormat?.toLowerCase());
+
+    // The address of an unchanged file carries its content hash as `v`:
+    // only then may browsers and CDNs keep the answer without asking again.
+    const hash = imageContentHash(data);
+    const cacheControl = url.searchParams.get('v') === hash ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate';
+    const etag = `"${[hash, width ?? '', height ?? '', quality ?? '', format ?? ''].join('-')}"`;
+    if (isETagMatch(req.headers?.['if-none-match'], etag)) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': cacheControl });
+      res.end();
+      return true;
+    }
 
     // Real resize/convert via sharp when it's installed and a transform was
     // requested. When sharp isn't available (or nothing to do), serve the
@@ -281,34 +328,20 @@ async function serveOptimizedImage(
         res.end('Image source too large');
         return true;
       }
-      try {
-        const sharpMod = 'sharp';
-        const sharp = (await import(sharpMod)).default as (input: Buffer, opts?: { limitInputPixels?: number }) => {
-          resize: (opts: { width?: number; height?: number; fit: string }) => ReturnType<typeof sharp>;
-          toFormat: (fmt: string, opts?: { quality?: number }) => ReturnType<typeof sharp>;
-          toBuffer: () => Promise<Buffer>;
-        };
-        let pipeline = sharp(data, { limitInputPixels: 100_000_000 });
-        if (width || height) pipeline = pipeline.resize({ width, height, fit: 'inside' });
-        const outFormat = format ?? srcExt;
-        pipeline = pipeline.toFormat(outFormat, quality ? { quality } : undefined);
-        const out = await pipeline.toBuffer();
-        res.writeHead(200, {
-          'Content-Type': contentTypeForExt(outFormat),
-          'Cache-Control': 'public, max-age=31536000, immutable',
-          'Vary': 'Accept',
-        });
+      const outFormat = format ?? IMAGE_FORMATS.find((f) => f === (srcExt === 'jpg' ? 'jpeg' : srcExt));
+      const out = outFormat ? await transformImage(data, { format: outFormat, width, height, quality }) : null;
+      if (out && outFormat) {
+        res.writeHead(200, { 'Content-Type': contentTypeForExt(outFormat), 'Cache-Control': cacheControl, ETag: etag });
         res.end(out);
         return true;
-      } catch {
-        // sharp not installed — fall through to serving the original.
       }
+      // No `sharp`, or an image it cannot read: serve the original.
     }
 
     res.writeHead(200, {
       'Content-Type': contentTypeForExt(srcExt),
-      'Cache-Control': 'public, max-age=31536000, immutable',
-      'Vary': 'Accept',
+      'Cache-Control': cacheControl,
+      ETag: etag,
       // SVG passthrough can carry <script> — same-origin navigation to an
       // image/svg+xml response executes it in first-party context.
       ...(srcExt === 'svg' ? { 'Content-Security-Policy': "script-src 'none'; object-src 'none'" } : {}),

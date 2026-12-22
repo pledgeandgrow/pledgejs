@@ -213,6 +213,49 @@ export async function optimizeStaticImages(opts: {
   return result;
 }
 
+/** Draws the card served at `pathname`; `null` when it cannot. */
+export type CardRenderer = (pathname: string) => Promise<Buffer | null>;
+
+/**
+ * Draws the `opengraph-image.tsx` / `twitter-image.tsx` cards the exported
+ * pages announce into `__pledge__/img/` and points the tags at the files: a
+ * static host cannot draw them, so every shared link would have no image.
+ * A tag whose card cannot be drawn is removed.
+ */
+export async function exportSocialImages(opts: { outDir: string; skipDirs?: Set<string>; render: CardRenderer }): Promise<{ written: number; failed: string[] }> {
+  const files = new Map<string, string | null>();
+  const tag = /<meta (?:property="og:image"|name="twitter:image") content="([^"]*\/(?:opengraph|twitter)-image)" \/>/g;
+  for (const file of await htmlFiles(opts.outDir, opts.skipDirs ?? new Set())) {
+    const html = await readFile(file, 'utf8');
+    for (const [, address] of html.matchAll(tag)) {
+      const url = address.replace(/&amp;/g, '&');
+      const { pathname } = new URL(url, 'http://localhost');
+      if (files.has(pathname)) continue;
+      const png = await opts.render(pathname);
+      if (!png) {
+        files.set(pathname, null);
+        continue;
+      }
+      const name = `${createHash('sha256').update(png).digest('hex').slice(0, 16)}.png`;
+      const dir = join(opts.outDir, '__pledge__', STATIC_IMAGE_DIR);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, name), png);
+      files.set(pathname, `/__pledge__/${STATIC_IMAGE_DIR}/${name}`);
+    }
+    const next = html.replace(tag, (whole: string, address: string) => {
+      const { pathname, origin } = new URL(address.replace(/&amp;/g, '&'), 'http://localhost');
+      const to = files.get(pathname);
+      if (!to) return '';
+      return whole.replace(address, () => (address.startsWith('/') ? to : origin + to));
+    });
+    if (next !== html) await writeFile(file, next);
+  }
+  return {
+    written: [...files.values()].filter(Boolean).length,
+    failed: [...files].filter(([, to]) => !to).map(([pathname]) => pathname),
+  };
+}
+
 /**
  * Applies the URL map: replaced URLs in place; a `null` entry removes its
  * `srcset` candidate, and a `<source>` left with no candidates goes too.

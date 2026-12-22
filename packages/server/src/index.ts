@@ -2,6 +2,8 @@ export * from './node';
 export * from './edge';
 export * from './handler';
 export * from './og-response';
+export { IMAGE_HELPER_ENV } from './image-transform';
+export { createImageHelper } from './image-helper';
 export * from './module-loader';
 export * from './hmr';
 export { loadOrCreateDevCertificate, createSelfSignedCertificate, devCertHosts, type DevCertificate } from './dev-cert';

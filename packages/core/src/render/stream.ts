@@ -77,6 +77,7 @@ export async function renderSSRStream(ctx: StreamSSRContext): Promise<string> {
         tree: ctx.tree,
         modules: ctx.modules as unknown as Map<string, AnyGenericModule>,
         searchParams: ctx.searchParams,
+        siteUrl: ctx.config.siteUrl,
         // React stamps the CSP nonce on the inline scripts it emits.
         security: ctx.security,
       });
@@ -104,6 +105,7 @@ export async function renderSSRStream(ctx: StreamSSRContext): Promise<string> {
     getLayoutChain(match, tree).map((layout) => modules.get(layout.filePath)),
     match.params,
     mergeMetadata,
+    { route: match.route, siteUrl: ctx.config.siteUrl },
   );
   const headHtml = await resolveHead(match.route, modules);
 

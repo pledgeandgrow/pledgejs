@@ -40,6 +40,24 @@ export function setPledgeAssetManifest(manifest: PledgeAssetManifest | null | un
   (globalThis as AssetManifestGlobal)[ASSET_MANIFEST_KEY] = manifest ?? null;
 }
 
+const IMAGE_VERSIONS_KEY = '__pledgestack_image_versions__';
+type ImageVersionsGlobal = { [IMAGE_VERSIONS_KEY]?: Record<string, string> | null };
+
+/** Installs the content hashes of the images in `public/` (`/a.png` → hash), or clears them. */
+export function setImageVersions(versions: Record<string, string> | null | undefined): void {
+  (globalThis as ImageVersionsGlobal)[IMAGE_VERSIONS_KEY] = versions ?? null;
+}
+
+/**
+ * The content hash of an image in `public/`, when the build recorded one.
+ * Image addresses carry it as `v`, so a changed file gets a new address and
+ * browsers may keep each one for a year.
+ */
+export function imageVersion(src: string): string | undefined {
+  const versions = (globalThis as ImageVersionsGlobal)[IMAGE_VERSIONS_KEY];
+  return versions && Object.hasOwn(versions, src) ? versions[src] : undefined;
+}
+
 /** The active asset manifest, or null when none has been installed. */
 export function getPledgeAssetManifest(): PledgeAssetManifest | null {
   return (globalThis as AssetManifestGlobal)[ASSET_MANIFEST_KEY] ?? null;
