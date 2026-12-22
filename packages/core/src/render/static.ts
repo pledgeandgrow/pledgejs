@@ -2,9 +2,9 @@ import { relative } from 'node:path';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import type { PledgeConfig, ResolvedRoute, Viewport, AnyGenericModule } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest, splitDocumentMarkup, pledgeAssetUrl, escapeJsonForScript } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, type PledgeManifest, splitDocumentMarkup, pledgeAssetUrl, escapeJsonForScript, resolveRouteHead } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, HeadMetadata } from '../router/types';
-import { renderHeadTags, renderViewportTags } from './head-tags';
+import { renderHeadTags, renderViewportTags, mergeMetadata } from './head-tags';
 import { createRouter } from '../router/router';
 import { initRenderer, isHtmlRenderer, getRenderer } from './renderer-manager';
 
@@ -89,6 +89,13 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
     return { content: doc ? doc.body : rendered, headExtra: doc?.head ?? '' };
   };
 
+  /** Metadata and viewport of one page, its layouts included. */
+  const headFor = (mod: PageModule, params: Record<string, string>, pathname: string) => {
+    const match = router.match(pathname);
+    const layouts = match ? router.getLayouts(match).map((layout) => ctx.modules.get(layout.filePath)) : [];
+    return resolveRouteHead(mod, layouts, params, mergeMetadata);
+  };
+
   /**
    * Renders one page, naming the page and its file when it throws: a bare
    * "Cannot read properties of undefined" says nothing about which of the
@@ -141,8 +148,7 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
           continue;
         }
         const { content, headExtra } = prerender(route, mod, params, path);
-        const metadata = await resolvePageMetadata(mod, params);
-        const viewport = await resolvePageViewport(mod);
+        const { metadata, viewport } = await headFor(mod, params, path);
         output.set(path, wrapStaticHtml(content, route, metadata, viewport, headExtra));
       }
     } else {
@@ -152,8 +158,7 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
         continue;
       }
       const { content, headExtra } = prerender(route, mod, {}, route.pattern);
-      const metadata = await resolvePageMetadata(mod, {});
-      const viewport = await resolvePageViewport(mod);
+      const { metadata, viewport } = await headFor(mod, {}, route.pattern);
       output.set(route.pattern, wrapStaticHtml(content, route, metadata, viewport, headExtra));
     }
   }
@@ -173,35 +178,6 @@ function isRequestTimeTypedPage(component: unknown): boolean {
   if (typeof component !== 'function') return false;
   const info = (component as unknown as Record<symbol, { search?: unknown; hasLoader?: boolean } | undefined>)[TYPED_PAGE];
   return Boolean(info && (info.search || info.hasLoader));
-}
-
-/**
- * Resolves metadata for a page module — `generateMetadata(params)` takes
- * precedence over the static `metadata` export.
- */
-async function resolvePageMetadata(mod: PageModule, params: Record<string, string>): Promise<HeadMetadata> {
-  if (mod.generateMetadata) {
-    try {
-      return await mod.generateMetadata(params);
-    } catch (err) {
-      console.warn(`[pledgestack] generateMetadata() failed for SSG page, using static metadata:`, err);
-    }
-  }
-  return (mod.metadata as HeadMetadata | undefined) ?? {};
-}
-
-/**
- * Resolves viewport from `generateViewport()` or the static `viewport` export.
- */
-async function resolvePageViewport(mod: PageModule): Promise<Viewport | undefined> {
-  if (mod.generateViewport) {
-    try {
-      return await mod.generateViewport();
-    } catch (err) {
-      console.warn('[pledgestack] generateViewport() failed for SSG page, using static viewport:', err);
-    }
-  }
-  return mod.viewport;
 }
 
 /**

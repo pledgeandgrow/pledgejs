@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { PledgeConfig } from 'pledgestack-shared';
 import { resolveBundlerAdapter } from '../bundler-resolver';
 import { startNodeServer, loadEnv, loadOrCreateDevCertificate } from 'pledgestack-server';
-import { processTailwind, isTailwindInstalled } from '../tailwind';
+import { createDevStyles } from '../styles';
 import { assertEnv } from 'pledgestack-shared';
 
 const DEFAULT_BUNDLER_PORT = 3001;
@@ -117,9 +117,9 @@ export async function devCommand(options: { port?: number; hostname?: string; ht
 
   console.log('\n  PledgeStack — Starting dev server...\n');
 
-  if (config.tailwind && isTailwindInstalled(config.rootDir)) {
-    await processTailwind({ config });
-  }
+  // Before the bundler starts: it reads the compiled stylesheets.
+  const devStyles = createDevStyles(config);
+  await devStyles();
 
   // Start the configured bundler's dev server
   const bundlerName = config.bundler ?? 'pledgepack';
@@ -166,6 +166,7 @@ export async function devCommand(options: { port?: number; hostname?: string; ht
       port,
       hostname,
       isDev: true,
+      devStyles,
       pledgepackPort: bundlerPort,
       adapter,
       bundlerReady: devServerStart,
@@ -185,6 +186,7 @@ export async function devCommand(options: { port?: number; hostname?: string; ht
       port,
       hostname,
       isDev: true,
+      devStyles,
       pledgepackPort: devServer.port,
       adapter,
       https: tls,

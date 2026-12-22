@@ -250,6 +250,17 @@ export function installDevOverlay(win: Window & typeof globalThis): { items: () 
   };
   win.addEventListener('pledge:hmr-success', afterChange);
   win.addEventListener('pledge:update', afterChange);
+  // A Fast Refresh may have added a Tailwind class: fetch the styles again.
+  win.addEventListener('pledge:update', () => {
+    const link = win.document.querySelector<HTMLLinkElement>('link[rel="stylesheet"][href^="/__pledge__/client.css"]');
+    if (!link) return;
+    const fresh = link.cloneNode() as HTMLLinkElement;
+    fresh.href = `/__pledge__/client.css?t=${Date.now()}`;
+    // The old sheet stays until the new one is in: no unstyled flash.
+    fresh.addEventListener('load', () => link.remove());
+    fresh.addEventListener('error', () => fresh.remove());
+    link.after(fresh);
+  });
   // pledgepack serves a module that fails to transform as one that throws
   // `Transform error: <message>\n  --> file:line:col\n<frame>`; show it as a
   // build error with its location and frame.

@@ -146,6 +146,11 @@ export class HtmlRendererAdapter implements RendererAdapter {
       metadata = mergeHeadMetadata(metadata, await metadataOf(modules.get(layout.filePath) as MetadataModule | undefined, match.params));
     }
     metadata = mergeHeadMetadata(metadata, await metadataOf(page, match.params));
+    let viewport: Viewport | undefined;
+    for (const mod of [...layouts.map((l) => modules.get(l.filePath) as MetadataModule | undefined), page]) {
+      const own = await viewportOf(mod);
+      if (own) viewport = { ...viewport, ...own };
+    }
     addSocialImages(metadata, route);
 
     let node: Child = createNode(page.default as Component<never>, { params: match.params, searchParams: ctx.searchParams ?? {} });
@@ -176,7 +181,7 @@ export class HtmlRendererAdapter implements RendererAdapter {
       const inner = createNode(fallback.mod.default as Component<never>, { error });
       body = await renderToHtml(wrapInLayouts(inner, fallback.layouts, modules), { onSprout: (s) => errorSprouts.push(s) });
     }
-    return htmlDocument({ body, headTags: await this.headTags(route, modules, metadata), viewport: await viewportOf(page), sprouts });
+    return htmlDocument({ body, headTags: await this.headTags(route, modules, metadata), viewport, sprouts });
   }
 
   /** No incremental streaming yet (phase 2): the document is rendered, then sent. */

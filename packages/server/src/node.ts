@@ -2,9 +2,9 @@ import { createServer, type IncomingMessage, type ServerResponse, type Server, r
 import { createServer as createHttpsServer } from 'node:https';
 import { join, extname } from 'node:path';
 import { readFile, stat } from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import { timingSafeEqualStr, inlineScriptHashes, trySafePath } from 'pledgestack-shared';
-import type { PledgeConfig, BundlerAdapter } from 'pledgestack-shared';
+import type { PledgeConfig, BundlerAdapter, SafePath } from 'pledgestack-shared';
 import { createRequestHandler } from './handler';
 import { showErrorDetails } from './error-details';
 import { tryServePledgeVirtual, tryServeRouterModule } from './virtual-modules';
@@ -24,6 +24,7 @@ import { createMaintenanceGate, isMaintenanceExempt, maintenanceResponse } from 
 import { createWsUpgradeHandler, type WsRouteHandler, type WsUpgradeOptions } from './ws-upgrade';
 import { createHMRWatcher, type HMRWatcher } from './hmr';
 import { createHmrFrameFilter } from './hmr-filter';
+import { devServerOnlySource } from './dev-client-graph';
 import { prewarmDevSsr } from './dev-prewarm';
 import type { RuntimeCsp } from './runtime-security';
 import { mayCompress } from './compression-policy';
@@ -33,6 +34,8 @@ import { publicCacheControl } from './static-cache';
 import { pipeWebStreamToResponse } from './stream-pipe';
 
 export interface NodeServerOptions {
+  /** Dev only: brings the compiled stylesheets up to date before one is served. */
+  devStyles?: () => Promise<void>;
   config: PledgeConfig;
   port?: number;
   hostname?: string;
@@ -323,6 +326,9 @@ export function startNodeServer(options: NodeServerOptions) {
         return;
       }
 
+      // Styles follow the classes in the source: compile before serving them.
+      if (isDev && options.devStyles && url.pathname.endsWith('.css')) await options.devStyles();
+
       if (await tryServePledgeVirtual(req, res, config, isDev, pledgepackPort)) return;
 
       // Dev only: the module imports every route file, so in production it
@@ -330,6 +336,13 @@ export function startNodeServer(options: NodeServerOptions) {
       if (isDev && tryServeRouterModule(req, res, config)) return;
 
       if (proxyTarget && shouldProxyToBundler(url.pathname)) {
+        const serverOnly = devServerOnlySource(config, url.pathname);
+        if (serverOnly) {
+          writeError(res, 403, `${serverOnly} only runs on the server: no client entry imports it, so the dev server does not send its source to the browser.`);
+          return;
+        }
+        // app/favicon.ico and public/ files are pledgejs's to serve.
+        if (/\.ico$/i.test(url.pathname) && await tryServeStatic(req, res, config)) return;
         proxyRequest(req, res, proxyTarget);
         return;
       }
@@ -781,6 +794,18 @@ function proxyUpgrade(req: IncomingMessage, socket: import('node:stream').Duplex
 }
 
 /**
+ * `app/favicon.ico`, for an app without one in public/. The build copies it
+ * into its output, which is all a deployed container may have.
+ */
+function appFavicon(config: PledgeConfig): SafePath | null {
+  for (const dir of [config.appDir, join(config.outDir, 'public')]) {
+    const file = trySafePath(join(config.rootDir, dir), 'favicon.ico');
+    if (file && existsSync(file)) return file;
+  }
+  return null;
+}
+
+/**
  * Attempts to serve a static file from the public directory.
  */
 async function tryServeStatic(
@@ -820,7 +845,8 @@ async function tryServeStatic(
   const publicDir = join(config.rootDir, config.publicDir);
   // ROADMAP goal 37: only a SafePath (contained in public/, no symlink
   // escape, no drive letters/NUL) reaches readFile.
-  const filePath = trySafePath(publicDir, pathname.replace(/^\/+/, ''));
+  let filePath = trySafePath(publicDir, pathname.replace(/^\/+/, ''));
+  if (pathname === '/favicon.ico' && !(filePath && existsSync(filePath))) filePath = appFavicon(config);
   if (!filePath) return false;
 
   try {

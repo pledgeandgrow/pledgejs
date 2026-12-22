@@ -90,6 +90,14 @@ jobs:
           PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
         run: node scripts/contract-e2e.mjs --require-binary
 
+      # The packed packages in a scaffolded app: titles, Tailwind, favicon, API
+      # routes, and no server code sent by the dev server.
+      - name: New app, as a user gets it (dev, build, start)
+        working-directory: pledgestack
+        env:
+          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
+        run: node scripts/new-app-check.mjs
+
       - name: Rust-side contract tests (token consume-remove, manifest signing)
         working-directory: pledgepack
         run: |

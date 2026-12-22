@@ -492,6 +492,14 @@ interface HeadModule {
     default: ComponentType<Record<string, unknown>>;
 }
 
+// HeadSourceModule
+interface HeadSourceModule {
+    metadata?: unknown;
+    generateMetadata?: (params: Record<string, string>) => unknown;
+    viewport?: Viewport;
+    generateViewport?: () => Viewport | Promise<Viewport>;
+}
+
 // HrefMatchesRoute
 type HrefMatchesRoute<H extends string> = string extends H ? false : true extends (RoutePatternOf extends infer P extends string ? MatchSegments<Segments<PathOf<H>>, Segments<P>> : never) ? true : false;
 
@@ -744,6 +752,9 @@ interface PPRContext {
     isPrerender: boolean;
     security?: RenderSecurity;
 }
+
+// PRECOMPILED_CSS_DIR
+const PRECOMPILED_CSS_DIR = ".pledge-cache/css";
 
 // PageDataKind
 type PageDataKind = keyof typeof PAGE_DATA;
@@ -2506,6 +2517,12 @@ function resetRendererRegistry(): void;
 // resolveConfig
 function resolveConfig(userConfig: UserConfig): PledgeConfig;
 
+// resolveRouteHead
+function resolveRouteHead(page: unknown, layouts: readonly unknown[], params: Record<string, string>, merge?: (base: HeadMetadata, override: HeadMetadata) => HeadMetadata): Promise<{
+    metadata: HeadMetadata;
+    viewport: Viewport | undefined;
+}>;
+
 // resolveRoutes
 function resolveRoutes(files: ScannedFile[], config: PledgeConfig): ResolvedRoute[];
 
@@ -3422,6 +3439,7 @@ interface NetworkGuardsInput {
 
 // NodeServerOptions
 interface NodeServerOptions {
+    devStyles?: () => Promise<void>;
     config: PledgeConfig;
     port?: number;
     hostname?: string;

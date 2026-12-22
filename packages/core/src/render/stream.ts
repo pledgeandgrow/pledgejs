@@ -2,11 +2,11 @@ import { renderToPipeableStream, renderToString } from 'react-dom/server';
 import { createElement, Suspense, Component, type ReactNode, type ComponentType } from 'react';
 import { Writable } from 'node:stream';
 import type { RouteMatch, ResolvedRoute, PledgeConfig, Viewport, AnyGenericModule, RenderSecurity } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest, splitDocumentMarkup, pledgeAssetUrl, escapeJsonForScript } from 'pledgestack-shared';
-import type { PageModule, LayoutModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, HeadMetadata, TemplateModule } from '../router/types';
+import { MANIFEST_SCRIPT_ID, type PledgeManifest, splitDocumentMarkup, pledgeAssetUrl, escapeJsonForScript, resolveRouteHead } from 'pledgestack-shared';
+import type { PageModule, LayoutModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, TemplateModule } from '../router/types';
 import { getLayoutChain } from '../router/router';
 import type { RouteTree } from '../router/types';
-import { renderHeadTags } from './head-tags';
+import { renderHeadTags, renderViewportTags, mergeMetadata } from './head-tags';
 
 export interface StreamSSRContext {
   config: PledgeConfig;
@@ -99,9 +99,13 @@ export async function renderSSRStream(ctx: StreamSSRContext): Promise<string> {
   // client-side injector approach produced a guaranteed flash of placeholder
   // metadata (and only makes sense for a truly progressive stream, which this
   // buffered path is not — see renderRSCStream for the streaming path).
-  const metadata = await Promise.resolve(resolveMetadataPromise(pageModule, match.params));
+  const { metadata, viewport } = await resolveRouteHead(
+    pageModule,
+    getLayoutChain(match, tree).map((layout) => modules.get(layout.filePath)),
+    match.params,
+    mergeMetadata,
+  );
   const headHtml = await resolveHead(match.route, modules);
-  const viewport = await resolveViewport(pageModule);
 
   const headTags = headHtml ?? renderHeadTags(metadata, match.route);
 
@@ -232,23 +236,6 @@ export async function renderSSRStream(ctx: StreamSSRContext): Promise<string> {
   });
 }
 
-/**
- * Returns metadata as a Promise (or resolved value if sync).
- */
-function resolveMetadataPromise(pageModule: PageModule, params: Record<string, string>): Promise<HeadMetadata> | HeadMetadata {
-  if (pageModule.generateMetadata) {
-    try {
-      return pageModule.generateMetadata(params);
-    } catch {
-      // Fall through to static metadata
-    }
-  }
-  if (pageModule.metadata) {
-    return pageModule.metadata as HeadMetadata;
-  }
-  return {};
-}
-
 async function resolveHead(
   route: ResolvedRoute,
   modules: Map<string, PageModule | LayoutModule | LoadingModule | ErrorModule | NotFoundModule | HeadModule | TemplateModule>,
@@ -296,35 +283,3 @@ function wrapStreamHtml(content: string, _route: ResolvedRoute, headTags: string
 </html>`;
 }
 
-function escapeHtml(str: string): string {
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
-async function resolveViewport(pageModule: PageModule): Promise<Viewport | undefined> {
-  if (pageModule.generateViewport) {
-    try {
-      return await pageModule.generateViewport();
-    } catch {
-      // Fall through to static viewport
-    }
-  }
-  if (pageModule.viewport) {
-    return pageModule.viewport;
-  }
-  return undefined;
-}
-
-function renderViewportTags(viewport: Viewport | undefined): string {
-  if (!viewport) return '';
-  const tags: string[] = [];
-  const parts: string[] = [];
-  if (viewport.width !== undefined) parts.push(`width=${viewport.width}`);
-  if (viewport.initialScale !== undefined) parts.push(`initial-scale=${viewport.initialScale}`);
-  if (viewport.maximumScale !== undefined) parts.push(`maximum-scale=${viewport.maximumScale}`);
-  if (viewport.userScalable !== undefined) parts.push(`user-scalable=${viewport.userScalable ? 'yes' : 'no'}`);
-  if (viewport.viewportFit) parts.push(`viewport-fit=${viewport.viewportFit}`);
-  if (parts.length > 0) tags.push(`<meta name="viewport" content="${parts.join(', ')}" />`);
-  if (viewport.themeColor) tags.push(`<meta name="theme-color" content="${escapeHtml(viewport.themeColor)}" />`);
-  if (viewport.colorScheme) tags.push(`<meta name="color-scheme" content="${escapeHtml(viewport.colorScheme)}" />`);
-  return tags.join('\n  ');
-}

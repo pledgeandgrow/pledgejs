@@ -9,11 +9,12 @@
 import { renderToPipeableStream } from 'react-dom/server';
 import { createElement, Suspense, Component, type ReactNode, type ComponentType } from 'react';
 import { Writable } from 'node:stream';
-import type { RouteMatch, ResolvedRoute, PledgeConfig, Viewport, AnyGenericModule, RenderSecurity } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, progressiveDocument, pageDataScript, type PledgeManifest } from 'pledgestack-shared';
-import type { PageModule, LayoutModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, HeadMetadata, TemplateModule } from '../router/types';
+import type { RouteMatch, ResolvedRoute, PledgeConfig, AnyGenericModule, RenderSecurity } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, progressiveDocument, pageDataScript, resolveRouteHead, type PledgeManifest } from 'pledgestack-shared';
+import type { PageModule, LayoutModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, TemplateModule } from '../router/types';
 import { getLayoutChain } from '../router/router';
 import type { RouteTree } from '../router/types';
+import { renderHeadTags, renderViewportTags, mergeMetadata } from './head-tags';
 import { applyScriptSecurity, escapeJsonForScript, pledgeAssetUrl } from './security';
 
 export interface RSCStreamContext {
@@ -99,8 +100,12 @@ export async function renderRSCStream(ctx: RSCStreamContext): Promise<ReadableSt
     throw new Error(`Page module not found: ${match.route.filePath}`);
   }
 
-  const metadata = await resolveMetadata(pageModule, match.params);
-  const viewport = await resolveViewport(pageModule);
+  const { metadata, viewport } = await resolveRouteHead(
+    pageModule,
+    getLayoutChain(match, tree).map((layout) => modules.get(layout.filePath)),
+    match.params,
+    mergeMetadata,
+  );
 
   // Pass params and searchParams as props (Next.js 15 style)
   const searchParamsRecord = ctx.searchParams ?? {};
@@ -226,20 +231,6 @@ export async function renderRSCStream(ctx: RSCStreamContext): Promise<ReadableSt
   });
 }
 
-async function resolveMetadata(pageModule: PageModule, params: Record<string, string>): Promise<HeadMetadata> {
-  if (pageModule.generateMetadata) {
-    try {
-      return await pageModule.generateMetadata(params);
-    } catch {
-      // Fall through to static metadata
-    }
-  }
-  if (pageModule.metadata) {
-    return pageModule.metadata as HeadMetadata;
-  }
-  return {};
-}
-
 async function resolveHead(
   route: ResolvedRoute,
   modules: Map<string, PageModule | LayoutModule | LoadingModule | ErrorModule | NotFoundModule | HeadModule | TemplateModule>,
@@ -260,45 +251,3 @@ async function resolveHead(
   return undefined;
 }
 
-function renderHeadTags(metadata: HeadMetadata, route: ResolvedRoute): string {
-  const tags: string[] = [];
-  const title = metadata.title ?? route.metadata?.title ?? 'PledgeStack App';
-  tags.push(`<title>${escapeHtml(title)}</title>`);
-  if (metadata.description) {
-    tags.push(`<meta name="description" content="${escapeHtml(metadata.description)}" />`);
-  }
-  return tags.join('\n  ');
-}
-
-function escapeHtml(str: string): string {
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
-async function resolveViewport(pageModule: PageModule): Promise<Viewport | undefined> {
-  if (pageModule.generateViewport) {
-    try {
-      return await pageModule.generateViewport();
-    } catch {
-      // Fall through to static viewport
-    }
-  }
-  if (pageModule.viewport) {
-    return pageModule.viewport;
-  }
-  return undefined;
-}
-
-function renderViewportTags(viewport: Viewport | undefined): string {
-  if (!viewport) return '';
-  const tags: string[] = [];
-  const parts: string[] = [];
-  if (viewport.width !== undefined) parts.push(`width=${viewport.width}`);
-  if (viewport.initialScale !== undefined) parts.push(`initial-scale=${viewport.initialScale}`);
-  if (viewport.maximumScale !== undefined) parts.push(`maximum-scale=${viewport.maximumScale}`);
-  if (viewport.userScalable !== undefined) parts.push(`user-scalable=${viewport.userScalable ? 'yes' : 'no'}`);
-  if (viewport.viewportFit) parts.push(`viewport-fit=${viewport.viewportFit}`);
-  if (parts.length > 0) tags.push(`<meta name="viewport" content="${parts.join(', ')}" />`);
-  if (viewport.themeColor) tags.push(`<meta name="theme-color" content="${escapeHtml(viewport.themeColor)}" />`);
-  if (viewport.colorScheme) tags.push(`<meta name="color-scheme" content="${escapeHtml(viewport.colorScheme)}" />`);
-  return tags.join('\n  ');
-}

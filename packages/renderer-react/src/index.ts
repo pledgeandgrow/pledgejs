@@ -21,11 +21,11 @@ import type {
   HeadMetadata,
   ClientScriptOptions,
 } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest, pageDataScript, applyScriptSecurity, escapeJsonForScript, scriptSafeStringLiteral, scriptSecurityAttrs, splitDocumentMarkup, progressiveDocument, pledgeAssetUrl, isControlFlowError } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, type PledgeManifest, pageDataScript, applyScriptSecurity, escapeJsonForScript, scriptSafeStringLiteral, scriptSecurityAttrs, splitDocumentMarkup, progressiveDocument, pledgeAssetUrl, isControlFlowError, resolveRouteHead } from 'pledgestack-shared';
 import type { RouteTree } from 'pledgestack-shared';
 import { setSproutCreateElement, type SproutCreateElement } from 'pledgestack-shared';
 import { getLayoutChain } from './layout-chain';
-import { renderHeadTags, renderViewportTags, mergeMetadata } from './head-tags';
+import { renderHeadTags, renderViewportTags } from './head-tags';
 
 // Vanilla sprouts (pledgestack/sprout) render inside React-rendered pages
 // with this React's createElement, without importing React themselves.
@@ -113,28 +113,10 @@ class ErrorBoundary extends Component<
 
 // --- Helpers ---
 
-async function resolveMetadata(pageModule: ReactPageModule, params: Record<string, string>): Promise<HeadMetadata> {
-  if (pageModule.generateMetadata) {
-    try { return await pageModule.generateMetadata(params); } catch { /* fall through */ }
-  }
-  if (pageModule.metadata) return pageModule.metadata as HeadMetadata;
-  return {};
-}
-
-async function resolveLayoutMetadata(layoutModule: ReactLayoutModule, params: Record<string, string>): Promise<HeadMetadata> {
-  if (layoutModule.generateMetadata) {
-    try { return await layoutModule.generateMetadata(params); } catch { /* fall through */ }
-  }
-  if (layoutModule.metadata) return layoutModule.metadata;
-  return {};
-}
-
-async function resolveViewport(pageModule: ReactPageModule): Promise<import('pledgestack-shared').Viewport | undefined> {
-  if (pageModule.generateViewport) {
-    try { return await pageModule.generateViewport(); } catch { /* fall through */ }
-  }
-  if (pageModule.viewport) return pageModule.viewport;
-  return undefined;
+/** Metadata and viewport of the page, layouts included. */
+function headFor(ctx: RenderContext, pageModule: ReactPageModule) {
+  const layouts = getLayoutChain(ctx.match, ctx.tree as RouteTree);
+  return resolveRouteHead(pageModule, layouts.map((l) => asLayout(ctx.modules.get(l.filePath))), ctx.match.params);
 }
 
 async function resolveHead(
@@ -368,19 +350,7 @@ export class ReactRendererAdapter implements RendererAdapter {
     const pageModule = asPage(modules.get(match.route.filePath));
     if (!pageModule) throw new Error(`Page module not found: ${match.route.filePath}`);
 
-    // Resolve metadata (layout → page inheritance)
-    const pageMetadata = await resolveMetadata(pageModule, match.params);
-    const tree = ctx.tree as RouteTree;
-    const layouts = getLayoutChain(match, tree);
-    let layoutMetadata: HeadMetadata = {};
-    for (const layout of layouts) {
-      const layoutModule = asLayout(modules.get(layout.filePath));
-      if (layoutModule) {
-        const meta = await resolveLayoutMetadata(layoutModule, match.params);
-        layoutMetadata = mergeMetadata(layoutMetadata, meta);
-      }
-    }
-    const metadata = mergeMetadata(layoutMetadata, pageMetadata);
+    const { metadata, viewport } = await headFor(ctx, pageModule);
 
     // Auto-inject OG/Twitter image URLs
     if (match.route.opengraphImageFilePath) {
@@ -396,7 +366,6 @@ export class ReactRendererAdapter implements RendererAdapter {
       if (!metadata.twitter.images.includes(twImageUrl)) metadata.twitter.images.push(twImageUrl);
     }
 
-    const viewport = await resolveViewport(pageModule);
     const headHtml = await resolveHead(match.route, modules, metadata);
 
     const element = await buildElementTree(ctx);
@@ -419,8 +388,7 @@ export class ReactRendererAdapter implements RendererAdapter {
     const pageModule = asPage(modules.get(match.route.filePath));
     if (!pageModule) throw new Error(`Page module not found: ${match.route.filePath}`);
 
-    const metadata = await resolveMetadata(pageModule, match.params);
-    const viewport = await resolveViewport(pageModule);
+    const { metadata, viewport } = await headFor(ctx, pageModule);
     const headHtml = await resolveHead(match.route, modules, metadata);
     const headTags = headHtml ?? renderHeadTags(metadata, match.route);
 
@@ -494,8 +462,7 @@ export class ReactRendererAdapter implements RendererAdapter {
     const pageModule = asPage(modules.get(match.route.filePath));
     if (!pageModule) throw new Error(`Page module not found: ${match.route.filePath}`);
 
-    const metadata = await resolveMetadata(pageModule, match.params);
-    const viewport = await resolveViewport(pageModule);
+    const { metadata, viewport } = await headFor(ctx, pageModule);
     const headHtml = await resolveHead(match.route, modules, metadata);
     const headTags = headHtml ?? renderHeadTags(metadata, match.route);
     const viewportTags = renderViewportTags(viewport);
@@ -630,8 +597,7 @@ export class ReactRendererAdapter implements RendererAdapter {
         const pageModule = asPage(modules.get(match.route.filePath));
         if (!pageModule) throw new Error(`Page module not found: ${match.route.filePath}`);
 
-        const metadata = await resolveMetadata(pageModule, match.params);
-        const viewport = await resolveViewport(pageModule);
+        const { metadata, viewport } = await headFor(ctx, pageModule);
         const headHtml = await resolveHead(match.route, modules, metadata);
 
         // Also render the HTML for initial paint (SSR + RSC flight data)
@@ -683,8 +649,7 @@ export class ReactRendererAdapter implements RendererAdapter {
     const pageModule = asPage(modules.get(match.route.filePath));
     if (!pageModule) throw new Error(`Page module not found: ${match.route.filePath}`);
 
-    const metadata = await resolveMetadata(pageModule, match.params);
-    const viewport = await resolveViewport(pageModule);
+    const { metadata, viewport } = await headFor(ctx, pageModule);
     const headHtml = await resolveHead(match.route, modules, metadata);
     const headTags = headHtml ?? renderHeadTags(metadata, match.route);
     const viewportTags = renderViewportTags(viewport);
@@ -758,8 +723,7 @@ export class ReactRendererAdapter implements RendererAdapter {
     const pageModule = asPage(modules.get(match.route.filePath));
     if (!pageModule) throw new Error(`Page module not found: ${match.route.filePath}`);
 
-    const metadata = await resolveMetadata(pageModule, match.params);
-    const viewport = await resolveViewport(pageModule);
+    const { metadata, viewport } = await headFor(ctx, pageModule);
     const headHtml = await resolveHead(match.route, modules, metadata);
     const viewportTags = renderViewportTags(viewport);
 

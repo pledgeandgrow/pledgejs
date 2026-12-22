@@ -1,4 +1,5 @@
 import { mkdir, writeFile, copyFile, readdir, readFile, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import type { PledgeConfig } from 'pledgestack-shared';
@@ -6,7 +7,8 @@ import { PluginRunner } from 'pledgestack-shared';
 import { resolveBundlerAdapter } from '../bundler-resolver';
 import { scanAppDir, resolveRoutes, generateStaticPages, generateStaticExport, renderSSR, writeRouteTypes, detectRouteConflicts, formatRouteConflicts } from 'pledgestack-core';
 import { createModuleLoader, loadEnv, reportProductionPosture, computeAssetIntegrity, fingerprintPledgeAssets } from 'pledgestack-server';
-import { processTailwind, ensureTailwindConfig, isTailwindInstalled } from '../tailwind';
+import { processTailwind, ensureTailwindConfig } from '../tailwind';
+import { precompileStyles } from '../styles';
 import { assertEnv, setPledgeAssetManifest, externalOriginKind, findExternalOrigins, type ExternalOriginRef } from 'pledgestack-shared';
 
 /**
@@ -82,6 +84,10 @@ export async function buildCommand(): Promise<void> {
   const pluginRunner = new PluginRunner(config.plugins ?? []);
   await pluginRunner.runBuildStart(config);
 
+  // Tailwind stylesheets, compiled before the bundler reads them.
+  const styles = await precompileStyles(config);
+  if (styles.length > 0) console.log(`  ✓ Tailwind: ${styles.join(', ')}`);
+
   // 1. Run the configured bundler
   console.log(`  → Running ${bundlerName} bundler...`);
   const adapter = await resolveBundlerAdapter(bundlerName);
@@ -116,8 +122,8 @@ export async function buildCommand(): Promise<void> {
   const outDir = join(config.rootDir, config.outDir);
   await mkdir(outDir, { recursive: true });
 
-  // 4. Process Tailwind CSS
-  if (config.tailwind && isTailwindInstalled(config.rootDir)) {
+  // 4. Other bundlers have no per-page CSS: their pages load client.css.
+  if (config.tailwind && bundlerName !== 'pledgepack') {
     await ensureTailwindConfig(config.rootDir);
     await processTailwind({ config });
   }
@@ -594,6 +600,13 @@ async function copyPublicDir(config: PledgeConfig): Promise<void> {
     // A missing public directory is fine; anything else (permissions, a failed
     // copy) would silently ship a site without its assets.
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
+
+  // app/favicon.ico is served at /favicon.ico; one in public/ wins.
+  const favicon = join(config.rootDir, config.appDir, 'favicon.ico');
+  if (existsSync(favicon) && !existsSync(join(outPublic, 'favicon.ico'))) {
+    await mkdir(outPublic, { recursive: true });
+    await copyFile(favicon, join(outPublic, 'favicon.ico'));
   }
 }
 

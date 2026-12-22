@@ -55,8 +55,8 @@
       "name": "pledgestack",
       "version": "0.3.2",
       "private": false,
-      "sourceFiles": 80,
-      "testFiles": 52
+      "sourceFiles": 81,
+      "testFiles": 53
     },
     {
       "dir": "client",
@@ -176,7 +176,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 4,
-      "testFiles": 3
+      "testFiles": 4
     },
     {
       "dir": "rss",
@@ -207,8 +207,8 @@
       "name": "pledgestack-server",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 70,
-      "testFiles": 109
+      "sourceFiles": 71,
+      "testFiles": 110
     },
     {
       "dir": "shared",
@@ -216,7 +216,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 31,
-      "testFiles": 25
+      "testFiles": 26
     },
     {
       "dir": "sitemap",

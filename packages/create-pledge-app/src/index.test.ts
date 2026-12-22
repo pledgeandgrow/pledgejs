@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -215,5 +215,23 @@ describe('G-63: template integrity verification', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('templates leave Tailwind classes in charge', () => {
+  // A rule outside a CSS layer beats every Tailwind utility: with
+  // `*{padding:0}` in the layout, `className="p-4"` did nothing.
+  const root = fileURLToPath(new URL('../templates', import.meta.url));
+  const withTailwind = readdirSync(root).filter((t) => existsSync(join(root, t, 'app', 'globals.css')));
+
+  it('covers the templates', () => expect(withTailwind.length).toBeGreaterThanOrEqual(8));
+
+  it.each(withTailwind)('%s: element rules are in @layer base', (template) => {
+    const layout = readFileSync(join(root, template, 'app', 'layout.tsx'), 'utf-8');
+    const css = /<style[^>]*>\{`([\s\S]*?)`\}<\/style>/.exec(layout)?.[1] ?? '';
+    const selectors = [...css.matchAll(/([^{}]+)\{/g)].flatMap((m) => m[1].split(',')).map((s) => s.trim());
+    // `body` and `:root` hold the theme; anything else must name a class or attribute.
+    expect(selectors.filter((s) => /^(?:\*|[a-z][\w-]*)(?::[\w-]+)*$/.test(s) && s !== 'body')).toEqual([]);
+    expect(readFileSync(join(root, template, 'app', 'globals.css'), 'utf-8')).toContain('@layer base');
   });
 });

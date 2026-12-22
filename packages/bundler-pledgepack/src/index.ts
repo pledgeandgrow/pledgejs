@@ -5,7 +5,7 @@ import { createServer as createNetServer } from 'node:net';
 import { dirname, join, extname, relative } from 'node:path';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { FILE_CONVENTIONS, compileMDX } from 'pledgestack-shared';
+import { FILE_CONVENTIONS, PRECOMPILED_CSS_DIR, compileMDX } from 'pledgestack-shared';
 import type {
   BundlerAdapter,
   BuildResult,
@@ -854,14 +854,16 @@ export function buildPledgepackAliasMap(config: PledgeConfig): Record<string, st
 /**
  * The pledgepack binary reads its own config (`pledge.json`), not
  * pledge.config.ts, so `config.alias` would otherwise be ignored by the client
- * build/dev server. When aliases are configured, write a merged config
- * (existing `pledge.json` + `resolve.alias`) into the out dir and return the
- * `--root/--config` flags that point the binary at it. Returns `[]` when there
- * are no aliases, leaving the binary's own config discovery untouched.
+ * build/dev server, and Tailwind stylesheets would be read uncompiled. Write a
+ * merged config (existing `pledge.json` + `resolve.alias` +
+ * `css.precompiledDir`) and return the `--root/--config` flags that point the
+ * binary at it. Returns `[]` when there is nothing to add, leaving the
+ * binary's own config discovery untouched.
  */
 export async function pledgepackAliasArgs(config: PledgeConfig): Promise<string[]> {
   const alias = buildPledgepackAliasMap(config);
-  if (Object.keys(alias).length === 0) return [];
+  const precompiled = existsSync(join(config.rootDir, PRECOMPILED_CSS_DIR));
+  if (Object.keys(alias).length === 0 && !precompiled) return [];
 
   let base: Record<string, unknown> = {};
   const userConfigPath = join(config.rootDir, 'pledge.json');
@@ -873,8 +875,10 @@ export async function pledgepackAliasArgs(config: PledgeConfig): Promise<string[
     }
   }
   const resolve = (base.resolve && typeof base.resolve === 'object' ? base.resolve : {}) as Record<string, unknown>;
+  const css = (base.css && typeof base.css === 'object' ? base.css : {}) as Record<string, unknown>;
   const merged = {
     ...base,
+    ...(precompiled ? { css: { precompiledDir: PRECOMPILED_CSS_DIR, ...css } } : {}),
     resolve: { ...resolve, alias: { ...((resolve.alias as Record<string, string>) ?? {}), ...alias } },
   };
 

@@ -136,7 +136,10 @@ describe('goal 107: SRI and CSP from one source', () => {
 
   it('dev still serves and hashes the generated modules', async () => {
     const { config } = v3Build();
+    writeFileSync(join(config.rootDir, '.pledge', '__pledge__', 'client.css'), 'body { margin: 0 }');
     const integrity = await computeAssetIntegrity(config, true);
+    // It changes while pages are open: a pinned hash would block it.
+    expect(integrity['/__pledge__/client.css']).toBeUndefined();
     expect(integrity['/__pledge__/rsc-client.js']).toMatch(/^sha384-/);
   });
 });

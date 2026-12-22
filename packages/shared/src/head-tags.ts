@@ -118,3 +118,51 @@ export function mergeHeadMetadata(base: HeadMetadata, override: HeadMetadata): H
     other: { ...base.other, ...override.other },
   };
 }
+
+/** What a page or layout module may export for the document head. */
+export interface HeadSourceModule {
+  metadata?: unknown;
+  generateMetadata?: (params: Record<string, string>) => unknown;
+  viewport?: Viewport;
+  generateViewport?: () => Viewport | Promise<Viewport>;
+}
+
+/**
+ * The metadata and viewport of a page: every layout from the root down, then
+ * the page, each overriding the one before. Every render path (buffered,
+ * streamed, prerendered) goes through here, so none can forget the layouts.
+ * A `generate*` function that throws falls back to the static export.
+ */
+export async function resolveRouteHead(
+  page: unknown,
+  /** Layout modules, root first; missing ones are skipped. */
+  layouts: readonly unknown[],
+  params: Record<string, string>,
+  merge: (base: HeadMetadata, override: HeadMetadata) => HeadMetadata = mergeHeadMetadata,
+): Promise<{ metadata: HeadMetadata; viewport: Viewport | undefined }> {
+  let metadata: HeadMetadata = {};
+  let viewport: Viewport | undefined;
+  for (const entry of [...layouts, page]) {
+    if (!entry) continue;
+    const mod = entry as HeadSourceModule;
+    let own = mod.metadata as HeadMetadata | undefined;
+    if (mod.generateMetadata) {
+      try {
+        own = (await mod.generateMetadata(params)) as HeadMetadata;
+      } catch (err) {
+        console.warn('[pledgestack] generateMetadata() failed, using static metadata:', err);
+      }
+    }
+    if (own) metadata = merge(metadata, own);
+    let view = mod.viewport;
+    if (mod.generateViewport) {
+      try {
+        view = await mod.generateViewport();
+      } catch (err) {
+        console.warn('[pledgestack] generateViewport() failed, using static viewport:', err);
+      }
+    }
+    if (view) viewport = { ...viewport, ...view };
+  }
+  return { metadata, viewport };
+}

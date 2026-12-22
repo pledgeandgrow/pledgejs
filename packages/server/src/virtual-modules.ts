@@ -338,13 +338,11 @@ function getActiveRenderer(config: PledgeConfig): RendererAdapter | null {
 /**
  * Serves the /__pledge_router virtual module.
  *
- * This intercepts the router module generation from PledgePack's Rust dev server
- * to fix a bug where route.ts API files were imported with `import default`,
- * but API routes use named exports (GET, POST, etc.) — no default export.
+ * This replaces the router module PledgePack's Rust dev server generates.
  *
  * The generated module:
  *   - Imports `default` from page/layout/error/loading/not-found files
- *   - Imports named exports (GET, POST, PUT, DELETE, PATCH) from route.ts files
+ *   - Lists route.ts files without importing them: their code stays on the server
  *   - Exports a route map for client-side navigation
  */
 /** Mirrors pledgestack-client's routeMapKey (server does not depend on client). */
@@ -373,9 +371,8 @@ export function tryServeRouterModule(
     const importPath = `${appDirUrl}/${file.relativePath}`;
 
     if (file.convention === FILE_CONVENTIONS.route) {
-      const varName = `route_${routeEntries.length}`;
-      imports.push(`import * as ${varName} from '${importPath}';`);
-      routeEntries.push(`  ${JSON.stringify(routeMapKey('route', file.routePattern))}: { type: 'api', handlers: ${varName} }`);
+      // Listed, never imported: API handlers run on the server only.
+      routeEntries.push(`  ${JSON.stringify(routeMapKey('route', file.routePattern))}: { type: 'api' }`);
     } else {
       const varName = `mod_${routeEntries.length}`;
       imports.push(`import ${varName} from '${importPath}';`);
@@ -647,7 +644,9 @@ export async function computeAssetIntegrity(
     const clientCode = (isDev ? null : prodClientBundle(config)) ?? generateClientScriptCode(config, isDev, pledgepackPort);
     integrity['/__pledge__/client.js'] = await sriHash(clientCode);
     integrity['/__pledge__/rsc-client.js'] = await sriHash(generateRscClientScriptCode(config, isDev, pledgepackPort));
-    const css = await readClientCss(config);
+    // In dev the stylesheet follows the source while pages are open: a hash
+    // from an earlier moment would make the browser block it.
+    const css = isDev ? null : await readClientCss(config);
     if (css !== null) {
       integrity['/__pledge__/client.css'] = await sriHash(css);
     }

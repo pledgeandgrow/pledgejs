@@ -71,7 +71,7 @@ describe('tryServeRouterModule', () => {
     }
   });
 
-  it('imports API routes with named exports', () => {
+  it('lists API routes without importing them: their code stays on the server', () => {
     const dir = createTempApp({
       'api/users/route.ts': 'export async function GET() { return Response.json({}); }',
     });
@@ -79,7 +79,7 @@ describe('tryServeRouterModule', () => {
       const { req, res, state } = mockReqRes('/__pledge_router');
       tryServeRouterModule(req as any, res as any, mockConfig(dir));
       expect(state.sentCode).toBe(200);
-      expect(state.sentBody).toContain('import * as');
+      expect(state.sentBody).not.toContain('route.ts');
       expect(state.sentBody).toContain("type: 'api'");
     } finally {
       rmSync(tempDir, { recursive: true, force: true });

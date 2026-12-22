@@ -43,5 +43,11 @@ export const DEFAULT_DEV_PORT = 3000;
 /** Default port for production server */
 export const DEFAULT_PROD_PORT = 3000;
 
+/**
+ * Finished stylesheets (Tailwind compiled), at the path of the source file
+ * they replace. Written by the CLI, read by PledgePack (`css.precompiledDir`).
+ */
+export const PRECOMPILED_CSS_DIR = '.pledge-cache/css';
+
 /** Framework version — keep in sync with package.json (enforced by scripts/check-release.mjs) */
 export const PLEDGE_VERSION = '0.3.2';
