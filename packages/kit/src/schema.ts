@@ -34,6 +34,8 @@ export interface FieldConfig {
   pii: boolean;
   /** Encrypted at rest by the repository (goal 150); implies `pii`. */
   encrypted?: boolean;
+  /** `f.password()`: the `autocomplete` value that tells a password manager what it is for. */
+  password?: 'new-password' | 'current-password';
   label?: string;
   defaultValue?: unknown;
   min?: number;
@@ -125,6 +127,12 @@ export const f = {
   id: () => new Field<string, false, true>(base('id', { generated: true })),
   string: (o: StringOpts = {}) => new Field<string>(base('string', { max: 255, ...o })),
   text: (o: StringOpts = {}) => new Field<string>(base('text', { max: 10_000, ...o })),
+  /**
+   * A password: `<Form>` hides what is typed and never sends it back, and logs
+   * and audit entries leave it out. `new` for a sign-up or change form.
+   */
+  password: (o: { min?: number; max?: number; new?: boolean } = {}) =>
+    new Field<string>(base('string', { min: o.min, max: o.max ?? 256, pii: true, password: o.new ? 'new-password' : 'current-password' })),
   email: () => new Field<string>(base('email', { max: 254 })),
   url: () => new Field<string>(base('url', { max: 2048 })),
   int: (o: NumberOpts = {}) => new Field<number>(base('int', o)),
@@ -207,6 +215,12 @@ const EMAIL_RE = /^[^\s@<>()[\]\\,;:"]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 
+/** `new Date('2026-02-31')` is 3 March. */
+function dayExists(iso: string): boolean {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDate() === d;
+}
+
 function checkValue(c: FieldConfig, raw: unknown): FieldResult<unknown> {
   if (raw === undefined || raw === null || raw === '') {
     if (c.defaultValue !== undefined) return { ok: true, value: c.defaultValue };
@@ -221,7 +235,7 @@ function checkValue(c: FieldConfig, raw: unknown): FieldResult<unknown> {
     case 'email':
     case 'url': {
       if (typeof raw !== 'string') return { ok: false, error: 'Expected text' };
-      const v = c.kind === 'text' ? raw : raw.trim();
+      const v = c.kind === 'text' || c.password ? raw : raw.trim();
       // NUL is truncated by SQLite drivers and rejected by Postgres: refuse it
       // here instead of storing something other than what was validated.
       if (v.includes('\0')) return { ok: false, error: 'Must not contain NUL characters' };
@@ -247,7 +261,7 @@ function checkValue(c: FieldConfig, raw: unknown): FieldResult<unknown> {
     case 'boolean':
       return typeof raw === 'boolean' ? { ok: true, value: raw } : { ok: false, error: 'Expected true or false' };
     case 'date': {
-      const d = raw instanceof Date ? raw : typeof raw === 'string' && DATE_RE.test(raw) ? new Date(raw) : null;
+      const d = raw instanceof Date ? raw : typeof raw === 'string' && DATE_RE.test(raw) && dayExists(raw) ? new Date(raw) : null;
       return d && !Number.isNaN(d.getTime()) ? { ok: true, value: d } : { ok: false, error: 'Invalid date' };
     }
     case 'enum':
@@ -417,7 +431,8 @@ export type ParseResult<T> = { ok: true; value: T } | { ok: false; errors: Valid
 export interface FormFieldDescriptor {
   name: string;
   label: string;
-  input: 'text' | 'textarea' | 'email' | 'url' | 'number' | 'checkbox' | 'select' | 'date';
+  input: 'text' | 'textarea' | 'email' | 'url' | 'number' | 'checkbox' | 'select' | 'date' | 'password';
+  autoComplete?: 'new-password' | 'current-password';
   required: boolean;
   pii: boolean;
   min?: number;
@@ -582,7 +597,9 @@ export class Schema<F extends Fields = Fields> {
           pii: c.pii,
         };
         if (c.defaultValue !== undefined) d.defaultValue = c.defaultValue instanceof Money ? c.defaultValue.toDecimal() : String(c.defaultValue);
-        switch (c.kind) {
+        if (c.password) d.autoComplete = c.password;
+        switch (c.password ? 'password' : c.kind) {
+          case 'password': d.input = 'password'; d.minLength = c.min; d.maxLength = c.max; break;
           case 'text': d.input = 'textarea'; d.minLength = c.min; d.maxLength = c.max; break;
           case 'email': d.input = 'email'; d.maxLength = c.max; break;
           case 'url': d.input = 'url'; d.maxLength = c.max; break;
@@ -654,7 +671,8 @@ export class Schema<F extends Fields = Fields> {
       else if (c.kind === 'money') out[name] = Money.fromMinor(typeof v === 'bigint' ? v : BigInt(v as number | string), c.currency!);
       else if (c.kind === 'date') out[name] = v instanceof Date ? v : new Date(String(v));
       else if (c.kind === 'boolean') out[name] = v === true || v === 1 || v === 1n || v === '1' || v === 't';
-      else if (c.kind === 'int' && typeof v === 'bigint') out[name] = Number(v);
+      // `pg` returns BIGINT columns as strings.
+      else if (c.kind === 'int' || c.kind === 'number') out[name] = Number(v);
       else out[name] = v;
     }
     return out as InferRow<Schema<F>>;

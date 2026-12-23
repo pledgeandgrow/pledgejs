@@ -6,7 +6,7 @@
  *   a role rule or a tenant rule. Unknown flag names are type errors (and
  *   throw at run time).
  * - Precedence, most specific first: tenant+role rule, tenant rule, role
- *   rule, declared default. A rule can turn a flag off as well as on, so a
+ *   rule, rule for everyone, declared default. A rule can turn a flag off as well as on, so a
  *   tenant can opt out of a flag its role would otherwise get.
  * - The client never evaluates flags: `clientFlags()` sends the list of
  *   flags that are on for this request, nothing about the rules.
@@ -80,6 +80,8 @@ export interface Flags<N extends string> {
   clientFlags(ctx: FlagContext): Promise<N[]>;
   /** Turns a flag on or off for a tenant, a role, or a role within a tenant. */
   set(flag: N, scope: { tenant?: string; role?: string }, enabled: boolean): Promise<void>;
+  /** Turns a flag on or off where no tenant or role rule says otherwise; null goes back to the declared default. */
+  setForEveryone(flag: N, enabled: boolean | null): Promise<void>;
   /** Removes a rule so the next less specific one applies. */
   clear(flag: N, scope: { tenant?: string; role?: string }): Promise<void>;
   /** Throws 404 when the flag is off, so a hidden feature's routes do not exist. */
@@ -118,6 +120,8 @@ export function defineFlags<const N extends string>(definitions: Record<N, FlagD
     if (tenantOnly !== undefined) return tenantOnly;
     const roleOnly = pick((r) => r.tenant === undefined && r.role !== undefined && roles.includes(r.role));
     if (roleOnly !== undefined) return roleOnly;
+    const everyone = pick((r) => r.tenant === undefined && r.role === undefined);
+    if (everyone !== undefined) return everyone;
     return definitions[flag].default === true;
   }
 
@@ -132,8 +136,13 @@ export function defineFlags<const N extends string>(definitions: Record<N, FlagD
     async set(flag, scope, enabled) {
       known(flag);
       checkScope(scope);
-      if (scope.tenant === undefined && scope.role === undefined) throw new Error('a flag rule needs a tenant, a role or both (change the default in defineFlags)');
+      if (scope.tenant === undefined && scope.role === undefined) throw new Error('a flag rule needs a tenant, a role or both (setForEveryone changes it for all)');
       await store.set({ flag, tenant: scope.tenant, role: scope.role, enabled: enabled === true });
+    },
+    async setForEveryone(flag, enabled) {
+      known(flag);
+      if (enabled === null) await store.remove({ flag });
+      else await store.set({ flag, enabled: enabled === true });
     },
     async clear(flag, scope) {
       known(flag);

@@ -51,6 +51,14 @@ export interface AuditSink {
   write(event: AuditEvent): void | Promise<void>;
 }
 
+/** Thrown by a sink shared with other instances: the number is taken, read the end of the chain again. */
+export class AuditConflictError extends Error {
+  constructor(seq: number) {
+    super(`audit entry ${seq} already exists`);
+    this.name = 'AuditConflictError';
+  }
+}
+
 export const REDACTED = '[REDACTED]';
 
 export class MemoryAuditSink implements AuditSink {
@@ -123,16 +131,22 @@ export interface AuditLogOptions {
   now?: () => Date;
   /** Hash-chain entries (goal 143). Default true. */
   chain?: boolean;
-  /** Resume a chain after a restart: the hash and seq of the last stored entry. */
-  resume?: { hash: string; seq: number };
+  /**
+   * Resume a chain after a restart: the hash and seq of the last stored entry.
+   * A function is asked before every entry, for storage that other instances
+   * write to as well.
+   */
+  resume?: { hash: string; seq: number } | (() => Promise<{ hash: string; seq: number } | undefined>);
 }
 
 export function createAuditLog(options: AuditLogOptions = {}): AuditLog {
   const sinks = options.sinks ?? [new MemoryAuditSink()];
   const now = options.now ?? (() => new Date());
   const chain = options.chain !== false;
-  let seq = options.resume?.seq ?? 0;
-  let prevHash = options.resume?.hash ?? GENESIS_HASH;
+  const { resume } = options;
+  const stored = typeof resume === 'function' ? resume : undefined;
+  let seq = typeof resume === 'object' ? resume.seq : 0;
+  let prevHash = typeof resume === 'object' ? resume.hash : GENESIS_HASH;
   // Entries are chained and written in call order even when record() calls overlap.
   let tail: Promise<unknown> = Promise.resolve();
   return {
@@ -156,6 +170,21 @@ export function createAuditLog(options: AuditLogOptions = {}): AuditLog {
         base.meta = meta;
       }
       const write = async (): Promise<AuditEvent> => {
+        for (let attempt = 1; ; attempt++) {
+          try {
+            return await append();
+          } catch (e) {
+            if (!stored || !(e instanceof AuditConflictError) || attempt >= 20) throw e;
+            await new Promise((resolve) => setTimeout(resolve, Math.random() * 10 * attempt));
+          }
+        }
+      };
+      const append = async (): Promise<AuditEvent> => {
+        if (stored) {
+          const last = await stored();
+          seq = last?.seq ?? 0;
+          prevHash = last?.hash ?? GENESIS_HASH;
+        }
         const event: AuditEvent = { ...base, seq: seq + 1 };
         if (chain) {
           event.prevHash = prevHash;

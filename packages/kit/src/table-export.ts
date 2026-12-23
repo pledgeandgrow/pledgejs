@@ -6,7 +6,7 @@
  */
 
 import { createDeflateRaw, deflateRawSync } from 'node:zlib';
-import { formatCell, type TableColumn, type TableState } from './data-table';
+import { csvField, formatCell, type TableColumn, type TableState } from './data-table';
 export { visibleColumns } from './data-table';
 import type { Repository, Scope } from './tenancy';
 import type { AnySchema } from './schema';
@@ -40,11 +40,6 @@ export async function* exportRows<S extends AnySchema>(
   }
 }
 
-function csvField(raw: string): string {
-  // Formula injection: = + - @ (or tab/CR) start a formula in spreadsheets.
-  const s = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
 
 type RowSource = AsyncIterable<Record<string, unknown>> | Iterable<Record<string, unknown>>;
 
@@ -82,7 +77,7 @@ async function* batches(rows: RowSource, line: (row: Record<string, unknown>) =>
 export function csvStream(columns: readonly TableColumn[], rows: RowSource): ReadableStream<Uint8Array> {
   return pullStream(async function* () {
     yield `${columns.map((c) => csvField(c.label)).join(',')}\r\n`;
-    yield* batches(rows, (row) => `${columns.map((c) => csvField(formatCell(row[c.key]))).join(',')}\r\n`);
+    yield* batches(rows, (row) => `${columns.map((c) => csvField(formatCell(row[c.key]), row[c.key])).join(',')}\r\n`);
   });
 }
 
@@ -171,13 +166,18 @@ export function xlsxStream(columns: readonly TableColumn[], rows: RowSource): Re
     const deflate = createDeflateRaw();
     const out: Buffer[] = [];
     deflate.on('data', (b: Buffer) => out.push(b));
+    // One listener for the whole sheet: one per batch piles up.
+    let failed: Error | undefined;
+    let fail: (e: Error) => void = () => {};
+    deflate.on('error', (e: Error) => { failed = e; fail(e); });
     const feed = async (xml: string, final = false) => {
       const data = enc.encode(xml);
       sheet.crc = crc32(data, sheet.crc);
       sheet.size += data.length;
       if (sheet.size > LIMIT) throw new Error('XLSX export is larger than 4 GB; export CSV instead');
+      if (failed) throw failed;
       await new Promise<void>((resolve, reject) => {
-        deflate.once('error', reject);
+        fail = reject;
         if (final) {
           deflate.once('end', () => resolve());
           deflate.end(data);

@@ -22,7 +22,7 @@ export {
 } from './permissions';
 export {
   createAuditLog, auditDiff, getDefaultAuditLog, setDefaultAuditLog, MemoryAuditSink, REDACTED, actionAuditHook, tripwireAuditHook,
-  GENESIS_HASH, auditEntryHash, verifyAuditChain, readAuditLogFile, jsonlAuditSink,
+  GENESIS_HASH, auditEntryHash, verifyAuditChain, readAuditLogFile, jsonlAuditSink, AuditConflictError,
   type AuditEvent, type AuditSink, type AuditLog, type AuditLogOptions, type AuditChainResult, type FrameworkActionAuditEvent,
 } from './audit';
 export {
@@ -55,7 +55,7 @@ export {
 } from './email';
 export {
   sql,
-  postgresAdapter, sqliteAdapter, openPostgres, openSqlite, toSqlitePlaceholders, SqlQueryError,
+  postgresAdapter, sqliteAdapter, openPostgres, openSqlite, pingDatabase, toSqlitePlaceholders, SqlQueryError, type PostgresOptions, type SqliteOptions,
   type SqlQuery, type Database, type PgQueryable, type PgPoolLike, type SqliteLike, type SqliteStatementLike,
 } from './db';
 export {
@@ -104,6 +104,9 @@ export {
   createNotifications, memoryNotificationStore, notificationEmail,
   type Notification, type NotificationStore, type NotificationRecipient, type NotificationsOptions, type NotifyInput, type NotificationReader, type Notifications,
 } from './notifications';
+export { sqlKeyValueStore, sqlIdempotencyStore, sqlFlagStore, sqlAuditLog, type KeyValueStore, type SqlAuditLog } from './sql-stores';
+export { withIdempotency, memoryKeyValueStore, type IdempotencyOptions } from './idempotency';
+export { parseCsv, importCsv, CsvError, type CsvOptions, type CsvImport } from './csv-import';
 export { sqlJobBackend, ensureJobTables, type SqlJobBackendOptions } from './sql-jobs';
 export type { JobListFilter } from './jobs';
 export { createScheduler, memoryScheduleStore, sqlScheduleStore, type ScheduleStore, type SchedulerOptions, type ScheduleInfo, type Scheduler } from './schedules';

@@ -113,16 +113,16 @@ describe('Postgres', () => {
 describe('queries', () => {
   it('a slow one is reported by its text, without its values', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    let ms = 20;
-    const db = postgresAdapter({ query: async () => { await later(ms); return { rows: [] }; } });
-    vi.stubEnv('PLEDGE_SLOW_QUERY_MS', '10');
+    let ms = 120;
+    const db = postgresAdapter({ query: async () => { if (ms) await later(ms); return { rows: [] }; } });
+    vi.stubEnv('PLEDGE_SLOW_QUERY_MS', '100');
     await db.query(sql`SELECT * FROM users
       WHERE email = ${'ada@example.test'}`);
     expect(warn.mock.calls.flat().join()).toMatch(/slow query \(\d+ ms\): SELECT \* FROM users WHERE email = \$1$/);
     ms = 0;
     await db.query(sql`SELECT 1`);
     vi.stubEnv('PLEDGE_SLOW_QUERY_MS', '0');
-    ms = 20;
+    ms = 120;
     await db.query(sql`SELECT 1`);
     expect(warn).toHaveBeenCalledTimes(1);
   });

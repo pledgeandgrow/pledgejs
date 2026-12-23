@@ -515,7 +515,7 @@ function FieldInput({ field, id, value, error }: { field: FormFieldDescriptor; i
     required: field.required,
     'aria-invalid': error ? true : undefined,
     'aria-describedby': describedBy,
-    autoComplete: field.pii ? 'off' : undefined,
+    autoComplete: field.autoComplete ?? (field.pii ? 'off' : undefined),
   } as const;
   switch (field.input) {
     case 'textarea':
@@ -534,7 +534,7 @@ function FieldInput({ field, id, value, error }: { field: FormFieldDescriptor; i
         <input
           {...common}
           type={field.input}
-          defaultValue={value}
+          defaultValue={field.input === 'password' ? undefined : value}
           min={field.min}
           max={field.max}
           step={field.step}

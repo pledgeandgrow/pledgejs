@@ -283,6 +283,17 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
   const auditOpts = def.audit === false ? null : def.audit ?? {};
   const pii = def.input?.piiFields ?? [];
 
+  /** The input of a refused call, so its audit entry can name the target. */
+  function wanted(raw: unknown): ActionInput<S> | undefined {
+    if (!def.input || !auditOpts || !auditOpts.target) return undefined;
+    try {
+      const parsed = isFormLike(raw) ? def.input.parseForm(raw) : def.input.parse(raw);
+      return parsed.ok ? (parsed.value as ActionInput<S>) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   async function audit(
     outcome: 'success' | 'denied' | 'invalid' | 'error',
     ctx: ActionContext,
@@ -328,18 +339,18 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
       recordAccessCheck('session', !!ctx.user);
       if (ctx.user) recordAccessCheck('permission', def.permissions.can(ctx.user, def.permission), def.permission);
       if (!ctx.user) {
-        await audit('denied', ctx, undefined, undefined);
+        await audit('denied', ctx, wanted(raw), undefined);
         return { ok: false, status: 401, error: 'Unauthorized' };
       }
       if (!def.permissions.can(ctx.user, def.permission)) {
-        await audit('denied', ctx, undefined, undefined);
+        await audit('denied', ctx, wanted(raw), undefined);
         return { ok: false, status: 403, error: 'Forbidden' };
       }
     }
     if (def.stepUp) {
       const check = checkStepUp(ctx.session, def.stepUp === true ? {} : def.stepUp);
       if (!check.ok) {
-        await audit('denied', ctx, undefined, undefined);
+        await audit('denied', ctx, wanted(raw), undefined);
         return { ok: false, status: 401, error: check.error, stepUp: true };
       }
     }

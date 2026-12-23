@@ -51,16 +51,17 @@ export function formatCell(v: unknown): string {
   return String(v);
 }
 
-function csvField(raw: string): string {
+/** `raw` is the value `text` was made from: a negative number is no formula. */
+export function csvField(text: string, raw: unknown = text): string {
   // CSV/formula injection: a cell starting with = + - @ (or tab/CR) is a
   // formula in Excel/Sheets. Prefix with an apostrophe to force text.
-  const s = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const s = /^[=+\-@\t\r]/.test(text) && typeof raw !== 'number' && typeof raw !== 'bigint' && !(raw instanceof Money) ? `'${text}` : text;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 export function toCsv(columns: readonly TableColumn[], rows: readonly Record<string, unknown>[]): string {
   const lines = [columns.map((c) => csvField(c.label)).join(',')];
-  for (const row of rows) lines.push(columns.map((c) => csvField(formatCell(row[c.key]))).join(','));
+  for (const row of rows) lines.push(columns.map((c) => csvField(formatCell(row[c.key]), row[c.key])).join(','));
   return `${lines.join('\r\n')}\r\n`;
 }
 

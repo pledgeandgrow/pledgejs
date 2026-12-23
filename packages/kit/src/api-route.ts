@@ -187,11 +187,12 @@ export function apiManifest<R extends Routes>(routes: R): ApiManifest<R> {
 type Types<R> = R extends ApiRoute<any, any, any, any> ? NonNullable<R['__types']> : never;
 type CallArgs<R> = (Types<R>['body'] extends undefined ? { body?: undefined } : { body: Types<R>['body'] })
   & (keyof Types<R>['params'] extends never ? { params?: undefined } : { params: Types<R>['params'] })
-  & { query?: Types<R>['query'] };
+  & { query?: Types<R>['query']; /** Cancels the request. */ signal?: AbortSignal };
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly body: unknown) {
-    super(`API request failed with ${status}`);
+    const reason = (body as { error?: unknown } | null)?.error;
+    super(`API request failed with ${status}${typeof reason === 'string' ? `: ${reason}` : ''}`);
     this.name = 'ApiError';
   }
 }
@@ -205,12 +206,13 @@ export type ApiClient<R extends Routes> = {
  * compile time and returns the route's wire output. Throws `ApiError` on a
  * non-2xx answer.
  */
-export function createApiClient<R extends Routes>(manifest: ApiManifest<R>, opts: { baseUrl?: string; fetch?: typeof fetch; headers?: Record<string, string> } = {}): ApiClient<R> {
+export function createApiClient<R extends Routes>(manifest: ApiManifest<R>, opts: { baseUrl?: string; fetch?: typeof fetch; headers?: Record<string, string>; /** Give up after this long (default 30 s; 0 waits for ever). */ timeoutMs?: number } = {}): ApiClient<R> {
   const doFetch = opts.fetch ?? fetch;
   const base = opts.baseUrl ?? '';
+  const timeoutMs = opts.timeoutMs ?? 30_000;
   const out: Record<string, unknown> = {};
   for (const [name, { method, path }] of Object.entries(manifest)) {
-    out[name] = async (args: { body?: unknown; params?: Record<string, string>; query?: Record<string, unknown> } = {}) => {
+    out[name] = async (args: { body?: unknown; params?: Record<string, string>; query?: Record<string, unknown>; signal?: AbortSignal } = {}) => {
       let url = path.replace(/:([A-Za-z0-9_]+)/g, (_, k: string) => {
         const v = args.params?.[k];
         if (typeof v !== 'string' || !v) throw new TypeError(`${name}: missing param "${k}"`);
@@ -229,6 +231,7 @@ export function createApiClient<R extends Routes>(manifest: ApiManifest<R>, opts
         headers: { accept: 'application/json', ...(args.body !== undefined ? { 'content-type': 'application/json' } : {}), ...opts.headers },
         body: args.body !== undefined ? JSON.stringify(args.body) : undefined,
         credentials: 'same-origin',
+        signal: timeoutMs > 0 ? AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(args.signal ? [args.signal] : [])]) : args.signal,
       });
       const data = res.status === 204 ? null : await res.json().catch(() => null);
       if (!res.ok) throw new ApiError(res.status, data);
