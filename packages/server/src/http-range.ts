@@ -26,8 +26,11 @@ export function parseRange(header: string | undefined, size: number): ByteRange 
   return { start, end };
 }
 
-/** Whole seconds, as HTTP dates have. */
-const seconds = (ms: number): number => Math.floor(ms / 1000);
+/**
+ * Whole seconds, as HTTP dates have. Rounded to milliseconds first, like
+ * `Stats.mtime`, which Last-Modified is made from: 1.9997 s is sent as 2 s.
+ */
+const seconds = (ms: number): number => Math.floor(Math.round(ms) / 1000);
 
 /**
  * `If-Range`: a range may be used only when the client's copy is of this

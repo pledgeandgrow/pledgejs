@@ -1,6 +1,8 @@
 /** The Node server's HTTP behaviour: compression, ranges, limits, readiness, metrics. */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { utimesSync } from 'node:fs';
 import { connect } from 'node:net';
+import { join } from 'node:path';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { EL, serve, testApp, type Running, type TestApp } from '../../../test/app';
 import { compressStream, isCompressibleType, negotiateEncoding } from './http-encoding';
@@ -132,6 +134,14 @@ describe('byte ranges', () => {
     const modified = (await site.send('/clip.mp4')).headers['last-modified'] as string;
     expect((await site.send('/clip.mp4', { headers: { range: 'bytes=0-1', 'if-range': modified } })).status).toBe(206);
     expect((await site.send('/clip.mp4', { headers: { range: 'bytes=0-1', 'if-range': new Date(0).toUTCString() } })).status).toBe(200);
+  });
+
+  it('a file saved in the last half millisecond of a second is still that file', async () => {
+    const file = join(app.config.rootDir, 'public/clip.mp4');
+    utimesSync(file, 1_700_000_000.9997, 1_700_000_000.9997);
+    const modified = (await site.send('/clip.mp4')).headers['last-modified'] as string;
+    expect(modified).toBe(new Date(1_700_000_001_000).toUTCString());
+    expect((await site.send('/clip.mp4', { headers: { range: 'bytes=0-1', 'if-range': modified } })).status).toBe(206);
   });
 
   it('If-Modified-Since answers 304, unless an ETag says otherwise', async () => {
