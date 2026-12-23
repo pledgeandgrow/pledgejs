@@ -12,7 +12,7 @@ import type { Child, HtmlAttributes } from 'pledgestack-html';
  * rather than `Omit<HtmlAttributes, …>` (which an index signature would
  * flatten), and without `title`, which several components use for content.
  */
-interface Attrs {
+export interface Attrs {
   class?: string;
   id?: string;
   style?: HtmlAttributes['style'];
@@ -169,7 +169,7 @@ interface FieldShared {
   id?: string;
 }
 
-function fieldIds(name: string, id: string | undefined, hint: unknown, error: unknown) {
+export function fieldIds(name: string, id: string | undefined, hint: unknown, error: unknown) {
   const base = id ?? `field-${name.replace(/[^A-Za-z0-9_-]/g, '-')}`;
   const describedBy = [hint ? `${base}-hint` : '', error ? `${base}-error` : ''].filter(Boolean).join(' ') || undefined;
   return { id: base, hintId: `${base}-hint`, errorId: `${base}-error`, describedBy };
@@ -273,6 +273,8 @@ export interface Column<T> {
   align?: 'start' | 'end' | 'center';
   /** Marks the row-header column (`<th scope="row">`): usually the name or id. */
   rowHeader?: boolean;
+  /** Makes the header a link that sorts by this column; `direction` is the current order, if any. */
+  sort?: { href: string; direction?: 'ascending' | 'descending' };
 }
 
 export interface TableProps<T> extends Attrs {
@@ -293,7 +295,13 @@ export function Table<T>({ caption, captionHidden, columns, rows, empty = 'Nothi
       <table {...rest} class={cx('ps-table', extra)}>
         <caption class={captionHidden ? 'ps-visually-hidden' : 'ps-table__caption'}>{caption}</caption>
         <thead>
-          <tr>{columns.map((c) => <th scope="col" class={c.align ? `ps-text-${c.align}` : undefined}>{c.header}</th>)}</tr>
+          <tr>
+            {columns.map((c) => (
+              <th scope="col" aria-sort={c.sort?.direction} class={c.align ? `ps-text-${c.align}` : undefined}>
+                {c.sort ? <a class="ps-table__sort" href={c.sort.href}>{c.header}</a> : c.header}
+              </th>
+            ))}
+          </tr>
         </thead>
         <tbody>
           {rows.length === 0 ? (

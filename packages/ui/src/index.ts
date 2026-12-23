@@ -3,3 +3,4 @@
  * Import the styles once, e.g. in the root layout: `import 'pledgestack/ui.css'`.
  */
 export * from './components';
+export * from './more';

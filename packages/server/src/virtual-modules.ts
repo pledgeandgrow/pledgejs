@@ -10,6 +10,7 @@ import { FILE_CONVENTIONS, getRendererRegistry, devImportMapScript, trySafePath 
 import { devOverlayModuleSource } from './dev-overlay';
 import { isETagMatch } from './etag';
 import { IMAGE_FORMATS, transformImage } from './image-transform';
+import { IMAGE_BUSY, imageCache } from './image-cache';
 
 /** Cache-Control for content-hashed assets — safe to cache forever. */
 const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
@@ -329,9 +330,14 @@ async function serveOptimizedImage(
         return true;
       }
       const outFormat = format ?? IMAGE_FORMATS.find((f) => f === (srcExt === 'jpg' ? 'jpeg' : srcExt));
-      const out = outFormat ? await transformImage(data, { format: outFormat, width, height, quality }) : null;
+      const out = outFormat ? await imageCache().get(etag + outFormat, () => transformImage(data, { format: outFormat, width, height, quality })) : null;
+      if (out === 'busy') {
+        res.writeHead(503, IMAGE_BUSY);
+        res.end('Too many images are being prepared');
+        return true;
+      }
       if (out && outFormat) {
-        res.writeHead(200, { 'Content-Type': contentTypeForExt(outFormat), 'Cache-Control': cacheControl, ETag: etag });
+        res.writeHead(200, { 'Content-Type': contentTypeForExt(outFormat), 'Content-Length': out.byteLength, 'Cache-Control': cacheControl, ETag: etag, 'X-Content-Type-Options': 'nosniff' });
         res.end(out);
         return true;
       }
@@ -340,8 +346,10 @@ async function serveOptimizedImage(
 
     res.writeHead(200, {
       'Content-Type': contentTypeForExt(srcExt),
+      'Content-Length': data.byteLength,
       'Cache-Control': cacheControl,
       ETag: etag,
+      'X-Content-Type-Options': 'nosniff',
       // SVG passthrough can carry <script> — same-origin navigation to an
       // image/svg+xml response executes it in first-party context.
       ...(srcExt === 'svg' ? { 'Content-Security-Policy': "script-src 'none'; object-src 'none'" } : {}),

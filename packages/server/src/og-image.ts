@@ -14,7 +14,8 @@
 import type { PledgeConfig, PledgeResponse, ResolvedRoute } from 'pledgestack-shared';
 import type { PageModule } from 'pledgestack-core';
 import { compilePattern } from 'pledgestack-core';
-import { serializeOgElement } from 'pledgestack-shared';
+import { serializeOgElement, sha256Hex } from 'pledgestack-shared';
+import { IMAGE_BUSY, imageCache } from './image-cache';
 import { maybeRenderOgResponse, ogElementToSvg, rasterizeSvgToPng } from './og-response';
 import type { ModuleLoader } from './module-loader';
 
@@ -81,7 +82,8 @@ export async function tryServeOgImage(
 
     // Without `sharp` the SVG itself is served: browsers show it, most
     // social networks do not.
-    const png = await rasterizeSvgToPng(svg, width, height);
+    const png = await imageCache().get(`card-${await sha256Hex(svg)}`, () => rasterizeSvgToPng(svg, width, height));
+    if (png === 'busy') return { status: 503, headers: IMAGE_BUSY, body: 'Too many images are being prepared' };
     const buffer = png ?? Buffer.from(svg, 'utf-8');
     const contentType = png ? 'image/png' : 'image/svg+xml';
 
