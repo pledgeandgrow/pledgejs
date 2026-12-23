@@ -57,9 +57,12 @@
   - **API routes under `/api/` answer without a locale (i18n).** With `localePrefix: 'always'` a webhook to `/api/hook` got a redirect, which webhook senders do not follow. **Breaking:** these routes no longer redirect to an address with a locale.
   - **A middleware `matcher` like `/user/my` works.** It was read as a regular expression with the flags `my` and never matched.
   - **`revalidatePath('/x')` works with i18n.** It did nothing; now it renews the page in every language, and `/de/x` renews the German one.
+  - **`AuditLogger` says when it cannot write.** It lost its entries in silence; now it reports that once, with the grant to add.
 
 - **A server ready for production**
 
+  - **Writing files in production.** `pledge start` lets an app write only where `capabilities` says so, for example `fs:write:./data`. Such a grant now also works when the folder does not exist yet, and for a folder outside the app. `openSqlite`, `localDiskStorage`, `fileTransport` and `jsonlAuditSink` name the exact grant to add when writing is refused, and `openSqlite` no longer fails because the folder is already there. New section "Writing files in production" in the data and jobs guide.
+  - **Docker and deploy templates know the folders an app writes in.** `pledge docker` makes them volumes that belong to the app user, and keeps the local ones out of the image. The code stays read-only. The systemd unit says how to use `/var/lib/<app>`. Checked by tests of the files; no image was built.
   - **Overload is refused, not queued.** Over `PLEDGE_MAX_INFLIGHT` requests get 503 with `Retry-After`; probes and files still answer.
   - **`/ready` knows about the database.** `addReadinessCheck(name, check)` makes the probe answer 503 and name what failed, with a 2 s limit per check.
   - **`pingDatabase` for `/ready`.** One line in instrumentation.ts takes an instance without its database out of the load balancer.
@@ -195,6 +198,8 @@
   - **A setting that does not exist is mentioned.** `siteURL` in pledge.config.ts did nothing without a word; now it names `siteUrl`.
   - **A reference of every setting and every command.** docs/config.md and docs/cli.md are written from the source, and a test fails when they fall behind; the config error message links there instead of to a dead address.
   - **`pledge add auth` fits the app it is added to.** It takes the names of your roles (`pledge add auth admin support viewer`) and adds `tools/create-user.mjs`, which applies the migrations and creates an account. When a file or table it needs is already something else, it stops, writes nothing and names what is missing; before, it left the file out, reported success, and the app did not build. Running it twice no longer adds a second migration, and the sign-in ignores upper and lower case in email addresses.
+  - **`pledge add auth`, `add resource` and `add payments` name the grant** `fs:write:./data` when the app does not have it. The `getDb()` they write tries again after a failure.
+  - **`tools/create-user.mjs` for an existing account** also moves the person's row in a `members` table, and says that a restart ends the open sessions, which live in the memory of the app. On a Node without SQLite it says that 22.13 or later is needed.
   - **A build with a page that cannot load fails.** A missing package or a syntax error in the output was printed, then "Build complete" and exit 0.
   - **Pages the server hides are named, and false route warnings are gone.** A page at `/health`, `/ready` or `/metrics` could never be opened, without a word; `/orders/new` next to `/orders/[id]` was called a conflict on every build.
   - **Routes with a file extension run in dev.** `/files/x.png` and `app/api/openapi.json/route.ts` were a 404 in `pledge dev` and worked in production.

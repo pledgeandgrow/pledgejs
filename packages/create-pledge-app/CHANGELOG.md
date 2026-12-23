@@ -62,6 +62,17 @@
   - portal: files up to 10 MB can really be uploaded (the server stopped at 1 MB). On your server, set `PLEDGE_MAX_BODY_SIZE=11534336`.
   - portal: downloads keep the name of the file, long lists have pages, and an invite to Sam@Example.com is the same as one to sam@example.com.
 
+- **Going live**
+
+  - admin, dashboard, ecommerce and portal may write in the folder `data/` in production, and nowhere else (`fs:write:./data` in `pledge.config.ts`). Before, the README's "Real sign-in" steps ended in an error on the first request to the database, because `pledge start` refuses to make files. saas needs the line after `pledge add auth`; its README shows it.
+  - A database that could not be opened is tried again on the next request. Before, only a restart helped.
+  - portal: uploads are kept in `data/uploads` on the server unless `UPLOAD_DIR` names another folder.
+  - ecommerce: the amount and currency that the payment provider reports must match the order. If they do not, the order is not marked as paid: staff see it at the top of `/admin/orders`, with the reason, and it is in the server log and the audit log.
+  - ecommerce: an order that was paid after its products had sold out is shown the same way. The note goes away when the order is refunded in full.
+  - ecommerce: a checkout with nothing to pay counts as paid only when the order itself costs nothing. If the provider gave a discount the shop does not know, staff decide.
+  - `.env.example`: variables without a value are comments now, so a copy of the file no longer replaces a real value in `.env` with an empty one.
+  - The README names the Node version that sign-in with SQLite needs: 22.13 or later.
+
 ## 0.2.1
 
 ### Patch Changes
