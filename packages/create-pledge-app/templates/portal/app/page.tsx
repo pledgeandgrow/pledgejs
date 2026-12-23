@@ -23,7 +23,10 @@ export default async function HomePage() {
         <section key={status} className="panel" aria-labelledby={status}>
           <h2 id={status}>{STATUS[status].label} ({total})</h2>
           {rows.length === 0 ? <p className="muted">Nothing here right now.</p> : (
-            <ul>{rows.map((p) => <li key={p.id}><a href={`/projects/${p.id}`}>{p.name}</a></li>)}</ul>
+            <ul>
+              {rows.map((p) => <li key={p.id}><a href={`/projects/${p.id}`}>{p.name}</a></li>)}
+              {total > rows.length && <li>and {total - rows.length} more: <a href="/projects">see all projects</a></li>}
+            </ul>
           )}
         </section>
       ))}

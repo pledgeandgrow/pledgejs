@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 // The starter reads cookies through pledgestack/server; a mutable jar stands in.
 const jar: Record<string, string> = {};
@@ -9,7 +10,15 @@ vi.mock('pledgestack/server', () => ({
   },
 }));
 
+/** Migrations are read from the folder the app runs in. */
+function inStarter(template: string) {
+  const before = process.cwd();
+  beforeAll(() => process.chdir(fileURLToPath(new URL(`../templates/${template}`, import.meta.url))));
+  afterAll(() => process.chdir(before));
+}
+
 describe('dashboard starter end-to-end (ROADMAP goal 83)', () => {
+  inStarter('dashboard');
   it('lists seeded orders, enforces roles on refunds and records an audited diff', async () => {
     const { createOrder, refundOrder } = await import('../templates/dashboard/app/lib/actions');
     const { auditSink, getDb, orders, requireContext } = await import('../templates/dashboard/app/lib/app');

@@ -3,7 +3,7 @@ import './globals.css';
 import { NotificationBell } from 'pledgestack/kit/react';
 import { DemoBar } from './DemoBar';
 import { csrfToken, currentUser, notifications } from './lib/app';
-import { permissions } from './lib/permissions';
+import { OPERATOR_TENANT, permissions } from './lib/permissions';
 import { tenantScope } from 'pledgestack/kit';
 
 export const metadata = {
@@ -73,7 +73,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <div className="layout">
           <aside className="sidebar">
             <strong>Admin</strong>
-            {/* Only what this role may open. The pages check again: a hidden link is not a lock. */}
+            {/* Only what this person may open. The pages check again: a hidden link is not a lock. */}
             <nav aria-label="Admin sections">
               {user && <a href="/">Overview</a>}
               {permissions.can(user, 'users.read') && <a href="/users">Users</a>}
@@ -87,7 +87,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <div className="main">
             <header className="topbar">
               <span className="who">{user ? `${user.name} (${user.role})` : 'Signed out'}</span>
-              {user && <DemoBar role={user.role} />}
+              {user && <DemoBar role={user.tenantId === OPERATOR_TENANT ? 'operator' : user.role} />}
               {inbox && <NotificationBell items={inbox.items} unread={inbox.unread} markReadAction="/api/notifications/read" csrfToken={await csrfToken()} />}
             </header>
             {children}

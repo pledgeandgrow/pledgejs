@@ -1,6 +1,6 @@
 import { defineSchema, f, type InferRow } from 'pledgestack/kit';
 
-/** Each client organisation is a tenant: every query is scoped to it. */
+/** Each client organisation is a tenant: every query is scoped to it. The tables are made by migrations/*.sql. */
 export const Project = defineSchema('projects', {
   id: f.id(),
   name: f.string({ min: 2, max: 120 }).label('Project name'),

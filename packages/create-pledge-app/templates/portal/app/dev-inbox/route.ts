@@ -1,4 +1,9 @@
 import { inbox } from '../lib/app';
+import { demoMode } from '../lib/demo';
 
-/** Development inbox (404 in production): see invite emails without an SMTP account. */
-export const GET = inbox.route();
+const showInbox = inbox.route();
+
+/** Development only: read the invite emails, and the secrets in their links, without an SMTP account. */
+export async function GET() {
+  return demoMode() ? showInbox() : new Response('Not Found', { status: 404 });
+}

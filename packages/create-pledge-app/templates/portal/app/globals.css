@@ -405,6 +405,12 @@
     padding: 0 1rem 1rem;
   }
 
+  .pager {
+    display: flex;
+    gap: 1rem;
+    color: var(--muted);
+  }
+
   .filters {
     display: flex;
     flex-wrap: wrap;

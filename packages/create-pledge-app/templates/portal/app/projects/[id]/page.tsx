@@ -1,5 +1,6 @@
-import { CSRF_FIELD, HttpError, signDownloadUrl } from 'pledgestack/kit';
+import { CSRF_FIELD, defineSearchParams, HttpError, pageParams, signDownloadUrl } from 'pledgestack/kit';
 import { FlashMessage } from '../../FlashMessage';
+import { Pager } from '../../Pager';
 import { csrfToken, downloadSecret, repos, requireContext } from '../../lib/app';
 import { takeFlash } from '../../lib/flash';
 import { formatDay, formatSize, formatTime, STATUS } from '../../lib/format';
@@ -11,14 +12,17 @@ export const hydration = 'none';
 
 export const metadata = { title: 'Project — Client portal' };
 
-export default async function ProjectPage({ params }: { params: { id: string } }) {
+const listParams = defineSearchParams(pageParams({ pageSize: 50 }));
+
+export default async function ProjectPage({ params, searchParams }: { params: { id: string }; searchParams?: Record<string, string> }) {
   const ctx = await requireContext();
   permissions.assert(ctx.user, 'projects.read');
   const { projects, files } = await repos();
   // Tenant-scoped lookup: another client's project id simply isn't found.
   const project = await projects.get(ctx.tenant, params.id);
   if (!project) throw new HttpError(404, 'Project not found');
-  const { rows } = await files.list(ctx.tenant, { filters: { project_id: project.id }, sort: 'uploaded_at', dir: 'desc', pageSize: 200 });
+  const list = listParams.parse(searchParams ?? {});
+  const { rows, total } = await files.list(ctx.tenant, { ...list, filters: { project_id: project.id }, sort: 'uploaded_at', dir: 'desc' });
   const canDownload = permissions.can(ctx.user, 'files.read');
   const canDelete = permissions.can(ctx.user, 'files.delete');
   const status = STATUS[project.status ?? 'active'];
@@ -74,6 +78,7 @@ export default async function ProjectPage({ params }: { params: { id: string } }
           </tbody>
         </table>
       </div>
+      <Pager {...list} total={total} href={(page) => listParams.href(`/projects/${project.id}`, { ...list, page })} />
       {permissions.can(ctx.user, 'files.upload') && (
         <section className="panel" aria-labelledby="upload">
           <h2 id="upload">Upload a file</h2>

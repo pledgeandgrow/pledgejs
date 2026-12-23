@@ -1,10 +1,11 @@
 import { cookies, csrfToken as issueFormCsrfToken } from 'pledgestack/server';
 import { secretFromEnv } from 'pledgestack/secret';
 import {
-  createAuditLog, createMailer, createRepository, createUploader, devInbox, localDiskStorage,
+  createAuditLog, createMailer, createRepository, createUploader, devInbox, loadMigrations, localDiskStorage,
   MemoryAuditSink, memoryStorage, openSqlite, runMigrations, tenantScope, UnauthorizedError,
   type Database, type StorageDriver, type TenantScope,
 } from 'pledgestack/kit';
+import { demoMode } from './demo';
 import { inviteEmail } from './emails';
 import { Invite, Project, ProjectFile } from './schema';
 
@@ -37,7 +38,7 @@ export function downloadSecret(): string {
     /* not set */
   }
   if (secret.length >= 32) return secret;
-  if (process.env.NODE_ENV === 'production') throw new Error('DOWNLOAD_URL_SECRET (>= 32 chars) is required in production');
+  if (!demoMode()) throw new Error('DOWNLOAD_URL_SECRET (>= 32 chars) is required outside development');
   return 'development-only-download-secret-change-me';
 }
 
@@ -59,26 +60,26 @@ export const mailer = createMailer({
 export function getDb(): Promise<Database> {
   state.db ??= (async () => {
     const db = await openSqlite(process.env.SQLITE_PATH ?? ':memory:');
-    await runMigrations(db, [
-      { id: '0001_projects', sql: `${Project.createTableSql(db.dialect)};` },
-      { id: '0002_project_files', sql: `${ProjectFile.createTableSql(db.dialect)};` },
-      { id: '0003_invites', sql: `${Invite.createTableSql(db.dialect)};` },
-    ]);
-    const projects = createRepository(db, Project);
-    for (const [tenant, names] of [
-      ['acme', [['Website relaunch', 'active', 30], ['Brand guidelines', 'review', 7]]],
-      ['globex', [['Mobile app', 'active', 60]]],
-    ] as const) {
-      const scope = tenantScope(tenant);
-      if ((await projects.list(scope, { pageSize: 1 })).total === 0) {
-        for (const [name, status, dueInDays] of names) {
-          await projects.create(scope, { name, status, due_on: new Date(Date.now() + dueInDays * 86_400_000) });
-        }
-      }
-    }
+    await runMigrations(db, loadMigrations('migrations'));
+    if (demoMode()) await addSampleProjects(db);
     return db;
   })();
   return state.db;
+}
+
+/** Development only: a real portal starts empty, and staff create the projects. */
+async function addSampleProjects(db: Database): Promise<void> {
+  const projects = createRepository(db, Project);
+  for (const [tenant, names] of [
+    ['acme', [['Website relaunch', 'active', 30], ['Brand guidelines', 'review', 7]]],
+    ['globex', [['Mobile app', 'active', 60]]],
+  ] as const) {
+    const scope = tenantScope(tenant);
+    if ((await projects.list(scope, { pageSize: 1 })).total > 0) continue;
+    for (const [name, status, dueInDays] of names) {
+      await projects.create(scope, { name, status, due_on: new Date(Date.now() + dueInDays * 86_400_000) });
+    }
+  }
 }
 
 export const repos = async () => {
@@ -94,12 +95,12 @@ export interface User {
 
 /**
  * Development session: a client admin of "acme" (the switch at the top of
- * the page sets the `demo_tenant` and `demo_role` cookies). Disabled in
- * production, where every page answers 401 until you add real sign-in with
- * `pledge add auth`.
+ * the page sets the `demo_tenant` and `demo_role` cookies). Everywhere else
+ * every page answers 401 until you add real sign-in: README.md has the code
+ * that replaces this function.
  */
 export async function currentUser(): Promise<User | null> {
-  if (process.env.NODE_ENV === 'production') return null;
+  if (!demoMode()) return null;
   const jar = await cookies();
   const tenantId = jar.demo_tenant === 'globex' ? 'globex' : 'acme';
   const role = jar.demo_role === 'member' || jar.demo_role === 'staff' ? jar.demo_role : 'client_admin';

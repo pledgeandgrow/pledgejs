@@ -36,13 +36,13 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams?:
                 <td>{o.placed_at.slice(0, 16).replace('T', ' ')} UTC</td>
                 <td>{o.email}</td>
                 <td>{o.total.format('en-US')}</td>
-                <td><span className={`badge ${ORDER_STATUS[o.status ?? 'pending'].color}`}>{o.status}</span></td>
+                <td><span className={`badge ${ORDER_STATUS[o.status ?? 'pending'].color}`}>{o.status}</span>{o.status !== 'refunded' && !o.refunded.isZero() && <> {o.refunded.format('en-US')} paid back</>}</td>
                 <td>
                   {canRefund && o.status === 'paid' && (
                     <form method="post" action="/api/orders/refund">
                       <input type="hidden" name={CSRF_FIELD} value={token} />
                       <input type="hidden" name="id" value={o.id} />
-                      <button type="submit" className="button danger" aria-label={`Refund order ${o.id.slice(0, 8)}`}>Refund {o.total.format('en-US')}</button>
+                      <button type="submit" className="button danger" aria-label={`Refund order ${o.id.slice(0, 8)}`}>Refund {o.total.sub(o.refunded).format('en-US')}</button>
                     </form>
                   )}
                 </td>

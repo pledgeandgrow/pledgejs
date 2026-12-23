@@ -8,16 +8,21 @@ const provider: PaymentProvider = testModeProvider;
 const Refund = defineSchema('refund', { id: f.string({ max: 64 }) });
 
 /**
- * Full refund through the provider. The order becomes `refunded` when the
- * provider's signed `charge.refunded` webhook arrives, not before.
+ * Refunds all of an order, or what is left of it after a partial refund.
+ * The order becomes `refunded` when the provider's signed `charge.refunded`
+ * webhook arrives, not before.
  */
 const refundOrder = action(
   { name: 'orders.refund', input: Refund, permission: 'orders.refund', permissions, audit: { log: auditLog, target: (i) => `orders/${i.id}` } },
   async (input, ctx) => {
     const order = await (await orders()).get(ctx.tenant!, input.id);
     if (!order) throw new HttpError(404, 'Order not found');
-    if (order.status !== 'paid' || !order.provider_ref) throw new HttpError(409, 'Only paid orders can be refunded');
-    const refund = await provider.refund({ sessionId: order.provider_ref, reference: order.id, amount: order.total });
+    if (order.status !== 'paid' || !order.payment_ref) throw new HttpError(409, 'Only paid orders can be refunded');
+    const refund = await provider.refund({
+      payment: order.payment_ref, reference: order.id, amount: order.total.sub(order.refunded),
+      // The same for a second click, another one after a partial refund.
+      idempotencyKey: `refund-${order.id}-${order.refunded.minor}`,
+    });
     return { id: order.id, refund: refund.id };
   },
 );

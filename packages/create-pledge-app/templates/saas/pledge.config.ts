@@ -1,5 +1,5 @@
 import { defineConfig } from 'pledgestack/config';
-import { session } from './app/lib/session';
+import { session } from './app/lib/session-options';
 
 export default defineConfig({
   // Your public address: the sitemap, feeds, canonical links and social
@@ -16,13 +16,13 @@ export default defineConfig({
   // the egress allowlist then refuses every other host.
   capabilities: { defaultApp: ['db', 'env'] },
 
-  // Revocable, encrypted sessions: see app/lib/session.ts.
+  // Revocable, encrypted sessions: see app/lib/session-options.ts.
   session,
 
   // High-security deployments: hard-fails on disabled protections and
   // forces supplyChain: 'strict'. See docs/security.md.
   // It refuses sessions kept in memory: first set `store` to 'redis' in
-  // app/lib/session.ts.
+  // app/lib/session-options.ts.
   // security: 'strict',
   // Rate limits live in this process's memory, which is right for one
   // instance. With several instances or workers, use a shared store instead:

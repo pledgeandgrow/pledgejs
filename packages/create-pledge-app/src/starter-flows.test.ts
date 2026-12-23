@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fileURLToPath } from 'node:url';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { issueCsrfToken, stripeSignatureHeader } from 'pledgestack/kit';
 
 // The starters read cookies through pledgestack/server; a mutable jar stands in.
@@ -12,6 +13,13 @@ vi.mock('pledgestack/server', () => ({
 }));
 afterEach(() => { for (const k of Object.keys(jar)) delete jar[k]; vi.unstubAllEnvs(); });
 
+/** Migrations are read from the folder the app runs in. */
+function inStarter(template: string) {
+  const before = process.cwd();
+  beforeAll(() => process.chdir(fileURLToPath(new URL(`../templates/${template}`, import.meta.url))));
+  afterAll(() => process.chdir(before));
+}
+
 function post(url: string, fields: Record<string, string | Blob>, csrf: string, cookie = csrf): Request {
   const body = new FormData();
   body.set('_csrf', csrf);
@@ -20,6 +28,7 @@ function post(url: string, fields: Record<string, string | Blob>, csrf: string, 
 }
 
 describe('e-commerce starter (ROADMAP goal 84)', () => {
+  inStarter('ecommerce');
   it('prices the cart on the server, creates a pending order and marks it paid from a signed webhook once', async () => {
     const { token } = issueCsrfToken();
     jar.__pledge_csrf = token;
@@ -28,12 +37,14 @@ describe('e-commerce starter (ROADMAP goal 84)', () => {
     const webhookRoute = await import('../templates/ecommerce/app/api/webhooks/payments/route');
     const { orders, STORE } = await import('../templates/ecommerce/app/lib/app');
 
-    // A tampered cart cookie cannot set prices; unknown slugs are ignored.
+    // A tampered cart cookie cannot set prices; a product that does not exist is never sold.
     expect((await cartRoute.POST(post('/api/cart', { slug: 'coffee-maker', quantity: '2' }, token))).status).toBe(200);
     jar.cart += ',ghost:5,coffee-maker:abc';
     expect((await cartRoute.POST(post('/api/cart', { slug: 'desk-lamp', quantity: '1' }, 'f'.repeat(64), token))).status).toBe(403);
     expect((await cartRoute.POST(post('/api/cart', { slug: 'ghost', quantity: '1' }, token))).status).toBe(404);
 
+    // The first try only says that the cart is not what it was; the cart then holds what can be bought.
+    expect((await checkoutRoute.POST(post('/api/checkout', { email: 'buyer@example.com' }, token))).status).toBe(409);
     const res = await checkoutRoute.POST(post('/api/checkout', { email: 'buyer@example.com' }, token));
     expect(res.status).toBe(303);
     const { rows } = await (await orders()).list(STORE, {});
@@ -42,7 +53,7 @@ describe('e-commerce starter (ROADMAP goal 84)', () => {
     expect(rows[0].total.toDecimal()).toBe('159.98');
 
     vi.stubEnv('PAYMENTS_WEBHOOK_SECRET', 'whsec_test_only_0123456789abcdef');
-    const body = JSON.stringify({ id: 'evt_1', type: 'checkout.session.completed', data: { object: { client_reference_id: rows[0].id } } });
+    const body = JSON.stringify({ id: 'evt_1', type: 'checkout.session.completed', data: { object: { object: 'checkout.session', client_reference_id: rows[0].id, payment_status: 'paid', payment_intent: 'pi_1' } } });
     const signed = () => new Request('http://localhost/api/webhooks/payments', {
       method: 'POST', body, headers: { 'stripe-signature': stripeSignatureHeader(body, 'whsec_test_only_0123456789abcdef', Math.floor(Date.now() / 1000)) },
     });
@@ -55,6 +66,7 @@ describe('e-commerce starter (ROADMAP goal 84)', () => {
 });
 
 describe('shop starter: hosted checkout in test mode, orders and refunds (ROADMAP-2 goal 180)', () => {
+  inStarter('ecommerce');
   it('pays on the hosted test page, confirms through the signed webhook, refunds as admin', async () => {
     vi.stubEnv('PAYMENTS_WEBHOOK_SECRET', 'whsec_test_only_0123456789abcdef');
     const { token } = issueCsrfToken();
@@ -88,6 +100,7 @@ describe('shop starter: hosted checkout in test mode, orders and refunds (ROADMA
 });
 
 describe('client portal starter (ROADMAP goal 85)', () => {
+  inStarter('portal');
   it('isolates tenants, sniffs uploads and serves files only via signed URLs', async () => {
     const { token } = issueCsrfToken();
     jar.__pledge_csrf = token;

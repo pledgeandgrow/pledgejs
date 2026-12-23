@@ -2,7 +2,7 @@ import { CSRF_FIELD } from 'pledgestack/kit';
 import { cookies } from 'pledgestack/server';
 import { FlashMessage } from '../FlashMessage';
 import { csrfToken, products, requireContext } from '../lib/app';
-import { CART_COOKIE, parseCart, priceCart } from '../lib/cart';
+import { CART_COOKIE, cartProducts, parseCart, priceCart } from '../lib/cart';
 import { takeFlash } from '../lib/flash';
 import { permissions } from '../lib/permissions';
 
@@ -15,8 +15,7 @@ export default async function CartPage({ searchParams }: { searchParams?: Record
   const ctx = await requireContext();
   permissions.assert(ctx.user, 'cart.write');
   const cart = parseCart((await cookies())[CART_COOKIE]);
-  const { rows } = await (await products()).list(ctx.tenant, { pageSize: 200 });
-  const { lines, total, changed } = priceCart(cart, rows);
+  const { lines, total, changed } = priceCart(cart, await cartProducts(cart, await products(), ctx.tenant));
   const token = await csrfToken();
   const flash = await takeFlash();
   const emailError = flash.errors?.email;
@@ -25,7 +24,7 @@ export default async function CartPage({ searchParams }: { searchParams?: Record
       <h1>Your cart</h1>
       <FlashMessage flash={flash} />
       {searchParams?.cancelled === '1' && <p role="status" className="notice success">Checkout was cancelled: nothing was charged, and your cart is unchanged.</p>}
-      {changed && <p role="status" className="notice error">Some products are sold out or low in stock: your cart now shows what is still available.</p>}
+      {changed && <p role="status" className="notice error">Some products are sold out, low in stock or no longer for sale: your cart now shows what is still available.</p>}
       {lines.length === 0 ? <p>Your cart is empty. <a href="/">Keep shopping</a></p> : (
         <>
           <div className="table-scroll" tabIndex={0} role="region" aria-label="Cart table">

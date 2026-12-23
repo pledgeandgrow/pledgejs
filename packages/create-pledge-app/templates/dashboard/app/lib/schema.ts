@@ -1,6 +1,6 @@
 import { defineSchema, f, type InferRow } from 'pledgestack/kit';
 
-/** One schema per resource: DB table, form fields, validation, API type and URL filters. */
+/** One schema per resource: table (made by migrations/0001_create_orders.sql), form fields, validation, API type and URL filters. */
 export const Order = defineSchema('orders', {
   id: f.id(),
   customer: f.string({ min: 2, max: 120 }).label('Customer'),

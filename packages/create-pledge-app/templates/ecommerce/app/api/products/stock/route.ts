@@ -1,9 +1,14 @@
-import { action, defineSchema, f, HttpError } from 'pledgestack/kit';
-import { auditLog, products, requireContext } from '../../../lib/app';
+import { action, defineSchema, f, HttpError, sql } from 'pledgestack/kit';
+import { auditLog, getDb, products, requireContext } from '../../../lib/app';
 import { formError, formReply } from '../../../lib/flash';
 import { permissions } from '../../../lib/permissions';
 
-const SetStock = defineSchema('set_stock', { id: f.string({ max: 64 }), stock: f.int({ min: 0, max: 100_000 }) });
+const SetStock = defineSchema('set_stock', {
+  id: f.string({ max: 64 }),
+  /** The number the page showed. */
+  was: f.int({ min: 0, max: 100_000 }),
+  stock: f.int({ min: 0, max: 100_000 }),
+});
 
 /** Staff set how many are left; the audit log keeps who changed it from what. */
 const setStock = action(
@@ -12,17 +17,19 @@ const setStock = action(
     audit: {
       log: auditLog,
       target: (input) => `products/${input.id}`,
-      before: async (input, ctx) => {
-        const product = await (await products()).get(ctx.tenant!, input.id);
-        return product ? { stock: product.stock } : null;
-      },
+      before: async (input) => ({ stock: input.was }),
       after: (product: { name: string; stock: number }) => ({ stock: product.stock }),
     },
   },
   async (input, ctx) => {
-    const product = await (await products()).update(ctx.tenant!, input.id, { stock: input.stock });
+    // Only while nobody bought one or changed it: the new number was counted from the old one.
+    const { rowsAffected } = await (await getDb()).execute(
+      sql`UPDATE products SET stock = ${input.stock} WHERE tenant_id = ${ctx.tenant!.tenantId} AND id = ${input.id} AND stock = ${input.was}`,
+    );
+    const product = await (await products()).get(ctx.tenant!, input.id);
     if (!product) throw new HttpError(404, 'Product not found');
-    return product;
+    if (rowsAffected !== 1) throw new HttpError(409, `The stock of ${product.name} changed from ${input.was} to ${product.stock} in the meantime. Please check it and save again.`);
+    return { name: product.name, stock: input.stock };
   },
 );
 

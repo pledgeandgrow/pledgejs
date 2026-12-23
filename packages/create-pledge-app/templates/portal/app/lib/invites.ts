@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { action, HttpError, sql, type ActionContext } from 'pledgestack/kit';
 import { auditLog, getDb, mailer, repos } from './app';
+import { demoMode } from './demo';
 import { permissions } from './permissions';
 import { ORG_NAMES } from './format';
 import { InviteInput, InviteRef, type InviteRow } from './schema';
@@ -33,27 +34,30 @@ export const sendInvite = action(
     // Checked before anything is stored: a link to localhost helps nobody.
     const origin = inviteOrigin(ctx);
     const token = randomBytes(32).toString('base64url');
+    // Sam@Example.com and sam@example.com are the same person.
+    const email = input.email.toLowerCase();
     // One working link per person: a new invite replaces the unused ones.
-    await (await getDb()).execute(sql`DELETE FROM invites WHERE tenant_id = ${ctx.tenant!.tenantId} AND email = ${input.email} AND accepted_at IS NULL`);
+    await (await getDb()).execute(sql`DELETE FROM invites WHERE tenant_id = ${ctx.tenant!.tenantId} AND LOWER(email) = ${email} AND accepted_at IS NULL`);
     const invite = await (await repos()).invites.create(ctx.tenant!, {
       ...input,
+      email,
       token_hash: hashInviteToken(token),
       expires_at: new Date(Date.now() + INVITE_TTL_MS).toISOString(),
     });
     const org = ORG_NAMES[ctx.tenant!.tenantId] ?? ctx.tenant!.tenantId;
-    await mailer.email('invite', input.email, { org, url: `${origin}/accept-invite?token=${encodeURIComponent(token)}` });
+    await mailer.email('invite', email, { org, url: `${origin}/accept-invite?token=${encodeURIComponent(token)}` });
     return { id: invite.id };
   },
 );
 
 /**
- * The address in invite links. In production it never comes from the
+ * The address in invite links. Outside development it never comes from the
  * request, whose Host header could be forged to send people to another site.
  */
 function inviteOrigin(ctx: InviteContext): string {
   const configured = process.env.PUBLIC_URL;
   if (configured) return new URL(configured).origin;
-  if (process.env.NODE_ENV === 'production') throw new HttpError(503, 'Invites cannot be sent: PUBLIC_URL is not set');
+  if (!demoMode()) throw new HttpError(503, 'Invites cannot be sent: PUBLIC_URL is not set');
   return ctx.origin ?? 'http://localhost:3000';
 }
 

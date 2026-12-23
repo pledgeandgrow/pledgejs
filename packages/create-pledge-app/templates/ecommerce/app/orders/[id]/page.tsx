@@ -4,13 +4,11 @@ import { orders, requireContext } from '../../lib/app';
 import { ORDER_STATUS } from '../../lib/labels';
 import { ORDERS_COOKIE, parseOrderIds } from '../../lib/orders';
 import { permissions } from '../../lib/permissions';
+import type { OrderLine } from '../../lib/schema';
 
 export const hydration = 'none';
 
 export const metadata = { title: 'Your order — ShopWave', robots: 'noindex' };
-
-/** `name` was added later: orders placed before it show the slug. */
-interface Line { slug: string; name?: string; quantity: number; unit: { amount: string; currency: string } }
 
 /** Order confirmation: visible to the browser that placed it, and to staff. */
 export default async function OrderPage({ params }: { params: { id: string } }) {
@@ -19,7 +17,7 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
   if (!mine && !permissions.can(ctx.user, 'orders.read')) throw new HttpError(404, 'Order not found');
   const order = await (await orders()).get(ctx.tenant, params.id);
   if (!order) throw new HttpError(404, 'Order not found');
-  const lines = JSON.parse(order.lines) as Line[];
+  const lines = JSON.parse(order.lines) as OrderLine[];
   const status = order.status ?? 'pending';
   return (
     <div className="container">
@@ -38,6 +36,7 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
         </table>
       </div>
       <p><strong>Total: {order.total.format('en-US')}</strong></p>
+      {status !== 'refunded' && !order.refunded.isZero() && <p>Paid back so far: {order.refunded.format('en-US')}</p>}
       {status === 'failed' && <p><a href="/cart">Back to your cart</a></p>}
       <p><a href="/orders">Your orders</a> · <a href="/">Keep shopping</a></p>
     </div>

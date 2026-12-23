@@ -1,7 +1,7 @@
 import { createSessionManager } from 'pledgestack/auth';
-import { session as options } from '../../lib/session';
+import { session as options } from '../../lib/session-options';
 
-// Session manager built from app/lib/session.ts —
+// Session manager built from app/lib/session-options.ts —
 // AES-256-GCM encrypted payload + server-side revocation ('memory' store;
 // swap for 'redis' in multi-instance deployments). PLEDGE_SESSION_SECRET
 // supplies the signing key. Created on the first request, not at import:
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
 
 /**
  * POST /api/session — DEMO ONLY, development only: issues a session for the
- * provided userId (404 in production).
+ * provided userId (404 everywhere else).
  * A real login route must verify credentials first (see
  * `hashPassword`/`verifyPassword` in pledgestack/auth) — this endpoint
  * exists to demonstrate the issue/verify/revoke session lifecycle.
@@ -32,7 +32,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   // Refused outside development, so this demo can never ship as a way to
   // sign in as any user. Replace it with a real login route.
-  if (process.env.NODE_ENV === 'production') {
+  if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test') {
     return Response.json({ error: 'Not found' }, { status: 404 });
   }
   let body: { userId?: unknown };

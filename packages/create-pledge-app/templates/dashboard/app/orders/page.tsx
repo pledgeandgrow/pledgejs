@@ -29,7 +29,8 @@ export default definePage('/orders', {
     const ctx = await requireContext();
     permissions.assert(ctx.user, 'orders.read');
     const { rows, total } = await loadTable(orders(await getDb()), ctx.tenant, search, { searchFields: ['customer'], filters: orderFilters(search) });
-    return { rows, total, canCreate: permissions.can(ctx.user, 'orders.create'), flash: await takeFlash() };
+    const filtered = Boolean(search.q) || search.status !== 'all' || search.page > 1;
+    return { rows, total, empty: total === 0 && !filtered, canCreate: permissions.can(ctx.user, 'orders.create'), flash: await takeFlash() };
   },
   // `data` is the loader's return type and `search` the parsed table state: no annotations.
   component: ({ data, search }) => (
@@ -39,6 +40,7 @@ export default definePage('/orders', {
         {data.canCreate && <a className="button primary" href={href('/orders/new')}>New order</a>}
       </div>
       <FlashMessage flash={data.flash} />
+      {data.empty && <p role="status">There are no orders yet. {data.canCreate ? <a href={href('/orders/new')}>Create the first one</a> : 'They appear here once an admin creates them.'}</p>}
       {/* A plain GET form: a filtered list has its own address to bookmark or send. */}
       <form method="get" action="/orders" role="search" className="filters">
         <label>Customer <input type="search" name="q" defaultValue={search.q} /></label>

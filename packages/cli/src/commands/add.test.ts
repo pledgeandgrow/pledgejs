@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   addCommand, generateAuth, generatePayments, generateResource, nextMigrationId, parseFieldSpec, STUB_MARKER, writeGenerated,
 } from './add';
@@ -157,6 +157,47 @@ describe('pledge add auth / payments (ROADMAP goal 82)', () => {
     expect(byPath['app/login/page.tsx']).toContain('<GuardFields guard={guard} grow="load" />');
     expect(byPath['migrations/0002_create_users.sql']).toContain('"email" TEXT NOT NULL UNIQUE');
     expect(byPath['app/lib/session.ts']).not.toContain(STUB_MARKER);
+  });
+
+  it('auth: stops, writes nothing and says what is missing when a file it needs is something else', () => {
+    const root = tempProject();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mkdirSync(join(root, 'app/lib'), { recursive: true });
+    mkdirSync(join(root, 'migrations'));
+    writeFileSync(join(root, 'app/lib/session.ts'), "export const session = { store: 'memory' };\r\n");
+    writeFileSync(join(root, 'migrations/0001_people.sql'), 'create table Users (id TEXT);');
+    expect(addCommand(['auth'], { cwd: root })).toBe(1);
+    const said = error.mock.calls.flat().join('\n');
+    error.mockRestore();
+    expect(said).toContain('Nothing was written');
+    expect(said).toMatch(/app\/lib\/session\.ts exists and does not export SessionUser, getSessionUser/);
+    expect(said).toMatch(/migrations\/0001_people\.sql already makes a table "users"/);
+    expect(existsSync(join(root, 'app/login'))).toBe(false);
+    expect(readdirSync(join(root, 'migrations'))).toEqual(['0001_people.sql']);
+    // A file of your own that has the names it needs is kept, and used.
+    const mine = 'export interface SessionUser { id: string; role: string; tenantId: string }\nexport async function getSessionUser(): Promise<SessionUser | null> { return null; }\n';
+    writeFileSync(join(root, 'app/lib/session.ts'), mine);
+    rmSync(join(root, 'migrations/0001_people.sql'));
+    expect(addCommand(['auth'], { cwd: root })).toBe(0);
+    expect(readFileSync(join(root, 'app/lib/session.ts'), 'utf8')).toBe(mine);
+  });
+
+  it('auth: a second run adds no second migration', () => {
+    const root = tempProject();
+    for (let i = 0; i < 2; i++) expect(addCommand(['auth'], { cwd: root })).toBe(0);
+    expect(readdirSync(join(root, 'migrations'))).toEqual(['0001_create_users.sql']);
+  });
+
+  it('auth: takes the roles of the app, and one <main> per page', () => {
+    const root = tempProject();
+    mkdirSync(join(root, 'app'));
+    writeFileSync(join(root, 'app/layout.tsx'), 'export default ({ children }) => <html><body><main id="main">{children}</main></body></html>;');
+    expect(addCommand(['auth', 'staff', 'client_admin', 'member'], { cwd: root })).toBe(0);
+    expect(readFileSync(join(root, 'app/lib/users.ts'), 'utf8')).toContain("f.enum(['staff', 'client_admin', 'member'] as const).default('member')");
+    expect(readFileSync(join(root, 'tools/create-user.mjs'), 'utf8')).toContain("const ROLES = ['staff', 'client_admin', 'member'];");
+    expect(readFileSync(join(root, 'app/login/page.tsx'), 'utf8')).not.toContain('<main');
+    expect(generateAuth().find((f) => f.path === 'app/login/page.tsx')!.contents).toContain('<main id="main"');
+    for (const bad of [['Admin'], ["a'b"], ['admin', 'admin']]) expect(() => generateAuth({ roles: bad })).toThrow(/role/);
   });
 
   it('auth: no top-level await, and the login page ships only the guard sprout (strict builds, registry bundles)', () => {

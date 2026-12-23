@@ -13,6 +13,7 @@ export const metadata = { title: 'Tenants — Admin' };
 
 const params = tableParams(['name'] as const, { pageSize: 50 });
 
+/** Every customer, so for platform operators only. */
 export default async function TenantsPage({ searchParams }: { searchParams?: Record<string, string> }) {
   const ctx = await requireContext();
   permissions.assert(ctx.user, 'tenants.read');
@@ -27,10 +28,10 @@ export default async function TenantsPage({ searchParams }: { searchParams?: Rec
       <div className="table-scroll" tabIndex={0} role="region" aria-label="Tenants table">
         <table>
           <caption>Customer organisations ({total})</caption>
-          <thead><tr><th scope="col">Organisation</th><th scope="col">Subscription</th></tr></thead>
+          <thead><tr><th scope="col">Organisation</th><th scope="col">Subscription</th><th scope="col">Id</th></tr></thead>
           <tbody>
-            {rows.length === 0 && <tr><td colSpan={2}>No tenant found.</td></tr>}
-            {rows.map((t) => <tr key={String(t.id)}><td>{String(t.name)}</td><td>{String(t.plan)}</td></tr>)}
+            {rows.length === 0 && <tr><td colSpan={3}>{state.q ? 'No tenant found.' : 'There are no tenants yet.'}</td></tr>}
+            {rows.map((t) => <tr key={String(t.id)}><td>{String(t.name)}</td><td>{String(t.plan)}</td><td><code>{String(t.id)}</code></td></tr>)}
           </tbody>
         </table>
       </div>

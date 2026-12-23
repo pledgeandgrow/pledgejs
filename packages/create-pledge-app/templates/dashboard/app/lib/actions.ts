@@ -1,4 +1,4 @@
-import { action, HttpError } from 'pledgestack/kit';
+import { action, HttpError, sql } from 'pledgestack/kit';
 import { auditLog, getDb, orders } from './app';
 import { permissions } from './permissions';
 import { NewOrder, RefundInput } from './schema';
@@ -25,10 +25,14 @@ export const refundOrder = action(
     },
   },
   async (input, ctx) => {
-    const repo = orders(await getDb());
-    const order = await repo.get(ctx.tenant!, input.id);
+    const db = await getDb();
+    // One statement checks and changes: of two refunds at the same moment, one wins.
+    const { rowsAffected } = await db.execute(
+      sql`UPDATE orders SET status = 'refunded' WHERE tenant_id = ${ctx.tenant!.tenantId} AND id = ${input.id} AND status = 'paid'`,
+    );
+    const order = await orders(db).get(ctx.tenant!, input.id);
     if (!order) throw new HttpError(404, 'Order not found');
-    if (order.status !== 'paid') throw new HttpError(409, 'Only paid orders can be refunded');
-    return repo.update(ctx.tenant!, input.id, { status: 'refunded' });
+    if (rowsAffected !== 1) throw new HttpError(409, 'Only paid orders can be refunded');
+    return order;
   },
 );

@@ -556,8 +556,8 @@
     margin-left: 0.25rem;
     padding: 0 0.4rem;
     border-radius: 999px;
-    background: #b91c1c;
-    color: #ffffff;
+    background: var(--red);
+    color: var(--surface);
     font-size: 0.75rem;
   }
 

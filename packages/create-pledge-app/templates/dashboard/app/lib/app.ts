@@ -1,8 +1,9 @@
 import { cookies, csrfToken as issueFormCsrfToken } from 'pledgestack/server';
 import {
-  createAuditLog, createRepository, MemoryAuditSink, Money, openSqlite, runMigrations,
+  createAuditLog, createRepository, loadMigrations, MemoryAuditSink, Money, openSqlite, runMigrations,
   sql, tenantScope, UnauthorizedError, type Database, type TenantScope,
 } from 'pledgestack/kit';
+import { demoMode } from './demo';
 import { Order } from './schema';
 
 // One database and one audit log per process, kept on globalThis: they are
@@ -40,8 +41,8 @@ export function auditEvents(tenant: TenantScope) {
 export function getDb(): Promise<Database> {
   state.db ??= (async () => {
     const db = await openSqlite(process.env.SQLITE_PATH ?? ':memory:');
-    await runMigrations(db, [{ id: '0001_orders', sql: `${Order.createTableSql(db.dialect)};` }]);
-    await seed(db);
+    await runMigrations(db, loadMigrations('migrations'));
+    if (demoMode()) await addSampleOrders(db);
     return db;
   })();
   return state.db;
@@ -63,7 +64,8 @@ export async function orderTotals(tenant: TenantScope) {
   return { pending: of('pending'), paid: of('paid'), refunded: of('refunded') };
 }
 
-async function seed(db: Database): Promise<void> {
+/** Development only: with real sign-in an organisation starts empty. */
+async function addSampleOrders(db: Database): Promise<void> {
   const demo = tenantScope('demo');
   const repo = orders(db);
   if ((await repo.list(demo, { pageSize: 1 })).total > 0) return;
@@ -87,12 +89,12 @@ export interface User {
 
 /**
  * Demo session for local development: an admin of the "demo" tenant (the
- * switch at the top of the page sets the `demo_role` cookie). Disabled in
- * production, where every page answers 401 until you add real sign-in with
- * `pledge add auth`.
+ * switch at the top of the page sets the `demo_role` cookie). Everywhere
+ * else every page answers 401 until you add real sign-in: README.md has the
+ * code that replaces this function.
  */
 export async function currentUser(): Promise<User | null> {
-  if (process.env.NODE_ENV === 'production') return null;
+  if (!demoMode()) return null;
   const jar = await cookies();
   const role = jar.demo_role === 'viewer' || jar.demo_role === 'support' ? jar.demo_role : 'admin';
   return { id: `demo-${role}`, role, tenantId: 'demo' };

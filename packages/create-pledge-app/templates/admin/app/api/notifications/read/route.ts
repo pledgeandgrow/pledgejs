@@ -1,5 +1,6 @@
 import { CSRF_FIELD, HttpError, httpErrorResponse, verifyCsrf } from 'pledgestack/kit';
-import { notifications, requireContext, seeOther } from '../../../lib/app';
+import { notifications, requireContext } from '../../../lib/app';
+import { seeOther } from '../../../lib/flash';
 
 /** Marks one notification (`id`) or all (`all=1`) read for the signed-in user only. */
 export async function POST(request: Request) {
@@ -12,8 +13,7 @@ export async function POST(request: Request) {
       const id = form.get('id');
       if (typeof id !== 'string' || !(await notifications.markRead(ctx, id))) throw new HttpError(404, 'Notification not found');
     }
-    const back = request.headers.get('referer');
-    return seeOther(request, back && new URL(back).origin === new URL(request.url).origin ? new URL(back).pathname : '/');
+    return seeOther('/');
   } catch (e) {
     return httpErrorResponse(e);
   }

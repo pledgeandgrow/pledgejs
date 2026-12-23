@@ -52,7 +52,7 @@ export function sharedSessionStore(source, file) {
 }
 
 /** Starters that configure sessions, and the file that holds the options. */
-const SESSION_FILE = { saas: 'app/lib/session.ts' };
+const SESSION_FILE = { saas: 'app/lib/session-options.ts' };
 
 /**
  * Adds `security: 'strict'` to a pledge config (replacing an existing
@@ -71,6 +71,8 @@ export function makeStrict(source) {
 export function budgetProblems(manifest, budgets = {}) {
   const problems = [];
   const routes = Array.isArray(manifest?.routes) ? manifest.routes : [];
+  // Nothing to measure would otherwise read as everything within its budget.
+  if (routes.length === 0) problems.push('the manifest lists no routes');
   const rows = [];
   for (const r of routes) {
     if (typeof r?.path !== 'string') continue;

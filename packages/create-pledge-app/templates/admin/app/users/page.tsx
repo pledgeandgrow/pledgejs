@@ -29,7 +29,7 @@ export default async function UsersPage({ searchParams }: { searchParams?: Recor
           <caption>{total === 1 ? '1 member' : `${total} members`} of this tenant</caption>
           <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th></tr></thead>
           <tbody>
-            {rows.length === 0 && <tr><td colSpan={3}>Nobody found.</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={3}>{state.q ? 'Nobody found.' : 'There are no members yet.'}</td></tr>}
             {(rows as { id: string; name: string; email: string; role: Role }[]).map((u) => {
               // The roles this person may give; the route checks the same rule.
               const roles = canManage && u.id !== ctx.user.id ? grantableRoles(ctx.user.role, u.role) : [];

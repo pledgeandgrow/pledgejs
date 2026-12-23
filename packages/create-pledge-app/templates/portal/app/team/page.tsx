@@ -1,8 +1,10 @@
-import { CSRF_FIELD } from 'pledgestack/kit';
+import { CSRF_FIELD, defineSearchParams, pageParams } from 'pledgestack/kit';
 import { Form } from 'pledgestack/kit/react';
 import { clientIp } from 'pledgestack/server';
 import { FlashMessage } from '../FlashMessage';
+import { Pager } from '../Pager';
 import { csrfToken, repos, requireContext } from '../lib/app';
+import { demoMode } from '../lib/demo';
 import { takeFlash } from '../lib/flash';
 import { formatTime, ORG_NAMES, ROLE_LABEL } from '../lib/format';
 import { sendInvite } from '../lib/invites';
@@ -15,15 +17,18 @@ export const hydration = 'none';
 
 export const metadata = { title: 'Team — Client portal' };
 
+const listParams = defineSearchParams(pageParams({ pageSize: 50 }));
+
 function inviteStatus(i: InviteRow): { label: string; color: string } {
   if (i.accepted_at) return { label: 'Accepted', color: 'green' };
   return Date.parse(i.expires_at) <= Date.now() ? { label: 'Expired', color: 'red' } : { label: 'Pending', color: 'yellow' };
 }
 
-export default async function TeamPage() {
+export default async function TeamPage({ searchParams }: { searchParams?: Record<string, string> }) {
   const ctx = await requireContext();
   permissions.assert(ctx.user, 'team.read');
-  const { rows } = await (await repos()).invites.list(ctx.tenant, { sort: 'expires_at', dir: 'desc', pageSize: 100 });
+  const list = listParams.parse(searchParams ?? {});
+  const { rows, total } = await (await repos()).invites.list(ctx.tenant, { ...list, sort: 'expires_at', dir: 'desc' });
   const csrf = await csrfToken();
   const flash = await takeFlash();
   const canInvite = permissions.can(ctx.user, 'team.invite');
@@ -32,7 +37,7 @@ export default async function TeamPage() {
       <h1 data-section="team">Team of {ORG_NAMES[ctx.user.tenantId] ?? ctx.user.tenantId}</h1>
       <FlashMessage flash={flash} />
       <h2>Invites</h2>
-      {rows.length === 0 ? (
+      {total === 0 ? (
         <p className="muted">No invites yet.{canInvite && ' Invite a teammate with the form below.'}</p>
       ) : (
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Invites table">
@@ -70,7 +75,8 @@ export default async function TeamPage() {
           </table>
         </div>
       )}
-      {process.env.NODE_ENV !== 'production' && <p className="muted">In development no email leaves this computer: read the invites in the <a href="/dev-inbox">development inbox</a>.</p>}
+      <Pager {...list} total={total} href={(page) => listParams.href('/team', { ...list, page })} />
+      {demoMode() && <p className="muted">In development no email leaves this computer: read the invites in the <a href="/dev-inbox">development inbox</a>.</p>}
       {canInvite && (
         <section className="panel" aria-labelledby="invite">
           <h2 id="invite">Invite a teammate</h2>

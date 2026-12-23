@@ -35,6 +35,8 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
       <form method="post" action="/api/products/stock" className="inline">
         <input type="hidden" name={CSRF_FIELD} value={token} />
         <input type="hidden" name="id" value={p.id} />
+        {/* What this page showed: a sale in the meantime must not be overwritten. */}
+        <input type="hidden" name="was" value={p.stock} />
         <input type="number" name="stock" min={0} max={100000} defaultValue={p.stock} required aria-label={`Stock of ${p.name}`} />
         <button type="submit" className="button" aria-label={`Save the stock of ${p.name}`}>Save</button>
       </form>
@@ -44,6 +46,7 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
     <div className="container">
       <h1>Inventory</h1>
       <FlashMessage flash={await takeFlash()} />
+      <p><a className="button primary" href="/admin/products/new">Add a product</a></p>
       <form method="get" action="/admin/products" role="search" className="filters">
         <label>Search products <input type="search" name="q" defaultValue={state.q} /></label>
         <button type="submit" className="button">Search</button>

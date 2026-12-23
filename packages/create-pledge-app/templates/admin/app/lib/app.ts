@@ -1,16 +1,18 @@
 import { cookies, csrfToken as issueFormCsrfToken } from 'pledgestack/server';
 import {
-  createAuditLog, createNotifications, createQueue, createRepository, defineFlags, MemoryAuditSink,
+  createAuditLog, createNotifications, createQueue, createRepository, defineFlags, loadMigrations, MemoryAuditSink,
   memoryJobBackend, memoryNotificationStore, openSqlite, runMigrations, sql, tenantScope, UnauthorizedError,
   type Database, type TenantScope,
 } from 'pledgestack/kit';
-import { permissions, type Role } from './permissions';
-import { Settings, Tenant, User } from './schema';
+import { demoMode } from './demo';
+import { OPERATOR_TENANT, permissions, platformPermissions, type Permission, type Role } from './permissions';
+import { Member, Settings, Tenant } from './schema';
 
 /**
  * Process-wide state, kept on globalThis so it survives module reloads in
- * development. In production use Postgres (`openPostgres`), the SQL job
- * backend (`sqlJobBackend(db)`) and a durable audit sink.
+ * development. Only the database can be kept on disk (SQLITE_PATH). The audit
+ * log, jobs, feature flags and notifications are in memory and empty again
+ * after a restart: README.md names what to use instead.
  */
 interface AppState {
   db: Promise<Database>;
@@ -29,7 +31,6 @@ function state(): AppState {
   const queue = createQueue({ backend: memoryJobBackend() });
   const s: AppState = { auditSink, queue, flaky: new Set(), flags: createFlags(), db: Promise.resolve(null as unknown as Database) };
   g[KEY] = s;
-  registerJobs(s);
   s.db = init(s);
   return s;
 }
@@ -39,9 +40,10 @@ export const auditLog = createAuditLog({ sinks: [{ write: (e) => state().auditSi
 export const queue = () => state().queue;
 export const getDb = () => state().db;
 
-export const users = async () => createRepository(await getDb(), User);
+export const users = async () => createRepository(await getDb(), Member);
 export const tenants = async () => createRepository(await getDb(), Tenant);
 export const settings = async () => createRepository(await getDb(), Settings);
+/** Where the list of customers is kept: a scope of its own, which no member belongs to. */
 export const PLATFORM = tenantScope('platform');
 
 /** Server-evaluated feature flags (per tenant or role); off unless a rule turns them on. */
@@ -63,7 +65,7 @@ export async function auditDays(ctx: Context): Promise<number> {
 /** This tenant's audit events of the days it may see, newest first. */
 export async function auditEvents(ctx: Context) {
   const since = new Date(Date.now() - (await auditDays(ctx)) * 86_400_000).toISOString();
-  return auditSink().events.filter((e) => (!e.tenant || e.tenant === ctx.tenant.tenantId) && e.at >= since).reverse();
+  return auditSink().events.filter((e) => e.tenant === ctx.tenant.tenantId && e.at >= since).reverse();
 }
 
 export const notifications = createNotifications({
@@ -71,12 +73,12 @@ export const notifications = createNotifications({
   permissions,
   resolveUser: async (tenantId, userId) => {
     const u = await (await users()).get(tenantScope(tenantId), userId);
-    return u ? { id: u.id, role: u.role, email: u.email } : null;
+    return u ? { id: u.id, role: u.role, email: u.email, permissions: platformPermissions({ tenantId, role: u.role }) } : null;
   },
 });
 
-function registerJobs(s: AppState): void {
-  /** Exports a report; the first run of each job fails, to show dead letters and the retry button. */
+/** Exports a report; the first run of each job fails, to show dead letters and the retry button. */
+function registerSampleJob(s: AppState): void {
   s.queue.job<{ report: string }>('reports.export', async (payload, job) => {
     if (!s.flaky.has(job.id)) {
       s.flaky.add(job.id);
@@ -87,57 +89,70 @@ function registerJobs(s: AppState): void {
 
 async function init(s: AppState): Promise<Database> {
   const db = await openSqlite(process.env.SQLITE_PATH ?? ':memory:');
-  await runMigrations(db, [{ id: '0001_admin', sql: [User, Tenant, Settings].map((t) => `${t.createTableSql(db.dialect)};`).join('\n') }]);
-  await seed(db, s);
+  await runMigrations(db, loadMigrations('migrations'));
+  if (demoMode()) await addSampleData(db, s);
   return db;
 }
 
-async function seed(db: Database, s: AppState): Promise<void> {
-  const acme = tenantScope('acme');
-  const userRepo = createRepository(db, User);
-  if ((await userRepo.list(acme, { pageSize: 1 })).total > 0) return;
-  for (const [id, name, email, role] of [
-    ['u-ada', 'Ada Lovelace', 'ada@acme.example', 'admin'],
-    ['u-grace', 'Grace Hopper', 'grace@acme.example', 'manager'],
-    ['u-alan', 'Alan Turing', 'alan@acme.example', 'viewer'],
-  ] as const) {
-    // Fixed ids so the demo session can point at real members.
-    await db.execute(sql`INSERT INTO users (tenant_id, id, name, email, role) VALUES (${'acme'}, ${id}, ${name}, ${email}, ${role})`);
+/** The demo user of each role and tenant; the ids are fixed so that the demo session can point at them. */
+const DEMO_USERS = [
+  { id: 'u-ada', name: 'Ada Lovelace', email: 'ada@acme.example', role: 'admin', tenantId: 'acme' },
+  { id: 'u-grace', name: 'Grace Hopper', email: 'grace@acme.example', role: 'manager', tenantId: 'acme' },
+  { id: 'u-alan', name: 'Alan Turing', email: 'alan@acme.example', role: 'viewer', tenantId: 'acme' },
+  { id: 'u-mary', name: 'Mary Jackson', email: 'mary@globex.example', role: 'admin', tenantId: 'globex' },
+  { id: 'u-katherine', name: 'Katherine Johnson', email: 'katherine@operator.example', role: 'admin', tenantId: OPERATOR_TENANT },
+] as const;
+
+/** Development only: a real app starts empty. */
+async function addSampleData(db: Database, s: AppState): Promise<void> {
+  if ((await createRepository(db, Member).list(tenantScope('acme'), { pageSize: 1 })).total > 0) return;
+  for (const u of DEMO_USERS) {
+    await db.execute(sql`INSERT INTO members (tenant_id, id, name, email, role) VALUES (${u.tenantId}, ${u.id}, ${u.name}, ${u.email}, ${u.role})`);
   }
-  const tenantRepo = createRepository(db, Tenant);
-  await tenantRepo.create(PLATFORM, { name: 'Acme Corp', plan: 'pro' });
-  await tenantRepo.create(PLATFORM, { name: 'Globex', plan: 'free' });
-  await createRepository(db, Settings).create(acme, { org_name: 'Acme Corp', support_email: 'support@acme.example', require_mfa: false });
-  // One export fails and lands in the dead letters; its owner is notified.
+  for (const [id, name, plan] of [['acme', 'Acme Corp', 'pro'], ['globex', 'Globex', 'free']] as const) {
+    await db.execute(sql`INSERT INTO tenants (tenant_id, id, name, plan) VALUES (${PLATFORM.tenantId}, ${id}, ${name}, ${plan})`);
+  }
+  await createRepository(db, Settings).create(tenantScope('acme'), { org_name: 'Acme Corp', support_email: 'support@acme.example', require_mfa: false });
+  // One export fails and lands in the dead letters; the operator is notified.
+  registerSampleJob(s);
   await s.queue.backend.push({ id: 'job-q3-export', name: 'reports.export', payload: { report: 'q3' }, attempts: 0, maxAttempts: 1, runAt: Date.now(), status: 'pending', createdAt: Date.now(), updatedAt: Date.now() });
   await s.queue.tick();
-  // Seed data goes straight to the store: notify() looks members up through getDb(), which is this very promise.
+  // Sample data goes straight to the store: notify() looks members up through getDb(), which is this very promise.
   await notifications.store.add({
-    id: 'ntf_seed_export', tenantId: 'acme', userId: 'u-ada', type: 'jobs.failed', title: 'Report export failed',
+    id: 'ntf_seed_export', tenantId: OPERATOR_TENANT, userId: 'u-katherine', type: 'jobs.failed', title: 'Report export failed',
     body: 'The Q3 export is in the dead letters.', link: '/jobs', permission: 'jobs.read', createdAt: Date.now(), readAt: null, emailedAt: null,
   });
 }
 
-export interface CurrentUser {
+export interface SignedInUser {
   id: string;
   name: string;
   role: Role;
   tenantId: string;
 }
 
+export interface CurrentUser extends SignedInUser {
+  /** On top of the role: what a platform operator may do across tenants. */
+  permissions: readonly Permission[];
+}
+
 /**
- * Demo session for local development: a member of the "acme" tenant (the
- * switch at the top of the page sets the `demo_role` cookie). Disabled in
- * production, where every page answers 401 until you add real sign-in with
- * `pledge add auth`.
+ * Demo session for local development: a member of "acme", or the platform
+ * operator (the switch at the top of the page sets the `demo_role` cookie).
+ * Everywhere else every page answers 401 until you add real sign-in:
+ * README.md has the code that replaces this function.
  */
+export async function signedInUser(): Promise<SignedInUser | null> {
+  if (!demoMode()) return null;
+  const { demo_role: choice } = await cookies();
+  const demo = choice === 'operator' ? DEMO_USERS.find((u) => u.tenantId === OPERATOR_TENANT) : DEMO_USERS.find((u) => u.role === choice);
+  return demo ?? DEMO_USERS[0];
+}
+
+/** Who is asking, with every permission they hold; null when signed out. */
 export async function currentUser(): Promise<CurrentUser | null> {
-  if (process.env.NODE_ENV === 'production') return null;
-  const jar = await cookies();
-  const role: Role = jar.demo_role === 'manager' || jar.demo_role === 'viewer' ? jar.demo_role : 'admin';
-  const id = role === 'admin' ? 'u-ada' : role === 'manager' ? 'u-grace' : 'u-alan';
-  const name = role === 'admin' ? 'Ada Lovelace' : role === 'manager' ? 'Grace Hopper' : 'Alan Turing';
-  return { id, name, role, tenantId: 'acme' };
+  const user = await signedInUser();
+  return user && { ...user, permissions: platformPermissions(user) };
 }
 
 /** Signed-in user + tenant scope, or a 401. */
@@ -151,9 +166,4 @@ export async function requireContext(): Promise<{ user: CurrentUser; tenant: Ten
 /** CSRF token for forms (double-submit cookie). */
 export async function csrfToken(): Promise<string> {
   return issueFormCsrfToken();
-}
-
-/** Redirect after a no-JS form post. */
-export function seeOther(request: Request, path: string): Response {
-  return new Response(null, { status: 303, headers: { location: new URL(path, request.url).toString() } });
 }

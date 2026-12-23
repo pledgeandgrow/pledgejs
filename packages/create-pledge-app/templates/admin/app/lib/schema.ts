@@ -1,7 +1,14 @@
 import { defineSchema, f } from 'pledgestack/kit';
 
-/** Members of a tenant. Email is PII: redacted in the audit log, never searchable. */
-export const User = defineSchema('users', {
+// The tables are made by the SQL files in migrations/. When you add a field
+// here, add its column in a new file there.
+
+/**
+ * Members of a tenant. Email is PII: redacted in the audit log, never
+ * searchable. Passwords are not here: `pledge add auth` keeps accounts in a
+ * table of its own, `users`.
+ */
+export const Member = defineSchema('members', {
   id: f.id(),
   name: f.string({ max: 120 }),
   email: f.email().pii(),

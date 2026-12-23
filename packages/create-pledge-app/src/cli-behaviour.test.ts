@@ -9,6 +9,7 @@ import {
   mergeGitignore, parseArgs, plannedFiles, recoverNpmOptions, scaffold, targetProblem, validateProjectName, verifyTemplateIntegrity,
 } from './index';
 import { generateAgentsMd, readmeGuide } from './guides';
+import { addCommand, generateAuth } from '../../cli/src/commands/add';
 
 const real = vi.hoisted(() => ({ cpSync: undefined as unknown as typeof fs.cpSync, failCopy: false }));
 vi.mock('node:fs', async (load) => {
@@ -235,13 +236,34 @@ describe('what the new app holds', () => {
 
   it('a README and an AGENTS.md that name only files the starter has', () => {
     for (const template of TEMPLATES) {
-      const files = plannedFiles({ name: 'a', template, packageManager: 'npm' });
+      // The steps to real sign-in also name what `pledge add auth` and the reader add.
+      const files = [...plannedFiles({ name: 'a', template, packageManager: 'npm' }), 'app/AccountBar.tsx', ...generateAuth().map((f) => f.path)];
       const texts = [generateReadme('a', template, 'npm'), generateAgentsMd(template, (s) => `npm run ${s}`)];
       for (const [, path] of texts.join('\n').matchAll(/`((?:app|public|tests)\/[\w./[\]-]+)`/g)) {
         if (path === 'app/api/' || path.includes('<')) continue;
         expect(files.some((f) => f === path || f.startsWith(path.endsWith('/') ? path : `${path}/`)), `${template}: ${path}`).toBe(true);
       }
       expect(readmeGuide(template).join('\n')).toContain('## Before you go live');
+    }
+  });
+
+  it('room for `pledge add auth`, with the roles its README names', async () => {
+    const starters = TEMPLATES.filter((t) => readmeGuide(t).includes('## Real sign-in'));
+    expect(starters).toEqual(expect.arrayContaining(['saas', 'dashboard', 'ecommerce', 'portal', 'admin']));
+    for (const template of starters) {
+      await scaffold({ ...base, name: template, template });
+      const root = join(cwd, template);
+      const roles = /npx pledge add auth (.+)/.exec(readFileSync(join(root, 'README.md'), 'utf8'))![1].split(' ');
+      const before = new Map(plannedFiles({ name: template, template, packageManager: 'npm' }).map((f) => [f, readFileSync(join(root, f), 'utf8')]));
+      expect(addCommand(['auth', ...roles], { cwd: root }), template).toBe(0);
+      for (const { path } of generateAuth({ roles }).filter((f) => !f.path.startsWith('migrations/'))) expect(existsSync(join(root, path)), `${template}: ${path}`).toBe(true);
+      for (const [file, text] of before) expect(readFileSync(join(root, file), 'utf8'), `${template}: ${file}`).toBe(text);
+      // Each table is made once, and every migration has a number of its own.
+      const migrations = readdirSync(join(root, 'migrations'));
+      expect(new Set(migrations.map((f) => f.slice(0, 4))).size).toBe(migrations.length);
+      const tables = migrations.flatMap((f) => [...readFileSync(join(root, 'migrations', f), 'utf8').matchAll(/CREATE TABLE IF NOT EXISTS "(\w+)"/g)].map((m) => m[1]));
+      expect(new Set(tables).size, template).toBe(tables.length);
+      expect(tables).toContain('users');
     }
   });
 

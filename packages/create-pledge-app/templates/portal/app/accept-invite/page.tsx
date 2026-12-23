@@ -1,5 +1,6 @@
 import { CSRF_FIELD } from 'pledgestack/kit';
 import { csrfToken } from '../lib/app';
+import { demoMode } from '../lib/demo';
 import { formatTime, ORG_NAMES } from '../lib/format';
 import { findInvite } from '../lib/invites';
 
@@ -23,8 +24,8 @@ export default async function AcceptInvitePage({ searchParams }: { searchParams?
       <div className="panel">
         <h1>Invite accepted</h1>
         <p>You're in. Sign in to see your organisation's projects.</p>
-        {process.env.NODE_ENV !== 'production' && (
-          <p className="muted">This starter uses a demo sign-in: run <code>pledge add auth</code> to create real accounts here.</p>
+        {demoMode() && (
+          <p className="muted">This starter uses a demo sign-in: README.md says how to add real accounts.</p>
         )}
         <a href="/">Go to the portal</a>
       </div>

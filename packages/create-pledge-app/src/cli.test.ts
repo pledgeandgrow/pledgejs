@@ -16,6 +16,8 @@ import {
   resolveLatestVersions,
   generateDevEnv,
   generateEnvExample,
+  generateReadme,
+  TEMPLATE_ENV,
   generatePackageJson,
   detectPackageManager,
   runScript,
@@ -145,10 +147,20 @@ describe('generated environment files', () => {
       const env = generateDevEnv(t)!;
       const values = env.split('\n').filter((l) => /^[A-Z_]+=/.test(l)).map((l) => l.split('=')[1]);
       expect(values.length).toBeGreaterThan(0);
-      for (const v of values) expect(v).toMatch(/^[0-9a-f]{64}$/);
+      // Everything but the settings a starter needs as they are is a secret.
+      const fixed = TEMPLATE_ENV[t].flatMap((v) => v.value ?? []);
+      for (const v of values.filter((v) => !fixed.includes(v))) expect(v).toMatch(/^[0-9a-f]{64}$/);
     }
     expect(generateDevEnv('saas')).not.toBe(generateDevEnv('saas'));
     expect(generateDevEnv('blog')).toBeNull();
+  });
+
+  it('lets the portal receive the 10 MB files its page promises', () => {
+    const setting = /^PLEDGE_MAX_BODY_SIZE=(\d+)$/m;
+    const readme = generateReadme('a', 'portal', 'npm');
+    for (const text of [generateDevEnv('portal')!, generateEnvExample('portal')!]) expect(Number(setting.exec(text)?.[1])).toBe(11 * 1024 * 1024);
+    // In the list of settings, and in what to do before going live: `.env.development.local` stays at home.
+    expect(readme.split('PLEDGE_MAX_BODY_SIZE=11534336')).toHaveLength(3);
   });
 
   it('every variable a starter reads from process.env or secretFromEnv is documented', () => {

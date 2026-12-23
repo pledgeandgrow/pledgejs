@@ -1,6 +1,6 @@
-import { Money } from 'pledgestack/kit';
+import { Money, type Repository, type TenantScope } from 'pledgestack/kit';
 import { cookies } from 'pledgestack/server';
-import type { ProductRow } from './schema';
+import type { Product, ProductRow } from './schema';
 
 /**
  * The cart cookie holds only `slug:qty` pairs — untrusted input, parsed
@@ -39,17 +39,22 @@ export interface PricedLine {
   lineTotal: Money;
 }
 
-/** `changed`: the stock no longer covers what the cart asks for. */
+/** The products in the cart, looked up by name: a shop can have more products than one page of a list. */
+export async function cartProducts(cart: Cart, products: Repository<typeof Product>, store: TenantScope): Promise<ProductRow[]> {
+  const found = await Promise.all([...cart.keys()].map((slug) => products.list(store, { filters: { slug }, pageSize: 1, count: false })));
+  return found.flatMap(({ rows }) => rows);
+}
+
+/** `changed`: a product is gone, or the stock no longer covers what the cart asks for. */
 export function priceCart(cart: Cart, catalog: readonly ProductRow[]): { lines: PricedLine[]; total: Money; changed: boolean } {
   const bySlug = new Map(catalog.map((p) => [p.slug, p]));
   const lines: PricedLine[] = [];
   let changed = false;
   for (const [slug, quantity] of cart) {
     const product = bySlug.get(slug);
-    if (!product) continue;
-    const qty = Math.min(quantity, product.stock);
+    const qty = Math.min(quantity, product?.stock ?? 0);
     if (qty < quantity) changed = true;
-    if (qty > 0) lines.push({ product, quantity: qty, lineTotal: product.price.mul(qty) });
+    if (product && qty > 0) lines.push({ product, quantity: qty, lineTotal: product.price.mul(qty) });
   }
   return { lines, changed, total: lines.reduce((sum, l) => sum.add(l.lineTotal), Money.zero('USD')) };
 }

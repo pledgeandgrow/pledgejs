@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fileURLToPath } from 'node:url';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { issueCsrfToken } from 'pledgestack/kit';
 
 // The starters read cookies through pledgestack/server; a mutable jar stands in.
@@ -25,7 +26,15 @@ function post(path: string, fields: Record<string, string>, opts: { page?: boole
 }
 const flash = () => JSON.parse(jar.flash || '{}') as { ok?: string; error?: string; errors?: Record<string, string>; values?: Record<string, unknown> };
 
+/** Migrations are read from the folder the app runs in. */
+function inStarter(template: string) {
+  const before = process.cwd();
+  beforeAll(() => process.chdir(fileURLToPath(new URL(`../templates/${template}`, import.meta.url))));
+  afterAll(() => process.chdir(before));
+}
+
 describe('admin starter: who may do what', () => {
+  inStarter('admin');
   const routes = async () => ({
     role: await import('../templates/admin/app/api/users/role/route'),
     tenants: await import('../templates/admin/app/api/tenants/route'),
@@ -50,6 +59,7 @@ describe('admin starter: who may do what', () => {
 
   it('refuses a second tenant with the same name, and a blank one, with a message on the page', async () => {
     const { tenants } = await routes();
+    jar.demo_role = 'operator';
     const res = await tenants.POST(post('/api/tenants', { name: ' globex ', plan: 'free' }, { page: true }));
     expect([res.status, res.headers.get('location')]).toEqual([303, '/tenants']);
     expect(flash().error).toBe('There is already a tenant with this name.');
@@ -82,6 +92,7 @@ describe('admin starter: who may do what', () => {
 });
 
 describe('shop starter: stock, cart and payments', () => {
+  inStarter('ecommerce');
   const load = async () => ({
     cart: await import('../templates/ecommerce/app/api/cart/route'),
     update: await import('../templates/ecommerce/app/api/cart/update/route'),
@@ -98,6 +109,7 @@ describe('shop starter: stock, cart and payments', () => {
   it('never sells more than there is, and puts a cancelled order back', async () => {
     vi.stubEnv('PAYMENTS_WEBHOOK_SECRET', 'whsec_test_only_0123456789abcdef');
     const { cart, checkout, pay, app } = await load();
+    const { takeStock } = await import('../templates/ecommerce/app/lib/orders');
     const before = (await stockOf('running-shoes')).stock;
     await cart.POST(post('/api/cart', { slug: 'running-shoes', quantity: String(before) }));
     const mine = jar.cart;
@@ -110,9 +122,9 @@ describe('shop starter: stock, cart and payments', () => {
     expect(late.headers.get('location')).toBe('/cart');
     expect(flash().error).toBeTruthy();
     // Two orders at the same moment cannot both take the last one either.
-    expect(await app.moveStock([{ slug: 'desk-lamp', quantity: 1 }, { slug: 'running-shoes', quantity: 1 }], 'take')).toBe(false);
+    expect(await takeStock(await app.getDb(), app.STORE, [{ slug: 'desk-lamp', quantity: 1 }, { slug: 'running-shoes', quantity: 1 }])).toBe(false);
     const lamps = (await stockOf('desk-lamp')).stock;
-    expect(await app.moveStock([{ slug: 'desk-lamp', quantity: lamps + 1 }], 'take')).toBe(false);
+    expect(await takeStock(await app.getDb(), app.STORE, [{ slug: 'desk-lamp', quantity: lamps + 1 }])).toBe(false);
     expect((await stockOf('desk-lamp')).stock).toBe(lamps);
 
     const session = new URL(res.headers.get('location')!, 'http://localhost').searchParams.get('session')!;
@@ -145,11 +157,12 @@ describe('shop starter: stock, cart and payments', () => {
 
   it('lets staff set the stock and nobody else', async () => {
     const { stock } = await load();
-    const { id } = await stockOf('backpack-elite');
-    expect((await stock.POST(post('/api/products/stock', { id, stock: '7' }))).status).toBe(403);
+    const { id, stock: before } = await stockOf('backpack-elite');
+    const was = String(before);
+    expect((await stock.POST(post('/api/products/stock', { id, was, stock: '7' }))).status).toBe(403);
     jar.demo_role = 'staff';
-    expect((await stock.POST(post('/api/products/stock', { id, stock: '-1' }))).status).toBe(422);
-    expect((await stock.POST(post('/api/products/stock', { id, stock: '7' }))).status).toBe(200);
+    expect((await stock.POST(post('/api/products/stock', { id, was, stock: '-1' }))).status).toBe(422);
+    expect((await stock.POST(post('/api/products/stock', { id, was, stock: '7' }))).status).toBe(200);
     expect((await stockOf('backpack-elite')).stock).toBe(7);
   });
 
@@ -157,11 +170,12 @@ describe('shop starter: stock, cart and payments', () => {
     const { testModeProvider } = await import('../templates/ecommerce/app/lib/payments');
     const { Money } = await import('pledgestack/kit');
     vi.stubEnv('NODE_ENV', 'production');
-    await expect(testModeProvider.createCheckout({ total: Money.of('5.00', 'USD'), reference: 'o1', email: 'a@example.com' })).rejects.toMatchObject({ status: 503 });
+    await expect(testModeProvider.createCheckout({ total: Money.of('5.00', 'USD'), reference: 'o1', email: 'a@example.com', expiresAt: new Date() })).rejects.toMatchObject({ status: 503 });
   });
 });
 
 describe('portal starter: projects, files and invites', () => {
+  inStarter('portal');
   const load = async () => ({
     projects: await import('../templates/portal/app/api/projects/route'),
     remove: await import('../templates/portal/app/api/files/delete/route'),
@@ -224,6 +238,7 @@ describe('portal starter: projects, files and invites', () => {
 });
 
 describe('dashboard starter: messages, numbers and tenants', () => {
+  inStarter('dashboard');
   it('says what was wrong after a form without JavaScript, once', async () => {
     const orders = await import('../templates/dashboard/app/api/orders/route');
     const { takeFlash } = await import('../templates/dashboard/app/lib/flash');
@@ -248,11 +263,15 @@ describe('dashboard starter: messages, numbers and tenants', () => {
 
   it('offers the demo switch in development only', async () => {
     for (const starter of ['dashboard', 'portal', 'admin', 'ecommerce']) {
+      process.chdir(fileURLToPath(new URL(`../templates/${starter}`, import.meta.url)));
       const route = await import(`../templates/${starter}/app/api/demo-session/route.ts`) as { POST(r: Request): Promise<Response> };
       expect((await route.POST(post('/api/demo-session', starter === 'portal' ? { role: 'member', tenant: 'acme' } : { role: 'admin' }))).status, starter).toBe(303);
       expect((await route.POST(post('/api/demo-session', { role: 'admin' }, { csrf: 'wrong' }))).status, starter).toBe(403);
-      vi.stubEnv('NODE_ENV', 'production');
-      expect((await route.POST(post('/api/demo-session', { role: 'admin' }))).status, starter).toBe(404);
+      // Unset or `staging` is not development either.
+      for (const env of ['production', 'staging', '']) {
+        vi.stubEnv('NODE_ENV', env);
+        expect((await route.POST(post('/api/demo-session', { role: 'admin' }))).status, `${starter} ${env}`).toBe(404);
+      }
       vi.unstubAllEnvs();
     }
   });

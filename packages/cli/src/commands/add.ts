@@ -572,8 +572,22 @@ describe('${name}', () => {
   ];
 }
 
-/** `pledge add auth` — defineAuth presets, users table, a hardened login form, logout, session lookup. */
-export function generateAuth(opts: GenerateOptions = {}): GeneratedFile[] {
+export const DEFAULT_ROLES: readonly string[] = ['admin', 'editor', 'viewer'];
+
+export interface AuthOptions extends GenerateOptions {
+  /** Role names, the least powerful last: it is what an account without a role gets. */
+  roles?: readonly string[];
+  /** The root layout already draws `<main>`, so the sign-in page must not nest another. */
+  mainInLayout?: boolean;
+}
+
+/** `pledge add auth [role…]` — defineAuth presets, users table, a hardened login form, logout, session lookup, a script for the first account. */
+export function generateAuth(opts: AuthOptions = {}): GeneratedFile[] {
+  const roles = opts.roles?.length ? opts.roles : DEFAULT_ROLES;
+  for (const r of roles) if (!IDENT_RE.test(r)) throw new Error(`invalid role name "${r}" (lowercase snake_case)`);
+  if (new Set(roles).size !== roles.length) throw new Error('a role is named twice');
+  const roleList = roles.map((r) => `'${r}'`).join(', ');
+  const [open, close] = opts.mainInLayout ? ['<div className="container">', '</div>'] : ['<main id="main" tabIndex={-1}>', '</main>'];
   const appDir = (opts.appDir ?? 'app').replace(/\/+$/, '');
   const migration = nextMigrationId(opts.existing ?? [], 'create_users');
   return [
@@ -611,12 +625,12 @@ export function getAuth(): Promise<ResolvedAuth> {
       path: `${appDir}/lib/users.ts`,
       contents: `import { defineSchema, f } from 'pledgestack/kit';
 
-/** Users are global (not tenant-scoped): each one belongs to one tenant. */
+/** Accounts are global (not tenant-scoped): each one belongs to one tenant. Create them with tools/create-user.mjs. */
 export const User = defineSchema('users', {
   id: f.id(),
   email: f.email().pii(),
   password_hash: f.string({ max: 512 }),
-  role: f.enum(['admin', 'editor', 'viewer'] as const).default('viewer'),
+  role: f.enum([${roleList}] as const).default('${roles.at(-1)}'),
   tenant_id: f.string({ max: 64 }),
 });
 `,
@@ -639,7 +653,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   if (typeof token !== 'string') return null;
   const session = await (await getAuth()).sessions.verifySessionAsync(token);
   if (!session?.userId || typeof session.tenantId !== 'string') return null;
-  return { id: session.userId, role: String(session.role ?? 'viewer'), tenantId: session.tenantId };
+  return { id: session.userId, role: String(session.role ?? '${roles.at(-1)}'), tenantId: session.tenantId };
 }
 `,
     },
@@ -663,7 +677,10 @@ let DUMMY_HASH: Promise<string> | undefined;
  */
 export const signIn = action(
   { name: 'auth.login', input: Login, protect: 'strict' },
-  async ({ email, password }) => {
+  async (input) => {
+    const { password } = input;
+    // Accounts are stored in lower case: Ada@Example.com signs in as ada@example.com.
+    const email = input.email.toLowerCase();
     const auth = await getAuth();
     DUMMY_HASH ??= auth.password!.hash('pledge-timing-equalizer');
     if (await auth.lockout?.isLocked(email)) throw new HttpError(429, 'locked');
@@ -730,22 +747,30 @@ import GuardFields from './GuardFields.sprout';
 // Server-rendered; only the GuardFields sprout runs in the browser.
 export const hydration = 'islands';
 
+export const metadata = { title: 'Sign in' };
+
 /** Plain HTML form; the sprout solves the anti-bot puzzle before it posts. */
 export default async function LoginPage({ searchParams }: { searchParams: Record<string, string> }) {
   const csrf = await csrfToken();
   const guard = await signIn.issueGuard({ csrfToken: csrf, ip: clientIp() });
   return (
-    <main>
+    ${open}
       <h1>Sign in</h1>
       {searchParams.error && <p role="alert">{searchParams.error === 'locked' ? 'Too many attempts — try again later.' : 'Wrong email or password.'}</p>}
       <form method="post" action="/api/auth/login">
         <input type="hidden" name="_csrf" value={csrf} />
         <GuardFields guard={guard} grow="load" />
-        <label>Email <input name="email" type="email" autoComplete="username" required /></label>
-        <label>Password <input name="password" type="password" autoComplete="current-password" required /></label>
+        <div data-field="email">
+          <label htmlFor="email">Email</label>
+          <input id="email" name="email" type="email" autoComplete="username" required />
+        </div>
+        <div data-field="password">
+          <label htmlFor="password">Password</label>
+          <input id="password" name="password" type="password" autoComplete="current-password" required />
+        </div>
         <button type="submit">Sign in</button>
       </form>
-    </main>
+    ${close}
   );
 }
 `,
@@ -759,6 +784,44 @@ export default async function LoginPage({ searchParams }: { searchParams: Record
   "role" TEXT,
   "tenant_id" TEXT NOT NULL
 );
+`,
+    },
+    {
+      path: 'tools/create-user.mjs',
+      contents: `// Creates an account, or gives an existing one a new password:
+//   node tools/create-user.mjs <email> <${roles.join('|')}> <tenant>
+// Applies the SQL files in migrations/ first. The password is random and
+// shown once. On the server, set the same variables as the app (or
+// NODE_ENV=production, to read .env.production).
+import { randomBytes, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { hashPassword } from 'pledgestack/auth';
+import { loadMigrations, openSqlite, runMigrations, sql } from 'pledgestack/kit';
+
+const ROLES = [${roleList}];
+const [email = '', role = '', tenant = ''] = process.argv.slice(2);
+if (!/^[^@\\s]+@[^@\\s]+$/.test(email) || !ROLES.includes(role) || !/^[A-Za-z0-9_-]{1,64}$/.test(tenant)) {
+  console.error('usage: node tools/create-user.mjs <email> <${roles.join('|')}> <tenant>');
+  process.exit(1);
+}
+
+// The files the app reads. loadEnvFile keeps what is set already, so the most specific one goes first.
+const mode = process.env.NODE_ENV ?? 'development';
+for (const file of [\`.env.\${mode}.local\`, \`.env.\${mode}\`, '.env.local', '.env']) {
+  if (existsSync(file)) process.loadEnvFile(file);
+}
+
+// The same database as getDb() in ${appDir}/lib/app-context.ts: when you change one, change both.
+const file = process.env.SQLITE_PATH || 'data/app.db';
+const db = await openSqlite(file);
+await runMigrations(db, loadMigrations('migrations'));
+
+const password = randomBytes(12).toString('base64url');
+await db.execute(sql\`INSERT INTO users (id, email, password_hash, role, tenant_id)
+  VALUES (\${randomUUID()}, \${email.toLowerCase()}, \${await hashPassword(password)}, \${role}, \${tenant})
+  ON CONFLICT (email) DO UPDATE SET password_hash = excluded.password_hash, role = excluded.role, tenant_id = excluded.tenant_id\`);
+await db.close?.();
+console.log(\`\${email.toLowerCase()} is \${role} of \${tenant} in \${file}, password: \${password}\`);
 `,
     },
   ];
@@ -914,12 +977,62 @@ export function writeGenerated(root: string, files: readonly GeneratedFile[], op
   return result;
 }
 
+/** The names a module exports, as far as a generator needs to know them. */
+function exportedNames(source: string): Set<string> {
+  const names = new Set<string>();
+  if (/^export\s+default\b/m.test(source)) names.add('default');
+  for (const [, name] of source.matchAll(/^export\s+(?:declare\s+)?(?:abstract\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|interface|type|enum)\s+([\w$]+)/gm)) names.add(name);
+  for (const [, list] of source.matchAll(/^export\s+(?:type\s+)?\{([^}]*)\}/gm)) {
+    for (const part of list.split(',')) {
+      const name = part.trim().replace(/^type\s+/, '').split(/\s+as\s+/).pop();
+      if (name) names.add(name);
+    }
+  }
+  return names;
+}
+
+const createdTables = (sqlText: string) => [...sqlText.matchAll(/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?(\w+)"?/gi)].map((m) => m[1].toLowerCase());
+
+/**
+ * Why `files` cannot be added next to what the project has: an existing file
+ * that lacks names the new code imports from it, or a table made by another
+ * migration. Empty when they fit. Without this check the command would leave
+ * out the file and report success, and the app would not build.
+ */
+export function findConflicts(root: string, files: readonly GeneratedFile[]): string[] {
+  const conflicts: string[] = [];
+  const migrations = listMigrations(root).filter((f) => f.endsWith('.sql')).map((path) => ({ path, tables: createdTables(readFileSync(join(root, path), 'utf8')) }));
+  for (const file of files) {
+    if (file.path.startsWith('migrations/')) {
+      for (const table of createdTables(file.contents)) {
+        const other = migrations.find((m) => m.path !== file.path && m.tables.includes(table));
+        if (other) conflicts.push(`${other.path} already makes a table "${table}". Rename that table, with a migration that does so, or leave this out.`);
+      }
+      continue;
+    }
+    const target = join(root, file.path);
+    if (!existsSync(target)) continue;
+    const current = readFileSync(target, 'utf8').replace(/\r\n/g, '\n');
+    if (current === file.contents || current.includes(STUB_MARKER)) continue;
+    const has = exportedNames(current);
+    const missing = [...exportedNames(file.contents)].filter((name) => !has.has(name));
+    if (missing.length) conflicts.push(`${file.path} exists and does not export ${missing.join(', ')}. Move your file to another name, or add ${missing.length === 1 ? 'that export' : 'those exports'} to it.`);
+  }
+  return conflicts;
+}
+
+/** Leaves out a migration the project already has, word for word: running a generator again must not number it anew. */
+function withoutRepeatedMigrations(root: string, files: readonly GeneratedFile[]): GeneratedFile[] {
+  const present = new Set(listMigrations(root).map((f) => readFileSync(join(root, f), 'utf8').replace(/\r\n/g, '\n')));
+  return files.filter((f) => !f.path.startsWith('migrations/') || !present.has(f.contents));
+}
+
 function listMigrations(root: string): string[] {
   const dir = join(root, 'migrations');
   return existsSync(dir) ? readdirSync(dir).map((f) => `migrations/${f}`) : [];
 }
 
-export const ADD_USAGE = 'pledge add list | pledge add resource <name> [field:type…] | pledge add auth | pledge add payments [stripe|generic]';
+export const ADD_USAGE = 'pledge add list | pledge add resource <name> [field:type…] | pledge add auth [role…] | pledge add payments [stripe|generic]';
 
 /** CLI entry: `pledge add <what> …`. Returns the process exit code. */
 export function addCommand(args: readonly string[], opts: { cwd?: string; force?: boolean; dryRun?: boolean } = {}): number {
@@ -937,7 +1050,8 @@ export function addCommand(args: readonly string[], opts: { cwd?: string; force?
       if (!name) throw new Error(`missing resource name — ${ADD_USAGE}`);
       files = generateResource(name, fields, { existing });
     } else if (what === 'auth') {
-      files = generateAuth({ existing });
+      const layout = ['app/layout.tsx', 'app/layout.jsx'].map((f) => join(root, f)).find((f) => existsSync(f));
+      files = generateAuth({ existing, roles: rest, mainInLayout: layout !== undefined && /<main[\s>]/.test(readFileSync(layout, 'utf8')) });
     } else if (what === 'payments') {
       const provider = rest[0] === 'generic' ? 'generic' : 'stripe';
       files = generatePayments({ existing, provider });
@@ -949,9 +1063,23 @@ export function addCommand(args: readonly string[], opts: { cwd?: string; force?
     console.error(`  ✖ ${(e as Error).message}`);
     return 1;
   }
+  files = withoutRepeatedMigrations(root, files);
+  const conflicts = opts.force ? [] : findConflicts(root, files);
+  if (conflicts.length) {
+    console.error(`  ✖ pledge add ${what} does not fit this project yet. Nothing was written.`);
+    for (const c of conflicts) console.error(`    - ${c}`);
+    return 1;
+  }
   const { written, skipped } = writeGenerated(root, files, opts);
   for (const f of written) console.log(`  ${opts.dryRun ? 'would write' : 'created'} ${f}`);
   for (const f of skipped) console.log(`  skipped ${f} (exists)`);
+  if (what === 'auth' && !opts.dryRun) {
+    const role = rest[0] ?? DEFAULT_ROLES[0];
+    console.log('\n  Next:');
+    console.log('  1. Set PLEDGE_SESSION_SECRET to 32 or more random characters (in development: in .env).');
+    console.log(`  2. node tools/create-user.mjs you@example.com ${role} main   applies migrations/ and makes the first account.`);
+    console.log('  3. Sign in at /login. getSessionUser() in app/lib/session.ts tells your pages who is signed in.');
+  }
   if (what === 'resource' && !existsSync(join(root, 'node_modules', 'vitest'))) {
     console.log('  The generated tests use Vitest — pnpm add -D vitest, then npx vitest run tests');
   }

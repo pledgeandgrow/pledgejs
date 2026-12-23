@@ -1,11 +1,12 @@
 import { CSRF_FIELD } from 'pledgestack/kit';
 import { csrfToken } from './lib/app';
+import { demoMode } from './lib/demo';
 
 const ROLES = [['admin', 'Admin'], ['support', 'Support'], ['viewer', 'Viewer']] as const;
 
 /** Development only: look at the app as another role. Delete it once you have real sign-in. */
 export async function DemoBar({ role }: { role: string }) {
-  if (process.env.NODE_ENV === 'production') return null;
+  if (!demoMode()) return null;
   return (
     <form method="post" action="/api/demo-session" className="demo-bar" aria-label="Demo session">
       <input type="hidden" name={CSRF_FIELD} value={await csrfToken()} />

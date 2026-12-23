@@ -1,4 +1,4 @@
-import { defineSearchParams, sp } from 'pledgestack/kit';
+import { defineSearchParams, pageParams, sp } from 'pledgestack/kit';
 import { products, requireContext } from './lib/app';
 import { CATEGORY, stockText } from './lib/labels';
 import { permissions } from './lib/permissions';
@@ -10,6 +10,7 @@ const catalogParams = defineSearchParams({
   category: sp.enum(CATEGORIES),
   sort: sp.enum(['name', 'price'] as const),
   q: sp.string({ max: 80 }),
+  ...pageParams({ pageSize: 24 }),
 });
 
 // Server-rendered: forms and links work without client JS.
@@ -25,13 +26,16 @@ export default async function CatalogPage({ searchParams }: { searchParams: Reco
   const ctx = await requireContext();
   permissions.assert(ctx.user, 'catalog.read');
   const params = catalogParams.parse(searchParams);
-  const { rows } = await (await products()).list(ctx.tenant, {
-    pageSize: 100,
+  const { rows, total } = await (await products()).list(ctx.tenant, {
+    page: params.page,
+    pageSize: params.pageSize,
     sort: params.sort,
     filters: params.category === 'all' ? {} : { category: params.category },
     q: params.q || undefined,
     searchFields: ['name'],
   });
+  const pages = Math.max(1, Math.ceil(total / params.pageSize));
+  const filtered = params.category !== 'all' || Boolean(params.q);
   return (
     <div className="container">
       <h1>Shop</h1>
@@ -49,12 +53,18 @@ export default async function CatalogPage({ searchParams }: { searchParams: Reco
       </form>
       <nav className="filters" aria-label="Categories">
         {CATEGORIES.map((c) => (
-          <a key={c} className="button" aria-current={params.category === c ? 'page' : undefined} href={catalogParams.href('/', { ...params, category: c })}>
+          <a key={c} className="button" aria-current={params.category === c ? 'page' : undefined} href={catalogParams.href('/', { ...params, category: c, page: 1 })}>
             {c === 'all' ? 'All' : CATEGORY[c]}
           </a>
         ))}
       </nav>
-      {rows.length === 0 && (
+      {rows.length === 0 && !filtered && params.page === 1 && (
+        <p role="status">
+          There is nothing for sale yet.
+          {permissions.can(ctx.user, 'products.manage') && <> <a href="/admin/products/new">Add the first product</a></>}
+        </p>
+      )}
+      {rows.length === 0 && (filtered || params.page > 1) && (
         <p role="status">No products match{params.q ? <> “{params.q}”</> : null}. <a href="/">Show all products</a></p>
       )}
       <div className="products">
@@ -67,6 +77,13 @@ export default async function CatalogPage({ searchParams }: { searchParams: Reco
           </a>
         ))}
       </div>
+      {pages > 1 && (
+        <nav aria-label="Pages" className="inline">
+          {params.page > 1 && <a rel="prev" href={catalogParams.href('/', { ...params, page: params.page - 1 })}>Previous</a>}
+          <span>Page {params.page} of {pages}</span>
+          {params.page < pages && <a rel="next" href={catalogParams.href('/', { ...params, page: params.page + 1 })}>Next</a>}
+        </nav>
+      )}
     </div>
   );
 }
