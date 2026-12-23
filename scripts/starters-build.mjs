@@ -15,6 +15,7 @@
  *      checks the numbers itself, so a missing report cannot pass silently.
  *
  * Usage: PLEDGEPACK_BINARY=/path/to/pledge node scripts/starters-build.mjs [--only blog,api] [--keep]
+ * PLEDGEPACK_RANGE=^0.5.0 installs another pledgepack than pledgestack asks for, until that one is on npm.
  * Prerequisite: `pnpm build:packages`.
  */
 import { execSync, spawn } from 'node:child_process';
@@ -165,6 +166,11 @@ async function main() {
         pkg.dependencies.pledgestack = fileSpec(cliTgz);
         writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
 
+        // Until the pledgepack that pledgestack asks for is on npm; its binary is replaced below anyway.
+        if (process.env.PLEDGEPACK_RANGE) {
+          const workspace = join(appDir, 'pnpm-workspace.yaml');
+          writeFileSync(workspace, `${existsSync(workspace) ? readFileSync(workspace, 'utf8') : ''}overrides:\n  pledgepack: '${process.env.PLEDGEPACK_RANGE}'\n`);
+        }
         await run('pnpm', ['install', '--prefer-offline', '--config.confirmModulesPurge=false'], appDir, { capture: true });
         const destDir = join(appDir, 'node_modules', 'pledgepack', 'bin', `${platform()}-${arch()}`);
         mkdirSync(destDir, { recursive: true });
