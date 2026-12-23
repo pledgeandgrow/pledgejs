@@ -32,8 +32,10 @@ export interface Database {
   exec(script: string): Promise<void>;
   /**
    * Runs `fn` in a transaction: committed when it resolves, rolled back when
-   * it throws. Inside another transaction it is a savepoint, so a failure the
-   * caller catches undoes only the inner part.
+   * it throws. `tx.transaction()` is a savepoint: a failure the caller catches
+   * undoes only the inner part. Inside, use `tx`: on SQLite `db` joins the
+   * transaction too, on Postgres it is another connection. `tx` ends with the
+   * transaction.
    */
   transaction<T>(fn: (tx: Database) => Promise<T>): Promise<T>;
   close(): Promise<void>;
@@ -164,6 +166,11 @@ class Transactions {
   }
 }
 
+/** A `tx` kept after its transaction would write into whatever its connection does next. */
+function assertOpen(scope: Scope | undefined): void {
+  if (scope && !scope.open) throw new Error('this transaction has ended: use `db`, or await everything inside the transaction');
+}
+
 const OPEN_SCOPE = Symbol('pledgestack.openTransaction');
 /** What the adapters return: a `Database` that knows its transaction. */
 type ScopedDatabase = Database & { [OPEN_SCOPE](): Scope | undefined };
@@ -270,23 +277,27 @@ export function postgresAdapter(client: PgQueryable | PgPoolLike, options: { scr
     events.on('error', (err) => console.error(`[pledgestack] lost an idle database connection: ${err.message}`));
   }
   const transactions = new Transactions();
-  const make = (c: PgQueryable, root?: Scope): ScopedDatabase => ({
+  const make = (c: PgQueryable, own?: Scope): ScopedDatabase => {
+    const root = own?.root;
+    return {
     dialect: 'postgres',
     [OPEN_SCOPE]: () => (root ? transactions.innermost(root) : undefined),
     async query<T>(q: SqlQuery) {
       assertQuery(q);
-      return dbSpan('postgres', 'query', q, async () => (await c.query(q.text, [...q.values])).rows as T[]);
+      return dbSpan('postgres', 'query', q, async () => { assertOpen(own); return (await c.query(q.text, [...q.values])).rows as T[]; });
     },
     async execute(q) {
       assertQuery(q);
-      return dbSpan('postgres', 'execute', q, async () => ({ rowsAffected: (await c.query(q.text, [...q.values])).rowCount ?? 0 }));
+      return dbSpan('postgres', 'execute', q, async () => { assertOpen(own); return { rowsAffected: (await c.query(q.text, [...q.values])).rowCount ?? 0 }; });
     },
     async exec(script) {
+      assertOpen(own);
       // `pg` takes a config object in place of the text.
       await c.query((options.scriptTimeoutMs ? { text: script, query_timeout: options.scriptTimeoutMs } : script) as string);
     },
     async transaction(fn) {
-      if (root) return transactions.nested(transactions.innermost(root) ?? root, (text) => c.query(text), () => fn(make(c, root)));
+      assertOpen(own);
+      if (root) return transactions.nested(transactions.innermost(root) ?? root, (text) => c.query(text), (inner) => fn(make(c, inner)));
       const pool = c as PgPoolLike;
       const conn = typeof pool.connect === 'function' ? await pool.connect() : null;
       const tc = conn ?? c;
@@ -318,7 +329,8 @@ export function postgresAdapter(client: PgQueryable | PgPoolLike, options: { scr
     async close() {
       if (!root) await (c as PgPoolLike).end?.();
     },
-  });
+    };
+  };
   return make(client);
 }
 
@@ -393,10 +405,11 @@ export function sqliteAdapter(handle: SqliteLike): Database {
     chain = p.catch(() => undefined);
     return p;
   };
-  const make = (root?: Scope): ScopedDatabase => {
+  const make = (own?: Scope): ScopedDatabase => {
+    const root = own?.root;
     // Also for code that uses `db` instead of `tx` inside a transaction.
     const scope = () => transactions.innermost(root);
-    const statement = <T>(run: () => T): Promise<T> => (root || waiting === 0 || scope() ? (async () => run())() : inOrder(async () => run()));
+    const statement = <T>(run: () => T): Promise<T> => (root || waiting === 0 || scope() ? (async () => { assertOpen(own); return run(); })() : inOrder(async () => run()));
     return {
     dialect: 'sqlite',
     [OPEN_SCOPE]: scope,
@@ -412,8 +425,9 @@ export function sqliteAdapter(handle: SqliteLike): Database {
       return statement(() => handle.exec(script));
     },
     async transaction<T>(fn: (tx: Database) => Promise<T>): Promise<T> {
+      assertOpen(own);
       const parent = scope() ?? root;
-      if (parent) return transactions.nested(parent, async (text) => handle.exec(text), (inner) => fn(make(inner.root)));
+      if (parent) return transactions.nested(parent, async (text) => handle.exec(text), (inner) => fn(make(inner)));
       return inOrder(() => transactions.run((outer) => fn(make(outer)), {
         begin: async () => handle.exec('BEGIN IMMEDIATE'),
         commit: async () => handle.exec('COMMIT'),

@@ -22,8 +22,12 @@ await db.execute(sql`INSERT INTO items VALUES (${'lamp'}, ${3})`);
 - Queries that take over a second are logged by their text, never their values.
   `PLEDGE_SLOW_QUERY_MS` changes the limit; 0 turns it off.
 
-A transaction inside a transaction is a savepoint: when the inner one fails and
-you catch the error, only its part is undone.
+`tx.transaction()` inside a transaction is a savepoint: when the inner one fails
+and you catch the error, only its part is undone. Use `tx` for everything
+inside. On SQLite, `db`, `db.transaction()` and the stores below join the open
+transaction too. On Postgres they use another connection: what they write
+stays when the transaction is undone, and many such requests at once can use up
+the pool. `tx` ends with its transaction; a later call is an error.
 
 Tell the load balancer when the database is away:
 
@@ -88,6 +92,12 @@ from the session: a key belongs to one caller. With several instances use
 | `sqlAuditLog(db)` | the audit log, one hash chain; `verify()` checks it |
 
 Each creates its table on first use.
+
+Account lockout, the list of a person's sessions and one-time codes read a value
+and then write it, one request after the other within a process. With several
+instances on Postgres two requests at the same moment can overlap: two failed
+sign-ins may count as one, and a one-time code sent to two instances at once
+may pass on both.
 
 ## Importing CSV
 

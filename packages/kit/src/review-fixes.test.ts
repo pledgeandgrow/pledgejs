@@ -46,6 +46,22 @@ describe.each([['SQLite', async () => openSqlite()], ['Postgres', pgLike]] as co
     expect(await soon(all(db))).toEqual([1, 2]);
   });
 
+  it('a tx kept after its transaction, or savepoint, is refused', async () => {
+    const db = await setup();
+    const kept: Database[] = [];
+    await db.transaction(async (tx) => {
+      kept.push(tx);
+      await tx.transaction(async (inner) => { kept.push(inner); await add(inner, 1); });
+      await expect(add(kept[1], 9)).rejects.toThrow('has ended');
+      await add(tx, 2);
+    });
+    await db.transaction(async (tx) => { kept.push(tx); throw new Error('no'); }).catch(() => undefined);
+    for (const tx of kept) {
+      for (const late of [() => add(tx, 9), () => all(tx), () => tx.exec('DELETE FROM t'), () => tx.transaction(async () => 1)]) await expect(late()).rejects.toThrow('has ended');
+    }
+    expect(await all(db)).toEqual([1, 2]);
+  });
+
   it('siblings side by side, with children of their own, and one that fails', async () => {
     const db = await setup();
     const results = await soon(db.transaction((tx) => Promise.allSettled([1, 2, 3].map((n) => tx.transaction(async () => {

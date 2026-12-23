@@ -25,6 +25,11 @@ const SWEEP_EVERY_MS = 3_600_000;
  * Keys with an expiry in the table `pledge_kv`. Fits everything that takes a
  * `SecurityKeyValueStore`: `defineAuth({ session: { store } })`, account
  * lockout, TOTP replay guards. Expired rows are deleted once an hour.
+ *
+ * Those read a value and then write it, one request after the other within a
+ * process. Several instances on Postgres can do it at the same moment: two
+ * failed sign-ins may then count as one, and a one-time code sent to two
+ * instances at once may pass on both. `add` is safe across instances.
  */
 export function sqlKeyValueStore(db: Database, options: { now?: () => number } = {}): KeyValueStore {
   const now = options.now ?? Date.now;
@@ -59,8 +64,13 @@ CREATE INDEX IF NOT EXISTS "pledge_kv_expires_idx" ON "pledge_kv" ("expires_at")
       await init();
       await db.execute(sql`DELETE FROM pledge_kv WHERE key = ${key}`);
     },
-    atomic: (fn) => db.transaction(() => fn()),
-    inTransaction: () => openTransaction(db) !== undefined,
+    // One connection does everything on SQLite. On Postgres `fn` would need a
+    // second one from the pool while this one waits: enough sign-ins at once
+    // would block each other.
+    ...(db.dialect === 'sqlite' ? {
+      atomic: <T>(fn: () => Promise<T>) => db.transaction(() => fn()),
+      inTransaction: () => openTransaction(db) !== undefined,
+    } : {}),
   };
 }
 
