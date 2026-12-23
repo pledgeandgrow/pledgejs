@@ -821,10 +821,12 @@ export function waitForServer(
         if (schemaVersion !== undefined) {
           const parsed = Array.isArray(schemaVersion) ? schemaVersion[0] : schemaVersion;
           const versionNum = Number(parsed);
-          if (Number.isFinite(versionNum) && versionNum !== EXPECTED_MANIFEST_SCHEMA_VERSION) {
+          // The version of the build manifest. Dev never reads one, and the build
+          // reads all of these, so only a version outside the range is a mismatch.
+          if (Number.isFinite(versionNum) && (versionNum < EXPECTED_MANIFEST_SCHEMA_VERSION || versionNum > LATEST_MANIFEST_SCHEMA_VERSION)) {
             console.warn(
               `[pledgepack] Dev server reports schema version ${versionNum}, this adapter expects ` +
-                `${EXPECTED_MANIFEST_SCHEMA_VERSION} — PledgePack binary and bundler-pledgepack package ` +
+                `${EXPECTED_MANIFEST_SCHEMA_VERSION} to ${LATEST_MANIFEST_SCHEMA_VERSION} — PledgePack binary and bundler-pledgepack package ` +
                 `versions may be mismatched.`,
             );
           }

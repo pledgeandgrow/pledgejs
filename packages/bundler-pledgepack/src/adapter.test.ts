@@ -119,6 +119,19 @@ describe('waitForServer (dev-server handshake contract)', () => {
     warn.mockRestore();
   });
 
+  it.each([['1', 1], ['2', 0], ['3', 0], ['4', 1]])('schema version %s gives %i warnings: every version the build reads is fine', async (version, warnings) => {
+    const port = await stubBundler({ 'X-Pledgepack-Schema-Version': version });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await waitForServer('127.0.0.1', port, 2000);
+      expect(warn).toHaveBeenCalledTimes(warnings);
+    } finally {
+      warn.mockRestore();
+      await new Promise<void>((r) => server!.close(() => r()));
+      server = null;
+    }
+  });
+
   it('rejects with an actionable error when nothing listens', async () => {
     // Find a free port, then close it so connections refuse.
     const probe = createHttpServer();
