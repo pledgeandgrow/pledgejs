@@ -22,6 +22,7 @@ it.each([
     'app/global-error.tsx': `${EL}export default () => el('p', { children: 'sorry' });`,
     '.pledge/__pledge__/route-assets.json': JSON.stringify({
       version: 1,
+      pages: { 'app/page.tsx': page('layout'), 'app/boom/page.tsx': page('layout', 'ge') },
       documents: { 'app/not-found.tsx': page('layout', 'nf'), 'app/global-error.tsx': page('layout', 'ge') },
       integrity: Object.fromEntries(['layout', 'nf', 'ge'].map((n) => [ref(n).url, ref(n).integrity])),
     }),
