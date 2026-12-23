@@ -2343,6 +2343,9 @@ function getSproutCreateElement(): SproutCreateElement | undefined;
 // getTraceHooks
 function getTraceHooks(): TraceHooks | null;
 
+// guardedPath
+function guardedPath(path: string): string;
+
 // hasFailures
 function hasFailures(results: BudgetResult[]): boolean;
 
@@ -2381,6 +2384,9 @@ function installRequestScope(hook: RequestScopeHook): void;
 
 // invalidateIsr
 function invalidateIsr(key?: string): void;
+
+// invalidateIsrPath
+function invalidateIsrPath(path: string): void;
 
 // ipForLog
 function ipForLog(ip: string | undefined, config?: {

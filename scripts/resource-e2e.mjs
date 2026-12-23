@@ -155,9 +155,12 @@ try {
     // behind a TLS proxy), `__pledge_csrf` on plain-HTTP dev.
     const [, csrfName, csrf] = /(__Host-pledge_csrf|__pledge_csrf)=([a-f0-9]{64})/.exec(setCookie) ?? [];
     const newHtml = await newRes.text();
-    if (!csrf || !newHtml.includes(csrf)) fail(`GET /orders/new: no CSRF cookie + field (set-cookie: ${setCookie})`);
+    // The field holds the token masked: the cookie's own value must not be in the page (BREACH).
+    const field = /<input\b[^>]*\bname="_csrf"[^>]*>/.exec(newHtml)?.[0].match(/\bvalue="([^"]+)"/)?.[1];
+    if (!csrf || !field) fail(`GET /orders/new: no CSRF cookie + field (set-cookie: ${setCookie})`);
+    if (newHtml.includes(csrf)) fail('GET /orders/new: the CSRF cookie value is in the page, unmasked');
     cookie = `${csrfName}=${csrf}`;
-    const form = (fields) => new URLSearchParams({ _csrf: csrf, ...fields });
+    const form = (fields) => new URLSearchParams({ _csrf: field, ...fields });
     const post = (path, body) => local(`${path}`, { method: 'POST', redirect: 'manual', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded', origin: base }, body });
 
     const sample = { customer: 'Ada Lovelace', email: 'ada@example.com', total: '12.50', status: 'open', paid: 'on' };
