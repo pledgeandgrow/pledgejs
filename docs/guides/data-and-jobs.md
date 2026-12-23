@@ -94,7 +94,9 @@ from the session: a key belongs to one caller. With several instances use
 Each creates its table on first use.
 
 Account lockout, the list of a person's sessions and one-time codes read a value
-and then write it, one request after the other within a process. With several
+and then write it, one request after the other within one `AccountLockoutManager`,
+`SessionManager` or `TotpReplayGuard`: create each once per process, as
+`defineAuth` does, and not once per request. With several
 instances on Postgres two requests at the same moment can overlap: two failed
 sign-ins may count as one, and a one-time code sent to two instances at once
 may pass on both.

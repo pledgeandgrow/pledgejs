@@ -138,13 +138,16 @@ export class RBACManager {
   /** The rules `route` must satisfy: the one of its full path, and the one of its path without the locale. */
   private matchRoute(route: string): RouteRoleConfig[] {
     const segs = normalizeRoutePath(route).split('/').filter(Boolean);
-    const found = [this.mostSpecific(segs)];
-    if (this.locales.includes(segs[0])) found.push(this.mostSpecific(segs.slice(1)));
-    return [...new Set(found)].filter((c) => c !== undefined);
+    const full = this.mostSpecific(segs);
+    if (!this.locales.includes(segs[0])) return full ? [full.config] : [];
+    // `/*` says nothing about the locale: judged on the path without it, a
+    // public `/login` stays public at `/de/login`.
+    const found = [full?.segments.length ? full : undefined, this.mostSpecific(segs.slice(1))];
+    return [...new Set(found.flatMap((e) => (e ? [e.config] : [])))];
   }
 
   /** The most specific configured rule for a path, if any. */
-  private mostSpecific(segs: string[]): RouteRoleConfig | undefined {
+  private mostSpecific(segs: string[]): RouteEntry | undefined {
     let best: RouteEntry | undefined;
     for (const entry of this.routeConfig.values()) {
       if (!entryMatches(entry, segs)) continue;
@@ -157,7 +160,7 @@ export class RBACManager {
         best = entry;
       }
     }
-    return best?.config;
+    return best;
   }
 
   /**

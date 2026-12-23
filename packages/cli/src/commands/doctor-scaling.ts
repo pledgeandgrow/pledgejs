@@ -53,7 +53,8 @@ function walk(dir: string, out: string[] = [], depth = 0): string[] {
 
 /** The app's own source files, tests left out. */
 export function appSources(rootDir: string, appDir = 'app'): string[] {
-  return [...new Set([appDir, 'lib', 'src', 'server'].flatMap((dir) => walk(join(rootDir, dir))))];
+  const middleware = ['middleware.ts', 'middleware.js'].map((name) => join(rootDir, name)).filter((file) => existsSync(file));
+  return [...new Set([...middleware, ...[appDir, 'lib', 'src', 'server'].flatMap((dir) => walk(join(rootDir, dir)))])];
 }
 
 /** Comments mention names too; only code counts. */

@@ -92,7 +92,7 @@ rbac.defineRoles([
 rbac.hasPermission({ roles: ['admin'], permissions: [] }, 'read'); // true
 ```
 
-`canAccessRoute` judges an address as the router does: percent-encoded or not. With languages in the path you must pass them, `new RBACManager({ locales: ['de', 'fr'] })`: only then does `/de/admin` follow the rule of `/admin`. A rule may also name a locale (`/de/admin`, `/[locale]/admin`); when both kinds match, both must allow the visitor. A rule for `/*` therefore also applies to `/de/login`.
+`canAccessRoute` judges an address as the router does: percent-encoded or not. With languages in the path you must pass them, `new RBACManager({ locales: ['de', 'fr'] })`: only then does `/de/admin` follow the rule of `/admin`. A rule may also name a locale (`/de/admin`, `/[locale]/admin`); when both kinds match, both must allow the visitor. `/*` does not count as naming a locale, so a public `/login` stays public at `/de/login`; `/[slug]` does also match `/de`.
 
 **Request security**
 

@@ -2579,7 +2579,7 @@ function finalizeResponse(resp: PledgeResponse, req: TransportRequest, config: P
 function withoutSharedCookies(resp: PledgeResponse): PledgeResponse {
   const headers = Object.entries(resp.headers);
   if (!resp.cookies?.length && !headers.some(([k]) => k.toLowerCase() === 'set-cookie')) return resp;
-  const rest = headers.filter(([k]) => !/^(?:cache-control|(?:.+-)?cdn-cache-control|surrogate-control)$/i.test(k));
+  const rest = headers.filter(([k]) => !/^(?:cache-control|(?:.+-)?cdn-cache-control|surrogate-control|edge-control|x-accel-expires)$/i.test(k));
   const unstored = headers.some(([k, v]) => k.toLowerCase() === 'cache-control' && v.toLowerCase() === 'no-store');
   return { ...resp, headers: { ...Object.fromEntries(rest), 'Cache-Control': unstored ? 'no-store' : 'private, no-store' } };
 }

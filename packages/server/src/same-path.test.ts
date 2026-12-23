@@ -160,6 +160,16 @@ it('rules that name a locale apply, together with those that do not', () => {
   expect([['admin'], ['german'], ['admin', 'german']].map((roles) => may(both, '/de/admin', roles))).toEqual([false, false, true]);
 });
 
+it('a public page stays public behind a locale when `/*` is closed', () => {
+  for (const all of ['/*', '/[...rest]']) {
+    const rbac = new RBACManager({ locales: ['en', 'de'], defaultDeny: true });
+    rbac.configureRoutes({ [all]: { roles: ['user'] }, '/login': {}, '/de/news': { roles: ['german'] } });
+    const may = (path: string) => rbac.canAccessRoute({ roles: [], permissions: [] }, path);
+    expect(['/login', '/de/login', '/en/login', '/fr/login', '/de/account', '/de', '/de/news', '/de/login/x'].map(may), all)
+      .toEqual([true, true, true, false, false, false, false, false]);
+  }
+});
+
 it('revalidatePath renews a page in every language', async () => {
   const page = `${EL}let n = 0; export const revalidate = 60; export default () => el('p', { children: 'n=' + ++n });`;
   const handler = handlerFor(make({ 'app/page.tsx': page, 'app/x/page.tsx': page, 'app/xy/page.tsx': page }, { i18n: { locales: ['en', 'de'], defaultLocale: 'en', localePrefix: 'as-needed' } }));

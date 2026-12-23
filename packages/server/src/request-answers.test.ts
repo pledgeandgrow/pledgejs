@@ -192,7 +192,7 @@ describe('an answer that sets a cookie', () => {
   const isr = (body: string) => `${EL}export const revalidate = 60; export default () => ${body};`;
 
   it('is never kept by a shared cache, whoever set the cookie', async () => {
-    const mw = "export default (req) => ({ next: true, responseHeaders: new URL(req.url).pathname === '/seen' ? { 'Set-Cookie': 'seen=1', 'CDN-Cache-Control': 'public, max-age=60' } : {} });";
+    const mw = "export default (req) => ({ next: true, responseHeaders: new URL(req.url).pathname === '/seen' ? { 'Set-Cookie': 'seen=1', 'CDN-Cache-Control': 'public, max-age=60', 'Edge-Control': 'max-age=60', 'X-Accel-Expires': '60' } : {} });";
     const handler = handlerFor(make({
       'app/middleware.ts': mw, 'middleware.ts': mw, '.pledge/server/middleware.js': mw,
       'app/seen/page.tsx': isr("el('p', { children: 'a' })"),
@@ -204,7 +204,7 @@ describe('an answer that sets a cookie', () => {
       for (const visit of ['first', 'from the cache']) {
         const res = await handler(get(path, html));
         expect(setCookie(res), `${path} ${visit}`).toBe(true);
-        expect(Object.entries(res.headers).filter(([k]) => /cache-control/i.test(k)), `${path} ${visit}`).toEqual([['Cache-Control', 'private, no-store']]);
+        expect(Object.entries(res.headers).filter(([k]) => /cache-control|edge-control|expires/i.test(k)), `${path} ${visit}`).toEqual([['Cache-Control', 'private, no-store']]);
       }
     }
     const plain = await handler(get('/plain', html));
