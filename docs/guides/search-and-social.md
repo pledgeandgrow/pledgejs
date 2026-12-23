@@ -82,7 +82,11 @@ around; `trailingSlash: 'ignore'` answers both, as before 0.4.
 
 ```ts
 // pledge.config.ts
-feed: { title: 'Acme news', description: 'What is new', author: 'Acme', language: 'en' },
+import { defineConfig } from 'pledgestack';
+
+export default defineConfig({
+  feed: { title: 'Acme news', description: 'What is new', author: 'Acme', language: 'en' },
+});
 ```
 
 Title and description default to the root layout's.

@@ -65,7 +65,9 @@ async function withServer(mode, use) {
       if (Date.now() > until) throw new Error(`pledge ${mode} did not answer in 60 s\n${log.slice(-2000)}`);
       await new Promise((r) => setTimeout(r, 300));
     }
-    await use(base);
+    const before = failures.length;
+    await use(base).catch((err) => { failures.push(`pledge ${mode} stopped answering`); console.error(err); });
+    if (failures.length > before) console.error(`\nWhat pledge ${mode} printed:\n${log.slice(-4000)}`);
   } finally {
     if (shell) execFileSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore' });
     else process.kill(-child.pid, 'SIGKILL');
@@ -102,7 +104,7 @@ async function checkPage(base, title, more = []) {
 /** What search engines, social networks and browsers get from a built app. */
 async function checkSharing(base) {
   const get = async (path) => {
-    const res = await fetch(base + path, { redirect: 'manual' });
+    const res = await fetch(base + path, { redirect: 'manual', signal: AbortSignal.timeout(60_000) });
     return { res, body: Buffer.from(await res.arrayBuffer()) };
   };
 

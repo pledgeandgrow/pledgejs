@@ -86,7 +86,10 @@ export async function transformImage(input: Buffer, job: ImageJob): Promise<Buff
     // output no longer carries.
     let image = sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).rotate();
     if (job.width || job.height) image = image.resize({ width: job.width, height: job.height, fit: 'inside', withoutEnlargement: true });
-    return await image.toFormat(job.format, job.quality ? { quality: job.quality } : undefined).toBuffer();
+    // A visitor never waits forever for an image the library is stuck on.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => { timer = setTimeout(resolve, JOB_TIMEOUT_MS, null); });
+    return await Promise.race([image.toFormat(job.format, job.quality ? { quality: job.quality } : undefined).toBuffer(), late]).finally(() => clearTimeout(timer));
   } catch {
     return null;
   }

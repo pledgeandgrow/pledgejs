@@ -10,6 +10,7 @@ import { MAX_INPUT_BYTES, MAX_INPUT_PIXELS, pickJob, validJob, type JobMessage, 
 /** Runs in the helper process: `node -e <this> <path to sharp>`. */
 const HELPER_SOURCE = `
 const sharp = require(process.argv[1]);
+let told = false;
 process.on('disconnect', () => process.exit(0));
 process.on('message', async (m) => {
   let output = null;
@@ -17,7 +18,10 @@ process.on('message', async (m) => {
     let image = sharp(Buffer.from(m.input, 'base64'), { limitInputPixels: ${MAX_INPUT_PIXELS} }).rotate();
     if (m.width || m.height) image = image.resize({ width: m.width, height: m.height, fit: 'inside', withoutEnlargement: true });
     output = (await image.toFormat(m.format, m.quality ? { quality: m.quality } : undefined).toBuffer()).toString('base64');
-  } catch {}
+  } catch (err) {
+    if (!told) console.error('[pledgestack] An image could not be converted (said once): ' + (err && err.message));
+    told = true;
+  }
   process.send({ id: m.id, output });
 });
 `;
