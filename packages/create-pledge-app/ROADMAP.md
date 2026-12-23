@@ -1,4 +1,4 @@
-# create-pledge-app roadmap: C1–C127
+# create-pledge-app roadmap: C1–C137
 
 What a person meets in the first hour: the command, the nine starters, and the
 check that keeps them working. Written for 0.3.0. The framework has its own
@@ -11,7 +11,7 @@ lists in the root of this repository.
 
 **Where the list comes from** (2026-12-23): every template read, every starter
 created, type-checked, built and used in a browser, at desktop and phone size.
-C107–C127 come from an independent review of the result.
+C107–C127 come from an independent review of the result, C128–C137 from a second one.
 
 Paths of tests are inside this package, `scripts/` is in the repository. "Seen
 in a browser" means checked by hand, with no test to repeat it.
@@ -172,3 +172,16 @@ C124. [x] **The demo only where it was asked for.** It was on everywhere but in 
 C125. [x] **Lists that show everything.** The portal stopped at 100 or 200 rows without a word, and downloads had random names. *Done when:* lists have pages, and downloads keep their name, safely encoded. *Proof:* `src/starter-rules.test.ts`.
 C126. [x] **One person per address.** Sam@Example.com and sam@example.com got two invites and two accounts. *Done when:* addresses are kept in lower case. *Proof:* `src/starter-rules.test.ts`, `scripts/starter-auth-e2e.mjs`.
 C127. [x] **The check looks where users look.** It opened only a 404 page of the untouched app in production, and CI ran one starter. *Done when:* every page of the nine starters with its expected status, a form, the demo off, the packed command, and a failure when a build lists no routes; nine jobs side by side in CI. *Proof:* `scripts/new-app-check.mjs`, `scripts/starters-build.mjs`; the CI jobs have not run yet, because nothing was pushed.
+
+## K. After the second review (C128–C137)
+
+C128. [x] **Real sign-in in the real sandbox.** `pledge start` refused to make the folder of the database, and the tests had switched the sandbox off. *Done when:* the README's steps, a restart and an upload work with the sandbox on, and the app may write in `data/` only. *Proof:* `scripts/starter-auth-e2e.mjs`, `scripts/tutorial-e2e.mjs`, `scripts/resource-e2e.mjs`, `packages/kit/src/write-access.test.ts`.
+C129. [x] **A failed database is tried again.** One failure stayed until a restart. *Done when:* the next request opens it. *Proof:* `src/starter-rules.test.ts`, `packages/cli/src/commands/add.test.ts`.
+C130. [x] **The amount decides too.** Any completed payment marked an order as paid. *Done when:* amount and currency must match; a mismatch is not paid, and staff see it. *Proof:* `src/starter-rules.test.ts`.
+C131. [x] **Oversold orders are visible.** *Done when:* they are at the top of `/admin/orders` and in the server log, until refunded. *Proof:* `src/starter-rules.test.ts`.
+C132. [x] **Nothing to pay.** `no_payment_required` left an order waiting. *Done when:* it is paid if the order costs nothing, and goes to staff if not. *Proof:* `src/starter-rules.test.ts`.
+C133. [x] **An account that moves, moves everywhere.** *Done when:* create-user also changes the admin starter's `members` row, and says that a restart ends open sessions. *Proof:* `packages/cli/src/commands/add.test.ts`, `scripts/starter-auth-e2e.mjs`.
+C134. [x] **No empty values from `.env.example`.** *Done when:* variables without a value are comments. *Proof:* `src/cli.test.ts`.
+C135. [x] **The Node version is named.** *Done when:* the README and the tool say 22.13, and the tool ends without a stack trace. *Proof:* `packages/cli/src/commands/add.test.ts`, `packages/kit/src/write-access.test.ts`.
+C136. [x] **A missing page has a name.** The check compared numbers, so API routes could hide a missing page. *Done when:* it compares names. *Proof:* `src/app-pages.test.ts`, `scripts/new-app-check.mjs`.
+C137. [x] **The contract job only reads.** *Done when:* its token has `contents: read`. *Proof:* `packages/shared/src/repo-invariants.test.ts`.

@@ -88,7 +88,7 @@
       "version": "0.3.0",
       "private": false,
       "sourceFiles": 2,
-      "testFiles": 11
+      "testFiles": 12
     },
     {
       "dir": "deploy",
@@ -135,8 +135,8 @@
       "name": "@pledgestack/kit",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 48,
-      "testFiles": 56
+      "sourceFiles": 49,
+      "testFiles": 57
     },
     {
       "dir": "mdx",
