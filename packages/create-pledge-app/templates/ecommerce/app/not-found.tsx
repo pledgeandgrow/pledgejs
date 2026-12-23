@@ -1,9 +1,9 @@
 export default function NotFoundPage() {
   return (
-    <div className="container" style={{ textAlign: 'center', padding: '4rem 2rem' }}>
-      <h1 style={{ fontSize: '3rem', fontWeight: 800, color: 'var(--accent)' }}>404</h1>
-      <p style={{ color: 'var(--muted)', marginBottom: '1rem' }}>This page could not be found.</p>
-      <a href="/" style={{ color: 'var(--accent)' }}>← Go Home</a>
+    <div className="container">
+      <h1>Page not found</h1>
+      <p className="muted">There is no page at this address. The product may be gone, or the link mistyped.</p>
+      <a href="/">Go to the shop</a>
     </div>
   );
 }

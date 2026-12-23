@@ -1,8 +1,12 @@
-import { HttpError } from 'pledgestack/kit';
+import { CSRF_FIELD, HttpError } from 'pledgestack/kit';
+import { FlashMessage } from '../../FlashMessage';
 import { csrfToken } from '../../lib/app';
+import { takeFlash } from '../../lib/flash';
 import { testSession } from '../../lib/payments';
 
 export const hydration = 'none';
+
+export const metadata = { title: 'Test payment — ShopWave', robots: 'noindex' };
 
 /** The payment provider's hosted page, in test mode. Your provider hosts the real one. */
 export default async function TestCheckoutPage({ searchParams }: { searchParams?: Record<string, string> }) {
@@ -11,17 +15,19 @@ export default async function TestCheckoutPage({ searchParams }: { searchParams?
   const token = await csrfToken();
   return (
     <div className="container">
-      <p role="note"><strong>Test mode</strong> — no real payment is taken.</p>
-      <h1 className="section-title">Pay ShopWave</h1>
-      <p>Amount: <strong>{session.total.format('en-US')}</strong></p>
-      <p>Email: {session.email}</p>
-      {session.status !== 'open' ? <p>This checkout is {session.status}.</p> : (
-        <form method="post" action="/api/checkout/test">
-          <input type="hidden" name="_csrf" value={token} />
+      <h1>Pay ShopWave</h1>
+      <p role="note" className="notice success"><strong>Test mode</strong>: no real payment is taken, and no card is needed.</p>
+      <FlashMessage flash={await takeFlash()} />
+      <dl className="details">
+        <dt>Amount</dt><dd><strong>{session.total.format('en-US')}</strong></dd>
+        <dt>Email</dt><dd>{session.email}</dd>
+      </dl>
+      {session.status !== 'open' ? <p>This checkout is {session.status}. <a href={`/orders/${session.reference}`}>See the order</a></p> : (
+        <form method="post" action="/api/checkout/test" className="inline">
+          <input type="hidden" name={CSRF_FIELD} value={token} />
           <input type="hidden" name="session" value={session.id} />
-          <label>Card number <input name="card" defaultValue="4242 4242 4242 4242" readOnly /></label>
-          <button className="filter active" name="outcome" value="paid">Pay</button>
-          <button className="filter" name="outcome" value="expired">Cancel</button>
+          <button type="submit" className="button primary" name="outcome" value="paid">Pay</button>
+          <button type="submit" className="button" name="outcome" value="expired">Cancel</button>
         </form>
       )}
     </div>

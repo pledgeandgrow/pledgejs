@@ -16,3 +16,13 @@ export const permissions = definePermissions({
 export type Permission = Parameters<typeof permissions.can>[1];
 export const ROLES = ['admin', 'manager', 'viewer'] as const;
 export type Role = (typeof ROLES)[number];
+
+/**
+ * The roles `actor` may give someone who is `current` now: none at all for
+ * an admin's account unless the actor is one too. Without this, everyone with
+ * `users.manage` could make themselves a helper with every permission.
+ */
+export function grantableRoles(actor: Role, current: Role): readonly Role[] {
+  if (actor === 'admin') return ROLES;
+  return current === 'admin' ? [] : ROLES.filter((r) => r !== 'admin');
+}

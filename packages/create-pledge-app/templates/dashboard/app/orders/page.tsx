@@ -1,14 +1,19 @@
 import { loadTable } from 'pledgestack/kit';
 import { DataTable } from 'pledgestack/kit/react';
 import { definePage, href } from 'pledgestack/client';
-import { csrfToken, getDb, orders, requireContext } from '../lib/app';
+import { FlashMessage } from '../FlashMessage';
+import { getDb, orders, requireContext } from '../lib/app';
+import { takeFlash } from '../lib/flash';
+import { formatDay, STATUS_COLOR } from '../lib/format';
 import { permissions } from '../lib/permissions';
 import type { OrderRow } from '../lib/schema';
-import { columns, ordersTable } from './table';
+import { columns, orderFilters, ordersTable, STATUSES } from './table';
 
 // Server-rendered with no client JS: the page reads the database and
 // secrets through ../lib/app (server-only). Interactive parts go in sprouts (*.sprout.tsx).
 export const hydration = 'none';
+
+export const metadata = { title: 'Orders — Dashboard' };
 
 /**
  * The table state (?page=2&sort=total&dir=desc&q=ann) is this page's search
@@ -23,44 +28,55 @@ export default definePage('/orders', {
   async loader({ search }) {
     const ctx = await requireContext();
     permissions.assert(ctx.user, 'orders.read');
-    const { rows, total } = await loadTable(orders(await getDb()), ctx.tenant, search, { searchFields: ['customer'] });
-    return {
-      rows,
-      total,
-      canRefund: permissions.can(ctx.user, 'orders.refund'),
-      canCreate: permissions.can(ctx.user, 'orders.create'),
-      csrf: await csrfToken(),
-    };
+    const { rows, total } = await loadTable(orders(await getDb()), ctx.tenant, search, { searchFields: ['customer'], filters: orderFilters(search) });
+    return { rows, total, canCreate: permissions.can(ctx.user, 'orders.create'), flash: await takeFlash() };
   },
   // `data` is the loader's return type and `search` the parsed table state: no annotations.
   component: ({ data, search }) => (
-    <div className="table-container">
-      <h1>Orders</h1>
-      {data.canCreate && <p><a className="badge blue" href={href('/orders/new')}>+ New order</a></p>}
-      <DataTable
-        columns={[
-          ...columns,
-          {
-            key: 'actions',
-            label: '',
-            render: (row: Record<string, unknown>) =>
-              data.canRefund && (row as OrderRow).status === 'paid' ? (
-                <form method="post" action="/api/orders/refund">
-                  <input type="hidden" name="_csrf" value={data.csrf} />
-                  <input type="hidden" name="id" value={String(row.id)} />
-                  <button type="submit" className="badge red">Refund</button>
-                </form>
-              ) : null,
-          },
-        ]}
-        rows={data.rows}
-        total={data.total}
-        state={search}
-        params={ordersTable}
-        basePath="/orders"
-        exportPath="/api/orders"
-        rowKey="id"
-      />
-    </div>
+    <>
+      <div className="page-head">
+        <h1 data-section="orders">Orders</h1>
+        {data.canCreate && <a className="button primary" href={href('/orders/new')}>New order</a>}
+      </div>
+      <FlashMessage flash={data.flash} />
+      {/* A plain GET form: a filtered list has its own address to bookmark or send. */}
+      <form method="get" action="/orders" role="search" className="filters">
+        <label>Customer <input type="search" name="q" defaultValue={search.q} /></label>
+        <label>
+          Status
+          <select name="status" defaultValue={search.status}>
+            <option value="all">All</option>
+            {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </label>
+        <input type="hidden" name="sort" value={search.sort} />
+        <input type="hidden" name="dir" value={search.dir} />
+        <button type="submit" className="button">Filter</button>
+        {(search.q || search.status !== 'all') && <a href="/orders">Show all orders</a>}
+      </form>
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="Orders table">
+        <DataTable
+          caption="Orders of your organisation. The headings sort."
+          columns={columns.map((c) => ({ ...c, render: cells[c.key] }))}
+          rows={data.rows}
+          total={data.total}
+          state={search}
+          params={ordersTable}
+          basePath="/orders"
+          exportPath="/api/orders"
+          rowKey="id"
+          searchable={false}
+          columnPicker={false}
+        />
+      </div>
+    </>
   ),
 });
+
+type Row = Record<string, unknown>;
+const cells: Record<string, (row: Row) => React.ReactNode> = {
+  customer: (row) => <a href={href('/orders/:id', { params: { id: String(row.id) } })}>{String(row.customer)}</a>,
+  total: (row) => (row as OrderRow).total.format('en-US'),
+  status: (row) => <span className={`badge ${STATUS_COLOR[(row as OrderRow).status ?? 'pending']}`}>{String(row.status)}</span>,
+  placed_on: (row) => formatDay((row as OrderRow).placed_on),
+};

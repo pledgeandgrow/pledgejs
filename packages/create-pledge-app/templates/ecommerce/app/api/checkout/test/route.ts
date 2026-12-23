@@ -1,4 +1,8 @@
-import { CSRF_FIELD, HttpError, httpErrorResponse, verifyCsrf } from 'pledgestack/kit';
+import { CSRF_FIELD, HttpError, verifyCsrf } from 'pledgestack/kit';
+import { cookies } from 'pledgestack/server';
+import { CART_COOKIE, parseCart, saveCart } from '../../../lib/cart';
+import { formError } from '../../../lib/flash';
+import { orders, STORE } from '../../../lib/app';
 import { completeTestCheckout } from '../../../lib/payments';
 
 /** The hosted test page's Pay / Cancel buttons. Test mode only. */
@@ -12,9 +16,20 @@ export async function POST(request: Request) {
       throw new HttpError(409, e.message);
     });
     // Back to the shop, like a provider's success / cancel URL.
+    if (outcome === 'paid') {
+      // Paid for: take exactly these products out of the cart, not what was added since.
+      const order = await (await orders()).get(STORE, session.reference);
+      const cart = parseCart((await cookies())[CART_COOKIE]);
+      for (const { slug, quantity } of JSON.parse(order?.lines ?? '[]') as { slug: string; quantity: number }[]) {
+        const left = (cart.get(slug) ?? 0) - quantity;
+        if (left > 0) cart.set(slug, left);
+        else cart.delete(slug);
+      }
+      saveCart(cart);
+    }
     const to = outcome === 'paid' ? `/orders/${session.reference}` : '/cart?cancelled=1';
     return new Response(null, { status: 303, headers: { location: to } });
   } catch (e) {
-    return httpErrorResponse(e);
+    return formError(e, request, '/cart');
   }
 }

@@ -1,5 +1,6 @@
-import { formResponse, httpErrorResponse, jobRetryAction } from 'pledgestack/kit';
-import { auditLog, queue, requireContext, seeOther } from '../../../lib/app';
+import { jobRetryAction } from 'pledgestack/kit';
+import { auditLog, queue, requireContext } from '../../../lib/app';
+import { formError, formReply } from '../../../lib/flash';
 import { permissions } from '../../../lib/permissions';
 
 export async function POST(request: Request) {
@@ -7,11 +8,10 @@ export async function POST(request: Request) {
     const ctx = await requireContext();
     const retry = jobRetryAction({ queue: queue(), permissions, permission: 'jobs.retry', audit: auditLog });
     const result = await retry.handleRequest(request, ctx);
-    if (!result.ok) return formResponse(result, request, { redirectTo: '/jobs' }) ?? seeOther(request, '/jobs?error=1');
     // A real app runs queue().start() in a worker; the demo processes the retried job right away.
-    await queue().tick();
-    return formResponse(result, request, { redirectTo: `/jobs?retried=${encodeURIComponent(result.data.id)}` }) ?? seeOther(request, '/jobs');
+    if (result.ok) await queue().tick();
+    return formReply(result, request, { to: result.ok ? `/jobs?retried=${encodeURIComponent(result.data.id)}` : '/jobs' });
   } catch (e) {
-    return httpErrorResponse(e);
+    return formError(e, request, '/jobs');
   }
 }

@@ -1,7 +1,8 @@
-import { defineSearchParams, sp } from 'pledgestack/kit';
 import { Form } from 'pledgestack/kit/react';
 import { definePage, href } from 'pledgestack/client';
+import { FlashMessage } from '../../FlashMessage';
 import { csrfToken, requireContext } from '../../lib/app';
+import { takeFlash } from '../../lib/flash';
 import { permissions } from '../../lib/permissions';
 import { NewOrder } from '../../lib/schema';
 
@@ -9,22 +10,23 @@ import { NewOrder } from '../../lib/schema';
 // secrets through ../../lib/app (server-only). Interactive parts go in sprouts (*.sprout.tsx).
 export const hydration = 'none';
 
-/** `?error=1` after a rejected no-JS post (anything else is ignored). */
-export const search = defineSearchParams({ error: sp.boolean() });
+export const metadata = { title: 'New order — Dashboard' };
 
 export default definePage('/orders/new', {
-  search,
   async loader() {
     const ctx = await requireContext();
     permissions.assert(ctx.user, 'orders.create');
-    return { csrf: await csrfToken() };
+    return { csrf: await csrfToken(), flash: await takeFlash() };
   },
-  component: ({ data, search }) => (
-    <div className="table-container" style={{ padding: '1.5rem' }}>
-      <h1>New order</h1>
-      {search.error && <p role="alert">Please check the highlighted fields.</p>}
-      {/* Works without JavaScript (plain POST + CSRF field); enhanced with pending state and inline errors when hydrated. */}
-      <Form action="/api/orders" schema={NewOrder} csrfToken={data.csrf} redirectTo={href('/orders')} submitLabel="Create order" />
-    </div>
+  component: ({ data: { csrf, flash } }) => (
+    <>
+      <p><a href={href('/orders')}>All orders</a></p>
+      <h1 data-section="orders">New order</h1>
+      <FlashMessage flash={flash} />
+      <div className="panel">
+        {/* A plain POST with a CSRF field: it works without JavaScript, and comes back with the messages and values of a refused post. */}
+        <Form action="/api/orders" schema={NewOrder} csrfToken={csrf} errors={flash.errors} values={flash.values} redirectTo={href('/orders')} submitLabel="Create order" />
+      </div>
+    </>
   ),
 });

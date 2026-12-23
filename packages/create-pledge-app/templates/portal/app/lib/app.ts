@@ -8,10 +8,25 @@ import {
 import { inviteEmail } from './emails';
 import { Invite, Project, ProjectFile } from './schema';
 
-export const auditLog = createAuditLog({ sinks: [new MemoryAuditSink()] });
+// Process-wide state, kept on globalThis: every route shares it, and it
+// survives module reloads in development.
+interface State {
+  auditLog: ReturnType<typeof createAuditLog>;
+  storage: StorageDriver;
+  inbox: ReturnType<typeof devInbox>;
+  db?: Promise<Database>;
+}
+const g = globalThis as unknown as { __pledgePortal?: State };
+const state = (g.__pledgePortal ??= {
+  auditLog: createAuditLog({ sinks: [new MemoryAuditSink()] }),
+  storage: process.env.UPLOAD_DIR ? localDiskStorage(process.env.UPLOAD_DIR) : memoryStorage(),
+  inbox: devInbox(),
+});
+
+export const auditLog = state.auditLog;
 
 /** Uploaded files: local disk when UPLOAD_DIR is set, memory otherwise. Swap for S3/R2 by implementing StorageDriver. */
-export const storage: StorageDriver = process.env.UPLOAD_DIR ? localDiskStorage(process.env.UPLOAD_DIR) : memoryStorage();
+export const storage = state.storage;
 
 /** Downloads are signed, short-lived URLs — no guessable public file paths. */
 export function downloadSecret(): string {
@@ -32,7 +47,7 @@ export function uploaderFor(tenant: string) {
 }
 
 /** Dev inbox at /dev-inbox; use smtpTransport(...) in production. */
-export const inbox = devInbox();
+export const inbox = state.inbox;
 export const mailer = createMailer({
   from: 'portal@example.com',
   transport: inbox,
@@ -41,10 +56,8 @@ export const mailer = createMailer({
   },
 });
 
-let ready: Promise<Database> | undefined;
-
 export function getDb(): Promise<Database> {
-  ready ??= (async () => {
+  state.db ??= (async () => {
     const db = await openSqlite(process.env.SQLITE_PATH ?? ':memory:');
     await runMigrations(db, [
       { id: '0001_projects', sql: `${Project.createTableSql(db.dialect)};` },
@@ -52,15 +65,20 @@ export function getDb(): Promise<Database> {
       { id: '0003_invites', sql: `${Invite.createTableSql(db.dialect)};` },
     ]);
     const projects = createRepository(db, Project);
-    for (const [tenant, names] of [['acme', ['Website relaunch', 'Brand guidelines']], ['globex', ['Mobile app']]] as const) {
+    for (const [tenant, names] of [
+      ['acme', [['Website relaunch', 'active', 30], ['Brand guidelines', 'review', 7]]],
+      ['globex', [['Mobile app', 'active', 60]]],
+    ] as const) {
       const scope = tenantScope(tenant);
       if ((await projects.list(scope, { pageSize: 1 })).total === 0) {
-        for (const name of names) await projects.create(scope, { name, status: 'active' });
+        for (const [name, status, dueInDays] of names) {
+          await projects.create(scope, { name, status, due_on: new Date(Date.now() + dueInDays * 86_400_000) });
+        }
       }
     }
     return db;
   })();
-  return ready;
+  return state.db;
 }
 
 export const repos = async () => {
@@ -75,16 +93,24 @@ export interface User {
 }
 
 /**
- * Development session: a client admin of "acme" (`demo_tenant=globex`,
- * `demo_role=member` cookies switch). Disabled in production — run
- * `pledge add auth` for real sign-in.
+ * Development session: a client admin of "acme" (the switch at the top of
+ * the page sets the `demo_tenant` and `demo_role` cookies). Disabled in
+ * production, where every page answers 401 until you add real sign-in with
+ * `pledge add auth`.
  */
-export async function requireContext(): Promise<{ user: User; tenant: TenantScope }> {
-  if (process.env.NODE_ENV === 'production') throw new UnauthorizedError();
+export async function currentUser(): Promise<User | null> {
+  if (process.env.NODE_ENV === 'production') return null;
   const jar = await cookies();
   const tenantId = jar.demo_tenant === 'globex' ? 'globex' : 'acme';
   const role = jar.demo_role === 'member' || jar.demo_role === 'staff' ? jar.demo_role : 'client_admin';
-  return { user: { id: `${tenantId}-${role}`, role, tenantId }, tenant: tenantScope(tenantId) };
+  return { id: `${tenantId}-${role}`, role, tenantId };
+}
+
+/** Signed-in user + tenant scope, or a 401. */
+export async function requireContext(): Promise<{ user: User; tenant: TenantScope }> {
+  const user = await currentUser();
+  if (!user) throw new UnauthorizedError();
+  return { user, tenant: tenantScope(user.tenantId) };
 }
 
 export async function csrfToken(): Promise<string> {

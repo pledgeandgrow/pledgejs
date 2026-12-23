@@ -1,5 +1,6 @@
-import { action, formResponse, httpErrorResponse } from 'pledgestack/kit';
-import { auditLog, flags, requireContext, seeOther, settings } from '../../lib/app';
+import { action } from 'pledgestack/kit';
+import { auditLog, flags, requireContext, settings } from '../../lib/app';
+import { formError, formReply } from '../../lib/flash';
 import { permissions } from '../../lib/permissions';
 import { Settings } from '../../lib/schema';
 
@@ -30,10 +31,19 @@ export async function POST(request: Request) {
     const result = await saveSettings.handleRequest(request, ctx);
     if (result.ok) {
       // Feature flags for this tenant, evaluated on the server on every request.
-      for (const name of flags.names) await flags.set(name, { tenant: ctx.user.tenantId }, form.get(`flag:${name}`) === 'on');
+      const diff: Record<string, { from: boolean; to: boolean }> = {};
+      for (const name of flags.names) {
+        const [from, to] = [await flags.isEnabled(name, ctx), form.get(`flag:${name}`) === 'on'];
+        if (from === to) continue;
+        await flags.set(name, { tenant: ctx.user.tenantId }, to);
+        diff[name] = { from, to };
+      }
+      if (Object.keys(diff).length > 0) {
+        await auditLog.record({ actor: ctx.user.id, tenant: ctx.user.tenantId, action: 'flags.update', target: 'settings', outcome: 'success', diff });
+      }
     }
-    return formResponse(result, request, { redirectTo: '/settings?saved=1' }) ?? seeOther(request, '/settings?error=1');
+    return formReply(result, request, { to: result.ok ? '/settings?saved=1' : '/settings' });
   } catch (e) {
-    return httpErrorResponse(e);
+    return formError(e, request, '/settings');
   }
 }

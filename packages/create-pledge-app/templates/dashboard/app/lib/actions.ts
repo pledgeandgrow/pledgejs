@@ -6,7 +6,8 @@ import { NewOrder, RefundInput } from './schema';
 /** Create an order: CSRF, permission, validation and audit are part of the definition. */
 export const createOrder = action(
   { name: 'orders.create', input: NewOrder, permission: 'orders.create', permissions, revalidate: ['orders'], audit: { log: auditLog } },
-  async (input, ctx) => orders(await getDb()).create(ctx.tenant!, { ...input, status: 'pending' }),
+  // Without a date, the order is from today.
+  async (input, ctx) => orders(await getDb()).create(ctx.tenant!, { ...input, placed_on: input.placed_on ?? new Date(), status: 'pending' }),
 );
 
 /** Refund a paid order. The diff (status paid → refunded) lands in the audit log. */

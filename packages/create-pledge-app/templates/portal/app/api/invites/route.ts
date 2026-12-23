@@ -1,13 +1,14 @@
-import { formResponse, httpErrorResponse } from 'pledgestack/kit';
 import { clientIp } from 'pledgestack/server';
 import { requireContext } from '../../lib/app';
-import { sendInvite } from '../../lib/invites';
+import { formError, formReply } from '../../lib/flash';
+import { sendInvite, type InviteContext } from '../../lib/invites';
 
 export async function POST(request: Request) {
   try {
-    const result = await sendInvite.handleRequest(request, { ...(await requireContext()), ip: clientIp() });
-    return formResponse(result, request, { redirectTo: '/team' }) ?? Response.json(result, { status: result.ok ? 200 : result.status });
+    const ctx: InviteContext = { ...(await requireContext()), ip: clientIp(), origin: new URL(request.url).origin };
+    const result = await sendInvite.handleRequest(request, ctx);
+    return formReply(result, request, { to: '/team', ok: 'The invite was sent.' });
   } catch (e) {
-    return httpErrorResponse(e);
+    return formError(e, request, '/team');
   }
 }

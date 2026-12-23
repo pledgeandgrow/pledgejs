@@ -1,7 +1,12 @@
-import { csrfToken, flags, requireContext, settings } from '../lib/app';
+import { CSRF_FIELD } from 'pledgestack/kit';
+import { FlashMessage } from '../FlashMessage';
+import { csrfToken, FLAGS, flags, requireContext, settings } from '../lib/app';
+import { takeFlash } from '../lib/flash';
 import { permissions } from '../lib/permissions';
 
 export const hydration = 'none';
+
+export const metadata = { title: 'Settings — Admin' };
 
 export default async function SettingsPage({ searchParams }: { searchParams?: Record<string, string> }) {
   const ctx = await requireContext();
@@ -9,25 +14,45 @@ export default async function SettingsPage({ searchParams }: { searchParams?: Re
   const { rows } = await (await settings()).list(ctx.tenant, { pageSize: 1 });
   const s = rows[0];
   const enabled = await flags.clientFlags(ctx);
-  const token = await csrfToken();
+  const flash = await takeFlash();
+  const fields = [
+    { name: 'org_name', label: 'Organisation name', type: 'text', value: s?.org_name },
+    { name: 'support_email', label: 'Support email', type: 'email', value: s?.support_email },
+  ] as const;
   return (
-    <main>
+    <main id="main" tabIndex={-1} data-section="settings">
       <h1>Settings</h1>
-      {searchParams?.saved === '1' && <p role="status">Settings saved.</p>}
-      {searchParams?.error === '1' && <p role="alert">Check the highlighted fields and try again.</p>}
-      <form method="post" action="/api/settings">
-        <input type="hidden" name="_csrf" value={token} />
-        <label>Organisation name <input name="org_name" required maxLength={120} defaultValue={s?.org_name ?? ''} /></label>
-        <label>Support email <input name="support_email" type="email" required defaultValue={s?.support_email ?? ''} /></label>
-        <label style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <input type="checkbox" name="require_mfa" defaultChecked={s?.require_mfa ?? false} /> Require two-factor sign-in
-        </label>
+      <FlashMessage flash={flash} />
+      {searchParams?.saved === '1' && !flash.error && <p role="status" className="notice success">Settings saved.</p>}
+      <form method="post" action="/api/settings" className="panel">
+        <input type="hidden" name={CSRF_FIELD} value={await csrfToken()} />
+        {fields.map((f) => {
+          const error = flash.errors?.[f.name];
+          return (
+            <div key={f.name} className="field">
+              <label htmlFor={f.name}>{f.label}</label>
+              <input
+                id={f.name} name={f.name} type={f.type} required maxLength={120}
+                defaultValue={String(flash.values?.[f.name] ?? f.value ?? '')}
+                aria-invalid={error ? true : undefined} aria-describedby={error ? `${f.name}-error` : undefined}
+              />
+              {error && <span role="alert" id={`${f.name}-error`}>{error}</span>}
+            </div>
+          );
+        })}
+        <div className="check">
+          <input id="require_mfa" type="checkbox" name="require_mfa" defaultChecked={s?.require_mfa ?? false} aria-describedby="require_mfa-help" />
+          <label htmlFor="require_mfa">Require two-factor sign-in</label>
+          <span id="require_mfa-help" className="muted">Saved for your sign-in code to enforce. The demo session has no sign-in, so it has no effect yet.</span>
+        </div>
         <fieldset>
           <legend>Features for this tenant</legend>
           {flags.names.map((name) => (
-            <label key={name} style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <input type="checkbox" name={`flag:${name}`} defaultChecked={enabled.includes(name)} /> {name}
-            </label>
+            <div key={name} className="check">
+              <input id={name} type="checkbox" name={`flag:${name}`} defaultChecked={enabled.includes(name)} aria-describedby={`${name}-help`} />
+              <label htmlFor={name}>{name}</label>
+              <span id={`${name}-help`} className="muted">{FLAGS[name].description}</span>
+            </div>
           ))}
         </fieldset>
         <button type="submit">Save settings</button>

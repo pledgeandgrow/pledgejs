@@ -1,8 +1,14 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { action, sql } from 'pledgestack/kit';
+import { action, HttpError, sql, type ActionContext } from 'pledgestack/kit';
 import { auditLog, getDb, mailer, repos } from './app';
 import { permissions } from './permissions';
-import { InviteInput, type InviteRow } from './schema';
+import { ORG_NAMES } from './format';
+import { InviteInput, InviteRef, type InviteRow } from './schema';
+
+export interface InviteContext extends ActionContext {
+  /** Where the app runs, for links in development. */
+  origin?: string;
+}
 
 /** How long an emailed invite link works. */
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -24,15 +30,42 @@ export function hashInviteToken(token: string): string {
 export const sendInvite = action(
   { name: 'team.invite', input: InviteInput, permission: 'team.invite', permissions, protect: 'default', audit: { log: auditLog } },
   async (input, ctx) => {
+    // Checked before anything is stored: a link to localhost helps nobody.
+    const origin = inviteOrigin(ctx);
     const token = randomBytes(32).toString('base64url');
+    // One working link per person: a new invite replaces the unused ones.
+    await (await getDb()).execute(sql`DELETE FROM invites WHERE tenant_id = ${ctx.tenant!.tenantId} AND email = ${input.email} AND accepted_at IS NULL`);
     const invite = await (await repos()).invites.create(ctx.tenant!, {
       ...input,
       token_hash: hashInviteToken(token),
       expires_at: new Date(Date.now() + INVITE_TTL_MS).toISOString(),
     });
-    const origin = process.env.PUBLIC_URL ?? 'http://localhost:3000';
-    await mailer.email('invite', input.email, { org: ctx.tenant!.tenantId, url: `${origin}/accept-invite?token=${encodeURIComponent(token)}` });
+    const org = ORG_NAMES[ctx.tenant!.tenantId] ?? ctx.tenant!.tenantId;
+    await mailer.email('invite', input.email, { org, url: `${origin}/accept-invite?token=${encodeURIComponent(token)}` });
     return { id: invite.id };
+  },
+);
+
+/**
+ * The address in invite links. In production it never comes from the
+ * request, whose Host header could be forged to send people to another site.
+ */
+function inviteOrigin(ctx: InviteContext): string {
+  const configured = process.env.PUBLIC_URL;
+  if (configured) return new URL(configured).origin;
+  if (process.env.NODE_ENV === 'production') throw new HttpError(503, 'Invites cannot be sent: PUBLIC_URL is not set');
+  return ctx.origin ?? 'http://localhost:3000';
+}
+
+/** Withdraw an invite that was not accepted yet. */
+export const revokeInvite = action(
+  { name: 'team.invite.revoke', input: InviteRef, permission: 'team.invite', permissions, audit: { log: auditLog, target: (input) => `invites/${input.id}` } },
+  async (input, ctx) => {
+    const { rowsAffected } = await (await getDb()).execute(
+      sql`DELETE FROM invites WHERE tenant_id = ${ctx.tenant!.tenantId} AND id = ${input.id} AND accepted_at IS NULL`,
+    );
+    if (rowsAffected !== 1) throw new HttpError(409, 'This invite was already accepted or withdrawn');
+    return { id: input.id };
   },
 );
 

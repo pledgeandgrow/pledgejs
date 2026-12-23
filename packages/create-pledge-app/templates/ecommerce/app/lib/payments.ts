@@ -1,4 +1,4 @@
-import { stripeSignatureHeader, type Money } from 'pledgestack/kit';
+import { HttpError, stripeSignatureHeader, type Money } from 'pledgestack/kit';
 import { secretFromEnv } from 'pledgestack/secret';
 
 /** Provider-agnostic: implement with your PSP's SDK (Stripe, Adyen, Mollie…). */
@@ -30,6 +30,8 @@ const sessions = (g.__pledgeTestCheckout ??= new Map<string, TestSession>());
 
 export const testModeProvider: PaymentProvider = {
   async createCheckout({ total, reference, email }) {
+    // Never send a real customer to a payment page that takes no money.
+    if (process.env.NODE_ENV === 'production') throw new HttpError(503, 'This shop cannot take payments yet');
     const id = `cs_test_${crypto.randomUUID().replace(/-/g, '')}`;
     sessions.set(id, { id, reference, email, total, status: 'open' });
     return { id, url: `/checkout/test?session=${encodeURIComponent(id)}` };
@@ -43,9 +45,6 @@ export const testModeProvider: PaymentProvider = {
     return { id };
   },
 };
-
-/** @deprecated renamed to `testModeProvider`. */
-export const devProvider = testModeProvider;
 
 export function testSession(id: string): TestSession | undefined {
   return sessions.get(id);

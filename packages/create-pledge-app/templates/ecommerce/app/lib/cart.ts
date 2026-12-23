@@ -1,4 +1,5 @@
 import { Money } from 'pledgestack/kit';
+import { cookies } from 'pledgestack/server';
 import type { ProductRow } from './schema';
 
 /**
@@ -23,20 +24,32 @@ export function serializeCart(cart: Cart): string {
   return [...cart].slice(0, MAX_LINES).map(([slug, qty]) => `${slug}:${qty}`).join(',');
 }
 
+/** Keeps the cart in the browser for a week; an empty one is removed. Call it from a route. */
+export function saveCart(cart: Cart): void {
+  cookies((jar) => jar.set(CART_COOKIE, serializeCart(cart), { path: '/', sameSite: 'lax', httpOnly: true, maxAge: cart.size > 0 ? 7 * 86400 : 0 }));
+}
+
+export function countItems(cart: Cart): number {
+  return [...cart.values()].reduce((sum, quantity) => sum + quantity, 0);
+}
+
 export interface PricedLine {
   product: ProductRow;
   quantity: number;
   lineTotal: Money;
 }
 
-export function priceCart(cart: Cart, catalog: readonly ProductRow[]): { lines: PricedLine[]; total: Money } {
+/** `changed`: the stock no longer covers what the cart asks for. */
+export function priceCart(cart: Cart, catalog: readonly ProductRow[]): { lines: PricedLine[]; total: Money; changed: boolean } {
   const bySlug = new Map(catalog.map((p) => [p.slug, p]));
   const lines: PricedLine[] = [];
+  let changed = false;
   for (const [slug, quantity] of cart) {
     const product = bySlug.get(slug);
     if (!product) continue;
     const qty = Math.min(quantity, product.stock);
+    if (qty < quantity) changed = true;
     if (qty > 0) lines.push({ product, quantity: qty, lineTotal: product.price.mul(qty) });
   }
-  return { lines, total: lines.reduce((sum, l) => sum.add(l.lineTotal), Money.zero('USD')) };
+  return { lines, changed, total: lines.reduce((sum, l) => sum.add(l.lineTotal), Money.zero('USD')) };
 }

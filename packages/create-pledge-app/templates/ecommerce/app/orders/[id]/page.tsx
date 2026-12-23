@@ -1,10 +1,13 @@
-import { HttpError } from 'pledgestack/kit';
+import { HttpError, Money } from 'pledgestack/kit';
 import { cookies } from 'pledgestack/server';
 import { orders, requireContext } from '../../lib/app';
+import { ORDER_STATUS } from '../../lib/labels';
 import { ORDERS_COOKIE, parseOrderIds } from '../../lib/orders';
 import { permissions } from '../../lib/permissions';
 
 export const hydration = 'none';
+
+export const metadata = { title: 'Your order — ShopWave', robots: 'noindex' };
 
 /** `name` was added later: orders placed before it show the slug. */
 interface Line { slug: string; name?: string; quantity: number; unit: { amount: string; currency: string } }
@@ -17,14 +20,26 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
   const order = await (await orders()).get(ctx.tenant, params.id);
   if (!order) throw new HttpError(404, 'Order not found');
   const lines = JSON.parse(order.lines) as Line[];
+  const status = order.status ?? 'pending';
   return (
     <div className="container">
-      <h1 className="section-title">Order {order.id.slice(0, 8)}</h1>
-      <p>Status: <strong data-order-status={order.status}>{order.status}</strong></p>
-      {order.status === 'pending' && <p>Waiting for the payment provider to confirm your payment.</p>}
-      <ul>{lines.map((l) => <li key={l.slug}>{l.quantity} × {l.name ?? l.slug} at {l.unit.amount} {l.unit.currency}</li>)}</ul>
+      <h1>Order {order.id.slice(0, 8)}</h1>
+      <p>Status: <strong data-order-status={status} className={`badge ${ORDER_STATUS[status].color}`}>{status}</strong></p>
+      <p>{ORDER_STATUS[status].text}</p>
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="Products table">
+        <table>
+          <thead><tr><th scope="col">Product</th><th scope="col">Price</th><th scope="col">Number</th><th scope="col">Sum</th></tr></thead>
+          <tbody>
+            {lines.map((l) => {
+              const unit = Money.of(l.unit.amount, l.unit.currency);
+              return <tr key={l.slug}><td>{l.name ?? l.slug}</td><td>{unit.format('en-US')}</td><td>{l.quantity}</td><td>{unit.mul(l.quantity).format('en-US')}</td></tr>;
+            })}
+          </tbody>
+        </table>
+      </div>
       <p><strong>Total: {order.total.format('en-US')}</strong></p>
-      <p><a href="/">Keep shopping</a></p>
+      {status === 'failed' && <p><a href="/cart">Back to your cart</a></p>}
+      <p><a href="/orders">Your orders</a> · <a href="/">Keep shopping</a></p>
     </div>
   );
 }

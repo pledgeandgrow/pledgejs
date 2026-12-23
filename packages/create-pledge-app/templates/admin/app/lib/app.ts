@@ -18,6 +18,7 @@ interface AppState {
   queue: ReturnType<typeof createQueue>;
   /** Ids of export jobs that already failed once (the demo "flaky export service"). */
   flaky: Set<string>;
+  flags: ReturnType<typeof createFlags>;
 }
 const KEY = Symbol.for('pledge.admin-starter');
 const g = globalThis as unknown as Record<symbol, AppState | undefined>;
@@ -26,7 +27,7 @@ function state(): AppState {
   if (g[KEY]) return g[KEY];
   const auditSink = new MemoryAuditSink();
   const queue = createQueue({ backend: memoryJobBackend() });
-  const s: AppState = { auditSink, queue, flaky: new Set(), db: Promise.resolve(null as unknown as Database) };
+  const s: AppState = { auditSink, queue, flaky: new Set(), flags: createFlags(), db: Promise.resolve(null as unknown as Database) };
   g[KEY] = s;
   registerJobs(s);
   s.db = init(s);
@@ -44,10 +45,26 @@ export const settings = async () => createRepository(await getDb(), Settings);
 export const PLATFORM = tenantScope('platform');
 
 /** Server-evaluated feature flags (per tenant or role); off unless a rule turns them on. */
-export const flags = defineFlags({
-  'reports.export': { description: 'CSV export of reports' },
-  'audit.retention-90d': { description: 'Keep audit events for 90 days instead of 30' },
-});
+export const FLAGS = {
+  'reports.export': { description: 'Download the audit log as CSV or Excel' },
+  'audit.retention-90d': { description: 'Show 90 days in the audit log instead of 30' },
+};
+function createFlags() {
+  return defineFlags(FLAGS);
+}
+export const flags = state().flags;
+
+type Context = { user: CurrentUser; tenant: TenantScope };
+
+export async function auditDays(ctx: Context): Promise<number> {
+  return (await flags.isEnabled('audit.retention-90d', ctx)) ? 90 : 30;
+}
+
+/** This tenant's audit events of the days it may see, newest first. */
+export async function auditEvents(ctx: Context) {
+  const since = new Date(Date.now() - (await auditDays(ctx)) * 86_400_000).toISOString();
+  return auditSink().events.filter((e) => (!e.tenant || e.tenant === ctx.tenant.tenantId) && e.at >= since).reverse();
+}
 
 export const notifications = createNotifications({
   store: memoryNotificationStore(),
@@ -109,9 +126,10 @@ export interface CurrentUser {
 }
 
 /**
- * Demo session for local development: a member of the "acme" tenant (set a
- * `demo_role=manager|viewer` cookie to try other roles). Disabled in
- * production — run `pledge add auth` for real sign-in.
+ * Demo session for local development: a member of the "acme" tenant (the
+ * switch at the top of the page sets the `demo_role` cookie). Disabled in
+ * production, where every page answers 401 until you add real sign-in with
+ * `pledge add auth`.
  */
 export async function currentUser(): Promise<CurrentUser | null> {
   if (process.env.NODE_ENV === 'production') return null;

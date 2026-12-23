@@ -1,17 +1,20 @@
-import { csvResponse, formResponse, httpErrorResponse, loadTable, toCsv } from 'pledgestack/kit';
+import { exportResponse, exportRows, httpErrorResponse, loadTable } from 'pledgestack/kit';
 import { createOrder } from '../../lib/actions';
 import { getDb, orders, requireContext } from '../../lib/app';
+import { formError, formReply } from '../../lib/flash';
 import { permissions } from '../../lib/permissions';
-import { columns, ordersTable } from '../../orders/table';
+import { columns, orderFilters, ordersTable } from '../../orders/table';
 
-/** JSON page of orders, or a CSV download with ?format=csv — tenant-scoped and permission-checked. */
+/** JSON page of orders, or a download of all of them with ?format=csv or xlsx: tenant-scoped and permission-checked. */
 export async function GET(request: Request) {
   try {
     const ctx = await requireContext();
     permissions.assert(ctx.user, 'orders.read');
     const state = ordersTable.parse(new URL(request.url).searchParams);
-    const { rows, total } = await loadTable(orders(await getDb()), ctx.tenant, state, { searchFields: ['customer'] });
-    if (state.format === 'csv') return csvResponse(toCsv(columns, rows), 'orders.csv');
+    const options = { searchFields: ['customer'], filters: orderFilters(state) };
+    const repo = orders(await getDb());
+    if (state.format !== 'html') return exportResponse(state.format, columns, exportRows(repo, ctx.tenant, state, options), 'orders');
+    const { rows, total } = await loadTable(repo, ctx.tenant, state, options);
     return Response.json({ rows, total });
   } catch (e) {
     return httpErrorResponse(e);
@@ -20,10 +23,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const ctx = await requireContext();
-    const result = await createOrder.handleRequest(request, ctx);
-    return formResponse(result, request, { redirectTo: '/orders' }) ?? Response.redirect(new URL('/orders/new?error=1', request.url), 303);
+    const result = await createOrder.handleRequest(request, await requireContext());
+    return formReply(result, request, { to: '/orders', errorTo: '/orders/new', ok: 'The order was created.' });
   } catch (e) {
-    return httpErrorResponse(e);
+    return formError(e, request, '/orders/new');
   }
 }

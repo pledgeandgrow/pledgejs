@@ -1,10 +1,15 @@
-import { HttpError, signDownloadUrl } from 'pledgestack/kit';
+import { CSRF_FIELD, HttpError, signDownloadUrl } from 'pledgestack/kit';
+import { FlashMessage } from '../../FlashMessage';
 import { csrfToken, downloadSecret, repos, requireContext } from '../../lib/app';
+import { takeFlash } from '../../lib/flash';
+import { formatDay, formatSize, formatTime, STATUS } from '../../lib/format';
 import { permissions } from '../../lib/permissions';
 
 // Server-rendered with no client JS: the page reads the database and
 // secrets through ../lib/app (server-only). Interactive parts go in sprouts (*.sprout.tsx).
 export const hydration = 'none';
+
+export const metadata = { title: 'Project — Client portal' };
 
 export default async function ProjectPage({ params }: { params: { id: string } }) {
   const ctx = await requireContext();
@@ -13,30 +18,76 @@ export default async function ProjectPage({ params }: { params: { id: string } }
   // Tenant-scoped lookup: another client's project id simply isn't found.
   const project = await projects.get(ctx.tenant, params.id);
   if (!project) throw new HttpError(404, 'Project not found');
-  const { rows } = await files.list(ctx.tenant, { filters: { project_id: project.id }, pageSize: 200 });
+  const { rows } = await files.list(ctx.tenant, { filters: { project_id: project.id }, sort: 'uploaded_at', dir: 'desc', pageSize: 200 });
   const canDownload = permissions.can(ctx.user, 'files.read');
+  const canDelete = permissions.can(ctx.user, 'files.delete');
+  const status = STATUS[project.status ?? 'active'];
+  const token = await csrfToken();
   return (
-    <div className="table-container">
-      <h1>{project.name}</h1>
-      <table className="table">
-        <thead><tr><th scope="col">File</th><th scope="col">Size</th></tr></thead>
-        <tbody>
-          {rows.length === 0 && <tr><td colSpan={2}>No files yet.</td></tr>}
-          {rows.map((f) => (
-            <tr key={f.id}>
-              <td>{canDownload ? <a href={signDownloadUrl(f.storage_key, { secret: downloadSecret(), expiresInSeconds: 300 })}>{f.name}</a> : f.name}</td>
-              <td>{Math.ceil(f.size / 1024)} KiB</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {permissions.can(ctx.user, 'files.upload') && (
-        <form method="post" action={`/api/projects/${project.id}/files`} encType="multipart/form-data" style={{ padding: '1.5rem' }}>
-          <input type="hidden" name="_csrf" value={await csrfToken()} />
-          <input type="file" name="file" accept="image/png,image/jpeg,image/webp,application/pdf" required />
-          <button type="submit" className="badge blue">Upload</button>
+    <>
+      <p><a href="/projects">All projects</a></p>
+      <h1 data-section="projects">{project.name}</h1>
+      <FlashMessage flash={await takeFlash()} />
+      <p><span className={`badge ${status.color}`}>{status.label}</span> {project.due_on && <>Due on {formatDay(project.due_on)}</>}</p>
+      {permissions.can(ctx.user, 'projects.manage') && (
+        <form method="post" action={`/api/projects/${project.id}`} className="filters">
+          <input type="hidden" name={CSRF_FIELD} value={token} />
+          <input type="hidden" name="id" value={project.id} />
+          <label>
+            Status
+            <select name="status" defaultValue={project.status}>
+              {Object.entries(STATUS).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label>Due on <input type="date" name="due_on" defaultValue={project.due_on?.toISOString().slice(0, 10)} /></label>
+          <button type="submit" className="button">Save</button>
         </form>
       )}
-    </div>
+      <h2>Files</h2>
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="Files table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">File</th><th scope="col">Size</th><th scope="col">Uploaded</th><th scope="col">By</th>
+              {canDelete && <th scope="col">Remove</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 && <tr><td colSpan={canDelete ? 5 : 4}>No files yet.</td></tr>}
+            {rows.map((f) => (
+              <tr key={f.id}>
+                <td>{canDownload ? <a href={signDownloadUrl(f.storage_key, { secret: downloadSecret(), expiresInSeconds: 300 })}>{f.name}</a> : f.name}</td>
+                <td>{formatSize(f.size)}</td>
+                <td>{formatTime(f.uploaded_at)}</td>
+                <td>{f.uploaded_by}</td>
+                {canDelete && (
+                  <td>
+                    <form method="post" action="/api/files/delete">
+                      <input type="hidden" name={CSRF_FIELD} value={token} />
+                      <input type="hidden" name="id" value={f.id} />
+                      <button type="submit" className="button danger" aria-label={`Delete ${f.name}`}>Delete</button>
+                    </form>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {permissions.can(ctx.user, 'files.upload') && (
+        <section className="panel" aria-labelledby="upload">
+          <h2 id="upload">Upload a file</h2>
+          <form method="post" action={`/api/projects/${project.id}/files`} encType="multipart/form-data">
+            <input type="hidden" name={CSRF_FIELD} value={token} />
+            <div className="field">
+              <label htmlFor="file">File</label>
+              <input id="file" type="file" name="file" accept="image/png,image/jpeg,image/webp,application/pdf" aria-describedby="file-rules" required />
+              <span id="file-rules" className="muted">PNG, JPEG, WebP or PDF, up to 10 MB.</span>
+            </div>
+            <button type="submit">Upload</button>
+          </form>
+        </section>
+      )}
+    </>
   );
 }

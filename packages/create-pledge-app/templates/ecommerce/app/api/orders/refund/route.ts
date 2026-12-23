@@ -1,5 +1,6 @@
-import { action, defineSchema, f, formResponse, HttpError, httpErrorResponse } from 'pledgestack/kit';
+import { action, defineSchema, f, HttpError } from 'pledgestack/kit';
 import { auditLog, orders, requireContext } from '../../../lib/app';
+import { formError, formReply } from '../../../lib/flash';
 import { testModeProvider, type PaymentProvider } from '../../../lib/payments';
 import { permissions } from '../../../lib/permissions';
 
@@ -24,8 +25,8 @@ const refundOrder = action(
 export async function POST(request: Request) {
   try {
     const result = await refundOrder.handleRequest(request, await requireContext());
-    return formResponse(result, request, { redirectTo: '/admin/orders' }) ?? Response.json(result, { status: result.ok ? 200 : result.status });
+    return formReply(result, request, { to: '/admin/orders', ok: 'The refund was sent to the payment provider.' });
   } catch (e) {
-    return httpErrorResponse(e);
+    return formError(e, request, '/admin/orders');
   }
 }

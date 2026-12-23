@@ -1,0 +1,585 @@
+@import "tailwindcss";
+
+/*
+ * The colours are in app/layout.tsx, for a light and a dark theme: the
+ * visitor's system setting picks one. Every text
+ * and background pair used below has a contrast of at least 4.5:1, and every
+ * input border at least 3:1; `npm test` does not check yours, so check
+ * again when you change them.
+ */
+
+/*
+ * Element defaults. In the base layer, so that classes win over them:
+ * a rule outside a layer beats every Tailwind class.
+ */
+@layer base {
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, sans-serif;
+    line-height: 1.6;
+  }
+
+  h1 {
+    font-size: 1.5rem;
+    font-weight: 800;
+  }
+
+  h2 {
+    font-size: 1.125rem;
+    font-weight: 700;
+  }
+
+  h3 {
+    font-size: 1rem;
+    font-weight: 700;
+  }
+
+  a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
+
+  code {
+    font-size: 0.875em;
+    overflow-wrap: anywhere;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    padding: 0.45rem 0.8rem;
+    border: 1px solid var(--control);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  input[type='checkbox'] {
+    padding: 0;
+  }
+
+  /* The plain button is the main one; `.button` is quieter. */
+  button {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  main {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    padding: 1.5rem;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  [aria-invalid='true'] {
+    border: 2px solid var(--red);
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .skip-link {
+    position: absolute;
+    left: 1rem;
+    top: -4rem;
+    z-index: 200;
+    padding: 0.5rem 1rem;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .skip-link:focus {
+    top: 1rem;
+  }
+
+  .layout {
+    display: flex;
+    min-height: 100vh;
+  }
+
+  .sidebar {
+    flex: 0 0 240px;
+    padding: 1.5rem 0.75rem;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+  }
+
+  .sidebar > strong {
+    display: block;
+    padding: 0 1rem 1rem;
+    font-size: 1.25rem;
+  }
+
+  .sidebar nav {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .sidebar nav a {
+    padding: 0.6rem 1rem;
+    border-radius: 8px;
+    color: var(--text);
+    font-weight: 500;
+    text-decoration: none;
+  }
+
+  .sidebar nav a:hover {
+    background: var(--surface2);
+  }
+
+  .main {
+    flex: 1;
+    /* Without it a wide table would stretch the page instead of scrolling. */
+    min-width: 0;
+  }
+
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1rem;
+    padding: 0.75rem 1.5rem;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .topbar .who {
+    margin-right: auto;
+    color: var(--muted);
+  }
+
+  .demo-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+  }
+
+  .demo-bar label {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--muted);
+  }
+
+  .panel {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1rem;
+    padding: 1.5rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .panel > * {
+    max-width: 100%;
+  }
+
+  .muted {
+    color: var(--muted);
+  }
+
+  .page-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .button {
+    display: inline-block;
+    padding: 0.45rem 0.9rem;
+    border: 1px solid var(--control);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .button:hover {
+    background: var(--surface2);
+  }
+
+  .button.primary,
+  .button.primary:hover {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+  }
+
+  .button.danger {
+    border-color: var(--red);
+    color: var(--red);
+  }
+
+  .notice {
+    padding: 0.75rem 1rem;
+    border: 1px solid currentColor;
+    border-radius: 8px;
+  }
+
+  .notice.success {
+    background: var(--green-bg);
+    color: var(--green);
+  }
+
+  .notice.error {
+    background: var(--red-bg);
+    color: var(--red);
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 0.15rem 0.6rem;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  .badge.green {
+    background: var(--green-bg);
+    color: var(--green);
+  }
+
+  .badge.yellow {
+    background: var(--yellow-bg);
+    color: var(--yellow);
+  }
+
+  .badge.red {
+    background: var(--red-bg);
+    color: var(--red);
+  }
+
+  .badge.blue {
+    background: var(--blue-bg);
+    color: var(--blue);
+  }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 1rem;
+  }
+
+  .stats > div {
+    padding: 1.25rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .stats dt {
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .stats dd {
+    font-size: 1.75rem;
+    font-weight: 800;
+  }
+
+  /* A wide table scrolls inside its box: the page itself never does. */
+  .table-scroll {
+    position: relative;
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .table-scroll table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .table-scroll caption {
+    padding: 0.75rem 1rem 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+    text-align: left;
+  }
+
+  .table-scroll th,
+  .table-scroll td {
+    padding: 0.65rem 1rem;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .table-scroll td.wrap {
+    min-width: 16rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .table-scroll tbody tr:last-child > * {
+    border-bottom: none;
+  }
+
+  .table-scroll nav {
+    display: flex;
+    gap: 1rem;
+    padding: 0.75rem 1rem;
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+  }
+
+  .table-scroll [data-pledge-datatable] > a {
+    display: inline-block;
+    padding: 0 1rem 1rem;
+  }
+
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.75rem;
+  }
+
+  .filters label,
+  .field,
+  form [data-field] {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-weight: 500;
+  }
+
+  .field,
+  form [data-field] {
+    width: 24rem;
+    max-width: 100%;
+    margin-bottom: 1rem;
+  }
+
+  form [role='alert'] {
+    color: var(--red);
+    font-weight: 400;
+  }
+
+  .details {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.4rem 1.5rem;
+  }
+
+  .details dt {
+    color: var(--muted);
+  }
+
+  .details dd {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 768px) {
+    .layout {
+      flex-direction: column;
+    }
+
+    .sidebar {
+      flex: none;
+      padding: 0.75rem;
+      border-right: none;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .sidebar > strong {
+      padding-bottom: 0.25rem;
+    }
+
+    .sidebar nav {
+      flex-direction: row;
+      flex-wrap: wrap;
+    }
+
+    main {
+      padding: 1rem;
+    }
+  }
+}
+
+@layer components {
+  body:has([data-section='overview']) .sidebar nav a[href='/'],
+  body:has([data-section='users']) .sidebar nav a[href='/users'],
+  body:has([data-section='roles']) .sidebar nav a[href='/roles'],
+  body:has([data-section='tenants']) .sidebar nav a[href='/tenants'],
+  body:has([data-section='audit']) .sidebar nav a[href='/audit'],
+  body:has([data-section='jobs']) .sidebar nav a[href='/jobs'],
+  body:has([data-section='settings']) .sidebar nav a[href='/settings'] {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  form.inline {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+  }
+
+  .check {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.1rem 0.6rem;
+    align-items: center;
+    margin-bottom: 0.75rem;
+  }
+
+  .check .muted {
+    grid-column: 2;
+    font-size: 0.875rem;
+  }
+
+  fieldset {
+    margin-bottom: 1rem;
+    padding: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+
+  legend {
+    padding: 0 0.4rem;
+    font-weight: 600;
+  }
+
+  .pager {
+    display: flex;
+    gap: 1rem;
+    color: var(--muted);
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .pledge-jobs {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    padding: 1rem;
+  }
+
+  .pledge-jobs-counts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 1rem;
+  }
+
+  .pledge-jobs-counts > div,
+  .pledge-chart {
+    padding: 1rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .pledge-chart text {
+    fill: var(--muted);
+  }
+
+  .pledge-chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .pledge-chart-legend button {
+    border-color: var(--control);
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  .pledge-jobs-counts dt {
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .pledge-jobs-counts dd {
+    font-size: 1.5rem;
+    font-weight: 800;
+  }
+
+  .pledge-bell {
+    position: relative;
+  }
+
+  .pledge-bell summary {
+    padding: 0.35rem 0.6rem;
+    border: 1px solid var(--control);
+    border-radius: 8px;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .pledge-bell-count {
+    margin-left: 0.25rem;
+    padding: 0 0.4rem;
+    border-radius: 999px;
+    background: #b91c1c;
+    color: #ffffff;
+    font-size: 0.75rem;
+  }
+
+  .pledge-bell-panel {
+    position: absolute;
+    right: 0;
+    top: 2.75rem;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    width: min(320px, 85vw);
+    padding: 0.75rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+
+  @media (max-width: 768px) {
+    .pledge-bell-panel {
+      right: auto;
+      left: 0;
+    }
+  }
+}

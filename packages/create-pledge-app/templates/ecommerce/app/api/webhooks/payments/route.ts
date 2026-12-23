@@ -1,6 +1,6 @@
 import { webhook } from 'pledgestack/kit';
 import { secretFromEnv } from 'pledgestack/secret';
-import { auditLog, orders, STORE } from '../../../lib/app';
+import { auditLog, moveStock, orders, STORE } from '../../../lib/app';
 
 interface PaymentEvent {
   type?: string;
@@ -35,6 +35,8 @@ export async function POST(request: Request) {
     // Only a paid order can be refunded; a late expiry never overrides a payment.
     if (status === 'refunded' ? order.status !== 'paid' : order.status !== 'pending') return;
     await repo.update(STORE, ref, { status });
+    // Not paid after all: the reserved products can be sold again. A refund does not return goods, so staff set that stock.
+    if (status === 'failed') await moveStock(JSON.parse(order.lines) as { slug: string; quantity: number }[], 'give');
     await auditLog.record({ actor: 'payments-webhook', action: `orders.${status}`, target: `orders/${ref}`, outcome: 'success', diff: { status: { from: order.status, to: status } } });
   }, { secret });
   return handler(request);

@@ -16,6 +16,10 @@ export const Order = defineSchema('orders', {
   total: f.money('USD'),
   status: f.enum(['pending', 'paid', 'failed', 'refunded'] as const).default('pending'),
   provider_ref: f.string({ max: 255 }).optional(),
+  /** ISO time. */
+  placed_at: f.string({ max: 40 }),
 }, { tenantColumn: 'tenant_id' });
+
+export type OrderRow = InferRow<typeof Order>;
 
 export type ProductRow = InferRow<typeof Product>;
