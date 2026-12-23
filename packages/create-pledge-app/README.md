@@ -38,7 +38,15 @@ on the command line:
 ```bash
 npm create pledge-app@latest my-shop -- --template ecommerce --yes
 npx create-pledge-app . --template api      # into the current, empty directory
+npx create-pledge-app my-shop -t ecommerce --dry-run   # only list the files
 ```
+
+npm needs the `--` before the options. Without it npm keeps them for itself;
+the command then reads them back from npm and tells you what it uses.
+
+`.` also works in a repository just made on GitHub: your `README.md` is kept
+(the starter's becomes `STARTER.md`) and missing lines are added to your
+`.gitignore`.
 
 (`pledge create` was removed from the main CLI in 0.3; use this package.)
 
@@ -49,7 +57,9 @@ npx create-pledge-app . --template api      # into the current, empty directory
 | `-t, --template <name>` | Starter to use (see below) |
 | `--use-pnpm` / `--use-npm` / `--use-yarn` / `--use-bun` | Package manager for the install and the printed commands. Default: the one that ran `create`, else pnpm when it is installed, else npm |
 | `--install` / `--no-install` | Install dependencies without asking, or skip it |
-| `--no-git` | Don't initialise a git repository (default: `git init` plus a first commit, skipped inside an existing repository) |
+| `--list` | Print the starters and exit |
+| `--dry-run` | List the files that would be created, and create nothing |
+| `--git` / `--no-git` | Don't initialise a git repository (default: `git init` plus a first commit, skipped inside an existing repository) |
 | `-y, --yes` | Use the defaults for everything not given. Also the behaviour without an interactive terminal (CI) |
 | `-f, --framework react` | Accepted for compatibility; React is the only framework |
 | `-v, --version` / `-h, --help` | Print the version / the help |
@@ -57,17 +67,26 @@ npx create-pledge-app . --template api      # into the current, empty directory
 Unknown options and template names are refused with the list of valid ones,
 so a typo can't silently become the project name.
 
+The command exits with 0 when everything worked, 1 when the app could not be
+created or its packages could not be installed (the app is kept, and the
+message says how to go on), and 130 when you stop the install with Ctrl+C.
+
 ## Templates
 
-- **default**: starter app with pages, a blog, an API route and a dark theme
-- **blog**: blog with static generation and dynamic routes, rendered as plain HTML (`render: 'html'`) with one sprout for the share button
-- **api**: REST API with CRUD routes
-- **saas**: marketing page with pricing, features, testimonials and sessions
-- **portfolio**: personal portfolio with projects showcase and contact
+- **default**: a start page with first steps, a features page, sample posts and an API route
+- **blog**: blog with static generation and dynamic routes, rendered as plain HTML (`render: 'html'`) with a feed and one sprout for the share button
+- **api**: REST API with validation, paging, filters and an OpenAPI description
+- **saas**: landing page with features, plans, questions and sessions
+- **portfolio**: personal page with projects, skills and contact
 - **dashboard**: admin app with an orders table, forms, roles, refunds and an audit log
-- **ecommerce**: catalog, cart, checkout, payment webhooks and admin
+- **ecommerce**: catalog, cart, checkout, orders, payment webhooks, stock and admin
 - **portal**: client portal with per-client projects, invites, uploads and signed downloads
 - **admin**: users, roles, tenants, audit log, settings, jobs and notifications
+
+All of them follow the light or dark theme of the system, work with the
+keyboard and on a phone, and have their own error, loading and "not found"
+pages. The four with roles show a switch for the demo user, in development
+only.
 
 `dashboard`, `ecommerce`, `portal` and `admin` are built on `pledgestack/kit`
 and store data with `node:sqlite`, so they need Node 22.13 or newer.
@@ -81,13 +100,17 @@ and store data with `node:sqlite`, so they need Node 22.13 or newer.
   (an rc build resolves `rc`, falling back to `latest`); offline, both fall
   back to `latest`. The registry is the one your package manager is configured
   for (`npm_config_registry`), with an 8 s timeout.
-- `tsconfig.json`, `.gitignore`, `README.md`
+- `tests/app.test.mjs`: starts the app and checks its pages; run it with
+  `npm test`. `npm run typecheck` checks types, routes and links.
+- `tsconfig.json`, `.gitignore`
+- `README.md`: where things are, what to try, and what to do before going live
+- `AGENTS.md`: the same for coding assistants, with the commands to run
 - `.env.example`: every environment variable the template reads, documented
   (templates that read none get no file)
 - `.env.development.local`: random development secrets for the starters that
   need one to run (`saas`, `ecommerce`, `portal`). Only `pledge dev` loads
   this file, and it is git-ignored, so the values never reach production.
-- `pnpm-workspace.yaml`: pre-approves the `pledgepack`/`esbuild` build scripts
+- `pnpm-workspace.yaml` (pnpm only, and not inside another workspace): pre-approves the `pledgepack`/`esbuild` build scripts
   (`allowBuilds` for pnpm 11, `onlyBuiltDependencies` for pnpm 10) so the
   native binary's postinstall runs without a manual `approve-builds`. With
   `--use-bun`, `trustedDependencies` in `package.json` does the same.
