@@ -17,6 +17,7 @@ export * from './server-fn';
 export * from './response';
 export * from './health';
 export * from './graceful-shutdown';
+export { addReadinessCheck, type ReadinessCheck } from './readiness';
 export * from './maintenance';
 export * from './metrics';
 export * from './cdn-purge';

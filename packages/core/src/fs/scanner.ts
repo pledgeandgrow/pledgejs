@@ -57,7 +57,8 @@ function isRouteFile(filename: string): boolean {
  */
 function detectConvention(filename: string): FileConvention | null {
   const base = filename.replace(/\.(tsx|ts|jsx|js)$/, '');
-  if (base in FILE_CONVENTIONS) {
+  // Own keys only: a file named `constructor.ts` is not a convention.
+  if (Object.hasOwn(FILE_CONVENTIONS, base)) {
     return base as FileConvention;
   }
   return null;

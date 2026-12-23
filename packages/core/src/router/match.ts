@@ -123,8 +123,11 @@ export function compilePattern(pattern: string): { regex: RegExp; paramNames: st
       regexParts.push('([^/]+)');
       continue;
     }
-    // Static
-    regexParts.push(segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    // Static. A folder named `über` is asked for as `/%C3%BCber`: a URL's
+    // path is always percent-encoded, so that form matches too.
+    const plain = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const encoded = encodeStaticSegment(segment);
+    regexParts.push(encoded === segment ? plain(segment) : `(?:${plain(segment)}|${plain(encoded)})`);
   }
 
   // Build regex: join parts with /, but catch-all parts already include optional /
@@ -155,6 +158,15 @@ export function compilePattern(pattern: string): { regex: RegExp; paramNames: st
   }
   compileCache.set(pattern, result);
   return result;
+}
+
+/** The segment as `URL.pathname` spells it (unchanged when it is already encoded). */
+function encodeStaticSegment(segment: string): string {
+  try {
+    return new URL(`http://x/${segment}`).pathname.slice(1);
+  } catch {
+    return segment;
+  }
 }
 
 /**

@@ -2,18 +2,22 @@ import { createServer, type IncomingMessage, type ServerResponse, type Server, r
 import { createServer as createHttpsServer } from 'node:https';
 import { join, extname } from 'node:path';
 import { readFile, stat } from 'node:fs/promises';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { timingSafeEqualStr, inlineScriptHashes, isPlaceholderSecurityTxt, trySafePath } from 'pledgestack-shared';
 import type { PledgeConfig, BundlerAdapter, SafePath } from 'pledgestack-shared';
 import { createRequestHandler } from './handler';
 import { showErrorDetails } from './error-details';
 import { tryServePledgeVirtual, tryServeRouterModule } from './virtual-modules';
 import { loadInstrumentation } from './instrumentation';
-import { compressResponse } from 'pledgestack-core';
+import { addVary, compressBuffer, compressStream, isCompressibleType, MIN_COMPRESS_BYTES, negotiateEncoding, peekWholeBody } from './http-encoding';
+import { createOverloadGate } from './overload';
+import { createReadinessProbe } from './readiness';
+import { sendPublicFile } from './public-file';
 import { applySecurityHeaders } from './security-headers';
 import { applyLoggingPrivacy } from './observability';
 import { staticAssetHeaders, getMimeType } from './mime-types';
 import { isETagMatch } from './etag';
+import { notModifiedSince } from './http-range';
 import { createHealthCheck } from './health';
 import { createMetricsCollector, createMetricsMiddleware } from './metrics';
 import { validateHost } from './dns-rebinding';
@@ -119,13 +123,32 @@ function writeError(
   status: number,
   body: string,
   contentType = 'text/plain',
+  extra: Record<string, string> = {},
 ): void {
   res.writeHead(status, {
     'Content-Type': contentType,
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'no-store',
+    ...extra,
   });
   res.end(body);
+}
+
+/** How long a client that is still sending a refused body is listened to. */
+const REFUSED_BODY_MS = 2000;
+
+/**
+ * 413 for a body over the limit. The rest of the upload is read and thrown
+ * away for a moment: closing at once resets the connection, and the client
+ * shows a network error instead of the reason.
+ */
+function refuseBody(req: IncomingMessage, res: ServerResponse, limit: number): void {
+  writeError(res, 413, `Request body too large: the limit is ${limit} bytes (PLEDGE_MAX_BODY_SIZE)`, 'text/plain', { Connection: 'close' });
+  req.on('error', () => {});
+  req.resume();
+  const timer = setTimeout(() => req.destroy(), REFUSED_BODY_MS);
+  timer.unref();
+  req.once('close', () => clearTimeout(timer));
 }
 
 const gracefulShutdowns = new WeakMap<Server, (signal: string) => Promise<void>>();
@@ -195,6 +218,8 @@ export function startNodeServer(options: NodeServerOptions) {
   // Set up metrics collection
   const metricsCollector = createMetricsCollector();
   const metricsMiddleware = createMetricsMiddleware(metricsCollector);
+  const overload = createOverloadGate();
+  const failedReadinessChecks = createReadinessProbe();
 
   // Set up graceful shutdown with request tracking
   const shutdownServers: Server[] = [];
@@ -274,9 +299,10 @@ export function startNodeServer(options: NodeServerOptions) {
       // Readiness: 503 once shutdown has started, so load balancers stop
       // sending new traffic while in-flight requests finish.
       if (url.pathname === '/ready') {
-        const ready = !shutdown.isShuttingDown();
-        res.writeHead(ready ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-        res.end(JSON.stringify({ status: ready ? 'ready' : 'shutting-down' }));
+        const failed = shutdown.isShuttingDown() ? [] : await failedReadinessChecks();
+        const status = shutdown.isShuttingDown() ? 'shutting-down' : failed.length ? 'not-ready' : 'ready';
+        res.writeHead(status === 'ready' ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ status, ...(failed.length ? { failed } : {}) }));
         return;
       }
 
@@ -307,9 +333,21 @@ export function startNodeServer(options: NodeServerOptions) {
             return;
           }
         }
-        const metrics = JSON.stringify(metricsCollector.export(), null, 2);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(metrics);
+        metricsCollector.gauge('http.requests_in_flight', overload.active);
+        metricsCollector.gauge('http.requests_limit', overload.limit);
+        metricsCollector.gauge('http.requests_refused', overload.refused);
+        const { rss, heapUsed } = process.memoryUsage();
+        metricsCollector.gauge('process.resident_memory_bytes', rss);
+        metricsCollector.gauge('process.heap_used_bytes', heapUsed);
+        metricsCollector.gauge('process.uptime_seconds', Math.round(process.uptime()));
+        // Prometheus reads the text format; `Accept: application/json` gets the same numbers as JSON.
+        const json = /\bapplication\/json\b/.test(String(req.headers['accept'] ?? ''));
+        res.writeHead(200, {
+          'Content-Type': json ? 'application/json; charset=utf-8' : 'text/plain; version=0.0.4; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        res.end(json ? JSON.stringify(metricsCollector.json(), null, 2) : metricsCollector.export());
         return;
       }
 
@@ -361,10 +399,15 @@ export function startNodeServer(options: NodeServerOptions) {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         const chunks: Buffer[] = [];
         let totalSize = 0;
-        for await (const chunk of req) {
+        // A declared length over the limit is refused before a byte is read.
+        if (Number(req.headers['content-length'] ?? 0) > MAX_BODY_SIZE) {
+          refuseBody(req, res, MAX_BODY_SIZE);
+          return;
+        }
+        for await (const chunk of req.iterator({ destroyOnReturn: false })) {
           totalSize += (chunk as Buffer).length;
           if (totalSize > MAX_BODY_SIZE) {
-            writeError(res, 413, 'Request body too large');
+            refuseBody(req, res, MAX_BODY_SIZE);
             return;
           }
           chunks.push(chunk as Buffer);
@@ -374,11 +417,30 @@ export function startNodeServer(options: NodeServerOptions) {
 
       // Labelled by route pattern: raw paths put reset or magic-link tokens
       // in the metrics and grew a label per scanner probe.
-      const metricsRoute = await routeLabel(url.pathname);
-      const metricsStartTime = metricsMiddleware.requestStart(req.method ?? 'GET', metricsRoute);
+      const slot = overload.enter();
+      if (!slot) {
+        writeError(res, 503, 'The server is busy. Please try again in a moment.', 'text/plain', { 'Retry-After': '2' });
+        return;
+      }
+      // The visitor left: `request().signal` and a route handler's
+      // `req.signal` say so, and their work can stop.
+      const gone = new AbortController();
+      const onGone = () => { if (!res.writableFinished) gone.abort(new DOMException('The client disconnected', 'AbortError')); };
+      res.once('close', onGone);
       const remoteAddress = viaOnion ? onionPeer(req.socket) : req.socket.remoteAddress;
-      const response = await handler({ url, method: req.method ?? 'GET', headers: req.headers as Record<string, string>, body, remoteAddress });
-      metricsMiddleware.requestEnd(req.method ?? 'GET', metricsRoute, response.status, metricsStartTime);
+      let response: Awaited<ReturnType<typeof handler>>;
+      try {
+        const metricsRoute = await routeLabel(url.pathname);
+        const metricsStartTime = metricsMiddleware.requestStart(req.method ?? 'GET', metricsRoute);
+        response = await handler({ url, method: req.method ?? 'GET', headers: req.headers as Record<string, string>, body, remoteAddress, signal: gone.signal });
+        metricsMiddleware.requestEnd(req.method ?? 'GET', metricsRoute, response.status, metricsStartTime);
+      } finally {
+        slot.release();
+      }
+      if (res.destroyed) {
+        if (response.body instanceof ReadableStream) response.body.cancel().catch(() => {});
+        return;
+      }
 
       // Auto-apply security headers to all responses. x-forwarded-proto is
       // honored only from a trusted peer — otherwise any client could claim
@@ -441,6 +503,48 @@ export function startNodeServer(options: NodeServerOptions) {
         headers['Set-Cookie'] = response.cookies;
       }
       let responseBody: string | Buffer | null = null;
+      let streamBody = response.body !== null && typeof response.body === 'object' ? response.body : null;
+
+      // Compression. BREACH: see compression-policy.ts. config.compression ===
+      // false is the global opt-out; an answer that is already encoded, or a
+      // part of a file, is left alone.
+      const header = (name: string) => String(headers[Object.keys(headers).find((k) => k.toLowerCase() === name) ?? ''] ?? '');
+      const mayEncode = response.status !== 204 && response.status !== 206 && response.status !== 304
+        && config.compression !== false && !response.isBase64
+        && isCompressibleType(header('content-type')) && !header('content-encoding') && !/\bno-transform\b/i.test(header('cache-control'))
+        && mayCompress(req.headers, response.cookies);
+      const encoding = mayEncode ? negotiateEncoding(req.headers['accept-encoding'] as string | undefined) : null;
+      const encoded = () => {
+        headers['Content-Encoding'] = encoding!;
+        for (const name of Object.keys(headers)) {
+          if (/^content-length$/i.test(name)) delete headers[name];
+          // The bytes differ from the plain ones now: a strong ETag would lie.
+          else if (/^etag$/i.test(name) && !String(headers[name]).startsWith('W/')) headers[name] = `W/${String(headers[name])}`;
+        }
+      };
+      const compressWhole = async (whole: Buffer): Promise<Buffer> => {
+        if (!mayEncode || whole.length < MIN_COMPRESS_BYTES) return whole;
+        addVary(headers, 'Accept-Encoding');
+        if (!encoding) return whole;
+        const out = await compressBuffer(whole, encoding);
+        encoded();
+        return out;
+      };
+
+      if (streamBody && mayEncode && req.method !== 'HEAD') {
+        const peeked = await peekWholeBody(streamBody);
+        if ('whole' in peeked) {
+          streamBody = null;
+          responseBody = await compressWhole(peeked.whole);
+        } else {
+          streamBody = peeked.stream;
+          addVary(headers, 'Accept-Encoding');
+          if (encoding) {
+            encoded();
+            streamBody = compressStream(streamBody, encoding);
+          }
+        }
+      }
 
       if (typeof response.body === 'string') {
         if (response.isBase64) {
@@ -449,22 +553,7 @@ export function startNodeServer(options: NodeServerOptions) {
           // every binary response (OG images, downloads) sent an empty body.
           responseBody = Buffer.from(response.body, 'base64');
         } else {
-          const acceptEncoding = req.headers['accept-encoding'] as string | undefined;
-          // BREACH: see compression-policy.ts. config.compression === false
-          // is the global opt-out.
-          const compressionEnabled = config.compression !== false && mayCompress(req.headers, response.cookies);
-          if (acceptEncoding && compressionEnabled) {
-            const { body: compressed, encoding } = compressResponse(response.body, acceptEncoding);
-            if (encoding) {
-              responseBody = compressed;
-              headers['Content-Encoding'] = encoding;
-              headers['Vary'] = headers['Vary'] ? `${headers['Vary']}, Accept-Encoding` : 'Accept-Encoding';
-            } else {
-              responseBody = response.body;
-            }
-          } else {
-            responseBody = response.body;
-          }
+          responseBody = mayEncode && response.body.length >= MIN_COMPRESS_BYTES / 4 ? await compressWhole(Buffer.from(response.body, 'utf-8')) : response.body;
         }
       }
 
@@ -477,7 +566,7 @@ export function startNodeServer(options: NodeServerOptions) {
         for (const name of Object.keys(headers)) if (/^(?:content-length|transfer-encoding)$/i.test(name)) delete headers[name];
         headers['Content-Length'] = String(Buffer.byteLength(responseBody));
       }
-      const streams = req.method !== 'HEAD' && responseBody === null && response.body !== null && typeof response.body === 'object';
+      const streams = req.method !== 'HEAD' && responseBody === null && streamBody !== null;
       if (!streams) res.writeHead(response.status, headers);
       if (req.method === 'HEAD') {
         // HEAD must return headers only — Content-Length still reflects the
@@ -489,12 +578,12 @@ export function startNodeServer(options: NodeServerOptions) {
         res.end();
       } else if (responseBody !== null) {
         res.end(responseBody);
-      } else if (response.body && typeof response.body !== 'string') {
+      } else if (streamBody) {
         // ReadableStream body — pipe it through with backpressure handling.
         // A client that disconnects while we wait for `drain` ends the wait
         // and cancels the source (bug 14: it used to hang forever).
         try {
-          await pipeWebStreamToResponse(response.body, res, (length) => {
+          await pipeWebStreamToResponse(streamBody, res, (length) => {
             if (length !== undefined && response.status !== 204 && response.status !== 304 && !Object.keys(headers).some((name) => /^(?:content-length|transfer-encoding)$/i.test(name))) headers['Content-Length'] = String(length);
             res.writeHead(response.status, headers);
           });
@@ -506,6 +595,8 @@ export function startNodeServer(options: NodeServerOptions) {
         res.end();
       }
     } catch (err) {
+      // The client went away while sending or receiving: nobody to answer, nothing to fix.
+      if (req.destroyed && !req.complete && (err as NodeJS.ErrnoException)?.code === 'ECONNRESET') return;
       console.error('[pledgestack] Request error:', err);
       // Details only in dev mode with NODE_ENV not production (see showErrorDetails).
       const showDetails = showErrorDetails(isDev);
@@ -909,8 +1000,10 @@ async function tryServeStatic(
     // ETag from size and mtime: a 304 answers before the file is read.
     const etag = `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
     const ifNoneMatch = _req.headers['if-none-match'];
-    if (isETagMatch(typeof ifNoneMatch === 'string' ? ifNoneMatch : undefined, etag)) {
-      res.writeHead(304, { ETag: etag, 'Cache-Control': publicCacheControl(filePath) });
+    // The date is only asked when the client sent no ETag (RFC 9110 §13.2.2).
+    const current = typeof ifNoneMatch === 'string' ? isETagMatch(ifNoneMatch, etag) : notModifiedSince(_req.headers['if-modified-since'], info.mtimeMs);
+    if (current) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': publicCacheControl(filePath), ...(isCompressibleType(contentType) ? { Vary: 'Accept-Encoding' } : {}) });
       res.end();
       return true;
     }
@@ -920,6 +1013,7 @@ async function tryServeStatic(
       'Content-Type': contentType,
       'Content-Length': String(info.size),
       ETag: etag,
+      'Last-Modified': info.mtime.toUTCString(),
     };
 
     // Add security headers for script/style assets
@@ -952,31 +1046,7 @@ async function tryServeStatic(
     const scriptHashes = html ? await inlineScriptHashes(html.toString('utf8')) : undefined;
     if (html) headers['Content-Length'] = String(html.length);
     const secured = applySecurityHeaders(headers, config, isHttps, { scriptHashes });
-    if (_req.method === 'HEAD') {
-      res.writeHead(200, secured);
-      res.end();
-      return true;
-    }
-    if (html) {
-      res.writeHead(200, secured);
-      res.end(html);
-      return true;
-    }
-    await new Promise<void>((resolve) => {
-      const stream = createReadStream(filePath);
-      stream.once('open', () => {
-        res.writeHead(200, secured);
-        stream.pipe(res);
-      });
-      stream.once('error', (err) => {
-        console.error('[pledgestack] Static file read failed:', err);
-        if (!res.headersSent) writeError(res, 500, 'Internal Server Error');
-        else res.destroy();
-        resolve();
-      });
-      stream.once('end', () => resolve());
-      res.once('close', () => { stream.destroy(); resolve(); });
-    });
+    await sendPublicFile(_req, res, { path: filePath, size: info.size, mtimeMs: info.mtimeMs, contentType, headers: secured, content: html, compress: !isDev && config.compression !== false });
     return true;
   } catch {
     return false;

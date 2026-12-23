@@ -61,7 +61,9 @@ import { showErrorDetails } from './error-details';
 function logRequestError(label: string, err: unknown, req: { method: string; url: URL; headers: Record<string, string>; body?: unknown }, config: PledgeConfig): void {
   const ip = config.unsafe?.fullIpLogging === true ? 'full' : config.logging?.ip === 'omit' ? 'omit' : 'truncate';
   const shown = err instanceof Error ? scrubError(err, { ip }) : typeof err === 'string' ? scrubSensitiveText(err, { ip }) : err;
-  console.error(`[pledgestack] ${label}:`, shown);
+  // The same reference the visitor's error page and the X-Request-Id header show.
+  const reference = (req as TransportRequest)._pledgeReq?.headers['x-request-id'];
+  console.error(`[pledgestack] ${label}${reference ? ` (request ${reference})` : ''}:`, shown);
   void import('./observability')
     .then((o) => o.reportRequestError(err, { method: req.method, url: req.url, headers: req.headers, body: req.body ?? undefined }))
     .catch(() => undefined);
@@ -467,6 +469,37 @@ export function sanitizeHeaderValue(value: string): string {
   return value.replace(/[\x00-\x08\x0a-\x1f\x7f]/g, '');
 }
 
+/**
+ * What kind of answer the client can use. Browsers opening a page say
+ * `text/html`; programs say JSON, or ask an `/api/` address.
+ */
+function wantedFormat(req: { url: URL; headers: Record<string, string | undefined> }): 'html' | 'json' | 'text' {
+  const accept = String(req.headers['accept'] ?? req.headers['Accept'] ?? '');
+  if (accept.includes('text/html')) return 'html';
+  if (accept.includes('application/json') || req.url.pathname.startsWith('/api/')) return 'json';
+  return 'text';
+}
+
+/** A refusal: a readable page for someone in a browser, JSON for everyone else. */
+function refusal(req: { url: URL; headers: Record<string, string | undefined> }, status: number, headers: Record<string, string>, json: Record<string, unknown>, message: string): PledgeResponse {
+  if (wantedFormat(req) !== 'html') {
+    return { status, headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(json) };
+  }
+  // `message` is always the framework's own text, never request data.
+  return {
+    status,
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...headers },
+    body: renderErrorPage(false, status, CLIENT_ERROR_TITLES[status] ?? 'Request Error', message),
+  };
+}
+
+function waitMessage(retryAfterMs: number): string {
+  const seconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
+  if (seconds < 60) return `Please try again in ${seconds} second${seconds === 1 ? '' : 's'}.`;
+  const minutes = Math.ceil(seconds / 60);
+  return `Please try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+}
+
 type AnyModule = PageModule | LayoutModule | RouteHandlerModule | MiddlewareModule | LoadingModule | ErrorModule | NotFoundModule | HeadModule;
 
 /**
@@ -481,6 +514,8 @@ interface TransportRequest {
   headers: Record<string, string>;
   body?: string | Buffer | null;
   remoteAddress?: string;
+  /** Aborted when the client disconnects before the answer is complete. */
+  signal?: AbortSignal;
   _pledgeReq?: PledgeRequest;
 }
 
@@ -572,9 +607,12 @@ export function createRequestHandler(options: RequestHandlerOptions) {
   function withTimeout<T>(
     promise: (signal: AbortSignal) => Promise<T>,
     timeoutMs: number,
+    client?: AbortSignal,
   ): Promise<T> {
     return new Promise((resolve, reject) => {
       const controller = new AbortController();
+      if (client?.aborted) controller.abort(client.reason);
+      else client?.addEventListener('abort', () => controller.abort(client.reason), { once: true });
       const timer = setTimeout(() => {
         controller.abort();
         reject(new TimeoutError(`Request timed out after ${timeoutMs}ms`));
@@ -778,7 +816,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     // (the prober sees the usual not-found page); a blocked client gets it for everything.
     if (tripwires) {
       const rawId = clientIdentifier(req.headers, config, req.remoteAddress);
-      if (tripwires.isBlocked(rawId)) return await renderNotFoundResponse(context, req.url.pathname, security, cspNonce);
+      if (tripwires.isBlocked(rawId)) return await renderNotFoundResponse(context, req, security, cspNonce);
       if (tripwires.isDecoy(req.url.pathname, !!router.match(req.url.pathname))) {
         tripwires.trip({ kind: 'path', method: req.method, path: req.url.pathname.slice(0, 200), clientIdentifier: ipForLog(rawId, config) ?? '' }, rawId);
       }
@@ -877,9 +915,10 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         if (!safeDestination) {
           return { status: 400, headers: {}, body: 'Invalid redirect' };
         }
+        const chosen = mwResult.redirect.status;
         return {
-          status: mwResult.redirect.permanent ? 308 : 307,
-          headers: { Location: safeDestination },
+          status: chosen !== undefined && [301, 302, 303, 307, 308].includes(chosen) ? chosen : mwResult.redirect.permanent ? 308 : 307,
+          headers: { ...mwResult.headers, Location: safeDestination },
           body: null,
         };
       }
@@ -906,6 +945,9 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       if (mwResult.headers) {
         req.headers = { ...req.headers, ...mwResult.headers };
         pledgeReq.headers = { ...pledgeReq.headers, ...mwResult.headers };
+        // They are response headers (MiddlewareResult.headers): the route's own win.
+        const state = pledgeReq as PledgeRequest & { _responseHeaders?: Record<string, string> };
+        state._responseHeaders = { ...state._responseHeaders, ...mwResult.headers };
         setRequestContext(pledgeReq);
       }
       return null;
@@ -1298,14 +1340,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           ? await rateLimitConfig.store.hit(ip, maxTokens, refillRate)
           : checkRateLimit(ip, maxTokens, refillRate);
         if (!rateResult.allowed) {
-          return {
-            status: 429,
-            headers: {
-              'Content-Type': 'application/json',
-              ...rateLimitHeaders(maxTokens, rateResult),
-            },
-            body: JSON.stringify({ error: 'Too Many Requests', retryAfterMs: rateResult.retryAfterMs }),
-          };
+          return refusal(req, 429, rateLimitHeaders(maxTokens, rateResult), { error: 'Too Many Requests', retryAfterMs: rateResult.retryAfterMs }, waitMessage(rateResult.retryAfterMs));
         }
       }
 
@@ -1322,14 +1357,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         const bfResult = await checkBruteForce(ip);
         if (bfResult.lockedOut) {
           const retryAfterMs = Math.max(0, (bfResult.lockoutEndsAt ?? Date.now()) - Date.now());
-          return {
-            status: 429,
-            headers: {
-              'Content-Type': 'application/json',
-              ...rateLimitHeaders(0, { remaining: 0, retryAfterMs }),
-            },
-            body: JSON.stringify({ error: 'Too many login attempts. Try again later.' }),
-          };
+          return refusal(req, 429, rateLimitHeaders(0, { remaining: 0, retryAfterMs }), { error: 'Too many login attempts. Try again later.' }, `Too many failed attempts. ${waitMessage(retryAfterMs)}`);
         }
       }
 
@@ -1340,11 +1368,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       const isServerAction = req.url.pathname === ACTION_ENDPOINT;
       if (isStateChanging && !isServerAction && config.csrf !== false) {
         if (!passesCsrf(req.headers, req.url.origin, pledgeReq.cookies)) {
-          return {
-            status: 403,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ error: 'CSRF check failed: origin mismatch' }),
-          };
+          return refusal(req, 403, {}, { error: 'CSRF check failed: origin mismatch' }, 'This form was sent from another site or an old page. Go back, reload the page and send it again.');
         }
       }
 
@@ -1398,7 +1422,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       }
       if (!match) {
         // Try to render not-found page
-        return await renderNotFoundResponse(context, req.url.pathname, security, cspNonce);
+        return await renderNotFoundResponse(context, req, security, cspNonce);
       }
 
       egressScopeHook()?.enter(match.route.filePath);
@@ -1497,6 +1521,8 @@ export function createRequestHandler(options: RequestHandlerOptions) {
             method: req.method,
             headers: req.headers as HeadersInit,
             body: req.body == null ? undefined : (req.body as unknown as BodyInit),
+            // Aborts at the request timeout and when the client disconnects.
+            signal,
           });
           response = await handlerFn(request);
           // The documented PledgeResponse.json()/stream()/... helpers return
@@ -1569,6 +1595,13 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       }
 
       (req as PageRequest)._pledgePage = true;
+
+      // A page whose module did not load has nothing to render. It used to
+      // answer 200 with the file's path on the server.
+      if (!isDev && !context.modules.has(match.route.filePath)) {
+        console.error(`[pledgestack] ${match.route.filePath} did not load when the server started (see the error above), so ${match.route.pattern} answers 500.`);
+        return await serverErrorResponse(req, 'Something went wrong while rendering this page.', '');
+      }
 
       // SSR or RSC page
       try {
@@ -1767,12 +1800,26 @@ export function createRequestHandler(options: RequestHandlerOptions) {
             }
             html = cached.html;
           } else {
-            html = await doRenderSSR();
-            // A render that read cookies, headers or other per-visitor input
-            // is personal: caching it would serve this visitor's page to
-            // everyone until it expires.
-            if (usedRequestData(pledgeReq)) warnPersonalIsr(match.route.filePath);
-            else setIsr(isrKey, html, revalidate);
+            // Many visitors asking for a page that is not cached yet get one
+            // render, not one each. Null means the render cannot be shared.
+            // (No await when nothing runs: it would let the others in here too.)
+            const running = isrRenders.get(isrKey);
+            const shared = running ? await running : null;
+            if (shared !== null) html = shared;
+            else {
+              const render = doRenderSSR();
+              const sharable = render.then((out) => (usedRequestData(pledgeReq) ? null : out), () => null);
+              if (!isrRenders.has(isrKey)) {
+                isrRenders.set(isrKey, sharable);
+                void sharable.finally(() => { if (isrRenders.get(isrKey) === sharable) isrRenders.delete(isrKey); });
+              }
+              html = await render;
+              // A render that read cookies, headers or other per-visitor input
+              // is personal: caching it would serve this visitor's page to
+              // everyone until it expires.
+              if (usedRequestData(pledgeReq)) warnPersonalIsr(match.route.filePath);
+              else setIsr(isrKey, html, revalidate);
+            }
           }
         } else {
           html = await doRenderSSR();
@@ -1837,7 +1884,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           return redirectResponse(pending._redirectDestination, pending._redirectStatus ?? 307, config, req.url.origin);
         }
         if (pending._notFoundCalled) {
-          return await renderNotFoundResponse(context, req.url.pathname, security, cspNonce);
+          return await renderNotFoundResponse(context, req, security, cspNonce);
         }
         // A page that refuses the request with an HTTP error (`pledgestack/kit`'s
         // `permissions.assert()` → ForbiddenError, `requireContext()` →
@@ -1847,7 +1894,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         // message is shown, escaped, in dev only (production gets a generic line:
         // messages may carry internal detail).
         const httpStatus = clientErrorStatus(err) ?? httpErrorStatus(err);
-        if (httpStatus === 404) return await renderNotFoundResponse(context, req.url.pathname, security, cspNonce);
+        if (httpStatus === 404) return await renderNotFoundResponse(context, req, security, cspNonce);
         if (httpStatus !== null) {
           return {
             status: httpStatus,
@@ -1856,13 +1903,9 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           };
         }
         logRequestError('Render error', err, req, config);
-        return {
-          status: 500,
-          headers: { 'Content-Type': 'text/html; charset=utf-8' },
-          // In dev, a page whose module failed to load reports the load error
-          // (e.g. a syntax error in a component it imports), not "not found".
-          body: renderErrorPage(isDev, 500, 'Internal Server Error', 'Something went wrong while rendering this page.', isDev ? devErrorScriptTag(devErrorPayload(context.moduleLoader.loadError?.(match.route.filePath) ?? err, config.rootDir)) : ''),
-        };
+        // In dev, a page whose module failed to load reports the load error
+        // (e.g. a syntax error in a component it imports), not "not found".
+        return await serverErrorResponse(req, 'Something went wrong while rendering this page.', isDev ? devErrorScriptTag(devErrorPayload(context.moduleLoader.loadError?.(match.route.filePath) ?? err, config.rootDir)) : '');
       }
     } finally {
       clearRequestContext();
@@ -1870,7 +1913,12 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     }
   }
 
-  async function renderNotFoundResponse(context: HandlerContext, pathname: string, security: RenderSecurity, cspNonce: string): Promise<PledgeResponse> {
+  async function renderNotFoundResponse(context: HandlerContext, req: TransportRequest, security: RenderSecurity, cspNonce: string): Promise<PledgeResponse> {
+    const pathname = req.url.pathname;
+    // A program asked: it gets JSON, not the site's page.
+    if (wantedFormat(req) === 'json') {
+      return { status: 404, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: JSON.stringify({ error: 'Not Found' }) };
+    }
     // A standalone not-found.tsx gets its own route; one that sits next to a
     // page or layout (the usual app/ root) is attached to them instead.
     const notFoundRoute = context.routes.find((r) => r.isNotFound) ?? closestNotFoundOwner(context.routes, pathname);
@@ -1896,12 +1944,50 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       }
     }
 
+    if (wantedFormat(req) === 'html') {
+      return {
+        status: 404,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        body: renderErrorPage(false, 404, 'Page Not Found', 'There is nothing at this address.'),
+      };
+    }
     return {
       status: 404,
       headers: { 'Content-Type': 'text/plain' },
       body: 'Not Found',
     };
   }
+
+  /**
+   * The 500 page: the app's `global-error.tsx` when it has one, else the
+   * built-in page. Both show the request's reference, which the server log
+   * carries too, so a visitor's report can be matched to its error.
+   */
+  async function serverErrorResponse(req: TransportRequest, message: string, devExtra: string): Promise<PledgeResponse> {
+    const reference = req._pledgeReq?.headers['x-request-id'];
+    const own = !isDev ? localCtx?.routes.find((r) => r.globalErrorFilePath)?.globalErrorFilePath : undefined;
+    const mod = own ? (localCtx?.modules.get(own) as { default?: unknown } | undefined) : undefined;
+    if (typeof mod?.default === 'function') {
+      try {
+        const { renderGlobalError } = await import('pledgestack-core');
+        const cspNonce = generateCspNonce();
+        const digest = reference ?? '';
+        const html = await renderGlobalError(mod.default, { error: Object.assign(new Error('Something went wrong.'), { digest, stack: undefined }), digest, reset: () => {} });
+        return { status: 500, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, body: applyScriptSecurity(html, { cspNonce, assetIntegrity: localCtx?.assetIntegrity ?? {} }), cspNonce };
+      } catch (renderErr) {
+        console.error('[pledgestack] global-error.tsx failed to render, using the built-in page:', renderErr);
+      }
+    }
+    
+    return {
+      status: 500,
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      body: renderErrorPage(isDev, 500, 'Internal Server Error', message, devExtra, reference),
+    };
+  }
+
+  /** ISR pages being rendered for the first time: others wait instead of rendering the same page again. */
+  const isrRenders = new Map<string, Promise<string | null>>();
 
   /**
    * Feeds the built-in brute-force guard: a 401 from a credential-bearing
@@ -1957,16 +2043,28 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       // narrowed to the matched route once routing is done.
       const egressHook = egressScopeHook();
       const response = egressHook
-        ? await egressHook.run(() => withTimeout((signal) => innerHandler(req, signal), REQUEST_TIMEOUT_MS))
-        : await withTimeout((signal) => innerHandler(req, signal), REQUEST_TIMEOUT_MS);
+        ? await egressHook.run(() => withTimeout((signal) => innerHandler(req, signal), REQUEST_TIMEOUT_MS, req.signal))
+        : await withTimeout((signal) => innerHandler(req, signal), REQUEST_TIMEOUT_MS, req.signal);
       await trackFailedAuth(req, response);
       if (evidence) {
         const routeFile = (req as TransportRequest & { _pledgeRouteFile?: string })._pledgeRouteFile;
         const checks = req._pledgeReq ? ((req._pledgeReq as { _scoped?: Map<string, unknown> })._scoped?.get(ACCESS_CHECKS_SLOT) as AccessCheck[] | undefined) : undefined;
         if (routeFile) evidence.record(routeFile, req.method, response.status, checks ?? []);
       }
+      // A masked 403 must be the very page an unknown address gets: its own
+      // text ("CSRF check failed", "Forbidden") told what the 404 hides.
+      if (config.maskForbidden === true && response.status === 403) {
+        const context = await ensureContext();
+        const cspNonce = generateCspNonce();
+        const masked = await renderNotFoundResponse(context, req, { cspNonce, assetIntegrity: context.assetIntegrity, strict: config.security === 'strict' }, cspNonce);
+        return finalizeResponse(masked, req, config, localCtx?.devImportMap);
+      }
       return finalizeResponse(withRouteAssets(response, req), req, config, localCtx?.devImportMap);
     } catch (err) {
+      // The client left and the work stopped because of it: not a failure of the app.
+      if (req.signal?.aborted && !(err instanceof TimeoutError)) {
+        return finalizeResponse({ status: 499, headers: { 'Content-Type': 'text/plain' }, body: null }, req, config);
+      }
       // redirect() thrown outside the render tree (route handlers, middleware,
       // module init) lands here — honor it like an in-render redirect.
       const pending = req._pledgeReq as (PledgeRequest & { _redirectDestination?: string; _redirectStatus?: number; _notFoundCalled?: boolean }) | undefined;
@@ -1983,7 +2081,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           const cspNonce = generateCspNonce();
           const resp = await renderNotFoundResponse(
             context,
-            req.url.pathname,
+            req,
             { cspNonce, assetIntegrity: context.assetIntegrity, strict: config.security === 'strict' },
             cspNonce,
           );
@@ -2011,11 +2109,15 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       // ROADMAP-2 goal 118: in dev the page carries the error (message,
       // file:line:column, code frame) for the overlay. Never in production.
       const devError = isDev ? devErrorScriptTag(devErrorPayload(err, config.rootDir)) : '';
-      return finalizeResponse({
-        status: 500,
-        headers: { 'Content-Type': 'text/html; charset=utf-8' },
-        body: renderErrorPage(isDev, 500, 'Internal Server Error', 'Something went wrong on the server.', devError),
-      }, req, config, localCtx?.devImportMap);
+      if (wantedFormat(req) === 'json') {
+        const reference = req._pledgeReq?.headers['x-request-id'];
+        return finalizeResponse({
+          status: 500,
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+          body: JSON.stringify({ error: showErrorDetails(isDev) && err instanceof Error ? err.message : 'Internal Server Error', ...(reference ? { requestId: reference } : {}) }),
+        }, req, config);
+      }
+      return finalizeResponse(await serverErrorResponse(req, 'Something went wrong on the server.', devError), req, config, localCtx?.devImportMap);
     }
   }
 
@@ -2364,6 +2466,12 @@ function finalizeResponse(resp: PledgeResponse, req: TransportRequest, config: P
     }
   }
 
+  // 6c. The request's id, also in the server log, on every answer.
+  const requestId = req._pledgeReq?.headers['x-request-id'];
+  if (requestId && !Object.keys(out.headers).some((k) => k.toLowerCase() === 'x-request-id')) {
+    out = { ...out, headers: { ...out.headers, 'X-Request-Id': requestId } };
+  }
+
   // 7. D-38: any Set-Cookie riding an explicitly-cacheable response (route
   //    opted out of the no-store default) must Vary on Cookie, or a shared
   //    cache could replay one user's cookie-setting response to another.
@@ -2602,7 +2710,7 @@ export function httpErrorStatus(err: unknown): number | null {
   return Number.isInteger(e.status) && e.status >= 400 && e.status <= 499 ? e.status : null;
 }
 
-function renderErrorPage(serverIsDev: boolean, status: number, title: string, message: string, devExtra = ''): string {
+function renderErrorPage(serverIsDev: boolean, status: number, title: string, message: string, devExtra = '', reference?: string): string {
   const isDev = showErrorDetails(serverIsDev);
   const devDetails = isDev ? `\n    <p class="detail">${message}</p>` : '';
 
@@ -2628,7 +2736,7 @@ function renderErrorPage(serverIsDev: boolean, status: number, title: string, me
   <div class="container">
     <div class="status">${status}</div>
     <h1 class="title">${title}</h1>
-    <p class="message">${message}</p>${devDetails}
+    <p class="message">${message}</p>${devDetails}${reference && /^[\w-]{1,128}$/.test(reference) ? `\n    <p class="message">Reference: <code>${reference}</code></p>` : ''}
     <p><a href="/">Go home</a></p>
   </div>${devExtra}
 </body>

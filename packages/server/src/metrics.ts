@@ -10,8 +10,8 @@ export interface MetricsCollector {
 export function createMetricsCollector(): MetricsCollector {
   const counters = new Map<string, number>();
   const gauges = new Map<string, number>();
-  const timings = new Map<string, number[]>();
-  const histograms = new Map<string, number[]>();
+  const timings = new Map<string, Distribution>();
+  const histograms = new Map<string, Distribution>();
 
   // Prometheus exposition format: metric and label names must match
   // [a-zA-Z_:][a-zA-Z0-9_:]* and label values must be double-quoted with
@@ -57,24 +57,14 @@ export function createMetricsCollector(): MetricsCollector {
     },
 
     timing(name, valueMs, tags) {
-      const k = key(name, tags);
-      const arr = timings.get(k) ?? [];
-      arr.push(valueMs);
-      if (arr.length > 1000) arr.shift();
-      timings.set(k, arr);
+      observe(timings, key(name, tags), valueMs, false);
     },
 
     histogram(name, value, tags) {
-      const k = key(name, tags);
-      const arr = histograms.get(k) ?? [];
-      arr.push(value);
-      if (arr.length > 1000) arr.shift();
-      histograms.set(k, arr);
+      observe(histograms, key(name, tags), value, true);
     },
 
     export() {
-      const lines: string[] = [];
-
       // A metric key is `name{labels}`. Prometheus requires the `_sum`/`_count`
       // suffix to attach to the metric NAME, before the label set — i.e.
       // `name_sum{labels}`, never `name{labels}_sum` (which the whole scrape
@@ -83,52 +73,74 @@ export function createMetricsCollector(): MetricsCollector {
         const i = k.indexOf('{');
         return i === -1 ? { name: k, labels: '' } : { name: k.slice(0, i), labels: k.slice(i) };
       };
+      // All series of a metric stand together under one TYPE line: a second
+      // TYPE line for the same metric makes Prometheus reject the scrape.
+      const families = new Map<string, string[]>();
+      const add = (name: string, type: string, ...samples: string[]) => {
+        const lines = families.get(name);
+        if (lines) lines.push(...samples);
+        else families.set(name, [`# TYPE ${name} ${type}`, ...samples]);
+      };
 
-      for (const [k, v] of counters) {
-        lines.push(`# TYPE ${splitKey(k).name} counter`);
-        lines.push(`${k} ${v}`);
-      }
-      for (const [k, v] of gauges) {
-        lines.push(`# TYPE ${splitKey(k).name} gauge`);
-        lines.push(`${k} ${v}`);
-      }
-      for (const [k, arr] of timings) {
-        const sum = arr.reduce((a, b) => a + b, 0);
+      for (const [k, v] of counters) add(splitKey(k).name, 'counter', `${k} ${v}`);
+      for (const [k, v] of gauges) add(splitKey(k).name, 'gauge', `${k} ${v}`);
+      // A Prometheus summary exposes `_sum` and `_count`. `_avg` is not a
+      // valid summary component, so it is not emitted (compute avg from
+      // sum/count on the query side, or via the json() output).
+      for (const [k, d] of timings) {
         const { name, labels } = splitKey(k);
-        // A Prometheus summary exposes `_sum` and `_count`. `_avg` is not a
-        // valid summary component, so it is not emitted (compute avg from
-        // sum/count on the query side, or via the json() output).
-        lines.push(`# TYPE ${name} summary`);
-        lines.push(`${name}_sum${labels} ${sum}`);
-        lines.push(`${name}_count${labels} ${arr.length}`);
+        add(name, 'summary', `${name}_sum${labels} ${d.sum}`, `${name}_count${labels} ${d.count}`);
       }
-      for (const [k, arr] of histograms) {
-        const sum = arr.reduce((a, b) => a + b, 0);
+      for (const [k, d] of histograms) {
         const { name, labels } = splitKey(k);
-        lines.push(`# TYPE ${name} histogram`);
-        lines.push(`${name}_sum${labels} ${sum}`);
-        lines.push(`${name}_count${labels} ${arr.length}`);
+        const inner = labels.slice(1, -1);
+        const bucket = (le: string, n: number) => `${name}_bucket{${inner ? `${inner},` : ''}le="${le}"} ${n}`;
+        let below = 0;
+        const buckets = HISTOGRAM_BUCKETS.map((le, i) => bucket(String(le), (below += d.buckets![i])));
+        add(name, 'histogram', ...buckets, bucket('+Inf', d.count), `${name}_sum${labels} ${d.sum}`, `${name}_count${labels} ${d.count}`);
       }
 
-      return lines.join('\n');
+      // The format ends every line, the last one too, with a newline.
+      return [...families.values()].map((lines) => `${lines.join('\n')}\n`).join('');
     },
 
     json() {
-      const result: Record<string, unknown> = {
+      const stats = (from: Map<string, Distribution>) =>
+        Object.fromEntries([...from].map(([k, d]) => [k, { count: d.count, sum: d.sum, avg: d.sum / d.count, min: d.min, max: d.max }]));
+      return {
         counters: Object.fromEntries(counters),
         gauges: Object.fromEntries(gauges),
+        timings: stats(timings),
+        histograms: stats(histograms),
       };
-
-      const timingStats: Record<string, unknown> = {};
-      for (const [k, arr] of timings) {
-        const sum = arr.reduce((a, b) => a + b, 0);
-        timingStats[k] = { count: arr.length, sum, avg: sum / arr.length, min: Math.min(...arr), max: Math.max(...arr) };
-      }
-      result.timings = timingStats;
-
-      return result;
     },
   };
+}
+
+/** Totals since the start: Prometheus reads rates from them, so they only ever grow. */
+interface Distribution {
+  count: number;
+  sum: number;
+  min: number;
+  max: number;
+  /** Per bucket, not cumulative (histograms only). */
+  buckets?: number[];
+}
+
+/** Upper bounds in milliseconds: from a cached page to a request about to time out. */
+export const HISTOGRAM_BUCKETS = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10_000, 30_000] as const;
+
+function observe(into: Map<string, Distribution>, key: string, value: number, bucketed: boolean): void {
+  let d = into.get(key);
+  if (!d) into.set(key, d = { count: 0, sum: 0, min: Infinity, max: -Infinity, ...(bucketed ? { buckets: HISTOGRAM_BUCKETS.map(() => 0) } : {}) });
+  d.count++;
+  d.sum += value;
+  if (value < d.min) d.min = value;
+  if (value > d.max) d.max = value;
+  if (d.buckets) {
+    const i = HISTOGRAM_BUCKETS.findIndex((le) => value <= le);
+    if (i !== -1) d.buckets[i]++;
+  }
 }
 
 export function createMetricsMiddleware(collector: MetricsCollector) {
@@ -143,7 +155,10 @@ export function createMetricsMiddleware(collector: MetricsCollector) {
     },
     requestEnd(method: string, path: string, status: number, startTime: number) {
       const normPath = normalizePath(path);
-      collector.timing('http.request_duration_ms', Date.now() - startTime, { method, path: normPath, status: String(status) });
+      const ms = Date.now() - startTime;
+      collector.timing('http.request_duration_ms', ms, { method, path: normPath, status: String(status) });
+      // Without the status: percentiles per route need few series.
+      collector.histogram('http.request_latency_ms', ms, { method, path: normPath });
       collector.increment('http.responses_total', { method, path: normPath, status: String(status) });
     },
   };

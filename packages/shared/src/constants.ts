@@ -17,19 +17,19 @@ export const FILE_CONVENTIONS = {
 export type FileConvention = keyof typeof FILE_CONVENTIONS;
 
 /** Dynamic segment pattern: [param] */
-export const DYNAMIC_SEGMENT_PATTERN = /^\[([a-zA-Z0-9_]+)\]$/;
+export const DYNAMIC_SEGMENT_PATTERN = /^\[([a-zA-Z0-9_-]+)\]$/;
 
 /** Catch-all segment pattern: [...param] */
-export const CATCH_ALL_PATTERN = /^\[\.\.\.([a-zA-Z0-9_]+)\]$/;
+export const CATCH_ALL_PATTERN = /^\[\.\.\.([a-zA-Z0-9_-]+)\]$/;
 
 /** Optional catch-all pattern: [[...param]] */
-export const OPTIONAL_CATCH_ALL_PATTERN = /^\[\[\.\.\.([a-zA-Z0-9_]+)\]\]$/;
+export const OPTIONAL_CATCH_ALL_PATTERN = /^\[\[\.\.\.([a-zA-Z0-9_-]+)\]\]$/;
 
 /** Route group pattern: (group) */
-export const ROUTE_GROUP_PATTERN = /^\(([a-zA-Z0-9_]+)\)$/;
+export const ROUTE_GROUP_PATTERN = /^\(([^().]+)\)$/;
 
 /** Parallel route slot pattern: @slot */
-export const PARALLEL_ROUTE_PATTERN = /^@([a-zA-Z0-9_]+)$/;
+export const PARALLEL_ROUTE_PATTERN = /^@([a-zA-Z0-9_-]+)$/;
 
 /** Intercepting route patterns: (..), (...), (....) */
 export const INTERCEPT_ROUTE_PATTERN = /^\(\.{1,4}\)$/;

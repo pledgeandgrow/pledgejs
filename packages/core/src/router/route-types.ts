@@ -74,7 +74,7 @@ function generateParamsType(pattern: string): string {
 
   const fields = paramNames.map((name) => {
     const isCatchAll = isCatchAllParam(pattern, name);
-    return `  ${name}: ${isCatchAll ? 'string[]' : 'string'};`;
+    return `  ${/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name)}: ${isCatchAll ? 'string[]' : 'string'};`;
   });
 
   return `{ ${fields.join(' ')} }`;

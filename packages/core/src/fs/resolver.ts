@@ -150,5 +150,9 @@ export function resolveRoutes(files: ScannedFile[], config: PledgeConfig): Resol
     }
   }
 
+  // The root global-error.tsx answers for every route.
+  const globalError = byDirectory.get('')?.find((f) => f.convention === FILE_CONVENTIONS['global-error'])?.absolutePath;
+  if (globalError) for (const route of routes) route.globalErrorFilePath = globalError;
+
   return routes;
 }

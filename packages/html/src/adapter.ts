@@ -189,6 +189,10 @@ export class HtmlRendererAdapter implements RendererAdapter {
     return htmlDocument({ body, headTags: renderMetadataHeadTags({ title: 'Not Found', robots: 'noindex' }, route), sprouts });
   }
 
+  async renderComponent(component: unknown, props: object): Promise<string> {
+    return renderToHtml(createNode(component as Component<never>, props as never));
+  }
+
   /** Pages load their sprouts' own entries; there is no whole-page hydration script. */
   generateClientScript(_options: ClientScriptOptions): string {
     return '';

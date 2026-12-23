@@ -185,6 +185,9 @@ export interface RendererAdapter {
   /** Render the not-found page */
   renderNotFound(ctx: RenderContext): Promise<string>;
 
+  /** Render one component with its props, without layouts (`global-error.tsx`). */
+  renderComponent?(component: unknown, props: object): Promise<string>;
+
   /** Render RSC payload to HTML (React only — other frameworks throw or fall back to SSR) */
   renderRSC?(ctx: RenderContext): Promise<string>;
 

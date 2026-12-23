@@ -269,6 +269,20 @@ export async function renderNotFound(ctx: SSRContext): Promise<string> {
   return wrapHtml(html, notFoundRoute ?? match.route, { title: 'Not Found' });
 }
 
+/**
+ * Renders `global-error.tsx`: a complete page of its own, without the
+ * layouts, because one of them may be what failed.
+ */
+export async function renderGlobalError(component: unknown, props: { error: Error; digest: string; reset: () => void }): Promise<string> {
+  const { getRenderer, isHtmlRenderer } = await import('./renderer-manager');
+  const own = isHtmlRenderer() ? getRenderer().renderComponent : undefined;
+  if (isHtmlRenderer() && !own) throw new Error('this renderer cannot render global-error.tsx');
+  const element = createElement(component as ComponentType<typeof props>, props);
+  const html = own ? await own(component, props) : isAsyncFn(component) ? await renderAllToString(element) : renderToString(element);
+  if (/^\s*<html[\s>]/i.test(html)) return `<!DOCTYPE html>${html}`;
+  return `<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="UTF-8" />\n  <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n  <meta name="robots" content="noindex" />\n  <title>Something went wrong</title>\n</head>\n<body>${html}</body>\n</html>`;
+}
+
 function isAsyncFn(component: unknown): boolean {
   return typeof component === 'function' && component.constructor?.name === 'AsyncFunction';
 }
