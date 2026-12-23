@@ -1,5 +1,59 @@
 # pledgestack
 
+## 0.4.0
+
+### Minor Changes
+
+- ec82f63: Imports such as `@/components/Button` work in `pledge dev`. They worked in `pledge build` only: the dev server answered "Cannot find package '@/components'". Aliases from `alias` in `pledge.config` and from `paths` in `tsconfig.json` are both followed. In the browser this needs pledgepack 0.6.0.
+- 10209f4: `pledge start` answers pages about six times faster and API routes about five times faster, with every protection still on.
+
+  - **`pledge start --profile`** records where the server spends its time and writes a flame graph to `.pledge-profile/start.html`. Add `--seconds 30` to stop on its own. Node.js does not allow its profiler inside the file sandbox, so that one layer is off while recording: use it on a test server.
+  - Pages no longer search for an optional React package on every request, and paths that are not files in `public/` no longer go through the link check. A path that was not a file is remembered for one second, so a file added to `public/` while the server runs can take that long to appear.
+  - Short answers now carry a `Content-Length`.
+
+- bd4eeb7: Pages can be found, shared and cached.
+
+  **Shared links**
+
+  - Every page announces its `opengraph-image.tsx`, at its own address: streamed pages had no tag, and dynamic pages named the pattern (`/blog/:slug`). Static exports draw the images during the build.
+  - Those images are real PNGs. `sharp` now comes with the package as an optional dependency and runs in a helper process, because the sandboxed server cannot load native modules.
+  - `og:` and Twitter titles and descriptions follow the page, and social and canonical addresses are absolute when `siteUrl` is set. `theme-color` is sent once.
+
+  **Search engines and feeds**
+
+  - **Breaking** for apps without `siteUrl`: set it in `pledge.config`. Without it, nothing points to `localhost` any more: the sitemap and feeds answer 404 in production, and the build says so.
+  - The sitemap leaves out `noindex` pages and pages behind a login, lists the pages of `generateStaticParams()`, and has `lastmod` only where a date is known (`metadata.lastModified`, or git with the sitemap plugin).
+  - Feeds take their title, author and language from the new `feed` setting and link to themselves.
+
+  **Addresses and caching**
+
+  - **Breaking** for links that end in a slash: `/about/` now redirects to `/about` (308). `trailingSlash: true` turns that around; `'ignore'` keeps the old behaviour.
+  - A page that is the same for everyone and has no form or script is sent as `public, max-age=0, must-revalidate` with an ETag, and without CSRF or action cookies. Every other page stays `no-store`.
+  - Resized images have the file's hash in their address, so a replaced image reaches visitors at once.
+
+  **Safer defaults**
+
+  - The starter's `security@example.com` is never published in `security.txt`.
+  - Importing `pledgestack/server` in a page that runs in the browser is reported with the page, the import and the fix.
+
+  **Removed:** `renderOgImage` from the core package. It returned an image that could not be drawn; use `opengraph-image.tsx` or `ImageResponse`.
+
+- b246b86: What a new app gets now works as written.
+
+  - **Tailwind works without installing it.** Stylesheets that use Tailwind are compiled with the version pledgestack ships, in `pledge dev` and `pledge build`. Before, only your own `@theme` colors got classes: `flex`, `p-4` and `bg-[var(--accent)]` did nothing. Live builds need pledgepack 0.6.0.
+  - **Pages use their layout's `metadata` and `viewport`.** Streamed and prerendered pages ignored them and showed "PledgeStack App" as the title.
+  - **`app/favicon.ico` is served** at `/favicon.ico` in dev, in production and in static exports.
+  - **The dev server no longer sends server code to the browser.** API routes, server helpers and pages without client JavaScript answer 403 at their source path: a file is sent only when a client entry imports it, as in production.
+  - In dev, a page without client JavaScript now loads the CSS its root layout imports.
+
+### Patch Changes
+
+- ec82f63: `pledge start` no longer stops answering on Linux after the first social image or resized image. In the file sandbox, the image library fell back to a build that blocks the server.
+- Updated dependencies [ec82f63]
+- Updated dependencies [bd4eeb7]
+- Updated dependencies [b246b86]
+  - create-pledge-app@0.3.0
+
 ## 0.3.2
 
 ### Patch Changes

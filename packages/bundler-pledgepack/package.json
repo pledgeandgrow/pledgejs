@@ -44,7 +44,7 @@
     "pledgestack-shared": "workspace:*",
     "pledgestack-core": "workspace:*",
     "pledgestack-server": "workspace:*",
-    "pledgepack": "^0.5.0"
+    "pledgepack": "^0.6.0"
   },
   "devDependencies": {
     "rimraf": "^6.0.0",

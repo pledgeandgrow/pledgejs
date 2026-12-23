@@ -55,7 +55,7 @@ A secret in client code, a dependency opening a socket it wasn't granted, or a p
 </table>
 
 > [!NOTE]
-> PledgeStack is pre-1.0 and its API still changes. This README describes the `main` branch, which is ahead of the **0.3.x** on npm: see [status](#status-and-roadmap).
+> PledgeStack is pre-1.0 and its API still changes. This README describes the `main` branch, which can be ahead of npm: see [status](#status-and-roadmap).
 
 ## Why PledgeStack
 
@@ -376,7 +376,7 @@ Self-hosting comes first. `pledge build && pledge start` runs the Node server, a
 
 ## Status and roadmap
 
-PledgeStack is pre-1.0 and its API still changes. On npm, `pledgestack` is at **0.3.x**. 0.3 was a breaking change from 0.2: React only, plain TypeScript, a smaller CLI, and the add-ons moved into `pledgestack` subpaths ([release notes](docs/releases/0.3.0.md)).
+PledgeStack is pre-1.0 and its API still changes. The current line is **0.4.x** ([what changed](docs/releases/0.4.0.md)). 0.3 was a breaking change from 0.2: React only, plain TypeScript, a smaller CLI, and the add-ons moved into `pledgestack` subpaths ([release notes](docs/releases/0.3.0.md)).
 
 **1.0 has no date.** It is released when its conditions are met, and [Roadmap 4](ROADMAP-4.md) lists them with their state: among them an outside security audit, upgrades tested on real apps, and security fixes for older versions.
 

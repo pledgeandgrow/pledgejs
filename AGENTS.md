@@ -130,13 +130,11 @@ Contract: `pledgepack/docs/CONNECTION.md` (in the sibling pledgepack repo).
   `pledgestack-shared`) to avoid unbounded growth in dev.
 - Keep the `pledgepack` dependency range identical across `package.json`,
   `packages/cli`, `packages/server`, and `packages/bundler-pledgepack`
-  (currently `^0.5.0`, the latest on npm) — ranges drifted before and
+  (currently `^0.6.0`) — ranges drifted before and
   caused mismatches. Bump all four package.jsons (plus the
   `minimumReleaseAgeExclude` pin in `pnpm-workspace.yaml`) together.
   The runtime floor is separate: `MIN_PLEDGEPACK_VERSION` in
-  `binary-resolver.ts` is `0.5.0` (contract v3), which is not on npm yet,
-  so local builds use `PLEDGEPACK_BINARY` (e.g. `../.handoff/pledge.exe`).
-  Move the range to `^0.5.0` when 0.5.0 is published.
+  `binary-resolver.ts` is `0.5.0` (contract v3).
 - `PLEDGEPACK_BINARY` env var overrides binary resolution (validated as an
   existing file in `packages/bundler-pledgepack/src/binary-resolver.ts`).
   Use it to test a locally built or handoff pledgepack binary.

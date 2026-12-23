@@ -1,4 +1,5 @@
 [
+  { "version": "0.4.0", "date": "2026-12-23", "starter": "0.3.0", "summary": "Much faster server, Tailwind without setup, real social images, and import aliases in dev. Needs pledgepack 0.6.0." },
   { "version": "0.3.2", "date": "2026-12-22", "starter": "0.2.1", "summary": "Security and correctness fixes. Contains everything in 0.3.1." },
   { "version": "0.3.1", "date": null, "starter": "0.2.1", "summary": "Hardened forms, compliance reports, passkeys-first sign-in and releases without dropped requests. It went out as part of 0.3.2." },
   { "version": "0.3.0", "date": "2026-12-16", "starter": "0.2.0", "summary": "React only, plain TypeScript, a smaller command line, and the add-ons inside one package." },
