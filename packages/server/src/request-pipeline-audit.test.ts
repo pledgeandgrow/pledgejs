@@ -201,12 +201,11 @@ export async function GET() {
   const header = (h: Record<string, string>, name: string) =>
     Object.entries(h).find(([k]) => k.toLowerCase() === name)?.[1];
 
-  it('adds Vary: Cookie when a Set-Cookie rides an explicitly cacheable response', async () => {
+  it('an explicitly cacheable response that sets a cookie is not kept by any cache', async () => {
     const { handler } = createRequestHandler({ config: makeApp(CACHEABLE_COOKIE_ROUTE), isDev: false });
     const res = await handler(req('/r'));
     expect(res.status).toBe(200);
-    expect(header(res.headers, 'cache-control')).toContain('public');
-    expect(header(res.headers, 'vary') ?? '').toMatch(/\bCookie\b/);
+    expect(header(res.headers, 'cache-control')).toBe('private, no-store');
   });
 
   it('dynamic responses default to no-store', async () => {

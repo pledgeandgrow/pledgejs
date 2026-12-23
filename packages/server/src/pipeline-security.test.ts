@@ -57,7 +57,8 @@ describe('D-34: middleware matcher ReDoS caps', () => {
 
   it('bounds pathnames before matching', () => {
     const m = createMatcher(['/ok']);
-    expect(m(`/ok${'x'.repeat(5000)}`)).toBe(false);
+    // Not tested, so the middleware runs: a long address must not skip a guard.
+    expect(m(`/ok${'x'.repeat(5000)}`)).toBe(true);
     expect(m('/ok')).toBe(true);
   });
 });

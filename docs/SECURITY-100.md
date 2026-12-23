@@ -267,7 +267,8 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
 34. [x] **Middleware matcher ReDoS.** `assertSafeRegexSource` caps pattern
     sources at 512 chars and rejects nested-quantifier (`(x+)+`) and
     quantified-alternation (`(a|b)+`) constructs at compile time; tested
-    pathnames are bounded to 2048 chars. `middleware-matcher.ts`.
+    pathnames are bounded to 2048 chars; the middleware always runs for
+    longer ones. `middleware-matcher.ts`.
     Test: `server/src/pipeline-security.test.ts`.
 35. [x] **Forwarded/`x-forwarded-host` discipline.** No code reads
     `x-forwarded-host` (the Netlify adapter's `x-forwarded-host` host
@@ -288,9 +289,9 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
 38. [x] **`Vary` correctness.** `Vary: Origin` on reflected CORS origins,
     `Vary: Accept-Encoding` on compressed responses, `Vary: Accept` on
     content-negotiated virtual modules, `Vary: Accept-Language` on locale
-    redirects — plus `Vary: Cookie` now added whenever a `Set-Cookie`
-    (route-set or the `pledge_at` token) rides an explicitly-cacheable
-    response (`finalizeResponse` → `ensureVaryCookie`). Dynamic
+    redirects. An answer with a `Set-Cookie` (route, middleware or
+    framework) is `private, no-store`, whatever caching it asked for
+    (`finalizeResponse` → `withoutSharedCookies`). Dynamic
     responses default to `Cache-Control: no-store`.
     Test: `server/src/request-pipeline-audit.test.ts`.
 39. [x] **CORS credentials pairing.** `generateCorsHeaders` never pairs

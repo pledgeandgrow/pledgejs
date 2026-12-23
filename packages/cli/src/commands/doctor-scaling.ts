@@ -51,16 +51,23 @@ function walk(dir: string, out: string[] = [], depth = 0): string[] {
   return out;
 }
 
+/** The app's own source files, tests left out. */
+export function appSources(rootDir: string, appDir = 'app'): string[] {
+  return [...new Set([appDir, 'lib', 'src', 'server'].flatMap((dir) => walk(join(rootDir, dir))))];
+}
+
+/** Comments mention names too; only code counts. */
+export function withoutComments(code: string): string {
+  return code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+}
+
 /** Process-memory stores used by the app's server code. */
 export function findMemoryStores(rootDir: string, appDir = 'app'): Array<{ file: string; area: string; what: string; fix: string }> {
   const found: Array<{ file: string; area: string; what: string; fix: string }> = [];
-  for (const dir of [appDir, 'lib', 'src', 'server']) {
-    for (const file of walk(join(rootDir, dir))) {
-      // Comments mention store names in docs; only code counts.
-      const text = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
-      for (const s of MEMORY_STORES) {
-        if (s.re.test(text)) found.push({ file: relative(rootDir, file).replaceAll('\\', '/'), area: s.area, what: s.what, fix: s.fix });
-      }
+  for (const file of appSources(rootDir, appDir)) {
+    const text = withoutComments(readFileSync(file, 'utf8'));
+    for (const s of MEMORY_STORES) {
+      if (s.re.test(text)) found.push({ file: relative(rootDir, file).replaceAll('\\', '/'), area: s.area, what: s.what, fix: s.fix });
     }
   }
   return found;

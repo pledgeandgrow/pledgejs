@@ -255,7 +255,7 @@ export function revalidatePath(path: string): void {
   }
   // Also drop any ISR-rendered HTML for this path so the next request re-renders.
   // Imported lazily to avoid a circular import between fetch-cache and render/.
-  void import('./render/isr-cache').then((m) => m.invalidateIsr(canonicalPath(path))).catch(() => {});
+  void import('./render/isr-cache').then((m) => m.invalidateIsrPath(canonicalPath(path))).catch(() => {});
 }
 
 /**

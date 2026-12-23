@@ -24,6 +24,15 @@ export function canonicalPath(path: string): string {
   return path.includes('%') ? path.split('/').map(decode).join('/') : path;
 }
 
+/**
+ * What a guard judges: the canonical path with repeated slashes as one, because
+ * a catch-all page also answers `/admin//x`. For rules that protect, not for
+ * rules that exempt.
+ */
+export function guardedPath(path: string): string {
+  return canonicalPath(path).replace(/\/{2,}/g, '/');
+}
+
 /** The canonical path as a URL spells it (`/%C3%BCber`). */
 export function encodedPath(path: string): string {
   return canonicalPath(path).replace(/[^\x21-\x7e]+/gu, (run) => {

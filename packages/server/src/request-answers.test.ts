@@ -186,3 +186,28 @@ describe('folder names', () => {
     expect(compilePattern('/a.b').regex.test('/axb')).toBe(false);
   });
 });
+
+describe('an answer that sets a cookie', () => {
+  const setCookie = (r: { headers: Record<string, string>; cookies?: string[] }) => (r.cookies?.length ?? 0) > 0 || Object.keys(r.headers).some((k) => k.toLowerCase() === 'set-cookie');
+  const isr = (body: string) => `${EL}export const revalidate = 60; export default () => ${body};`;
+
+  it('is never kept by a shared cache, whoever set the cookie', async () => {
+    const mw = "export default (req) => ({ next: true, responseHeaders: new URL(req.url).pathname === '/seen' ? { 'Set-Cookie': 'seen=1', 'CDN-Cache-Control': 'public, max-age=60' } : {} });";
+    const handler = handlerFor(make({
+      'app/middleware.ts': mw, 'middleware.ts': mw, '.pledge/server/middleware.js': mw,
+      'app/seen/page.tsx': isr("el('p', { children: 'a' })"),
+      'app/form/page.tsx': isr("el('form', { method: 'post', children: 'a' })"),
+      'app/plain/page.tsx': isr("el('p', { children: 'a' })"),
+      'app/file/route.ts': "export const GET = () => new Response('x', { headers: { 'cache-control': 'public, max-age=600', 'set-cookie': 'a=b' } });",
+    }));
+    for (const path of ['/seen', '/form', '/file']) {
+      for (const visit of ['first', 'from the cache']) {
+        const res = await handler(get(path, html));
+        expect(setCookie(res), `${path} ${visit}`).toBe(true);
+        expect(Object.entries(res.headers).filter(([k]) => /cache-control/i.test(k)), `${path} ${visit}`).toEqual([['Cache-Control', 'private, no-store']]);
+      }
+    }
+    const plain = await handler(get('/plain', html));
+    expect([setCookie(plain), plain.headers['Cache-Control']]).toEqual([false, expect.stringMatching(/^public, s-maxage=60/)]);
+  });
+});

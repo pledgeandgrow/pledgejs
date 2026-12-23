@@ -44,7 +44,11 @@ export interface RBACManagerOptions {
    * routes are allowed, as before). Turn on for allow-list style configs.
    */
   defaultDeny?: boolean;
-  /** The app's `i18n.locales`: `/de/admin` is then judged as `/admin`. */
+  /**
+   * The app's `i18n.locales`; needed when languages are in the path.
+   * `/de/admin` is then judged as `/admin` too: where a rule matches the full
+   * path and another one the path without its locale, both must allow it.
+   */
   locales?: readonly string[];
 }
 
@@ -131,11 +135,16 @@ export class RBACManager {
     }
   }
 
-  /** The most specific configured rule for `route`, if any. */
-  private matchRoute(route: string): RouteRoleConfig | undefined {
-    const path = normalizeRoutePath(route);
-    const segs = path.split('/').filter(Boolean);
-    if (this.locales.includes(segs[0])) segs.shift();
+  /** The rules `route` must satisfy: the one of its full path, and the one of its path without the locale. */
+  private matchRoute(route: string): RouteRoleConfig[] {
+    const segs = normalizeRoutePath(route).split('/').filter(Boolean);
+    const found = [this.mostSpecific(segs)];
+    if (this.locales.includes(segs[0])) found.push(this.mostSpecific(segs.slice(1)));
+    return [...new Set(found)].filter((c) => c !== undefined);
+  }
+
+  /** The most specific configured rule for a path, if any. */
+  private mostSpecific(segs: string[]): RouteRoleConfig | undefined {
     let best: RouteEntry | undefined;
     for (const entry of this.routeConfig.values()) {
       if (!entryMatches(entry, segs)) continue;
@@ -219,9 +228,12 @@ export class RBACManager {
    * Check if a context has access to a route.
    */
   canAccessRoute(context: RBACContext, route: string): boolean {
-    const config = this.matchRoute(route);
-    if (!config) return !this.defaultDeny;
+    const rules = this.matchRoute(route);
+    if (rules.length === 0) return !this.defaultDeny;
+    return rules.every((config) => this.allows(context, config));
+  }
 
+  private allows(context: RBACContext, config: RouteRoleConfig): boolean {
     if (config.roles && config.roles.length > 0) {
       const match = config.match ?? 'any';
       if (match === 'all') {
@@ -239,10 +251,11 @@ export class RBACManager {
   }
 
   /**
-   * Get the route configuration for a route.
+   * Get the route configuration for a route (behind a locale: the rule of the
+   * full path when there is one; `canAccessRoute` judges both).
    */
   getRouteConfig(route: string): RouteRoleConfig | undefined {
-    return this.matchRoute(route);
+    return this.matchRoute(route)[0];
   }
 
   /**

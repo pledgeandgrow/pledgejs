@@ -9,7 +9,7 @@
  * - Regex-like: '/((?!api|_next).*)'  (negative lookahead)
  */
 import { extractLocale } from 'pledgestack-core';
-import { canonicalPath, encodedPath, type I18nConfig } from 'pledgestack-shared';
+import { canonicalPath, encodedPath, guardedPath, type I18nConfig } from 'pledgestack-shared';
 
 export type MatcherPattern = string | { regex: string };
 
@@ -52,7 +52,28 @@ function assertSafeRegexSource(source: string): void {
  * - `/blog/:slug` → `/blog/[^/]+`
  * - `/api/*` → `/api/.*`
  * - `{ regex: '/((?!api).*)' }` → raw regex
+ *
+ * `/user/my` can be read as a path and as a regex with flags. Then both
+ * count: middleware must not be skipped because of how a pattern is read.
  */
+function compilePatterns(pattern: MatcherPattern): RegExp[] {
+  if (typeof pattern === 'string' && REGEX_LITERAL.test(pattern) && !ONLY_IN_REGEX.test(pattern)) {
+    const both = [compilePath(pattern)];
+    try {
+      both.push(compilePattern(pattern));
+    } catch {
+      // `/x/mimi`: only a path
+    }
+    return both;
+  }
+  return [compilePattern(pattern)];
+}
+
+/** `/pattern/flags` */
+const REGEX_LITERAL = /^\/.+\/[gimsuyd]*$/;
+/** What no path pattern contains. */
+const ONLY_IN_REGEX = /[\\^$()[\]{}|]/;
+
 function compilePattern(pattern: MatcherPattern): RegExp {
   if (typeof pattern !== 'string') {
     assertSafeRegexSource(pattern.regex);
@@ -94,7 +115,11 @@ function compilePattern(pattern: MatcherPattern): RegExp {
     }
   }
 
-  // Convert path pattern to regex (glob-like syntax)
+  return compilePath(pattern);
+}
+
+/** Converts a path pattern to a regex (glob-like syntax). */
+function compilePath(pattern: string): RegExp {
   let regex = pattern
     .replace(/[^/:*?]+/g, canonicalPath) // `/%C3%BCber` is `/über`
     .replace(/:[a-zA-Z0-9_]+/g, '\x00PARAM\x00')  // :param → placeholder
@@ -120,32 +145,26 @@ function compilePattern(pattern: MatcherPattern): RegExp {
  * Returns a function that tests whether a path should trigger middleware.
  *
  * It answers yes for every spelling of an address the router takes for the
- * same page: percent-encoded or not, with a trailing slash, and (given
- * `i18n`) behind a locale. Middleware that guards a page must not be skipped
- * because of how its address was typed.
+ * same page: percent-encoded or not, with a trailing or repeated slash, and
+ * (given `i18n`) behind a locale. Middleware that guards a page must not be
+ * skipped because of how its address was typed, so an address too long to
+ * test always gets a yes.
  */
 export function createMatcher(matcher: MatcherPattern[], i18n?: I18nConfig): (pathname: string) => boolean {
-  const regexes = matcher.map(compilePattern);
+  const regexes = matcher.flatMap(compilePatterns);
   const test = (path: string) => regexes.some((regex) => {
     regex.lastIndex = 0; // `/x/g` starts at the beginning each time
     return regex.test(path);
   });
-  /** What a path must start with for each pattern to match. */
-  const starts = regexes.map((regex) => /^\^((?:[^\\.*+?()[\]{}|$^]|\\[^a-zA-Z0-9])*)(\$?)/.exec(regex.source));
 
   return function shouldRunMiddleware(pathname: string): boolean {
-    const canonical = canonicalPath(pathname);
-    const paths = new Set([canonical, pathname]);
+    if (pathname.length > MAX_MATCH_PATHNAME) return true;
+    const canonical = guardedPath(pathname);
+    const paths = new Set([canonical, canonicalPath(pathname), pathname]);
     const inner = i18n ? extractLocale(canonical, i18n)?.pathWithoutLocale : undefined;
     if (inner) paths.add(inner);
     for (const path of [...paths]) paths.add(encodedPath(path)).add(path.replace(/\/+$/, '') || '/');
-    if (pathname.length <= MAX_MATCH_PATHNAME) return [...paths].some(test);
-    // Too long for the expressions: run it wherever the fixed start fits,
-    // rather than judge a page by the first part of its address.
-    return starts.some((start) => {
-      const literal = (start?.[1] ?? '').replace(/\\(.)/g, '$1');
-      return [...paths].some((path) => (start?.[2] ? path === literal : path.startsWith(literal)));
-    });
+    return [...paths].some(test);
   };
 }
 

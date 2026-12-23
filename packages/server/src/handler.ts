@@ -36,7 +36,7 @@ import { CspReportCollector, cspReportFile, parseCspReports } from './csp-report
 import { generateETag, isETagMatch } from './etag';
 import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize, validateCsrfToken } from 'pledgestack-auth';
 import { errorPage } from './error-page';
-import { randomBase64, hmacSha256Hex, sha256Hex, timingSafeEqualStr, setImageVersions, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, isControlFlowError, compileRedirects, findRedirect, withSearch, canonicalPath } from 'pledgestack-shared';
+import { randomBase64, hmacSha256Hex, sha256Hex, timingSafeEqualStr, setImageVersions, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, isControlFlowError, compileRedirects, findRedirect, withSearch, canonicalPath, guardedPath } from 'pledgestack-shared';
 import { corsMiddleware, isPreflightRequest, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
 import { setBruteForceStore } from './safety-net';
 import { requestTimeoutMs } from './env-limits';
@@ -139,8 +139,8 @@ const DEFAULT_AUTH_PATHS = [
 ];
 
 function isAuthPath(pathname: string, config: PledgeConfig): boolean {
-  const bases = [...DEFAULT_AUTH_PATHS, ...(config.authPaths ?? []).map(canonicalPath)];
-  const path = canonicalPath(pathname);
+  const bases = [...DEFAULT_AUTH_PATHS, ...(config.authPaths ?? []).map(guardedPath)];
+  const path = guardedPath(pathname);
   // `/de/login` is the login page too.
   const inner = config.i18n ? extractLocale(path, config.i18n)?.pathWithoutLocale ?? path : path;
   return bases.some((base) => [path, inner].some((p) => p === base || p.startsWith(`${base}/`)));
@@ -2571,26 +2571,17 @@ function finalizeResponse(resp: PledgeResponse, req: TransportRequest, config: P
     out = { ...out, headers: { ...out.headers, 'X-Request-Id': requestId } };
   }
 
-  // 7. D-38: any Set-Cookie riding an explicitly-cacheable response (route
-  //    opted out of the no-store default) must Vary on Cookie, or a shared
-  //    cache could replay one user's cookie-setting response to another.
-  out = ensureVaryCookie(out);
-
-  return out;
+  // 7. D-38: a cookie is for one visitor, whoever set it (middleware, the
+  //    route or the steps above): no shared cache may keep the answer.
+  return withoutSharedCookies(out);
 }
 
-function ensureVaryCookie(resp: PledgeResponse): PledgeResponse {
-  const keys = Object.keys(resp.headers);
-  const setsCookie = (resp.cookies?.length ?? 0) > 0 || keys.some((k) => k.toLowerCase() === 'set-cookie');
-  if (!setsCookie) return resp;
-  const ccKey = keys.find((k) => k.toLowerCase() === 'cache-control');
-  const cc = (ccKey ? resp.headers[ccKey] : '').toLowerCase();
-  if (/\b(no-store|private)\b/.test(cc)) return resp;
-  const varyKey = keys.find((k) => k.toLowerCase() === 'vary');
-  const vary = varyKey ? resp.headers[varyKey] : '';
-  const tokens = vary.toLowerCase().split(',').map((s) => s.trim());
-  if (tokens.includes('cookie') || tokens.includes('*')) return resp;
-  return { ...resp, headers: { ...resp.headers, [varyKey ?? 'Vary']: vary ? `${vary}, Cookie` : 'Cookie' } };
+function withoutSharedCookies(resp: PledgeResponse): PledgeResponse {
+  const headers = Object.entries(resp.headers);
+  if (!resp.cookies?.length && !headers.some(([k]) => k.toLowerCase() === 'set-cookie')) return resp;
+  const rest = headers.filter(([k]) => !/^(?:cache-control|(?:.+-)?cdn-cache-control|surrogate-control)$/i.test(k));
+  const unstored = headers.some(([k, v]) => k.toLowerCase() === 'cache-control' && v.toLowerCase() === 'no-store');
+  return { ...resp, headers: { ...Object.fromEntries(rest), 'Cache-Control': unstored ? 'no-store' : 'private, no-store' } };
 }
 
 /**

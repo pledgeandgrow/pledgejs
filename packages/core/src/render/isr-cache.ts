@@ -95,6 +95,16 @@ export function invalidateIsr(key?: string): void {
   else cache.clear();
 }
 
+/** Invalidate the page at `path` in every language: with i18n its keys are `en::/x` and `de::/de/x`. */
+export function invalidateIsrPath(path: string): void {
+  cache.delete(path);
+  for (const key of [...cache.keys()]) {
+    const [, locale, asked] = /^([^:/]+)::(\/.*)$/.exec(key) ?? [];
+    if (asked === undefined) continue;
+    if (asked === path || asked === `/${locale}${path}` || (path === '/' && asked === `/${locale}`)) cache.delete(key);
+  }
+}
+
 /**
  * Removes entries whose revalidate window has elapsed AND that are not
  * currently being regenerated. Stale-but-revalidating entries are kept so a
