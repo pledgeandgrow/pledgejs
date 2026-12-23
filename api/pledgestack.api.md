@@ -199,6 +199,12 @@ interface ClientScriptOptions {
     rscEnabled: boolean;
 }
 
+// CompiledRedirect
+interface CompiledRedirect extends RedirectRule {
+    regex: RegExp;
+    names: string[];
+}
+
 // CompiledSql
 interface CompiledSql {
     text: string;
@@ -454,34 +460,38 @@ interface GuardOptions {
 
 // HeadMetadata
 interface HeadMetadata {
-    title?: string;
+    title?: string | TitleTemplate;
     description?: string;
     keywords?: string[];
-    openGraph?: {
-        title?: string;
-        description?: string;
-        images?: string[];
-        url?: string;
-        type?: string;
-        siteName?: string;
-    };
+    authors?: string | string[];
+    openGraph?: OpenGraph;
     twitter?: {
         card?: string;
         title?: string;
         description?: string;
-        images?: string[];
+        images?: Array<string | ShareImage>;
         site?: string;
         creator?: string;
     };
-    robots?: string;
+    robots?: string | RobotsRules;
     themeColor?: string;
     alternates?: {
         canonical?: string;
+        languages?: Record<string, string>;
+        types?: Record<string, string>;
     };
     icons?: {
         icon?: string;
         apple?: string;
         favicon?: string;
+    };
+    manifest?: string;
+    verification?: {
+        google?: string;
+        bing?: string;
+        yandex?: string;
+        pinterest?: string;
+        facebook?: string;
     };
     structuredData?: Record<string, unknown> | Record<string, unknown>[];
     other?: Record<string, string>;
@@ -687,6 +697,28 @@ interface OnionConfig {
     };
 }
 
+// OpenGraph
+interface OpenGraph {
+    title?: string;
+    description?: string;
+    images?: Array<string | ShareImage>;
+    videos?: Array<string | ShareMedia>;
+    audio?: Array<string | ShareMedia>;
+    url?: string;
+    type?: string;
+    siteName?: string;
+    locale?: string;
+    alternateLocales?: string[];
+    article?: {
+        publishedTime?: string;
+        modifiedTime?: string;
+        expirationTime?: string;
+        authors?: string[];
+        section?: string;
+        tags?: string[];
+    };
+}
+
 // OutputMode
 type OutputMode = 'standalone' | 'export';
 
@@ -874,6 +906,14 @@ interface PledgeConfig {
     bundler?: 'pledgepack' | 'vite';
     siteUrl?: string;
     trailingSlash?: boolean | 'ignore';
+    redirects?: import('./redirects').RedirectRule[];
+    aiCrawlers?: 'allow' | 'no-training' | 'block';
+    llms?: boolean | {
+        title?: string;
+        description?: string;
+        details?: string;
+    };
+    indexable?: boolean;
     feed?: {
         title?: string;
         description?: string;
@@ -1188,6 +1228,13 @@ interface RateLimitStoreLike {
 // RawRequestInputName
 type RawRequestInputName = 'params' | 'query' | 'headers' | 'cookies' | 'body';
 
+// RedirectRule
+interface RedirectRule {
+    from: string;
+    to: string;
+    status?: 301 | 302 | 307 | 308;
+}
+
 // RedirectTarget
 type RedirectTarget = SafeUrl | SameOriginPath;
 
@@ -1250,7 +1297,7 @@ type RenderMode = 'ssr' | 'ssg' | 'rsc' | 'api';
 // RenderResult
 interface RenderResult {
     html: string;
-    metadata: HeadMetadata;
+    metadata: import('./metadata').HeadMetadata;
     viewport?: Viewport;
     headHtml?: string;
 }
@@ -1269,6 +1316,7 @@ interface RendererAdapter {
     renderToStream(ctx: RenderContext): Promise<string>;
     renderToReadableStream(ctx: RenderContext): Promise<ReadableStream<Uint8Array>>;
     renderNotFound(ctx: RenderContext): Promise<string>;
+    renderComponent?(component: unknown, props: object): Promise<string>;
     renderRSC?(ctx: RenderContext): Promise<string>;
     renderRSCStream?(ctx: RenderContext): Promise<ReadableStream<Uint8Array>>;
     prerenderStaticShell?(ctx: RenderContext): Promise<string>;
@@ -1309,6 +1357,12 @@ interface RequestInput {
     readonly cookies: Untrusted<Record<string, string>>;
     readonly body: Untrusted<unknown>;
 }
+
+// ResolvedHeadMetadata
+type ResolvedHeadMetadata = Omit<HeadMetadata, 'title' | 'robots'> & {
+    title?: string;
+    robots?: string;
+};
 
 // ResolvedRoute
 interface ResolvedRoute {
@@ -1399,6 +1453,20 @@ interface RevalidationWorkerConfig {
     pruneInterval?: number;
     maxEntryAge?: number;
     persistent?: boolean;
+}
+
+// RobotsRules
+interface RobotsRules {
+    index?: boolean;
+    follow?: boolean;
+    noarchive?: boolean;
+    nosnippet?: boolean;
+    noimageindex?: boolean;
+    notranslate?: boolean;
+    maxSnippet?: number;
+    maxImagePreview?: 'none' | 'standard' | 'large';
+    maxVideoPreview?: number;
+    unavailableAfter?: string;
 }
 
 // RouteBudget
@@ -1616,6 +1684,23 @@ interface ServerContext {
     locals: Record<string, unknown>;
 }
 
+// ShareImage
+interface ShareImage {
+    url: string;
+    width?: number;
+    height?: number;
+    alt?: string;
+    type?: string;
+}
+
+// ShareMedia
+interface ShareMedia {
+    url: string;
+    width?: number;
+    height?: number;
+    type?: string;
+}
+
 // SproutControlProps
 interface SproutControlProps {
     grow?: GrowStrategy;
@@ -1719,6 +1804,13 @@ interface TemplateModule {
     default: ComponentType<{
         children: ReactNode;
     }>;
+}
+
+// TitleTemplate
+interface TitleTemplate {
+    template?: string;
+    default?: string;
+    absolute?: string;
 }
 
 // TraceAttributes
@@ -1882,6 +1974,9 @@ function checkBudgets(measurements: RouteMeasurement[], config: BudgetConfig): B
 // checkRateLimit
 function checkRateLimit(key: string, maxTokens: number, refillRate: number): RateLimitResult;
 
+// checkRedirects
+function checkRedirects(rules: unknown): string[];
+
 // checkRegionHealth
 function checkRegionHealth(region: {
     url: string;
@@ -1925,6 +2020,9 @@ function compilePattern(pattern: string): {
     regex: RegExp;
     paramNames: string[];
 };
+
+// compileRedirects
+function compileRedirects(rules: readonly RedirectRule[]): CompiledRedirect[];
 
 // composeGuards
 function composeGuards(...guards: RouteGuard[]): RouteGuard;
@@ -2106,11 +2204,17 @@ function findExternalOrigins(source: string, kind: ExternalOriginKind, options?:
     allow?: readonly string[];
 }): ExternalOriginRef[];
 
+// findRedirect
+function findRedirect(path: string, rules: readonly CompiledRedirect[]): {
+    to: string;
+    status: number;
+} | null;
+
 // finishHeadMetadata
 function finishHeadMetadata(metadata: HeadMetadata, viewport: Viewport | undefined, params: Record<string, string>, site?: {
     route?: ResolvedRoute;
     siteUrl?: string;
-}): HeadMetadata;
+}): ResolvedHeadMetadata;
 
 // flattenRouteTree
 function flattenRouteTree(tree: RouteTree): ResolvedRoute[];
@@ -2303,6 +2407,9 @@ function isTailwindInstalled(rootDir: string): boolean;
 // isUntrusted
 function isUntrusted(value: unknown): value is Untrusted<unknown>;
 
+// knownConfigKeys
+function knownConfigKeys(): string[];
+
 // kvClear
 function kvClear(): Promise<void>;
 
@@ -2363,8 +2470,11 @@ function memoize<T extends (...args: never[]) => Promise<unknown>>(fn: T, option
 // mergeHeadMetadata
 function mergeHeadMetadata(base: HeadMetadata, override: HeadMetadata): HeadMetadata;
 
-// mergeMetadata
-function mergeMetadata(parent: HeadMetadata, child: HeadMetadata): HeadMetadata;
+// mergeMetadata (alias of mergeHeadMetadata)
+function mergeHeadMetadata(base: HeadMetadata, override: HeadMetadata): HeadMetadata;
+
+// mergeStructuredData
+function mergeStructuredData(base: HeadMetadata['structuredData'], own: HeadMetadata['structuredData']): HeadMetadata['structuredData'];
 
 // noStoreResponse
 function noStoreResponse(body: string, contentType?: string): PledgeResponse;
@@ -2474,6 +2584,13 @@ function registerISR(pattern: string, options: {
 // renderDynamicHoles
 function renderDynamicHoles(ctx: PPRContext): Promise<ReadableStream<Uint8Array>>;
 
+// renderGlobalError
+function renderGlobalError(component: unknown, props: {
+    error: Error;
+    digest: string;
+    reset: () => void;
+}): Promise<string>;
+
 // renderHeadTags
 function renderHeadTags(metadata: HeadMetadata, route?: ResolvedRoute): string;
 
@@ -2481,7 +2598,7 @@ function renderHeadTags(metadata: HeadMetadata, route?: ResolvedRoute): string;
 function renderHintTag(hint: ResourceHint): string;
 
 // renderMetadataHeadTags
-function renderMetadataHeadTags(metadata: HeadMetadata, route: ResolvedRoute): string;
+function renderMetadataHeadTags(metadata: HeadMetadata, route?: ResolvedRoute): string;
 
 // renderNotFound
 function renderNotFound(ctx: SSRContext): Promise<string>;
@@ -2510,8 +2627,8 @@ function renderSSRStream(ctx: StreamSSRContext): Promise<string>;
 // renderViewportMetaTags
 function renderViewportMetaTags(viewport: Viewport | undefined): string;
 
-// renderViewportTags
-function renderViewportTags(viewport: Viewport | undefined): string;
+// renderViewportTags (alias of renderViewportMetaTags)
+function renderViewportMetaTags(viewport: Viewport | undefined): string;
 
 // requestInput
 function requestInput(req: Pick<PledgeRequest, 'params' | 'query' | 'headers' | 'cookies' | 'body'>): RequestInput;
@@ -2546,7 +2663,7 @@ function resolveRouteHead(page: unknown, layouts: readonly unknown[], params: Re
     route?: ResolvedRoute;
     siteUrl?: string;
 }): Promise<{
-    metadata: HeadMetadata;
+    metadata: ResolvedHeadMetadata;
     viewport: Viewport | undefined;
 }>;
 
@@ -2570,6 +2687,9 @@ function revealAllPii<T>(value: T, seen?: Set<object>): T;
 
 // revealPii
 function revealPii<T>(value: Pii<T> | T): T;
+
+// robotsContent
+function robotsContent(robots: string | RobotsRules | undefined): string | undefined;
 
 // route
 function route<const P extends PatternArg>(pattern: P, ...args: RouteArgs<P>): RouteHref;
@@ -2689,6 +2809,9 @@ function swrResponse(body: string, options?: {
 // timingSafeEqualStr
 function timingSafeEqualStr(a: string, b: string): boolean;
 
+// titleText
+function titleText(title: string | TitleTemplate | undefined, template?: string): string | undefined;
+
 // toLocation
 function toLocation(target: RedirectTarget): string;
 
@@ -2709,6 +2832,9 @@ function trySafeUrl(input: string, options: SafeUrlOptions): SafeUrl | null;
 
 // tryStartRevalidation
 function tryStartRevalidation(key: string): boolean;
+
+// unknownConfigKeys
+function unknownConfigKeys(config: object): string[];
 
 // unmaskCsrfToken
 function unmaskCsrfToken(value: string | undefined): string | undefined;
@@ -3220,6 +3346,22 @@ interface GracefulShutdownOptions {
     keepIdleConnections?: boolean;
 }
 
+// HISTOGRAM_BUCKETS
+const HISTOGRAM_BUCKETS: readonly [
+    5,
+    10,
+    25,
+    50,
+    100,
+    250,
+    500,
+    1000,
+    2500,
+    5000,
+    10000,
+    30000
+];
+
 // HMRWatcher
 interface HMRWatcher {
     start: () => void;
@@ -3253,6 +3395,7 @@ class HeaderStore {
 interface HealthCheckOptions {
     path?: string;
     checks?: Record<string, () => Promise<boolean> | boolean>;
+    timeoutMs?: number;
     includeMemory?: boolean;
     includeUptime?: boolean;
 }
@@ -3802,6 +3945,9 @@ interface RateLimitStorePolicy {
     message?: string;
 }
 
+// ReadinessCheck
+type ReadinessCheck = () => Promise<boolean | void> | boolean | void;
+
 // RedirectError
 class RedirectError extends Error {
     readonly destination: string;
@@ -3845,6 +3991,13 @@ interface RequestInput {
     readonly headers: Untrusted<Record<string, string>>;
     readonly cookies: Untrusted<Record<string, string>>;
     readonly body: Untrusted<unknown>;
+}
+
+// RobotsFile
+interface RobotsFile {
+    rules?: RobotsRule | RobotsRule[];
+    sitemaps?: string[];
+    aiCrawlers?: AiCrawlerPolicy;
 }
 
 // RouteAssets
@@ -4040,6 +4193,8 @@ interface SeoContext {
     isDev?: boolean;
     modules?: ReadonlyMap<string, unknown>;
     probe?: (path: string) => Promise<string | null>;
+    page?: (path: string) => Promise<string | null>;
+    loadModule?: (name: 'robots' | 'sitemap' | 'feed') => Promise<Record<string, unknown> | null>;
 }
 
 // ServerFnBuilder
@@ -4100,6 +4255,16 @@ interface SigstoreVerifyResult {
     version: string;
     signatures: number;
     errors: string[];
+}
+
+// SitemapFileEntry
+interface SitemapFileEntry {
+    url: string;
+    lastModified?: string | Date;
+    changeFrequency?: string;
+    priority?: number;
+    languages?: Record<string, string>;
+    images?: string[];
 }
 
 // SlowRequestConfig
@@ -4291,6 +4456,9 @@ function actionForm(action: (...args: never[]) => unknown, options: {
 
 // addEvidence
 function addEvidence(doc: AccessEvidence, file: string, method: string, status: number, checks: readonly AccessCheck[], now?: Date): void;
+
+// addReadinessCheck
+function addReadinessCheck(name: string, check: ReadinessCheck): () => void;
 
 // after
 function after(callback: () => Promise<void> | void): void;
@@ -4875,6 +5043,9 @@ function isIdentifyingHeader(name: string): boolean;
 // isImageLibraryLicense
 function isImageLibraryLicense(v: Pick<LicenseViolation, 'packageName' | 'license'>): boolean;
 
+// isKeptOutOfSearch
+function isKeptOutOfSearch(config: Pick<PledgeConfig, 'indexable'>, env?: Record<string, string | undefined>): boolean;
+
 // isLoopbackHost
 function isLoopbackHost(hostname: string): boolean;
 
@@ -4927,7 +5098,7 @@ function loadEnv(rootDir: string, mode?: string): void;
 function loadImageVersions(config: PledgeConfig): Record<string, string> | null;
 
 // loadInstrumentation
-function loadInstrumentation(config: import('../../shared/src/index').PledgeConfig, server: unknown, isDev: boolean): Promise<void>;
+function loadInstrumentation(config: import('../../shared/src/index').PledgeConfig, server: unknown, isDev: boolean, pledgepackPort?: number, adapter?: import('../../shared/src/index').BundlerAdapter): Promise<void>;
 
 // loadOrCreateDevCertificate
 function loadOrCreateDevCertificate(rootDir: string, hostname?: string): DevCertificate & {
@@ -5339,6 +5510,9 @@ function startSpan(name: string, attributes?: SpanAttributes, parentSpan?: Span 
     span: Span;
     end: (error?: Error) => void;
 };
+
+// startTracingFromEnv
+function startTracingFromEnv(env?: NodeJS.ProcessEnv, doFetch?: typeof fetch): (() => Promise<void>) | undefined;
 
 // staticAssetHeaders
 function staticAssetHeaders(filePath: string): Record<string, string>;
@@ -9114,6 +9288,15 @@ function createDevtoolsMiddleware(options?: DevtoolsMiddlewareOptions): {
 ## `pledgestack/seo`
 
 ```ts
+// Address
+interface Address {
+    street?: string;
+    city?: string;
+    region?: string;
+    postalCode?: string;
+    country: string;
+}
+
 // Article
 interface Article {
     headline: string;
@@ -9191,6 +9374,14 @@ interface Person {
     sameAs?: string[];
 }
 
+// Price
+interface Price {
+    price: string | number;
+    currency: string;
+    url?: string;
+    availability?: 'InStock' | 'OutOfStock' | 'PreOrder' | 'SoldOut';
+}
+
 // Product
 interface Product {
     name: string;
@@ -9206,6 +9397,13 @@ interface Product {
         ratingValue: string;
         reviewCount: string;
     };
+}
+
+// Rating
+interface Rating {
+    value: number;
+    count: number;
+    best?: number;
 }
 
 // SocialCardInput
@@ -9229,6 +9427,64 @@ interface WebSite {
     };
 }
 
+// articleSchema
+function articleSchema(article: Article): JsonLdSchema;
+
+// breadcrumbSchema
+function breadcrumbSchema(list: BreadcrumbList): JsonLdSchema;
+
+// checkStructuredData
+function checkStructuredData(data: unknown): string[];
+
+// courseSchema
+function courseSchema(c: {
+    name: string;
+    description: string;
+    provider: string;
+    providerUrl?: string;
+    url?: string;
+}): JsonLdSchema;
+
+// datasetSchema
+function datasetSchema(d: {
+    name: string;
+    description: string;
+    license?: string;
+    creator?: string;
+    url?: string;
+    files?: Array<{
+        url: string;
+        format: string;
+    }>;
+}): JsonLdSchema;
+
+// eventSchema
+function eventSchema(e: {
+    name: string;
+    startDate: string;
+    endDate?: string;
+    description?: string;
+    image?: string;
+    offer?: Price;
+    organizer?: string;
+    place?: {
+        name: string;
+        address: Address;
+    };
+    url?: string;
+    status?: 'EventScheduled' | 'EventCancelled' | 'EventPostponed' | 'EventRescheduled';
+} & ({
+    place: {
+        name: string;
+        address: Address;
+    };
+} | {
+    url: string;
+})): JsonLdSchema;
+
+// faqSchema
+function faqSchema(faq: FAQPage): JsonLdSchema;
+
 // generateJsonLd
 function generateJsonLd(schema: JsonLdSchema): string;
 
@@ -9237,6 +9493,102 @@ function generateMetaTags(input: MetaTagInput): string;
 
 // generateSocialCards
 function generateSocialCards(input: SocialCardInput): string;
+
+// howToSchema
+function howToSchema(h: {
+    name: string;
+    description?: string;
+    totalMinutes?: number;
+    steps: Array<{
+        name: string;
+        text: string;
+        image?: string;
+    }>;
+}): JsonLdSchema;
+
+// jobPostingSchema
+function jobPostingSchema(j: {
+    title: string;
+    description: string;
+    datePosted: string;
+    validThrough?: string;
+    company: string;
+    companyUrl?: string;
+    employmentType?: 'FULL_TIME' | 'PART_TIME' | 'CONTRACTOR' | 'TEMPORARY' | 'INTERN' | 'VOLUNTEER' | 'PER_DIEM' | 'OTHER';
+    location: Address | {
+        remoteIn: string;
+    };
+    salary?: {
+        min: number;
+        max?: number;
+        currency: string;
+        per: 'HOUR' | 'DAY' | 'WEEK' | 'MONTH' | 'YEAR';
+    };
+}): JsonLdSchema;
+
+// localBusinessSchema
+function localBusinessSchema(b: {
+    name: string;
+    address: Address;
+    phone?: string;
+    url?: string;
+    image?: string;
+    priceRange?: string;
+    geo?: {
+        lat: number;
+        lng: number;
+    };
+    rating?: Rating;
+    type?: string;
+    hours?: Array<{
+        days: Array<'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday'>;
+        opens: string;
+        closes: string;
+    }>;
+}): JsonLdSchema;
+
+// organizationSchema
+function organizationSchema(org: Organization): JsonLdSchema;
+
+// productSchema
+function productSchema(product: Product): JsonLdSchema;
+
+// reviewSchema
+function reviewSchema(r: {
+    of: {
+        type: string;
+        name: string;
+    };
+    author: string;
+    rating: number;
+    best?: number;
+    text?: string;
+    date?: string;
+}): JsonLdSchema;
+
+// softwareSchema
+function softwareSchema(s: {
+    name: string;
+    category: string;
+    os?: string;
+    offer: Price;
+    rating?: Rating;
+    description?: string;
+}): JsonLdSchema;
+
+// videoSchema
+function videoSchema(v: {
+    name: string;
+    thumbnail: string;
+    uploadDate: string;
+    description?: string;
+    contentUrl?: string;
+    embedUrl?: string;
+    durationSeconds?: number;
+}): JsonLdSchema;
+
+// websiteSchema
+function websiteSchema(site: WebSite): JsonLdSchema;
 
 ```
 
@@ -9440,6 +9792,45 @@ function ogMetaTags(options: {
 ## `pledgestack/sitemap`
 
 ```ts
+// AI_CRAWLERS
+const AI_CRAWLERS: {
+    readonly training: readonly [
+        "GPTBot",
+        "ClaudeBot",
+        "Google-Extended",
+        "Applebot-Extended",
+        "meta-externalagent",
+        "Amazonbot",
+        "Bytespider",
+        "CCBot",
+        "cohere-training-data-crawler"
+    ];
+    readonly search: readonly [
+        "OAI-SearchBot",
+        "Claude-SearchBot",
+        "PerplexityBot",
+        "DuckAssistBot"
+    ];
+    readonly assistants: readonly [
+        "ChatGPT-User",
+        "Claude-User",
+        "Perplexity-User",
+        "meta-externalfetcher",
+        "MistralAI-User"
+    ];
+};
+
+// AiCrawlerPolicy
+type AiCrawlerPolicy = 'allow' | 'no-training' | 'block';
+
+// RobotsRule
+interface RobotsRule {
+    userAgent?: string | string[];
+    allow?: string | string[];
+    disallow?: string | string[];
+    crawlDelay?: number;
+}
+
 // SitemapEntry
 interface SitemapEntry {
     loc: string;
@@ -9450,6 +9841,7 @@ interface SitemapEntry {
         hreflang: string;
         href: string;
     }>;
+    images?: string[];
 }
 
 // SitemapPluginOptions
@@ -9465,10 +9857,16 @@ interface SitemapPluginOptions {
 // generateRobotsTxt
 function generateRobotsTxt(options: {
     sitemapUrl?: string;
+    sitemaps?: string[];
     allow?: string[];
     disallow?: string[];
     crawlDelay?: number;
+    rules?: RobotsRule | RobotsRule[];
+    aiCrawlers?: AiCrawlerPolicy;
 }): string;
+
+// generateSitemapIndexXML
+function generateSitemapIndexXML(files: string[]): string;
 
 // generateSitemapXML
 function generateSitemapXML(entries: SitemapEntry[]): string;
@@ -10675,6 +11073,14 @@ interface PledgeConfig {
     bundler?: 'pledgepack' | 'vite';
     siteUrl?: string;
     trailingSlash?: boolean | 'ignore';
+    redirects?: import('./redirects').RedirectRule[];
+    aiCrawlers?: 'allow' | 'no-training' | 'block';
+    llms?: boolean | {
+        title?: string;
+        description?: string;
+        details?: string;
+    };
+    indexable?: boolean;
     feed?: {
         title?: string;
         description?: string;
@@ -11206,6 +11612,11 @@ interface AuditChainResult {
     reason?: string;
 }
 
+// AuditConflictError
+class AuditConflictError extends Error {
+    constructor(seq: number);
+}
+
 // AuditEvent
 interface AuditEvent {
     seq: number;
@@ -11240,7 +11651,10 @@ interface AuditLogOptions {
     resume?: {
         hash: string;
         seq: number;
-    };
+    } | (() => Promise<{
+        hash: string;
+        seq: number;
+    } | undefined>);
 }
 
 // AuditSink
@@ -11291,6 +11705,31 @@ interface ChunkStore {
     append(id: string, bytes: Uint8Array): Promise<UploadSession>;
     read(id: string): Promise<Uint8Array>;
     delete(id: string): Promise<void>;
+}
+
+// CsvError
+class CsvError extends Error {
+    readonly line: number;
+    constructor(message: string, line: number);
+}
+
+// CsvImport
+interface CsvImport<T> {
+    rows: Array<{
+        line: number;
+        value: T;
+    }>;
+    errors: Array<{
+        line: number;
+        errors: ValidationErrors;
+    }>;
+    ignored: string[];
+}
+
+// CsvOptions
+interface CsvOptions {
+    delimiter?: string;
+    maxRows?: number;
 }
 
 // CursorError
@@ -11419,6 +11858,7 @@ interface FieldConfig {
     generated: boolean;
     pii: boolean;
     encrypted?: boolean;
+    password?: 'new-password' | 'current-password';
     label?: string;
     defaultValue?: unknown;
     min?: number;
@@ -11501,6 +11941,7 @@ interface Flags<N extends string> {
         tenant?: string;
         role?: string;
     }, enabled: boolean): Promise<void>;
+    setForEveryone(flag: N, enabled: boolean | null): Promise<void>;
     clear(flag: N, scope: {
         tenant?: string;
         role?: string;
@@ -11519,7 +11960,8 @@ class ForbiddenError extends HttpError {
 interface FormFieldDescriptor {
     name: string;
     label: string;
-    input: 'text' | 'textarea' | 'email' | 'url' | 'number' | 'checkbox' | 'select' | 'date';
+    input: 'text' | 'textarea' | 'email' | 'url' | 'number' | 'checkbox' | 'select' | 'date' | 'password';
+    autoComplete?: 'new-password' | 'current-password';
     required: boolean;
     pii: boolean;
     min?: number;
@@ -11645,6 +12087,14 @@ interface I18nOptions<L extends string, Base extends Messages> {
     timeZone?: string;
 }
 
+// IdempotencyOptions
+interface IdempotencyOptions {
+    store: KeyValueStore;
+    scope: (request: Request) => string | Promise<string>;
+    ttlMs?: number;
+    required?: boolean;
+}
+
 // IdempotencyStore
 interface IdempotencyStore {
     claim(id: string, ttlSeconds: number): Promise<boolean>;
@@ -11722,6 +12172,9 @@ interface JobBackend {
     claimDue(now: number, limit: number): Promise<JobRecord[]>;
     complete(id: string): Promise<void>;
     fail(id: string, error: string, retryAt: number | null): Promise<void>;
+    readonly leaseMs?: number;
+    renew?(ids: readonly string[], now: number): Promise<void>;
+    prune?(before: number): Promise<number>;
     get(id: string): Promise<JobRecord | undefined>;
     list?(filter?: JobListFilter): Promise<JobRecord[]>;
     retry?(id: string, now: number): Promise<boolean>;
@@ -11732,6 +12185,7 @@ interface JobHandle<P> {
     readonly name: string;
     enqueue(payload: P, opts?: {
         delayMs?: number;
+        key?: string;
     }): Promise<string>;
 }
 
@@ -11775,6 +12229,14 @@ interface JobsDashboardData {
     retrying: DashboardJob[];
     running: DashboardJob[];
     recent: DashboardJob[];
+}
+
+// KeyValueStore
+interface KeyValueStore {
+    get(key: string): Promise<string | null>;
+    set(key: string, value: string, ttlMs?: number): Promise<void>;
+    add(key: string, value: string, ttlMs?: number): Promise<boolean>;
+    delete(key: string): Promise<void>;
 }
 
 // KmsClient
@@ -12160,6 +12622,13 @@ interface PluralMessage {
     other: string;
 }
 
+// PostgresOptions
+interface PostgresOptions {
+    max?: number;
+    connectTimeoutMs?: number;
+    queryTimeoutMs?: number;
+}
+
 // ProtectPreset
 type ProtectPreset = 'default' | 'public' | 'strict';
 
@@ -12200,6 +12669,8 @@ interface QueueOptions {
     now?: () => number;
     batchSize?: number;
     pollMs?: number;
+    concurrency?: number;
+    keepDoneMs?: number;
     onError?: (job: JobRecord, error: unknown) => void;
 }
 
@@ -12564,6 +13035,19 @@ interface SmtpClient {
 // SniffedType
 type SniffedType = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | 'application/pdf';
 
+// SqlAuditLog
+interface SqlAuditLog extends AuditLog {
+    list(filter?: {
+        actor?: string;
+        action?: string;
+        target?: string;
+        outcome?: AuditEvent['outcome'];
+        before?: number;
+        limit?: number;
+    }): Promise<AuditEvent[]>;
+    verify(): Promise<AuditChainResult>;
+}
+
 // SqlDialect
 type SqlDialect = 'postgres' | 'sqlite';
 
@@ -12595,6 +13079,12 @@ interface SqliteLike {
     prepare(sql: string): SqliteStatementLike;
     exec(sql: string): void;
     close?(): void;
+}
+
+// SqliteOptions
+interface SqliteOptions {
+    busyTimeoutMs?: number;
+    wal?: boolean;
 }
 
 // SqliteStatementLike
@@ -12939,6 +13429,7 @@ function createApiClient<R extends Routes>(manifest: ApiManifest<R>, opts?: {
     baseUrl?: string;
     fetch?: typeof fetch;
     headers?: Record<string, string>;
+    timeoutMs?: number;
 }): ApiClient<R>;
 
 // createAuditLog
@@ -13170,6 +13661,11 @@ const f: {
     id: () => Field<string, false, true>;
     string: (o?: StringOpts) => Field<string, false, false>;
     text: (o?: StringOpts) => Field<string, false, false>;
+    password: (o?: {
+        min?: number;
+        max?: number;
+        new?: boolean;
+    }) => Field<string, false, false>;
     email: () => Field<string, false, false>;
     url: () => Field<string, false, false>;
     int: (o?: NumberOpts) => Field<number, false, false>;
@@ -13252,6 +13748,11 @@ function html(strings: TemplateStringsArray, ...values: unknown[]): string;
 
 // httpErrorResponse
 function httpErrorResponse(error: unknown): Response;
+
+// importCsv
+function importCsv<S extends AnySchema>(schema: S, text: string, options?: CsvOptions & {
+    maxErrors?: number;
+}): CsvImport<InferInput<S>>;
 
 // isEncryptedValue
 function isEncryptedValue(v: unknown): v is string;
@@ -13351,6 +13852,9 @@ function memoryJobBackend(): JobBackend & {
     readonly jobs: Map<string, JobRecord>;
 };
 
+// memoryKeyValueStore
+function memoryKeyValueStore(now?: () => number): KeyValueStore;
+
 // memoryNotificationStore
 function memoryNotificationStore(max?: number): NotificationStore & {
     readonly all: Notification[];
@@ -13405,10 +13909,10 @@ function openApiDocument(routes: Routes, info: {
 }): Record<string, unknown>;
 
 // openPostgres
-function openPostgres(connectionString: string): Promise<Database>;
+function openPostgres(connectionString: string, options?: PostgresOptions): Promise<Database>;
 
 // openSqlite
-function openSqlite(path?: string): Promise<Database>;
+function openSqlite(path?: string, options?: SqliteOptions): Promise<Database>;
 
 // pageHref
 function pageHref(info: PageInfo, search: string | URLSearchParams, to: 'next' | 'prev' | 'first' | number): string | null;
@@ -13436,6 +13940,12 @@ function paginateAll<S extends AnySchema>(repo: Repository<S>, scope: Scope, opt
 // parseCookies
 function parseCookies(header: string | null | undefined): Record<string, string>;
 
+// parseCsv
+function parseCsv(text: string, options?: CsvOptions): Array<{
+    line: number;
+    cells: string[];
+}>;
+
 // parseMoney
 function parseMoney(raw: unknown, currency: string): Money;
 
@@ -13454,8 +13964,13 @@ function pdfResponse(bytes: Uint8Array, filename: string): Response;
 // permissionMatches
 function permissionMatches(grant: string, perm: string): boolean;
 
+// pingDatabase
+function pingDatabase(db: Database): Promise<true>;
+
 // postgresAdapter
-function postgresAdapter(client: PgQueryable | PgPoolLike): Database;
+function postgresAdapter(client: PgQueryable | PgPoolLike, options?: {
+    scriptTimeoutMs?: number;
+}): Database;
 
 // quoteIdent
 function quoteIdent(name: string): string;
@@ -13539,8 +14054,26 @@ const sp: {
 // sql
 const sql: SqlTag;
 
+// sqlAuditLog
+function sqlAuditLog(db: Database, options?: {
+    now?: () => Date;
+}): SqlAuditLog;
+
+// sqlFlagStore
+function sqlFlagStore(db: Database): FlagStore;
+
+// sqlIdempotencyStore
+function sqlIdempotencyStore(db: Database, options?: {
+    now?: () => number;
+}): IdempotencyStore;
+
 // sqlJobBackend
 function sqlJobBackend(db: Database, options?: SqlJobBackendOptions): JobBackend;
+
+// sqlKeyValueStore
+function sqlKeyValueStore(db: Database, options?: {
+    now?: () => number;
+}): KeyValueStore;
 
 // sqlScheduleStore
 function sqlScheduleStore(db: Database): ScheduleStore;
@@ -13644,6 +14177,9 @@ function webhook<T = unknown>(provider: 'stripe' | 'generic' | WebhookScheme, ha
 
 // winAnsi
 function winAnsi(text: string): number[];
+
+// withIdempotency
+function withIdempotency<C>(handler: (request: Request, ctx?: C) => Promise<Response> | Response, options: IdempotencyOptions): (request: Request, ctx?: C) => Promise<Response>;
 
 // xlsxStream
 function xlsxStream(columns: readonly TableColumn[], rows: RowSource): ReadableStream<Uint8Array>;
@@ -14057,6 +14593,16 @@ interface AlertProps extends Attrs {
     title?: Child;
 }
 
+// Attrs
+interface Attrs {
+    class?: string;
+    id?: string;
+    style?: HtmlAttributes['style'];
+    children?: Child;
+    [handler: `on${string}`]: never;
+    [attribute: string]: unknown;
+}
+
 // Badge
 function Badge({ tone, class: extra, children, ...rest }: BadgeProps): import("../../html/src/index").HtmlNode;
 
@@ -14064,6 +14610,12 @@ function Badge({ tone, class: extra, children, ...rest }: BadgeProps): import(".
 interface BadgeProps extends Attrs {
     tone?: Tone;
 }
+
+// Breadcrumbs
+function Breadcrumbs({ items, label, class: extra, ...rest }: Attrs & {
+    items: readonly Crumb[];
+    label?: string;
+}): import("../../html/src/index").HtmlNode;
 
 // Button
 function Button({ variant, size, type, class: extra, children, ...rest }: ButtonProps): import("../../html/src/index").HtmlNode;
@@ -14089,10 +14641,23 @@ interface CardProps extends Attrs {
 // Checkbox
 function Checkbox({ name, label, hint, error, id, checked, value, class: extra, ...rest }: CheckboxProps): import("../../html/src/index").HtmlNode;
 
+// CheckboxGroup
+function CheckboxGroup({ values, ...rest }: ChoicesProps & {
+    values?: readonly string[];
+}): import("../../html/src/index").HtmlNode;
+
 // CheckboxProps
 interface CheckboxProps extends Attrs, Omit<FieldShared, 'required'> {
     checked?: boolean;
     value?: string;
+}
+
+// Choice
+interface Choice {
+    value: string;
+    label: Child;
+    hint?: Child;
+    disabled?: boolean;
 }
 
 // Column
@@ -14101,12 +14666,67 @@ interface Column<T> {
     cell: keyof T | ((row: T) => Child);
     align?: 'start' | 'end' | 'center';
     rowHeader?: boolean;
+    sort?: {
+        href: string;
+        direction?: 'ascending' | 'descending';
+    };
+}
+
+// Crumb
+interface Crumb {
+    label: string;
+    href: string;
+}
+
+// Dialog
+function Dialog({ id, title, footer, closeLabel, class: extra, children, ...rest }: DialogProps): import("../../html/src/index").HtmlNode;
+
+// DialogButtonProps
+interface DialogButtonProps extends Attrs {
+    dialog: string;
+    variant?: Variant;
+    size?: Size;
+}
+
+// DialogClose
+function DialogClose({ dialog, variant, ...rest }: DialogButtonProps): import("../../html/src/index").HtmlNode;
+
+// DialogOpen
+function DialogOpen({ dialog, ...rest }: DialogButtonProps): import("../../html/src/index").HtmlNode;
+
+// DialogProps
+interface DialogProps extends Attrs {
+    id: string;
+    title: Child;
+    footer?: Child;
+    closeLabel?: string;
 }
 
 // Disclosure
 function Disclosure({ summary, open, class: extra, children, ...rest }: Attrs & {
     summary: Child;
     open?: boolean;
+}): import("../../html/src/index").HtmlNode;
+
+// EmptyState
+function EmptyState({ title, action, level, class: extra, children, ...rest }: Attrs & {
+    title: Child;
+    action?: Child;
+    level?: 2 | 3 | 4;
+}): import("../../html/src/index").HtmlNode;
+
+// ErrorSummary
+function ErrorSummary({ errors, title, class: extra, ...rest }: Attrs & {
+    errors: Readonly<Record<string, string | readonly string[] | undefined>>;
+    title?: Child;
+}): import("../../html/src/index").HtmlNode | null;
+
+// Facts
+function Facts({ items, class: extra, ...rest }: Attrs & {
+    items: readonly {
+        name: Child;
+        value: Child;
+    }[];
 }): import("../../html/src/index").HtmlNode;
 
 // Input
@@ -14128,6 +14748,28 @@ interface LinkButtonProps extends Attrs {
     href: string;
     variant?: Variant;
     size?: Size;
+}
+
+// Menu
+function Menu({ label, items, class: extra, ...rest }: MenuProps): import("../../html/src/index").HtmlNode;
+
+// MenuItem
+type MenuItem = {
+    label: Child;
+    href: string;
+    danger?: boolean;
+} | {
+    label: Child;
+    form: string;
+    name?: string;
+    value?: string;
+    danger?: boolean;
+};
+
+// MenuProps
+interface MenuProps extends Attrs {
+    label: Child;
+    items: readonly MenuItem[];
 }
 
 // Nav
@@ -14169,6 +14811,21 @@ interface PaginationProps extends Attrs {
     label?: string;
 }
 
+// Progress
+function Progress({ label, value, max, text, id, class: extra, ...rest }: Attrs & {
+    label: Child;
+    id: string;
+    value?: number;
+    max?: number;
+    text?: string;
+}): import("../../html/src/index").HtmlNode;
+
+// RadioGroup
+function RadioGroup({ value, ...rest }: ChoicesProps & {
+    value?: string;
+    required?: boolean;
+}): import("../../html/src/index").HtmlNode;
+
 // Select
 function Select({ name, label, hint, error, required, id, options, value, placeholder, class: extra, ...rest }: SelectProps): import("../../html/src/index").HtmlNode;
 
@@ -14208,6 +14865,13 @@ interface StackProps extends Attrs {
     as?: 'div' | 'section' | 'ul' | 'ol' | 'nav' | 'header' | 'footer' | 'main';
 }
 
+// Stat
+function Stat({ label, value, change, class: extra, ...rest }: Attrs & {
+    label: Child;
+    value: Child;
+    change?: Child;
+}): import("../../html/src/index").HtmlNode;
+
 // Table
 function Table<T>({ caption, captionHidden, columns, rows, empty, class: extra, ...rest }: TableProps<T>): import("../../html/src/index").HtmlNode;
 
@@ -14219,6 +14883,12 @@ interface TableProps<T> extends Attrs {
     rows: readonly T[];
     empty?: Child;
 }
+
+// Tabs
+function Tabs({ items, label, class: extra, ...rest }: Attrs & {
+    items: readonly NavItem[];
+    label: string;
+}): import("../../html/src/index").HtmlNode;
 
 // Textarea
 function Textarea({ name, label, hint, error, required, id, value, rows, class: extra, ...rest }: TextareaProps): import("../../html/src/index").HtmlNode;
@@ -14241,8 +14911,19 @@ function VisuallyHidden({ children }: {
     children?: Child;
 }): import("../../html/src/index").HtmlNode;
 
+// breadcrumbData
+function breadcrumbData(items: readonly Crumb[], siteUrl: string): Record<string, unknown>;
+
 // cx
 function cx(...names: (string | false | null | undefined)[]): string;
+
+// fieldIds
+function fieldIds(name: string, id: string | undefined, hint: unknown, error: unknown): {
+    id: string;
+    hintId: string;
+    errorId: string;
+    describedBy: string | undefined;
+};
 
 // paginationWindow
 function paginationWindow(page: number, pageCount: number): (number | 'gap')[];

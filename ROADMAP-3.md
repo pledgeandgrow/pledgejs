@@ -60,38 +60,56 @@ the SSRF guard.
 
 ## B. Page metadata (218–230)
 
-218. [ ] **Title templates.** `{ template: '%s · Acme', default: 'Acme' }` in a layout. *Done when:* tests cover nesting, override and absolute titles.
-219. [ ] **Languages.** `alternates.languages` writes `hreflang` tags with `x-default`; today only the sitemap can. *Done when:* tests check that every pair links back.
-220. [ ] **Full Open Graph set.** Image width, height, alt and type; locale; article dates, authors and tags; video and audio. *Done when:* the types cover them and a golden file pins the tags.
-221. [ ] **Typed robots rules.** `index`, `follow`, `max-image-preview`, `max-snippet`, `unavailable_after` instead of a free string. *Done when:* typetests reject an unknown rule.
-222. [ ] **Structured data adds up.** A page's JSON-LD replaces the layout's (read), so an article loses its organization. *Done when:* both are sent, merged by `@id`.
-223. [ ] **More structured data types.** Software, event, course, video, job posting, local business, review, how-to, dataset. *Done when:* each has a typed helper and a validated example.
+218. [x] **Title templates.** `{ template: '%s · Acme', default: 'Acme' }` in a layout. *Done when:* tests cover nesting, override and absolute titles.
+    *Done:* `packages/shared/src/metadata.test.ts`.
+219. [~] **Languages.** `alternates.languages` writes `hreflang` tags with `x-default`; today only the sitemap can. *Done when:* tests check that every pair links back.
+    *So far:* `alternates.languages` writes the links. Nothing checks yet that every pair links back.
+220. [x] **Full Open Graph set.** Image width, height, alt and type; locale; article dates, authors and tags; video and audio. *Done when:* the types cover them and a golden file pins the tags.
+    *Done:* `packages/shared/src/metadata.test.ts` pins every tag.
+221. [x] **Typed robots rules.** `index`, `follow`, `max-image-preview`, `max-snippet`, `unavailable_after` instead of a free string. *Done when:* typetests reject an unknown rule.
+    *Done:* `typetests/metadata.typetest.ts`.
+222. [x] **Structured data adds up.** A page's JSON-LD replaces the layout's (read), so an article loses its organization. *Done when:* both are sent, merged by `@id`.
+    *Done:* `packages/shared/src/metadata.test.ts`.
+223. [x] **More structured data types.** Software, event, course, video, job posting, local business, review, how-to, dataset. *Done when:* each has a typed helper and a validated example.
+    *Done:* `packages/seo/src/more-schemas.test.ts`.
 224. [ ] **Structured data checked at build.** Missing required fields are reported with file and line. *Done when:* a fixture with an incomplete Product warns, and fails in strict mode.
-225. [ ] **Breadcrumbs from the route tree.** Names come from page titles. *Done when:* a nested page has a visible trail and matching JSON-LD from one source.
-226. [ ] **`pledge seo` audit.** Missing or duplicate titles and descriptions, no `h1`, broken links, pages nobody links to, missing alt text, redirect chains. *Done when:* a seeded app shows each finding, with `--json` for CI.
+225. [~] **Breadcrumbs from the route tree.** Names come from page titles. *Done when:* a nested page has a visible trail and matching JSON-LD from one source.
+    *So far:* `Breadcrumbs` and `breadcrumbData` show a trail and its JSON-LD from one list. The list is written by hand, not read from the route tree.
+226. [x] **`pledge seo` audit.** Missing or duplicate titles and descriptions, no `h1`, broken links, pages nobody links to, missing alt text, redirect chains. *Done when:* a seeded app shows each finding, with `--json` for CI.
+    *Done:* `pledge seo`; `packages/cli/src/commands/seo.test.ts` seeds each finding.
 227. [ ] **Share preview in dev.** The dev panel shows the current page as a search result and as a card on the main networks, with warnings. *Done when:* a browser test opens it on a page with a missing image.
-228. [ ] **`noindex` outside production.** Preview and staging deployments send `X-Robots-Tag: noindex`. *Done when:* a test covers production, preview and an explicit override.
+228. [x] **`noindex` outside production.** Preview and staging deployments send `X-Robots-Tag: noindex`. *Done when:* a test covers production, preview and an explicit override.
+    *Done:* `packages/server/src/seo-files.test.ts`.
 229. [ ] **Real status codes under streaming.** A page that calls `notFound()` or redirects after the first bytes still tells crawlers so. *Done when:* tests cover both, before and after the shell is sent.
 230. [ ] **Site verification tags.** Typed fields for Google, Bing, Yandex, Pinterest and Facebook. *Done when:* a golden file pins them.
 
 ## C. Crawling and indexing (231–240)
 
-231. [ ] **`app/robots.ts`.** Rules per crawler from code. *Done when:* the output is tested, and conflicts with `noindex` pages are reported.
-232. [ ] **`app/sitemap.ts`.** Async entries from a database. *Done when:* 100,000 entries stream without loading all in memory.
-233. [ ] **Sitemap index.** Split at 50,000 addresses or 50 MB. *Done when:* a test crosses both limits.
+231. [~] **`app/robots.ts`.** Rules per crawler from code. *Done when:* the output is tested, and conflicts with `noindex` pages are reported.
+    *So far:* `app/robots.ts` works and is tested. Conflicts with `noindex` pages are not reported.
+232. [~] **`app/sitemap.ts`.** Async entries from a database. *Done when:* 100,000 entries stream without loading all in memory.
+    *So far:* `app/sitemap.ts` works, async included. The list is held in memory.
+233. [~] **Sitemap index.** Split at 50,000 addresses or 50 MB. *Done when:* a test crosses both limits.
+    *So far:* Split at 50,000 addresses, with a test. The 50 MB limit is not checked.
 234. [ ] **Image, video and news sitemaps.** *Done when:* each output passes its schema.
-235. [ ] **Only useful sitemap fields.** Drop `changefreq` and `priority` by default; Google ignores both. *Done when:* they appear only when set by hand.
+235. [x] **Only useful sitemap fields.** Drop `changefreq` and `priority` by default; Google ignores both. *Done when:* they appear only when set by hand.
+    *Done:* `packages/server/src/seo-files.test.ts`.
 236. [ ] **IndexNow.** Tell Bing and others about changed pages after a deploy, off by default. *Done when:* a test server receives only the changed addresses.
-237. [ ] **Redirects as config.** Typed `redirects` with a check for loops, chains and dead targets. *Done when:* `pledge build` fails on a loop.
+237. [~] **Redirects as config.** Typed `redirects` with a check for loops, chains and dead targets. *Done when:* `pledge build` fails on a loop.
+    *So far:* Chains are joined and a loop stops `pledge build` and `pledge start`. Dead targets are not reported.
 238. [ ] **Moved pages keep their links.** Renaming a route suggests a redirect. *Done when:* a two-build test reports the lost address.
 239. [ ] **Filter pages do not flood the index.** Canonical and indexing rules for query parameters on tables and shops. *Done when:* the ecommerce starter indexes one address per product list.
-240. [ ] **Crawler report.** `pledge crawl` visits the built app as a search engine without JavaScript and lists what it can read. *Done when:* text that exists only after hydration is reported.
+240. [~] **Crawler report.** `pledge crawl` visits the built app as a search engine without JavaScript and lists what it can read. *Done when:* text that exists only after hydration is reported.
+    *So far:* `pledge seo` visits the site without JavaScript. It does not say which text appears only after hydration.
 
 ## D. AI search and assistants (241–252)
 
-241. [ ] **AI crawler policy.** One setting that separates search and answers (OAI-SearchBot, Claude-SearchBot, PerplexityBot), requests made for a user, and training (GPTBot, ClaudeBot, CCBot, Google-Extended). *Done when:* `allow search, refuse training` gives the right robots.txt from a dated bot list.
-242. [ ] **`llms.txt` and `llms-full.txt`.** Generated from public pages and their descriptions. It is a young convention and not every engine reads it. *Done when:* private and `noindex` pages never appear.
-243. [ ] **Pages as Markdown.** `/guide.md` or `Accept: text/markdown` returns the same content without menus. *Done when:* the text matches the HTML page, with the same access checks and a canonical link.
+241. [~] **AI crawler policy.** One setting that separates search and answers (OAI-SearchBot, Claude-SearchBot, PerplexityBot), requests made for a user, and training (GPTBot, ClaudeBot, CCBot, Google-Extended). *Done when:* `allow search, refuse training` gives the right robots.txt from a dated bot list.
+    *So far:* `aiCrawlers: 'allow' | 'no-training' | 'block'`, tested. The list of crawlers carries no date.
+242. [~] **`llms.txt` and `llms-full.txt`.** Generated from public pages and their descriptions. It is a young convention and not every engine reads it. *Done when:* private and `noindex` pages never appear.
+    *So far:* `/llms.txt` lists public pages only, with a test. There is no `llms-full.txt`.
+243. [~] **Pages as Markdown.** `/guide.md` or `Accept: text/markdown` returns the same content without menus. *Done when:* the text matches the HTML page, with the same access checks and a canonical link.
+    *So far:* `/about.md` gives the content with the same access checks. `Accept: text/markdown` and a canonical link are missing.
 244. [ ] **Everything important is in the HTML.** Most AI crawlers do not run JavaScript. *Done when:* the build warns if a page's main text is only drawn in the browser.
 245. [ ] **Answer blocks.** Components for question and answer, definition, steps, comparison and key facts, with visible text and structured data from one source. *Done when:* a test shows they cannot differ.
 246. [ ] **Sources and authors.** `<Cite>`, author and "last reviewed" components with matching markup. *Done when:* the blog starter uses them and the markup validates.
@@ -154,7 +172,8 @@ the SSRF guard.
 
 ## I. Security (291–300)
 
-291. [ ] **Image and card addresses cannot be abused.** Only sizes the app uses, or signed ones; limits on work in progress. *Done when:* 10,000 made-up sizes do not raise CPU use or disk use past the limit.
+291. [~] **Image and card addresses cannot be abused.** Only sizes the app uses, or signed ones; limits on work in progress. *Done when:* 10,000 made-up sizes do not raise CPU use or disk use past the limit.
+    *So far:* Work in progress and memory are limited, and results are kept. Sizes are not signed, so made-up ones still cost CPU up to the limit.
 292. [ ] **Safe image decoding.** Pixel limits exist, but decoding runs inside the server process. Move it to a separate process with a time limit and no network or secrets. *Done when:* decompression bombs and broken files leave the server running.
 293. [ ] **Uploaded and app SVGs are cleaned.** Today they are checked or served with restrictions. Remove scripts, outside links and event handlers as well, so a safe SVG can be shown inline. *Done when:* the attack corpus runs nothing in three browsers.
 294. [ ] **Location data removed from photos.** EXIF is dropped from uploads and variants by default. *Done when:* a photo with GPS data comes out without it.

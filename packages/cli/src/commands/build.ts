@@ -171,11 +171,11 @@ export async function buildCommand(): Promise<void> {
   // asset can't execute. (No CSP nonce on static pages — a nonce frozen
   // into shared markup is worthless.)
   let buildFailed = false;
-  const unloadable = routes.filter((r) => isBrokenModule(moduleLoader.loadError(r.filePath)));
+  const unloadable = routes.filter((r) => isBrokenModule(moduleLoader.loadError?.(r.filePath)));
   if (unloadable.length > 0) {
     // Every request for these would fail: that is not a finished build.
     buildFailed = true;
-    for (const r of unloadable) console.error(`  ✗ ${relative(config.rootDir, r.filePath)} cannot be loaded: ${(moduleLoader.loadError(r.filePath) as Error).message.split('\n')[0]}`);
+    for (const r of unloadable) console.error(`  ✗ ${relative(config.rootDir, r.filePath)} cannot be loaded: ${(moduleLoader.loadError?.(r.filePath) as Error).message.split('\n')[0]}`);
   }
   let assetIntegrity: Record<string, string> = {};
   try {

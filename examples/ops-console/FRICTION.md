@@ -13,6 +13,7 @@ Status:
 - **Fixed** means fixed in this branch, with a test.
 - **Workaround** means the app works around it and the framework is unchanged.
 - **Open** means it is recorded only.
+- **Fixed in 0.4** means the framework no longer does this ([ROADMAP-5.md](../../ROADMAP-5.md)); the entry below describes how it was, and the app may still carry its workaround.
 
 | ID | Sev | Status | Summary |
 | --- | --- | --- | --- |
@@ -22,25 +23,25 @@ Status:
 | F-04 | High | Workaround | Two React copies in the workspace: kit hook components crash during SSR |
 | F-05 | Medium (security) | Fixed | `TotpReplayGuard` accepts an older TOTP code after a newer one was used |
 | F-06 | Medium | Fixed | `pledgestack/secret` has no `default` export condition, so route loading fails at build |
-| F-07 | Medium | Open | `pledge build` reports success after "Failed to load module" for a page |
-| F-08 | Medium | Open | Tracing: no config switch; app-initialised tracing exports DB spans but no HTTP spans |
-| F-09 | Medium | Workaround | An app page at `/health` is silently shadowed by the built-in probe |
-| F-10 | Medium | Workaround | `/ready` cannot include app dependencies (database) |
-| F-11 | Medium | Workaround | No SQL-backed session store, flag store or audit sink |
+| F-07 | Medium | Fixed in 0.4 | `pledge build` reports success after "Failed to load module" for a page |
+| F-08 | Medium | Fixed in 0.4 | Tracing: no config switch; app-initialised tracing exports DB spans but no HTTP spans |
+| F-09 | Medium | Fixed in 0.4 | An app page at `/health` is silently shadowed by the built-in probe |
+| F-10 | Medium | Fixed in 0.4 | `/ready` cannot include app dependencies (database) |
+| F-11 | Medium | Fixed in 0.4 | No SQL-backed session store, flag store or audit sink |
 | F-12 | Medium | Workaround | `pledgestack/privacy` and kit disagree on the `Database` type |
 | F-13 | Medium | Workaround | kit `action()` infers the result as `unknown` when audit callbacks use it |
-| F-14 | Medium | Open | kit `sqliteAdapter`: non-transaction queries can run inside another caller's open transaction |
-| F-15 | Medium | Workaround | kit `openSqlite` sets no pragmas (foreign keys off, no busy timeout, no WAL) |
-| F-16 | Medium | Workaround | kit `<Form>` has no password field and echoes non-PII values back |
+| F-14 | Medium | Fixed in 0.4 | kit `sqliteAdapter`: non-transaction queries can run inside another caller's open transaction |
+| F-15 | Medium | Fixed in 0.4 | kit `openSqlite` sets no pragmas (foreign keys off, no busy timeout, no WAL) |
+| F-16 | Medium | Fixed in 0.4 | kit `<Form>` has no password field and echoes non-PII values back |
 | F-17 | Low/Med | Workaround | No PII display-masking helper; `<DataTable>` shows `.pii()` columns in full and export links by default |
 | F-18 | Low/Med | Workaround | ESLint: async RSC pages flagged; `no-unvalidated-input` misses `searchParams`/`params` and `Request` handlers |
 | F-19 | Low | Workaround | Strict build's secret scan fails on `password: '...'` in an e2e spec |
 | F-20 | Low | Workaround | Root layout `metadata.title` is not a default for pages without metadata |
 | F-21 | Low | Workaround | `pledge doctor` cannot parse a commented `tsconfig.json`; `doctor` and `sessions revoke` miss `defineAuth` sessions |
 | F-22 | Low | Open | `pledge qualify` runs only from the framework repo; its PII-flow report ignores apps outside `templates/` |
-| F-23 | Low | Open | Denied `action()` audit entries carry no target |
-| F-24 | Low | Workaround | `defineFlags().set` cannot set a global rule |
-| F-25 | Low | Open | Every start prints `ExperimentalWarning: SQLite is an experimental feature` |
+| F-23 | Low | Fixed in 0.4 | Denied `action()` audit entries carry no target |
+| F-24 | Low | Fixed in 0.4 | `defineFlags().set` cannot set a global rule |
+| F-25 | Low | Fixed in 0.4 | Every start prints `ExperimentalWarning: SQLite is an experimental feature` |
 | F-26 | Low | Workaround | Backups and restore drill exist only as a repo script, not a reusable command |
 | F-27 | Low | Open | `renderErrorPage` interpolates its message into HTML without escaping |
 | F-28 | Docs | Open | Docs gaps: sandbox scope, tracing promise, two secret variables, docker and monorepos |

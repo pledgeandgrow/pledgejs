@@ -63,7 +63,7 @@ it('API routes answer without a locale in the address; pages still go to one', a
   try {
     const handler = handlerFor(app);
     const res = await handler(get('/api/hook', {}, 'POST'));
-    expect([res.status, String(res.body)]).toEqual([200, 'got it']);
+    expect([res.status, await new Response(res.body as BodyInit).text()]).toEqual([200, 'got it']);
     expect((await handler(get('/about', { 'accept-language': 'fr' }))).headers.Location).toBe('/fr/about');
     expect((await handler(get('/en/api/hook', {}, 'POST'))).status).toBe(200);
   } finally {

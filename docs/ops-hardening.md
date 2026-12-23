@@ -84,14 +84,27 @@ before you put an app that has a login on the internet.
       distroless and non-root; run them read-only (`pledge docker check`).
 - [ ] Point liveness at `/health` and readiness at `/ready`; give SIGTERM
       30 s (in-flight requests and jobs finish, `PLEDGE_SHUTDOWN_DRAIN_MS`).
+      Register what the app cannot work without, in `app/instrumentation.ts`:
+      `addReadinessCheck('database', () => pingDatabase(db))`
+      ([data and jobs](guides/data-and-jobs.md)).
+- [ ] Know the limits: over 1000 requests at once (`PLEDGE_MAX_INFLIGHT`) get
+      503 with `Retry-After`; four images are drawn at a time
+      (`PLEDGE_IMAGE_JOBS`) and 64 MB of them kept (`PLEDGE_IMAGE_CACHE_MB`).
+- [ ] Scrape `/metrics` with Prometheus. It exists in production only with
+      `PLEDGE_METRICS_TOKEN`, sent as a bearer token.
+- [ ] Run `pledge doctor --production` before the first launch: address, icon,
+      error pages, security contact, Node version.
 - [ ] More than one instance? Set `instances` (or `PLEDGE_INSTANCES`) and
       run `pledge doctor`: it fails when sessions, rate limits, caches or jobs
       live in process memory.
 - [ ] Release with expand/contract migrations
       ([deploy/zero-downtime.md](deploy/zero-downtime.md)).
 - [ ] Back up and run the restore drill ([deploy/backups.md](deploy/backups.md)).
-- [ ] Turn on tracing (`initTracing` with an OTLP endpoint): requests,
-      actions, DB queries and jobs share one trace; values are scrubbed.
+- [ ] Turn on tracing: set `OTEL_EXPORTER_OTLP_ENDPOINT` (and
+      `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_HEADERS`,
+      `OTEL_TRACES_SAMPLER_ARG`) for `pledge start`. Requests, actions, DB
+      queries and jobs share one trace; values are scrubbed. The collector
+      needs no egress or SSRF exception.
 - [ ] Know the incident commands: `pledge sessions revoke --all`,
       `pledge auth rotate-secret --revoke-all`, `pledge maintenance on`.
 
