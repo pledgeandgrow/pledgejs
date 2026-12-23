@@ -6,6 +6,7 @@
 
 - ec82f63: New apps know the import aliases `@/app`, `@/components`, `@/lib`, `@/styles` and `@/utils` in `tsconfig.json`, so editors and `pledge typecheck` accept them.
 - bd4eeb7: Every starter's `pledge.config.ts` shows where to set `siteUrl`, which the sitemap, feeds and social images need.
+- New apps have the PledgeStack logo as their tab icon, 9 KB instead of 285 KB.
 - b246b86: Tailwind classes win over the templates' own element styles. The reset (`*{margin:0;padding:0}`) and the link defaults were outside any CSS layer, which beats every Tailwind class: `p-4` or a text color on a link did nothing. They are now in `@layer base` in `app/globals.css`, and plain form buttons follow the theme.
 
 ## 0.2.1
