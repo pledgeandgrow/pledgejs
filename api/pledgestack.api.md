@@ -272,6 +272,7 @@ interface DockerfileOptions {
     healthcheck?: boolean;
     healthcheckPath?: string;
     output?: string;
+    writable?: readonly string[];
 }
 
 // EnvVarSchema
@@ -2268,7 +2269,7 @@ function generateCdnCacheControl(config: CacheConfig): string;
 function generateCspNonce(): string;
 
 // generateDockerIgnore
-function generateDockerIgnore(output?: string): Promise<void>;
+function generateDockerIgnore(output?: string, writable?: readonly string[]): Promise<void>;
 
 // generateReport
 function generateReport(results: BudgetResult[]): string;

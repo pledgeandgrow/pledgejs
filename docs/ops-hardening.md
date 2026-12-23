@@ -54,7 +54,8 @@ before you put an app that has a login on the internet.
 - [ ] Declare each route's capabilities (`export const capabilities = ['db'] as const`).
       `pledge start` derives the egress allowlist and Node's `--permission`
       flags from them: the process can read only the app directory, write
-      only declared paths, and reach only declared hosts.
+      only declared paths, and reach only declared hosts. Keep the files the app
+      writes in one folder ([writing files](guides/data-and-jobs.md#writing-files-in-production)).
 - [ ] Run as an unprivileged user; the Docker image built by `pledge docker`
       does this.
 - [ ] On Linux, add `pledge start --sandbox` (or `sandbox: 'landlock'`) to

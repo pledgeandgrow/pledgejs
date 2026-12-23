@@ -1,8 +1,11 @@
 /** ROADMAP goal 48: `pledge start --sandbox` plans the launcher or refuses. */
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { OsSandboxUnavailableError } from 'pledgestack-server';
 import { resolveConfig } from 'pledgestack-shared';
-import { planOsSandbox } from './start';
+import { makeWritableFolders, planOsSandbox } from './start';
 
 describe('goal 48: planOsSandbox', () => {
   it('config accepts sandbox: landlock', () => {
@@ -13,6 +16,18 @@ describe('goal 48: planOsSandbox', () => {
     for (const platform of ['win32', 'darwin']) {
       expect(() => planOsSandbox({ config: { rootDir: '/srv/app' }, capabilities: [], port: 3000, platform, which: () => null }))
         .toThrow(OsSandboxUnavailableError);
+    }
+  });
+
+  it('makes the folders the app may write in, which the launchers want to exist, and no files', () => {
+    const root = mkdtempSync(join(tmpdir(), 'pledge-writable-'));
+    try {
+      const [data, log] = [join(root, 'data'), join(root, 'audit.jsonl')];
+      expect(makeWritableFolders([data, log, root])).toEqual([data]);
+      expect(existsSync(data)).toBe(true);
+      expect(existsSync(log)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 

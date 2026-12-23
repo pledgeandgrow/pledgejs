@@ -14,7 +14,7 @@
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { DOCKERIGNORE, renderDockerCompose, renderDockerfile } from './docker';
+import { renderDockerCompose, renderDockerfile, renderDockerIgnore } from './docker';
 
 export const DEPLOY_TARGETS = ['node', 'docker', 'procfile', 'render', 'fly', 'helm'] as const;
 export type DeployTargetName = (typeof DEPLOY_TARGETS)[number];
@@ -24,6 +24,8 @@ export interface DeployTargetOptions {
   name?: string;
   /** Container/listen port (default 3000). */
   port?: number;
+  /** Folders the app keeps files in (`writableFolders()` in docker.ts). */
+  writable?: readonly string[];
 }
 
 /** The start command every target runs (`$PORT` is substituted by the platform). */
@@ -43,6 +45,9 @@ export function renderDeployTarget(target: DeployTargetName, opts: DeployTargetO
         [`deploy/${name}.service`]: `# systemd unit for ${name} (pledge deploy init --target node, ROADMAP-2 goal 188).
 # Install: copy the built app to /srv/${name}, then
 #   sudo cp deploy/${name}.service /etc/systemd/system/ && sudo systemctl enable --now ${name}
+# The system is read-only for the app. Files it keeps (a SQLite database, uploads) go
+# to /var/lib/${name}: set SQLITE_PATH=/var/lib/${name}/app.db in /etc/${name}/env, and add
+# 'fs:write:/var/lib/${name}' to capabilities.defaultApp in pledge.config.ts before you build.
 # Put a TLS-terminating reverse proxy (Caddy, nginx) in front of 127.0.0.1:${port}.
 [Unit]
 Description=${name} (PledgeStack)
@@ -85,9 +90,9 @@ WantedBy=multi-user.target
       };
     case 'docker':
       return {
-        Dockerfile: renderDockerfile({ port }),
-        'docker-compose.yml': renderDockerCompose({ port, imageName: name }),
-        '.dockerignore': DOCKERIGNORE,
+        Dockerfile: renderDockerfile({ port, writable: opts.writable }),
+        'docker-compose.yml': renderDockerCompose({ port, imageName: name, writable: opts.writable }),
+        '.dockerignore': renderDockerIgnore(opts.writable),
       };
     case 'procfile':
       return {

@@ -18,6 +18,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
+import { withWriteAccess } from './write-access';
 
 export type SniffedType = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | 'application/pdf';
 
@@ -126,7 +127,8 @@ export function memoryStorage(): StorageDriver & { readonly objects: Map<string,
 /**
  * Local-disk driver. Every key resolves inside `root` (validated key
  * grammar + a resolved-path containment check, so neither `..` nor an
- * absolute path can escape).
+ * absolute path can escape). In production the app needs the right to write
+ * there: `fs:write:./data` for `data/uploads`.
  */
 export function localDiskStorage(root: string): StorageDriver & { pathFor(key: string): string } {
   const base = resolve(root);
@@ -140,8 +142,10 @@ export function localDiskStorage(root: string): StorageDriver & { pathFor(key: s
     pathFor,
     async put(key, bytes) {
       const p = pathFor(key);
-      await mkdir(dirname(p), { recursive: true });
-      await writeFile(p, bytes, { flag: 'wx' });
+      await withWriteAccess(root, async () => {
+        await mkdir(dirname(p), { recursive: true });
+        await writeFile(p, bytes, { flag: 'wx' });
+      });
     },
     async get(key) {
       let p: string;
@@ -154,7 +158,8 @@ export function localDiskStorage(root: string): StorageDriver & { pathFor(key: s
       }
     },
     async delete(key) {
-      await rm(pathFor(key), { force: true });
+      const p = pathFor(key);
+      await withWriteAccess(root, () => rm(p, { force: true }));
     },
   };
 }

@@ -8,6 +8,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Queue } from './jobs';
+import { withWriteAccess } from './write-access';
 
 export interface EmailMessage {
   id: string;
@@ -97,9 +98,11 @@ export function devInbox() {
 export function fileTransport(dir: string): EmailTransport {
   return {
     async send(m) {
-      await mkdir(dir, { recursive: true });
       const eml = [`From: ${m.from}`, `To: ${m.to.join(', ')}`, `Subject: ${m.subject}`, 'Content-Type: text/plain; charset=utf-8', '', m.text].join('\r\n');
-      await writeFile(join(dir, `${m.id}.eml`), eml, { flag: 'wx' });
+      await withWriteAccess(dir, async () => {
+        await mkdir(dir, { recursive: true });
+        await writeFile(join(dir, `${m.id}.eml`), eml, { flag: 'wx' });
+      });
     },
   };
 }

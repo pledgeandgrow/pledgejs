@@ -13,7 +13,7 @@ export interface AuditEntry {
 }
 
 export interface AuditLoggerOptions {
-  /** Log file path (default: '.pledge/audit.log') */
+  /** Log file path (default: '.pledge/audit.log'). In production the app needs the right to write there: `fs:write:./data` for `data/audit.log`. */
   filePath?: string;
   /** Also log to console (default: true in dev) */
   console?: boolean;
@@ -27,6 +27,8 @@ export class AuditLogger {
   private filePath: string;
   private logToConsole: boolean;
   private initialized = false;
+  /** Writing failed and was reported; once is enough. */
+  private refused = false;
   private maxFileSize: number;
   private maxFiles: number;
   /** Serializes writes so rotation can't interleave with appends. */
@@ -60,8 +62,14 @@ export class AuditLogger {
         }
         await this.rotateIfNeeded(Buffer.byteLength(line));
         await appendFile(this.filePath, line);
-      } catch {
-        /* ignore file errors */
+      } catch (e) {
+        // A request does not fail for its log line, but nobody should believe there is a log.
+        if (this.refused) return;
+        this.refused = true;
+        console.error(
+          `[audit] ${this.filePath} cannot be written, so its entries are lost: ${(e as Error).message}\n` +
+            `[audit] pledge start may only write where pledge.config.ts allows it: use a file in data/, such as data/audit.log, with 'fs:write:./data' in capabilities.defaultApp.`,
+        );
       }
     };
     this.queue = this.queue.then(write, write);

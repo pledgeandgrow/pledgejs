@@ -95,6 +95,33 @@ describe('ROADMAP goal 47: Node permission model for pledge start', () => {
     expect(args).not.toContain('--allow-addons');
   });
 
+  it('grants what is inside a folder that is not there yet, and reading where the app may write', () => {
+    const root = resolve('/srv/app');
+    const args = nodePermissionArgs({ rootDir: root, capabilities: ['fs:write:./data', 'fs:write:/var/lib/app/'], nodeVersionString: '24.0.0' })!;
+    const outside = resolve('/var/lib/app');
+    // Node takes a missing path for a file: without the second form, only `data` itself could be made.
+    expect(args.filter((a) => a.startsWith('--allow-fs-write='))).toEqual([join(root, 'data'), join(root, 'data', '*'), outside, join(outside, '*')].sort().map((p) => `--allow-fs-write=${p}`));
+    expect(args).toContain(`--allow-fs-read=${outside}`);
+    expect(args).toContain(`--allow-fs-read=${join(outside, '*')}`);
+    // Inside the app everything can be read already.
+    expect(args).not.toContain(`--allow-fs-read=${join(root, 'data')}`);
+  });
+
+  it('reaches the pnpm store of another workspace the app is linked to, as one path', () => {
+    const ws = mkdtempSync(join(tmpdir(), 'pledge-deps-store-'));
+    try {
+      const app = join(ws, 'elsewhere', 'app');
+      const store = join(ws, 'workspace', 'node_modules', '.pnpm');
+      const reactDom = join(store, 'react-dom@1', 'node_modules', 'react-dom');
+      for (const d of [reactDom, join(store, 'react@1', 'node_modules', 'react'), join(app, 'node_modules')]) mkdirSync(d, { recursive: true });
+      symlinkSync(reactDom, join(app, 'node_modules', 'react-dom'), 'junction');
+      // react-dom finds react next to itself in the store.
+      expect(dependencyReadPaths(app).filter((p) => p.startsWith(realpathSync(ws)))).toEqual([realpathSync(store)]);
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
   it('grants read on dependencies installed outside the app (pnpm workspace links and store)', () => {
     const ws = mkdtempSync(join(tmpdir(), 'pledge-deps-'));
     try {

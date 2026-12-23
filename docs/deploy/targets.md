@@ -23,5 +23,10 @@ PLEDGEPACK_BINARY=/path/to/pledge node scripts/deploy-targets-smoke.mjs
 
 Edge runtimes are not a target yet: see [edge-decision.md](edge-decision.md).
 
+An app that keeps files (`fs:write:./data` in `pledge.config.ts`) gets a volume for
+that folder in `docker-compose.yml`. The systemd unit gives it `/var/lib/<app>`;
+its first lines say how. For `fly`, `render` and `helm`, add a disk yourself, or
+use Postgres and object storage: SQLite and local uploads suit one instance.
+
 After deploying, follow [zero-downtime.md](zero-downtime.md) for releases and
 [backups.md](backups.md) for the database.

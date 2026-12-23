@@ -13,6 +13,8 @@ await db.exec('CREATE TABLE items (id TEXT PRIMARY KEY, stock INTEGER)');
 await db.execute(sql`INSERT INTO items VALUES (${'lamp'}, ${3})`);
 ```
 
+- SQLite is built into Node 22.13 and later. An older Node needs the package
+  `better-sqlite3`.
 - `openSqlite('data/app.db', { wal: true })` creates the folder, waits up to 5
   seconds for another process that writes (`busyTimeoutMs`), and with `wal`
   lets others read meanwhile. With `wal`, a backup made by copying needs the
@@ -41,6 +43,41 @@ export async function register() {
   addReadinessCheck('database', () => pingDatabase(db));
 }
 ```
+
+## Writing files in production
+
+`pledge start` runs the app in a sandbox that refuses to write files. Allow one
+folder in `pledge.config.ts`, and keep everything the app writes in it:
+
+<!-- docs-example: compile-only — a config file -->
+```ts
+import { defineConfig } from 'pledgestack/config';
+
+export default defineConfig({
+  capabilities: { defaultApp: ['db', 'env', 'fs:write:./data'] },
+});
+```
+
+Then build again. `pledge dev` has no sandbox, so a missing grant shows up in
+production only: with an error that names the grant to add. It covers:
+
+- `openSqlite('data/app.db')`, with the `-wal` file next to it, and so every
+  store that keeps its rows there (`sqlAuditLog`, `sqlJobBackend`, …).
+- `localDiskStorage('data/uploads')`, `jsonlAuditSink('data/audit.jsonl')`,
+  `fileTransport('data/mail')`, `AuditLogger({ filePath: 'data/audit.log' })`
+  and `handleUpload(request, { uploadDir: 'data/uploads' })`. The last two have
+  other folders by default; `AuditLogger` reports once that its entries are lost.
+- A folder outside the app: `fs:write:/var/lib/my-app`. The app may read it too.
+
+These need no grant: table exports (sent as they are made), resized images (kept
+in memory), and what `pledge build` and your own scripts write. The summary of
+CSP reports that `pledge doctor` reads is only kept on disk where the build
+folder may be written; otherwise it stays in the memory of the server.
+
+`pledge docker` and `pledge deploy init` make each of these folders a volume of
+the compose file, and leave the ones on your machine out of the image. In a
+container the app lives in `/app`, so `data/app.db` is `/app/data/app.db`. A
+release (`pledge build --release`) changes the build folder only: `data/` stays.
 
 ## Jobs
 

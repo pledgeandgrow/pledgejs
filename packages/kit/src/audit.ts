@@ -6,7 +6,9 @@
  */
 
 import { appendFileSync, readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { GENESIS_HASH, auditEntryHash, isPii, parseAuditLogLines, revealPii, verifyAuditChain, type AuditChainResult } from 'pledgestack-shared';
+import { ensureFolder, withWriteAccessSync } from './write-access';
 
 export { GENESIS_HASH, auditEntryHash, verifyAuditChain, type AuditChainResult };
 
@@ -42,9 +44,19 @@ export function readAuditLogFile(path: string): AuditEvent[] {
   return entries as unknown as AuditEvent[];
 }
 
-/** Appends one JSON line per event — `pledge audit verify-log <file>` checks the chain. */
+/**
+ * Appends one JSON line per event — `pledge audit verify-log <file>` checks the
+ * chain. In production the app needs the right to write there:
+ * `fs:write:./data` for `data/audit.jsonl`.
+ */
 export function jsonlAuditSink(path: string): AuditSink {
-  return { write: (event) => appendFileSync(path, `${JSON.stringify(event)}\n`, { mode: 0o600 }) };
+  const folder = dirname(path);
+  return {
+    write: (event) => withWriteAccessSync(folder, () => {
+      ensureFolder(folder);
+      appendFileSync(path, `${JSON.stringify(event)}\n`, { mode: 0o600 });
+    }),
+  };
 }
 
 export interface AuditSink {

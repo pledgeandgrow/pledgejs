@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { describe, it, expect, vi } from 'vitest';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AuditLogger } from './audit';
@@ -14,6 +14,24 @@ describe('AuditLogger', () => {
       const content = await readFile(file, 'utf8');
       expect(JSON.parse(content.trim()).action).toBe('auth:login');
     } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('AuditLogger without the right to write', () => {
+  it('says once that entries are lost, and how to allow the folder', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'pledge-audit-no-'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      // A file where the folder should be: every write fails.
+      await writeFile(join(root, 'data'), '');
+      const logger = new AuditLogger({ filePath: join(root, 'data', 'audit.log'), console: false });
+      for (let i = 0; i < 3; i++) await logger.logAuth('login', 'u1');
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls[0][0]).toMatch(/entries are lost[\s\S]*'fs:write:\.\/data'/);
+    } finally {
+      error.mockRestore();
       await rm(root, { recursive: true, force: true });
     }
   });

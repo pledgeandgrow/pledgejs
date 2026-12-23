@@ -187,20 +187,21 @@ async function main() {
       break;
     }
     case 'docker': {
-      const { generateDockerfile, generateDockerIgnore, generateDockerCompose } = await import('./commands/docker');
+      const { generateDockerfile, generateDockerIgnore, generateDockerCompose, writableFolders } = await import('./commands/docker');
       const subcommand = positionals[1] ?? 'generate';
+      const writable = subcommand === 'check' ? [] : writableFolders((await (await import('./config-loader')).loadConfig()).capabilities);
       if (subcommand === 'compose') {
-        await generateDockerCompose({ port: opts.port });
+        await generateDockerCompose({ port: opts.port, writable });
         console.log('  ✓ docker-compose.yml generated');
       } else if (subcommand === 'ignore') {
-        await generateDockerIgnore();
+        await generateDockerIgnore(undefined, writable);
         console.log('  ✓ .dockerignore generated');
       } else if (subcommand === 'check') {
         // ROADMAP-2 goal 181: static hardening checks for ./Dockerfile and ./docker-compose.yml.
         const { dockerCheckCommand } = await import('./commands/docker');
         process.exitCode = dockerCheckCommand(process.cwd()) ? 0 : 1;
       } else {
-        await generateDockerfile({ port: opts.port, output: values.output as string | undefined });
+        await generateDockerfile({ port: opts.port, writable, output: values.output as string | undefined });
         console.log('  ✓ Dockerfile generated');
       }
       break;
@@ -214,7 +215,9 @@ async function main() {
         if (!target) throw new Error(`pledge deploy init --target <${DEPLOY_TARGETS.join('|')}>`);
         const pkgPath = join(process.cwd(), 'package.json');
         const name = existsSync(pkgPath) ? (JSON.parse(readFileSync(pkgPath, 'utf8')) as { name?: string }).name : undefined;
-        const written = writeDeployTarget(process.cwd(), target, { name, port: opts.port, force: values.force as boolean | undefined });
+        const { writableFolders } = await import('./commands/docker');
+        const writable = writableFolders((await (await import('./config-loader')).loadConfig()).capabilities);
+        const written = writeDeployTarget(process.cwd(), target, { name, port: opts.port, writable, force: values.force as boolean | undefined });
         for (const f of written) console.log(`  ✓ ${f}`);
         break;
       }

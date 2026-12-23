@@ -1,5 +1,5 @@
-import { existsSync, mkdtempSync, openSync, realpathSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, openSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, extname, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import {
   compileSeccompFilter,
@@ -37,11 +37,6 @@ interface RuntimeSecurity {
   routes: Array<{ path: string; file: string; capabilities: string[] }>;
 }
 
-/**
- * ROADMAP goal 47: re-executes `pledge start` under Node's permission model
- * with filesystem access limited to the app and its declared paths. Returns
- * true when the child was launched (the caller must stop).
- */
 /** The Node permission flags for serving with these capabilities, or null when the sandbox is off or unavailable. */
 function permissionArgs(config: PledgeConfig, capabilities: string[]): string[] | null {
   if (config.unsafe?.nodePermission === false) return null;
@@ -55,28 +50,23 @@ function permissionArgs(config: PledgeConfig, capabilities: string[]): string[] 
   return nodePermissionArgs({
     rootDir: config.rootDir,
     capabilities,
+    // Monorepo/pnpm installs keep dependencies outside the app directory.
     extraRead: [...(frameworkDir ? [frameworkDir] : []), ...dependencyReadPaths(config.rootDir)],
   }) ?? null;
 }
 
+/**
+ * ROADMAP goal 47: re-executes `pledge start` under Node's permission model
+ * with filesystem access limited to the app and its declared paths. Returns
+ * true when the child was launched (the caller must stop).
+ */
 function relaunchUnderPermission(config: PledgeConfig, capabilities: string[]): boolean {
   if (underNodePermission() || process.env.PLEDGE_SANDBOXED === '1') return false;
-  if (config.unsafe?.nodePermission === false) return false;
-  const entry = process.argv[1];
-  let frameworkDir: string | undefined;
-  try {
-    frameworkDir = dirname(dirname(realpathSync(entry)));
-  } catch {
-    frameworkDir = undefined;
-  }
-  const args = nodePermissionArgs({
-    rootDir: config.rootDir,
-    capabilities,
-    // Monorepo/pnpm installs keep dependencies outside the app directory.
-    extraRead: [...(frameworkDir ? [frameworkDir] : []), ...dependencyReadPaths(config.rootDir)],
-  });
+  const args = permissionArgs(config, capabilities);
   if (!args) return false;
-  console.log(`  → Sandbox: Node permission model (${args.filter((a) => a.startsWith('--allow-fs-write')).length} writable path(s))\n`);
+  const entry = process.argv[1];
+  const writable = args.filter((a) => a.startsWith('--allow-fs-write=') && !a.endsWith('*')).length;
+  console.log(`  → Sandbox: Node permission model (${writable} writable path(s))\n`);
   const images = createImageHelper(config.rootDir);
   const child = spawn(process.execPath, [...args, ...process.execArgv, entry, ...process.argv.slice(2)], {
     // The extra channel carries image jobs: the sandbox refuses the native
@@ -127,6 +117,17 @@ export function planOsSandbox(input: OsSandboxPlanInput): { profile: OsSandboxPr
   return { profile, ...osSandboxCommand(profile, launcher, program, args) };
 }
 
+/**
+ * Makes the folders the app may write in (`fs:write:./data`) before the OS
+ * sandbox starts: its launchers refuse a path that does not exist. A name
+ * with an extension is a file, and those are left to the app.
+ */
+export function makeWritableFolders(paths: readonly string[]): string[] {
+  const missing = paths.filter((p) => extname(p) === '' && !existsSync(p));
+  for (const p of missing) mkdirSync(p, { recursive: true });
+  return missing;
+}
+
 /** Re-executes `pledge start` inside the OS sandbox. Returns true when launched. */
 function relaunchInOsSandbox(config: PledgeConfig, capabilities: string[], port: number): boolean {
   if (process.env.PLEDGE_OS_SANDBOXED === '1') return false;
@@ -147,6 +148,7 @@ function relaunchInOsSandbox(config: PledgeConfig, capabilities: string[], port:
     throw err;
   }
   const { profile, command } = plan;
+  makeWritableFolders(profile.fs.write);
   let { args } = plan;
   // seccomp: bubblewrap loads the compiled deny list from fd 3. landrun has
   // no such option, so there the list is reported as not enforced.

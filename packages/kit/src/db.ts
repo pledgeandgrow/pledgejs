@@ -17,10 +17,10 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { SqlDialect } from './schema';
 import { isSqlQuery, sql, traceSpan, type SqlQuery } from 'pledgestack-shared';
+import { ensureFolder, withWriteAccess } from './write-access';
 
 export { sql, type SqlQuery };
 
@@ -452,13 +452,19 @@ export interface SqliteOptions {
 }
 
 /**
- * Opens a SQLite database with Node's built-in `node:sqlite` (Node ≥ 22.5),
- * falling back to the optional `better-sqlite3` package.
+ * Opens a SQLite database with Node's built-in `node:sqlite` (without a flag
+ * from Node 22.13), falling back to the optional `better-sqlite3` package.
+ * Makes the folder when it is missing. In production the app needs the right
+ * to write there, such as `fs:write:./data` for `data/app.db`; the error says so.
  */
 export async function openSqlite(path = ':memory:', options: SqliteOptions = {}): Promise<Database> {
   const onDisk = path !== ':memory:' && path !== '' && !path.startsWith('file:');
-  if (onDisk) mkdirSync(dirname(path), { recursive: true });
-  const handle = await openHandle(path);
+  const handle = onDisk
+    ? await withWriteAccess(dirname(path), () => {
+        ensureFolder(dirname(path));
+        return openHandle(path);
+      })
+    : await openHandle(path);
   handle.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.floor(options.busyTimeoutMs ?? 5000))}; PRAGMA foreign_keys = ON;${options.wal && onDisk ? ' PRAGMA journal_mode = WAL;' : ''}`);
   return sqliteAdapter(handle);
 }
@@ -478,6 +484,8 @@ async function openHandle(path: string): Promise<SqliteLike> {
     process.emitWarning = emitWarning;
   }
   if (mod) return new mod.DatabaseSync(path);
-  const bs = (await import('better-sqlite3')) as unknown as { default: new (p: string) => SqliteLike };
+  const bs = (await import('better-sqlite3').catch((e: unknown) => {
+    throw new Error(`SQLite is built into Node 22.13 and later, and this is Node ${process.versions.node} without it. Use a newer Node, or install the package better-sqlite3.`, { cause: e });
+  })) as unknown as { default: new (p: string) => SqliteLike };
   return new bs.default(path);
 }

@@ -11,7 +11,7 @@
  *   filesystem access limited to the app and the declared `fs:*:<path>`.
  * - ROADMAP goal 51: no silent opt-outs — each `unsafe` key is reported.
  */
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
@@ -285,7 +285,8 @@ export interface PermissionInput {
  * ROADMAP goal 47: the flags `pledge start` re-executes Node with.
  * Reads: the app root (code, node_modules, build output) and the OS temp
  * dir. Writes: only `fs:write:<path>` grants (a bare `fs`/`fs:write` grant
- * opens the app root). Child processes and workers only with a `process`
+ * opens the app root); what the app may write it may read too, as in the OS
+ * sandbox. Child processes and workers only with a `process`
  * grant. Native addons stay disabled.
  */
 export function nodePermissionArgs(input: PermissionInput): string[] | null {
@@ -295,11 +296,18 @@ export function nodePermissionArgs(input: PermissionInput): string[] | null {
   const abs = (p: string) => (isAbsolute(p) ? resolve(p) : resolve(root, p));
   const read = new Set<string>([root, resolve(tmpdir()), ...(input.extraRead ?? []).map(abs)]);
   const write = new Set<string>();
+  // Node takes a path that does not exist yet for a single file: a server
+  // started before `data/` was made could make the folder and nothing in it.
+  const tree = (p: string) => [p, `${p.replace(/[\\/]+$/, '')}${sep}*`];
   let processGrant = false;
   for (const c of input.capabilities) {
     if (c === 'fs' || c === 'fs:write') write.add(root);
-    else if (c.startsWith('fs:write:')) write.add(abs(c.slice('fs:write:'.length)));
-    else if (c.startsWith('fs:read:')) read.add(abs(c.slice('fs:read:'.length)));
+    else if (c.startsWith('fs:write:')) {
+      for (const p of tree(abs(c.slice('fs:write:'.length)))) {
+        write.add(p);
+        if (p !== root && !p.startsWith(`${root}${sep}`)) read.add(p);
+      }
+    } else if (c.startsWith('fs:read:')) read.add(abs(c.slice('fs:read:'.length)));
     else if (c === 'process') processGrant = true;
   }
   const args = [flag];
@@ -355,8 +363,13 @@ export function dependencyReadPaths(rootDir: string): string[] {
         continue;
       }
       if (covered(real)) continue;
-      out.add(real);
-      queue.push(real);
+      // In pnpm's store a package finds its own dependencies next to it, not
+      // inside it. An app linked to a package of another workspace gets that
+      // store as one path: one per package makes the command line too long
+      // for Windows.
+      const store = /^.*?[\\/]node_modules[\\/]\.pnpm(?=[\\/])/.exec(real)?.[0];
+      out.add(store ?? real);
+      if (!store) queue.push(real);
     }
   }
   return [...out].sort();
