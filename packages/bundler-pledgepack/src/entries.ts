@@ -241,7 +241,11 @@ export function planClientEntries(rootDir: string, appDirRel: string, opts: { de
       const fileAbs = join(rootDir, file);
       const imports: string[] = [];
       const map: string[] = [];
-      [page, ...chain].forEach((f, i) => {
+      // Imported from the outside in: a page's CSS comes after its layouts',
+      // so that its own rules win.
+      const depth = (f: ClientRouteFile) => f.relativePath.split('/').length;
+      const outsideIn = [...chain].sort((a, b) => Number(b.convention === 'layout') - Number(a.convention === 'layout') || depth(a) - depth(b));
+      [...outsideIn, page].forEach((f, i) => {
         imports.push(`import m${i} from ${JSON.stringify(specFrom(fileAbs, join(appDir, f.relativePath)))};`);
         const dir = routeDirKey(f.relativePath);
         const key = routeMapKey(f.convention, f.convention === 'page' ? f.routePattern : dir);

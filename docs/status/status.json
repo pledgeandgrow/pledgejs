@@ -39,8 +39,8 @@
       "name": "pledgestack-bundler-pledgepack",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 11,
-      "testFiles": 14
+      "sourceFiles": 12,
+      "testFiles": 15
     },
     {
       "dir": "bundler-vite",
@@ -55,8 +55,8 @@
       "name": "pledgestack",
       "version": "0.4.0",
       "private": false,
-      "sourceFiles": 82,
-      "testFiles": 54
+      "sourceFiles": 88,
+      "testFiles": 58
     },
     {
       "dir": "client",
@@ -87,8 +87,8 @@
       "name": "create-pledge-app",
       "version": "0.3.0",
       "private": false,
-      "sourceFiles": 1,
-      "testFiles": 7
+      "sourceFiles": 2,
+      "testFiles": 10
     },
     {
       "dir": "deploy",
@@ -135,8 +135,8 @@
       "name": "@pledgestack/kit",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 45,
-      "testFiles": 50
+      "sourceFiles": 48,
+      "testFiles": 55
     },
     {
       "dir": "mdx",
@@ -199,24 +199,24 @@
       "name": "pledgestack-seo",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 4,
-      "testFiles": 1
+      "sourceFiles": 6,
+      "testFiles": 2
     },
     {
       "dir": "server",
       "name": "pledgestack-server",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 73,
-      "testFiles": 112
+      "sourceFiles": 83,
+      "testFiles": 120
     },
     {
       "dir": "shared",
       "name": "pledgestack-shared",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 33,
-      "testFiles": 26
+      "sourceFiles": 35,
+      "testFiles": 28
     },
     {
       "dir": "sitemap",
@@ -232,15 +232,15 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 10,
-      "testFiles": 5
+      "testFiles": 6
     },
     {
       "dir": "ui",
       "name": "@pledgestack/ui",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 2,
-      "testFiles": 1
+      "sourceFiles": 3,
+      "testFiles": 2
     },
     {
       "dir": "ws",

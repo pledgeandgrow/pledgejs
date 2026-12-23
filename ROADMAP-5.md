@@ -1,4 +1,4 @@
-# PledgeStack Roadmap 5: goals 401–500
+# PledgeStack Roadmap 5: goals 401–504
 
 What 0.4 gained after its version was set. Continues [ROADMAP.md](./ROADMAP.md)
 (1–100), [ROADMAP-2.md](./ROADMAP-2.md) (101–200), [ROADMAP-3.md](./ROADMAP-3.md)
@@ -136,3 +136,10 @@ goal can ask for more than was done here; its own line says what is left.
 498. [x] **Tracing without code (F-08).** The standard OTEL_* variables switch it on: requests, actions, queries and jobs go to the collector every 5 s and at shutdown. Before, app code could only export database spans. *Done when:* the tests in `packages/server/src/operations.test.ts` pass.
 499. [x] **API routes under `/api/` answer without a locale (i18n).** With `localePrefix: 'always'` a webhook to `/api/hook` got a redirect, which webhook senders do not follow. *Done when:* the tests in `packages/server/src/operations.test.ts` pass.
 500. [x] **A hanging health check fails instead of hanging.** Checks run side by side with a limit of 2 s; WebSocket ids are random too, not derived from the time. *Done when:* the tests in `packages/server/src/operations.test.ts` pass.
+
+## I. Found with the starters and pledgepack 0.6 (501–504)
+
+501. [x] **A page without JavaScript has its styles.** In production, a page with no browser code linked no stylesheet, so `globals.css` and every Tailwind class were lost, and pages with islands had only the islands' CSS. The CSS of layouts and pages is now built as files of its own and linked once per page: buffered, streamed and exported pages, the 404 page, `global-error.tsx` and `.mdx` pages. A page that hydrates whole gets its layouts' CSS before its own. *Done when:* `scripts/page-styles-e2e.mjs` (a real build, in CI) and the tests in `style-entries.test.ts` and `document-styles.test.ts` pass.
+502. [x] **`pledge dev` starts with `instrumentation.ts` and pledgepack 0.6.** The file was loaded before the bundler had set its access token, and every page answered 500. *Done when:* the tests in `dev-routes.test.ts` and `scripts/dev-https-e2e.mjs` pass.
+503. [x] **Routes with a file extension run in dev.** `/files/x.png` and `app/api/openapi.json/route.ts` were a 404 in `pledge dev` and worked in production. Project and public files still come first, so `app/[...slug]` does not swallow them. *Done when:* the tests in `dev-routes.test.ts` pass.
+504. [x] **Server code can read `pledge.config.ts` in dev.** pledgepack 0.6 refuses to hand the file out; the server now reads it itself, and the browser still gets a refusal. *Done when:* the tests in `dev-ssr-pledgepack.test.ts` and `dev-client-graph.test.ts` pass.

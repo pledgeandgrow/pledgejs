@@ -90,6 +90,12 @@ jobs:
           PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
         run: node scripts/contract-e2e.mjs --require-binary
 
+      - name: Stylesheets without JavaScript, routes with an extension, dev start
+        working-directory: pledgestack
+        env:
+          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
+        run: node scripts/page-styles-e2e.mjs
+
       # The packed packages in a scaffolded app: titles, Tailwind, favicon, API
       # routes, and no server code sent by the dev server.
       - name: New app, as a user gets it (dev, build, start)

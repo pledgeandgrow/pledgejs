@@ -47,6 +47,16 @@ function pinTailwindImports(css: string): string {
   return css.replace(/(@(?:import|reference)\s+)(['"])tailwindcss(?:\/([\w./-]+?))?(?:\.css)?\2/g, (_all, at: string, q: string, sub?: string) => `${at}${q}${home}/${sub ?? 'index'}.css${q}`);
 }
 
+/**
+ * Tailwind looks for class names in every file Git does not ignore. Earlier
+ * builds are not sources: a second build of the same app would differ.
+ */
+function withoutBuildOutput(css: string, file: string, rootDir: string): string {
+  if (!/@import\s+(?:url\(\s*)?['"]tailwindcss|@tailwind\s/.test(css)) return css;
+  const root = relative(dirname(file), rootDir).split(sep).join('/') || '.';
+  return `${css}\n${['.pledge', '.pledge-*'].map((dir) => `@source not "${root}/${dir}/**";`).join('\n')}\n`;
+}
+
 /** Runs one stylesheet through Tailwind and Autoprefixer. */
 export async function compileCss(css: string, file: string, rootDir: string): Promise<string> {
   const [{ default: postcss }, { default: tailwind }, { default: autoprefixer }] = await Promise.all([
@@ -56,7 +66,7 @@ export async function compileCss(css: string, file: string, rootDir: string): Pr
   ]);
   // `optimize: false`: PledgePack minifies.
   const plugins = [tailwind({ base: rootDir, optimize: false }), autoprefixer] as AcceptedPlugin[];
-  return (await postcss(plugins).process(pinTailwindImports(css), { from: file, map: false })).css;
+  return (await postcss(plugins).process(pinTailwindImports(withoutBuildOutput(css, file, rootDir)), { from: file, map: false })).css;
 }
 
 async function writeIfChanged(file: string, text: string): Promise<void> {

@@ -1,9 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { dirname, join, extname, relative } from 'node:path';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { FILE_CONVENTIONS, PRECOMPILED_CSS_DIR, compileMDX } from 'pledgestack-shared';
 import type {
@@ -17,6 +17,7 @@ import type {
 import type { PledgeConfig } from 'pledgestack-shared';
 import { CONTRACT_V3_PLEDGEPACK_VERSION, pledgepackBinaryVersion, resolveBinary, runPledgepack, usesContractV3 } from './binary-resolver';
 import { planClientEntries, writeClientEntries } from './entries';
+import { planStyleEntries, writeStyleEntries, type StyleEntryPlan } from './style-entries';
 import { devRouteAssetsFromPlan, routeAssetsFromManifest, writeDevRouteAssets, writeRouteAssets } from './route-assets';
 import { LATEST_MANIFEST_SCHEMA_VERSION, validateManifestFile, type ManifestV3 } from './manifest';
 export { resolveBinary, runPledgepack };
@@ -548,6 +549,34 @@ export function serverExternals(rootDir: string): string[] {
   return [...new Set([...framework, ...deps])].sort();
 }
 
+/** Where the stylesheets are built, before the build proper. */
+const STYLES_OUT_DIR = '.pledge-cache/styles';
+
+/**
+ * Builds the style entries (`style-entries.ts`) in a run of their own: in the
+ * client build each stylesheet they share with a page that hydrates would
+ * become one more script for that page to load.
+ */
+async function buildStyles(config: PledgeConfig, styles: StyleEntryPlan): Promise<{ dir: string; files: string[]; css: Record<string, string[]>; integrity: Record<string, string> }> {
+  const root = config.rootDir;
+  const dir = join(root, STYLES_OUT_DIR);
+  await rm(dir, { recursive: true, force: true });
+  writeStyleEntries(root, styles);
+  const policyPath = writeBuildPolicyV2(root, createBuildPolicyV2(config, { entries: styles.entries }));
+  await runPledgepack([...contractArgs(policyPath), ...(await pledgepackAliasArgs(config)), 'build', '--out-dir', STYLES_OUT_DIR], {
+    env: securityPresetEnv(config),
+    cwd: root,
+  });
+  const checked = validateManifestFile(join(dir, '__pledge_ps_manifest.json'), { strict: true });
+  if (!checked.ok || !checked.manifest) throw new Error(`pledgepack manifest of the stylesheets rejected: ${checked.errors.join('; ')}`);
+  const manifest = checked.manifest as unknown as ManifestV3;
+  const css = Object.fromEntries(Object.entries(manifest.entries).map(([id, e]) => [id, e.css]));
+  const sent = [...new Set([...Object.values(css).flat(), ...(manifest.assets ?? []).map((a) => a.file)])];
+  const integrity = Object.fromEntries(sent.map((file) => [file, `sha384-${createHash('sha384').update(readFileSync(join(dir, file))).digest('base64')}`]));
+  const files = sent.flatMap((file) => [file, `${file}.br`, `${file}.gz`]).filter((file) => existsSync(join(dir, file)));
+  return { dir, files, css, integrity };
+}
+
 /**
  * CONTRACT-V3 build (ROADMAP-2 goals 101–108): pledgejs generates one entry
  * per route / island plus the runtime, writes policy v2, pledgepack builds
@@ -562,6 +591,8 @@ export async function buildContractV3(config: PledgeConfig, start = Date.now()):
     render: config.render,
   });
   writeClientEntries(root, plan);
+  const styles = planStyleEntries(root, config.appDir, plan, buildPledgepackAliasMap(config));
+  const styleBuild = styles.entries.length > 0 ? await buildStyles(config, styles) : null;
   const appAbs = join(root, config.appDir);
   const serverFiles = (await collectServerEntryFiles(appAbs)).map((f) => relative(root, f).split(/[\\/]/).join('/'));
   // Goal 109: every server module goes through pledgepack. An `.mdx` route
@@ -595,7 +626,16 @@ export async function buildContractV3(config: PledgeConfig, start = Date.now()):
   if (checked.manifest.schema_version !== 3) {
     throw new Error(`pledgepack wrote manifest v${String(checked.manifest.schema_version)}; CONTRACT-V3 requires v3 (pledgepack >= 0.5.0)`);
   }
-  writeRouteAssets(outAbs, routeAssetsFromManifest(checked.manifest as unknown as ManifestV3, plan));
+  if (styleBuild) {
+    mkdirSync(join(outAbs, 'client'), { recursive: true });
+    for (const file of styleBuild.files) copyFileSync(join(styleBuild.dir, file), join(outAbs, file));
+  }
+  writeRouteAssets(outAbs, routeAssetsFromManifest(checked.manifest as unknown as ManifestV3, plan, {
+    pages: styles.pages,
+    documents: styles.documents,
+    css: styleBuild?.css ?? {},
+    integrity: styleBuild?.integrity ?? {},
+  }));
   // A stale esbuild bundle from an earlier v2 build must not be served.
   await rm(join(outAbs, '__pledge__', 'client.js'), { force: true });
   return {

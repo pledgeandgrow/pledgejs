@@ -7,7 +7,7 @@
  * - `preload` — `<link rel=modulepreload>` for every other chunk of the
  *   route's static graph, dependencies first, so no chunk is discovered
  *   late (no waterfall deeper than one level);
- * - `styles` — the entries' CSS;
+ * - `styles` — the CSS of the page and its layouts (`style-entries.ts`);
  * every URL with its SRI hash from the manifest. A page with no entries has
  * empty lists: the server sends no script at all.
  */
@@ -16,6 +16,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ManifestV3 } from './manifest';
 import type { ClientEntryPlan } from './entries';
+import type { StyleEntryPlan } from './style-entries';
 
 /** URL prefix the server serves `<outDir>/client/*` under. */
 export const CLIENT_URL_PREFIX = '/__pledge__/';
@@ -41,6 +42,8 @@ export interface RouteAssets {
   version: 1;
   /** Project-relative page file → assets. */
   pages: Record<string, PageAssets>;
+  /** The same for answers that are not one of the pages: not-found, global-error and .mdx files. */
+  documents?: Record<string, PageAssets>;
   /** Every URL the server may serve from `client/`, with its integrity (lazy chunks included). */
   integrity: Record<string, string>;
 }
@@ -50,7 +53,17 @@ export function clientFileUrl(file: string): string {
   return CLIENT_URL_PREFIX + file.replace(/^\/+/, '');
 }
 
-export function routeAssetsFromManifest(manifest: ManifestV3, plan: Pick<ClientEntryPlan, 'pages'>): RouteAssets {
+/** The style entries of `style-entries.ts` after their build. */
+export interface BuiltStyles extends Pick<StyleEntryPlan, 'pages' | 'documents'> {
+  /** Style entry id → its files. */
+  css: Record<string, string[]>;
+  /** Integrity of those files and of the images and fonts they name. */
+  integrity: Record<string, string>;
+}
+
+const NO_JS = { raw: 0, gzip: 0, brotli: 0 };
+
+export function routeAssetsFromManifest(manifest: ManifestV3, plan: Pick<ClientEntryPlan, 'pages'>, styles?: BuiltStyles): RouteAssets {
   const integrity: Record<string, string> = {};
   const add = (file: string, sri: string | undefined) => {
     if (sri) integrity[clientFileUrl(file)] = sri;
@@ -67,6 +80,11 @@ export function routeAssetsFromManifest(manifest: ManifestV3, plan: Pick<ClientE
     return { url, integrity: sri };
   };
 
+  for (const [file, sri] of Object.entries(styles?.integrity ?? {})) integrity[clientFileUrl(file)] ??= sri;
+  const cssOf = (ids: string[]) => [...new Set(ids.flatMap((id) => {
+    if (!styles!.css[id]) throw new Error(`the stylesheets of ${id} were not built`);
+    return styles!.css[id];
+  }))];
   const pages: Record<string, PageAssets> = {};
   for (const page of plan.pages) {
     const route = manifest.routes.find((r) => r.path === page.path);
@@ -79,17 +97,25 @@ export function routeAssetsFromManifest(manifest: ManifestV3, plan: Pick<ClientE
       if (!e) throw new Error(`manifest v3 route ${page.path} names unknown entry ${id}`);
       return e.file;
     });
-    const css = [...new Set(entryIds.flatMap((id) => manifest.entries[id].css ?? []))];
+    // A page that hydrates whole has all its CSS in its own entry. For the
+    // others the style entries hold everything the page renders, islands
+    // included, so the islands' own CSS would be the same rules again.
+    const css = styles && page.hydration !== 'full' ? cssOf(styles.pages[page.pageFile] ?? []) : [...new Set(entryIds.flatMap((id) => manifest.entries[id].css ?? []))];
     pages[page.pageFile] = {
       path: page.path,
       hydration: page.hydration,
       scripts: scriptFiles.map(ref),
       preload: (route?.preload ?? []).filter((f) => !scriptFiles.includes(f)).map(ref),
       styles: css.map(ref),
-      js: route?.js_transfer ?? { raw: 0, gzip: 0, brotli: 0 },
+      js: route?.js_transfer ?? NO_JS,
     };
   }
-  return { version: 1, pages, integrity };
+  if (!styles) return { version: 1, pages, integrity };
+  const documents: Record<string, PageAssets> = {};
+  for (const [file, ids] of Object.entries(styles.documents)) {
+    documents[file] = { path: '', hydration: 'none', scripts: [], preload: [], styles: cssOf(ids).map(ref), js: NO_JS };
+  }
+  return { version: 1, pages, documents, integrity };
 }
 
 export function writeRouteAssets(outDirAbs: string, assets: RouteAssets): string {

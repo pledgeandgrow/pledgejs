@@ -33,6 +33,14 @@ describe('Tailwind stylesheets', () => {
     expect(css).not.toContain('.grid {');
   });
 
+  it('does not read class names from earlier builds, so a rebuild gives the same file', async () => {
+    await precompileStyles(config());
+    const first = read(compiled);
+    for (const dir of ['.pledge/server', '.pledge-verify/server', '.pledge-cache/styles']) write(`${dir}/old.js`, 'const c = "grid italic";');
+    await precompileStyles(config());
+    expect(read(compiled)).toBe(first);
+  });
+
   it('leaves plain CSS alone and drops a stylesheet that stopped using Tailwind', async () => {
     await precompileStyles(config());
     write('app/globals.css', '/* @import "tailwindcss" */ body { margin: 0 }');
