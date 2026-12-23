@@ -65,13 +65,25 @@ export function sqlJobBackend(db: Database, options: SqlJobBackendOptions = {}):
   const lease = options.leaseMs ?? 5 * 60_000;
   const clock = options.now ?? Date.now;
   let ready: Promise<void> | undefined;
-  const init = () => (ready ??= ensureJobTables(db));
+  // A database that was away at the first call is asked again at the next.
+  const init = () => (ready ??= ensureJobTables(db).catch((e: unknown) => { ready = undefined; throw e; }));
   return {
+    leaseMs: lease,
+    async renew(ids, now) {
+      for (const id of ids) await db.execute(sql`UPDATE pledge_jobs SET updated_at = ${now} WHERE id = ${id} AND status = 'running'`);
+    },
+    async prune(before) {
+      await init();
+      return (await db.execute(sql`DELETE FROM pledge_jobs WHERE status = 'done' AND updated_at < ${before}`)).rowsAffected;
+    },
     async push(job) {
       await init();
       const t = job.createdAt ?? job.runAt;
       await db.execute(sql`INSERT INTO pledge_jobs (id, name, payload, attempts, max_attempts, run_at, status, last_error, created_at, updated_at)
-        VALUES (${job.id}, ${job.name}, ${JSON.stringify(job.payload ?? null)}, ${job.attempts}, ${job.maxAttempts}, ${job.runAt}, ${job.status}, ${job.lastError ?? null}, ${t}, ${job.updatedAt ?? t})`);
+        VALUES (${job.id}, ${job.name}, ${JSON.stringify(job.payload ?? null)}, ${job.attempts}, ${job.maxAttempts}, ${job.runAt}, ${job.status}, ${job.lastError ?? null}, ${t}, ${job.updatedAt ?? t})
+        ON CONFLICT (id) DO UPDATE SET payload = excluded.payload, attempts = excluded.attempts, max_attempts = excluded.max_attempts, run_at = excluded.run_at,
+          status = excluded.status, last_error = excluded.last_error, created_at = excluded.created_at, updated_at = excluded.updated_at
+          WHERE pledge_jobs.status IN ('done', 'failed')`);
     },
     async claimDue(now, limit) {
       await init();

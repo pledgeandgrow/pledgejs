@@ -43,7 +43,7 @@ export function sqlScheduleStore(db: Database): ScheduleStore {
   let ready: Promise<void> | undefined;
   return {
     async claim(name, slot, now) {
-      await (ready ??= ensureJobTables(db));
+      await (ready ??= ensureJobTables(db).catch((e: unknown) => { ready = undefined; throw e; }));
       const { rowsAffected } = await db.execute(sql`INSERT INTO pledge_schedule_runs (name, slot, claimed_at) VALUES (${name}, ${slot}, ${now}) ON CONFLICT DO NOTHING`);
       return rowsAffected === 1;
     },
@@ -76,6 +76,7 @@ export function createScheduler(options: SchedulerOptions) {
   const entries: Array<{ name: string; cron: string; job: JobHandle<unknown>; payload: (slot: number) => unknown; cursor: number }> = [];
   let timer: ReturnType<typeof setInterval> | null = null;
   let running: Promise<number> | null = null;
+  let down = false;
 
   const nextAfter = (cron: string, t: number) => t + cronNextDelay(cron, new Date(t), timezone);
 
@@ -87,11 +88,12 @@ export function createScheduler(options: SchedulerOptions) {
       let slot: number | null = null;
       for (let next = nextAfter(e.cron, e.cursor); next <= t; next = nextAfter(e.cron, next)) slot = next;
       if (slot === null) continue;
-      e.cursor = slot;
       if (await options.store.claim(e.name, slot, t)) {
         await e.job.enqueue(e.payload(slot));
         enqueued++;
       }
+      // Only now: when the store did not answer, the slot is tried again.
+      e.cursor = slot;
     }
     return enqueued;
   }
@@ -119,7 +121,12 @@ export function createScheduler(options: SchedulerOptions) {
     },
     start(): void {
       if (timer) return;
-      timer = setInterval(() => { void this.tick(); }, options.pollMs ?? 15_000);
+      timer = setInterval(() => {
+        this.tick().then(() => { down = false; }, (e: unknown) => {
+          if (!down) console.error(`[pledgestack] schedules cannot reach their storage, trying again: ${e instanceof Error ? e.message : String(e)}`);
+          down = true;
+        });
+      }, options.pollMs ?? 15_000);
       timer.unref?.();
     },
     stop(): void {

@@ -16,6 +16,9 @@
  * `better-sqlite3` handle to `sqliteAdapter` (`openSqlite()` loads one).
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import type { SqlDialect } from './schema';
 import { isSqlQuery, sql, traceSpan, type SqlQuery } from 'pledgestack-shared';
 
@@ -27,6 +30,11 @@ export interface Database {
   execute(q: SqlQuery): Promise<{ rowsAffected: number }>;
   /** Runs a multi-statement script with no parameters (migrations only). */
   exec(script: string): Promise<void>;
+  /**
+   * Runs `fn` in a transaction: committed when it resolves, rolled back when
+   * it throws. Inside another transaction it is a savepoint, so a failure the
+   * caller catches undoes only the inner part.
+   */
   transaction<T>(fn: (tx: Database) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 }
@@ -59,10 +67,53 @@ function assertQuery(q: SqlQuery): void {
  */
 function dbSpan<T>(system: SqlDialect, op: 'query' | 'execute', q: SqlQuery, fn: () => Promise<T>): Promise<T> {
   const verb = /^\s*([a-z]+)/i.exec(q.text)?.[1]?.toUpperCase() ?? op.toUpperCase();
-  return traceSpan(`db ${verb}`, { 'db.system': system === 'postgres' ? 'postgresql' : 'sqlite', 'db.operation': verb, 'db.statement': q.text.slice(0, 2000) }, fn);
+  return traceSpan(`db ${verb}`, { 'db.system': system === 'postgres' ? 'postgresql' : 'sqlite', 'db.operation': verb, 'db.statement': q.text.slice(0, 2000) }, () => timed(q, fn));
 }
 
-/** Calls `fn(n)` for each `$n` outside quoted strings/identifiers. */
+/** Milliseconds from which a query is reported as slow; 0 turns the report off. */
+function slowQueryMs(): number {
+  const raw = process.env.PLEDGE_SLOW_QUERY_MS;
+  const ms = Number(raw);
+  return raw === undefined || raw === '' || !Number.isFinite(ms) ? 1000 : Math.max(0, ms);
+}
+
+/** Reports a slow query by its text: the bound values may be personal data. */
+async function timed<T>(q: SqlQuery, fn: () => Promise<T>): Promise<T> {
+  const start = performance.now();
+  try {
+    return await fn();
+  } finally {
+    const ms = performance.now() - start;
+    const limit = slowQueryMs();
+    if (limit > 0 && ms >= limit) console.warn(`[pledgestack] slow query (${Math.round(ms)} ms): ${q.text.replace(/\s+/g, ' ').trim().slice(0, 500)}`);
+  }
+}
+
+/** Nested transactions of one connection, one after the other: savepoints form a stack. */
+function savepoints(exec: (text: string) => Promise<unknown>): <T>(fn: () => Promise<T>) => Promise<T> {
+  let last: Promise<unknown> = Promise.resolve();
+  let n = 0;
+  return (fn) => {
+    const run = async () => {
+      const name = `pledge_sp_${++n}`;
+      await exec(`SAVEPOINT ${name}`);
+      try {
+        const out = await fn();
+        await exec(`RELEASE SAVEPOINT ${name}`);
+        return out;
+      } catch (e) {
+        // The error of `fn` is the one that matters.
+        await exec(`ROLLBACK TO SAVEPOINT ${name}`).then(() => exec(`RELEASE SAVEPOINT ${name}`)).catch(() => undefined);
+        throw e;
+      }
+    };
+    const p = last.then(run, run);
+    last = p.catch(() => undefined);
+    return p;
+  };
+}
+
+/** Calls `fn(n)` for each `$n` outside quoted strings, identifiers and comments. */
 function forEachPlaceholder(text: string, fn: (n: number, start: number, end: number) => void): void {
   let i = 0;
   while (i < text.length) {
@@ -70,6 +121,13 @@ function forEachPlaceholder(text: string, fn: (n: number, start: number, end: nu
     if (ch === "'" || ch === '"') {
       const close = text.indexOf(ch, i + 1);
       i = close < 0 ? text.length : close + 1;
+      continue;
+    }
+    // An apostrophe in a comment does not open a string.
+    if ((ch === '-' && text[i + 1] === '-') || (ch === '/' && text[i + 1] === '*')) {
+      const end = ch === '-' ? '\n' : '*/';
+      const close = text.indexOf(end, i + 2);
+      i = close < 0 ? text.length : close + end.length;
       continue;
     }
     if (ch === '$' && /\d/.test(text[i + 1] ?? '')) {
@@ -125,8 +183,15 @@ export interface PgPoolLike extends PgQueryable {
   end?(): Promise<void>;
 }
 
-export function postgresAdapter(client: PgQueryable | PgPoolLike): Database {
-  const make = (c: PgQueryable, inTx: boolean): Database => ({
+/** `scriptTimeoutMs`: for `exec` (migrations), where the driver's own query timeout would be too short. */
+export function postgresAdapter(client: PgQueryable | PgPoolLike, options: { scriptTimeoutMs?: number } = {}): Database {
+  // `pg` emits 'error' when an idle connection drops (a restarted database).
+  // Without a listener Node ends the process; the pool replaces the connection.
+  const events = client as { on?: (event: 'error', fn: (err: Error) => void) => unknown; listenerCount?: (event: string) => number };
+  if (typeof events.on === 'function' && !events.listenerCount?.('error')) {
+    events.on('error', (err) => console.error(`[pledgestack] lost an idle database connection: ${err.message}`));
+  }
+  const make = (c: PgQueryable, inTx: boolean, nested = savepoints((text) => c.query(text))): Database => ({
     dialect: 'postgres',
     async query<T>(q: SqlQuery) {
       assertQuery(q);
@@ -137,10 +202,11 @@ export function postgresAdapter(client: PgQueryable | PgPoolLike): Database {
       return dbSpan('postgres', 'execute', q, async () => ({ rowsAffected: (await c.query(q.text, [...q.values])).rowCount ?? 0 }));
     },
     async exec(script) {
-      await c.query(script);
+      // `pg` takes a config object in place of the text.
+      await c.query((options.scriptTimeoutMs ? { text: script, query_timeout: options.scriptTimeoutMs } : script) as string);
     },
     async transaction(fn) {
-      if (inTx) return fn(make(c, true));
+      if (inTx) return nested(() => fn(make(c, true)));
       const pool = c as PgPoolLike;
       const conn = typeof pool.connect === 'function' ? await pool.connect() : null;
       const tc = conn ?? c;
@@ -175,12 +241,42 @@ export function postgresAdapter(client: PgQueryable | PgPoolLike): Database {
   return make(client, false);
 }
 
-/** Opens a `pg` Pool (optional dependency, loaded on demand). */
-export async function openPostgres(connectionString: string): Promise<Database> {
-  const pg = (await import('pg')) as unknown as { default?: { Pool: new (o: object) => PgPoolLike }; Pool?: new (o: object) => PgPoolLike };
+export interface PostgresOptions {
+  /** Connections in the pool (default 10). */
+  max?: number;
+  /** Give up on a connection, or on waiting for a free one, after this long (default 5 s). */
+  connectTimeoutMs?: number;
+  /** Give up on a query after this long (default 30 s; 0 waits forever). Migrations have no limit. */
+  queryTimeoutMs?: number;
+}
+
+/** Longest delay a Node timer takes. */
+const NO_LIMIT_MS = 2 ** 31 - 1;
+
+/**
+ * Opens a `pg` Pool (optional dependency, loaded on demand). Connections and
+ * queries have time limits, so requests fail instead of piling up when the
+ * database stops answering.
+ */
+export async function openPostgres(connectionString: string, options: PostgresOptions = {}): Promise<Database> {
+  const pg = (await import('pg').catch((e: unknown) => {
+    throw (e as { code?: string }).code === 'ERR_MODULE_NOT_FOUND' ? new Error('openPostgres needs the "pg" package: add it to the app, e.g. npm install pg') : e;
+  })) as unknown as { default?: { Pool: new (o: object) => PgPoolLike }; Pool?: new (o: object) => PgPoolLike };
   const Pool = pg.Pool ?? pg.default?.Pool;
   if (!Pool) throw new Error('openPostgres: the "pg" package is not installed');
-  return postgresAdapter(new Pool({ connectionString }));
+  const queryTimeoutMs = options.queryTimeoutMs ?? 30_000;
+  return postgresAdapter(new Pool({
+    connectionString,
+    max: options.max ?? 10,
+    connectionTimeoutMillis: options.connectTimeoutMs ?? 5000,
+    ...(queryTimeoutMs > 0 ? { query_timeout: queryTimeoutMs } : {}),
+  }), { scriptTimeoutMs: NO_LIMIT_MS });
+}
+
+/** True when the database answers: `addReadinessCheck('database', () => pingDatabase(db))`. */
+export async function pingDatabase(db: Database): Promise<true> {
+  await db.query(sql`SELECT 1`);
+  return true;
 }
 
 // ── SQLite ──────────────────────────────────────────────────────────────────
@@ -204,30 +300,48 @@ function sqliteValue(v: unknown): unknown {
 
 export function sqliteAdapter(handle: SqliteLike): Database {
   // A single connection: serialize transactions so two concurrent async
-  // callers can't interleave statements inside one BEGIN…COMMIT.
+  // callers can't interleave statements inside one BEGIN…COMMIT. Statements
+  // outside a transaction wait too: run now, they would be rolled back with
+  // a transaction they have nothing to do with.
   let chain: Promise<unknown> = Promise.resolve();
-  const make = (inTx: boolean): Database => ({
+  let waiting = 0;
+  /** The transaction the current code runs in, for code that uses `db` instead of `tx`. */
+  const current = new AsyncLocalStorage<{ open: boolean; tx: Database }>();
+  const inOrder = <T>(run: () => Promise<T>): Promise<T> => {
+    waiting++;
+    const p = chain.then(run, run).finally(() => { waiting--; });
+    chain = p.catch(() => undefined);
+    return p;
+  };
+  const make = (inTx: boolean, nested = savepoints(async (text) => handle.exec(text))): Database => {
+    const statement = <T>(run: () => T): Promise<T> => (inTx || waiting === 0 || current.getStore()?.open ? (async () => run())() : inOrder(async () => run()));
+    return {
     dialect: 'sqlite',
     async query<T>(q: SqlQuery) {
       assertQuery(q);
-      return dbSpan('sqlite', 'query', q, async () => handle.prepare(toSqlitePlaceholders(q.text)).all(...q.values.map(sqliteValue)) as T[]);
+      return dbSpan('sqlite', 'query', q, () => statement(() => handle.prepare(toSqlitePlaceholders(q.text)).all(...q.values.map(sqliteValue)) as T[]));
     },
     async execute(q) {
       assertQuery(q);
-      return dbSpan('sqlite', 'execute', q, async () => ({ rowsAffected: Number(handle.prepare(toSqlitePlaceholders(q.text)).run(...q.values.map(sqliteValue)).changes) }));
+      return dbSpan('sqlite', 'execute', q, () => statement(() => ({ rowsAffected: Number(handle.prepare(toSqlitePlaceholders(q.text)).run(...q.values.map(sqliteValue)).changes) })));
     },
-    async exec(script) {
-      handle.exec(script);
+    exec(script) {
+      return statement(() => handle.exec(script));
     },
     async transaction<T>(fn: (tx: Database) => Promise<T>): Promise<T> {
-      if (inTx) return fn(make(true));
-      const run = async () => {
+      if (inTx) return nested(() => fn(make(true)));
+      const outer = current.getStore();
+      if (outer?.open) return outer.tx.transaction(fn);
+      return inOrder(async () => {
         handle.exec('BEGIN IMMEDIATE');
+        const scope = { open: true, tx: make(true) };
         try {
-          const out = await fn(make(true));
+          const out = await current.run(scope, () => fn(scope.tx));
+          scope.open = false;
           handle.exec('COMMIT');
           return out;
         } catch (e) {
+          scope.open = false;
           try {
             handle.exec('ROLLBACK');
           } catch {
@@ -236,29 +350,50 @@ export function sqliteAdapter(handle: SqliteLike): Database {
           }
           throw e;
         }
-      };
-      const p = chain.then(run, run);
-      chain = p.catch(() => undefined);
-      return p;
+      });
     },
     async close() {
       if (!inTx) handle.close?.();
     },
-  });
+    };
+  };
   return make(false);
+}
+
+export interface SqliteOptions {
+  /** Wait this long for another process to finish writing (default 5 s) before "database is locked". */
+  busyTimeoutMs?: number;
+  /** Write-ahead log: readers and one writer at the same time. Copy the `-wal` file too when backing up by copying. */
+  wal?: boolean;
 }
 
 /**
  * Opens a SQLite database with Node's built-in `node:sqlite` (Node ≥ 22.5),
  * falling back to the optional `better-sqlite3` package.
  */
-export async function openSqlite(path = ':memory:'): Promise<Database> {
+export async function openSqlite(path = ':memory:', options: SqliteOptions = {}): Promise<Database> {
+  const onDisk = path !== ':memory:' && path !== '' && !path.startsWith('file:');
+  if (onDisk) mkdirSync(dirname(path), { recursive: true });
+  const handle = await openHandle(path);
+  handle.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.floor(options.busyTimeoutMs ?? 5000))}; PRAGMA foreign_keys = ON;${options.wal && onDisk ? ' PRAGMA journal_mode = WAL;' : ''}`);
+  return sqliteAdapter(handle);
+}
+
+async function openHandle(path: string): Promise<SqliteLike> {
+  // Node announces on every start that node:sqlite is experimental.
+  const emitWarning = process.emitWarning;
+  process.emitWarning = ((warning: string | Error, ...rest: never[]) => {
+    if (!/^SQLite is an experimental/.test(String(warning))) emitWarning.call(process, warning, ...rest);
+  }) as typeof process.emitWarning;
+  let mod: { DatabaseSync: new (p: string) => SqliteLike } | undefined;
   try {
-    const mod = (await import('node:sqlite')) as unknown as { DatabaseSync: new (p: string) => SqliteLike };
-    return sqliteAdapter(new mod.DatabaseSync(path));
+    mod = (await import('node:sqlite')) as unknown as typeof mod;
   } catch (e) {
     if ((e as { code?: string }).code !== 'ERR_UNKNOWN_BUILTIN_MODULE' && !/sqlite/i.test(String(e))) throw e;
+  } finally {
+    process.emitWarning = emitWarning;
   }
+  if (mod) return new mod.DatabaseSync(path);
   const bs = (await import('better-sqlite3')) as unknown as { default: new (p: string) => SqliteLike };
-  return sqliteAdapter(new bs.default(path));
+  return new bs.default(path);
 }

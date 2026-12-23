@@ -32,12 +32,19 @@ export interface JobListFilter {
 
 /** Storage for job records. Implement this for a durable queue. */
 export interface JobBackend {
+  /** Stores a job. One with the same id that is still pending or running is left as it is. */
   push(job: JobRecord): Promise<void>;
   /** Claims up to `limit` pending jobs due at `now`, marking them running. */
   claimDue(now: number, limit: number): Promise<JobRecord[]>;
   complete(id: string): Promise<void>;
   /** Records a failure: reschedules at `retryAt`, or marks failed when null. */
   fail(id: string, error: string, retryAt: number | null): Promise<void>;
+  /** Milliseconds after which a running job is handed to another instance; `renew` puts that off. */
+  readonly leaseMs?: number;
+  /** Says that these claimed jobs are still wanted by this instance. */
+  renew?(ids: readonly string[], now: number): Promise<void>;
+  /** Deletes finished jobs last touched before `before`; returns how many. */
+  prune?(before: number): Promise<number>;
   get(id: string): Promise<JobRecord | undefined>;
   /** Newest first (jobs dashboard, ROADMAP-2 goal 171). */
   list?(filter?: JobListFilter): Promise<JobRecord[]>;
@@ -45,11 +52,19 @@ export interface JobBackend {
   retry?(id: string, now: number): Promise<boolean>;
 }
 
+/** Finished jobs an in-memory queue remembers, for the dashboard. */
+const KEEP_DONE = 1000;
+
 export function memoryJobBackend(): JobBackend & { readonly jobs: Map<string, JobRecord> } {
   const jobs = new Map<string, JobRecord>();
+  const done: string[] = [];
   return {
     jobs,
-    async push(job) { jobs.set(job.id, { ...job, createdAt: job.createdAt ?? job.runAt, updatedAt: job.updatedAt ?? job.runAt }); },
+    async push(job) {
+      const old = jobs.get(job.id);
+      if (old && (old.status === 'pending' || old.status === 'running')) return;
+      jobs.set(job.id, { ...job, createdAt: job.createdAt ?? job.runAt, updatedAt: job.updatedAt ?? job.runAt });
+    },
     async claimDue(now, limit) {
       const due = [...jobs.values()].filter((j) => j.status === 'pending' && j.runAt <= now).sort((a, b) => a.runAt - b.runAt).slice(0, limit);
       for (const j of due) { j.status = 'running'; j.attempts += 1; }
@@ -57,7 +72,15 @@ export function memoryJobBackend(): JobBackend & { readonly jobs: Map<string, Jo
     },
     async complete(id) {
       const j = jobs.get(id);
-      if (j) j.status = 'done';
+      if (!j) return;
+      j.status = 'done';
+      done.push(id);
+      while (done.length > KEEP_DONE) jobs.delete(done.shift() as string);
+    },
+    async prune(before) {
+      let removed = 0;
+      for (const [id, j] of jobs) if (j.status === 'done' && (j.updatedAt ?? 0) < before && jobs.delete(id)) removed++;
+      return removed;
     },
     async fail(id, error, retryAt) {
       const j = jobs.get(id);
@@ -107,7 +130,11 @@ export function backoffDelay(attempt: number, policy: RetryPolicy = {}): number 
 
 export interface JobHandle<P> {
   readonly name: string;
-  enqueue(payload: P, opts?: { delayMs?: number }): Promise<string>;
+  /**
+   * `key` names the work (`invoice-42-mail`): while a job with that key is in
+   * the queue, enqueueing it again does nothing. The key becomes the job's id.
+   */
+  enqueue(payload: P, opts?: { delayMs?: number; key?: string }): Promise<string>;
 }
 
 export interface QueueOptions {
@@ -117,6 +144,11 @@ export interface QueueOptions {
   batchSize?: number;
   /** Poll interval for `start()` in ms (default 1000). */
   pollMs?: number;
+  /** Jobs run side by side (default 1). */
+  concurrency?: number;
+  /** Finished jobs are deleted after this long (default 7 days; 0 keeps them). Failed ones stay. */
+  keepDoneMs?: number;
+  /** Every failed attempt. Without it, jobs that failed for good are logged. */
   onError?: (job: JobRecord, error: unknown) => void;
 }
 
@@ -127,27 +159,61 @@ export function createQueue(options: QueueOptions = {}) {
   const handlers = new Map<string, { fn: (payload: unknown, job: JobRecord) => Promise<void> | void; policy: RetryPolicy }>();
   let timer: ReturnType<typeof setInterval> | null = null;
   let ticking: Promise<number> | null = null;
+  const keepDoneMs = options.keepDoneMs ?? 7 * 86_400_000;
+  let nextPrune = 0;
+  /** Set while the backend does not answer, so an outage is logged once. */
+  let down = false;
+
+  async function gaveUp(job: JobRecord, message: string): Promise<void> {
+    if (!options.onError) console.error(`[pledgestack] job "${job.name}" (${job.id}) failed for good after ${job.attempts} attempts: ${message}`);
+    await backend.fail(job.id, message, null);
+  }
+
+  async function run(job: JobRecord): Promise<void> {
+    const h = handlers.get(job.name);
+    if (!h) return gaveUp(job, `no handler registered for job "${job.name}"`);
+    // Claimed once more than it may run: every earlier attempt took its instance down.
+    if (job.attempts > job.maxAttempts) return gaveUp(job, 'the process stopped during every attempt');
+    try {
+      await runWithTraceparent(job.traceparent, () =>
+        traceSpan(`job ${job.name}`, { 'messaging.operation': 'process', 'pledge.job': job.name, 'pledge.job.attempt': job.attempts }, async () => {
+          await h.fn(job.payload, job);
+        }));
+    } catch (e) {
+      options.onError?.(job, e);
+      const message = e instanceof Error ? e.message : String(e);
+      if (job.attempts >= job.maxAttempts) return gaveUp(job, message);
+      return backend.fail(job.id, message, now() + backoffDelay(job.attempts, h.policy));
+    }
+    // Outside the try: the work is done, and failing to say so is not a failed attempt.
+    await backend.complete(job.id);
+  }
 
   async function tick(): Promise<number> {
     const due = await backend.claimDue(now(), batch);
-    for (const job of due) {
-      const h = handlers.get(job.name);
-      if (!h) {
-        await backend.fail(job.id, `no handler registered for job "${job.name}"`, null);
-        continue;
-      }
-      try {
-        await runWithTraceparent(job.traceparent, () =>
-          traceSpan(`job ${job.name}`, { 'messaging.operation': 'process', 'pledge.job': job.name, 'pledge.job.attempt': job.attempts }, async () => {
-            await h.fn(job.payload, job);
-          }));
-        await backend.complete(job.id);
-      } catch (e) {
-        options.onError?.(job, e);
-        const message = e instanceof Error ? e.message : String(e);
-        const retryAt = job.attempts < job.maxAttempts ? now() + backoffDelay(job.attempts, h.policy) : null;
-        await backend.fail(job.id, message, retryAt);
-      }
+    // Jobs still waiting their turn keep their claim too.
+    const open = new Set(due.map((j) => j.id));
+    const renewal = backend.renew && backend.leaseMs && due.length > 0
+      ? setInterval(() => { backend.renew?.([...open], now()).catch(() => undefined); }, Math.max(1000, backend.leaseMs / 3))
+      : undefined;
+    renewal?.unref?.();
+    const queue = [...due];
+    const errors: unknown[] = [];
+    try {
+      await Promise.all(Array.from({ length: Math.min(due.length, Math.max(1, options.concurrency ?? 1)) }, async () => {
+        for (let job = queue.shift(); job; job = queue.shift()) {
+          // One job that cannot be recorded does not stop the others.
+          await run(job).catch((e: unknown) => errors.push(e));
+          open.delete(job.id);
+        }
+      }));
+    } finally {
+      clearInterval(renewal);
+    }
+    if (errors.length > 0) throw errors[0];
+    if (keepDoneMs > 0 && backend.prune && now() >= nextPrune) {
+      nextPrune = now() + 3_600_000;
+      await backend.prune(now() - keepDoneMs);
     }
     return due.length;
   }
@@ -161,7 +227,8 @@ export function createQueue(options: QueueOptions = {}) {
       return {
         name,
         async enqueue(payload, opts = {}) {
-          const id = randomUUID();
+          if (opts.key !== undefined && !/^[\w.:/@-]{1,200}$/.test(opts.key)) throw new Error(`invalid job key ${JSON.stringify(opts.key)}`);
+          const id = opts.key === undefined ? randomUUID() : `${name}:${opts.key}`;
           const traceparent = currentTraceparent();
           await backend.push({
             id, name, payload, attempts: 0, maxAttempts: Math.max(1, policy.attempts ?? 5),
@@ -198,7 +265,16 @@ export function createQueue(options: QueueOptions = {}) {
     },
     start(): void {
       if (timer) return;
-      timer = setInterval(() => { void this.tick(); }, options.pollMs ?? 1000);
+      timer = setInterval(() => {
+        // A database that is away for a minute must not end the process.
+        this.tick().then(() => {
+          if (down) console.error('[pledgestack] the job queue works again');
+          down = false;
+        }, (e: unknown) => {
+          if (!down) console.error(`[pledgestack] the job queue cannot reach its storage, trying again: ${e instanceof Error ? e.message : String(e)}`);
+          down = true;
+        });
+      }, options.pollMs ?? 1000);
       timer.unref?.();
     },
     stop(): void {
