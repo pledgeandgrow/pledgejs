@@ -74,3 +74,21 @@ describe('Chart ids', () => {
     expect(renderToString(<Chart {...props} id="second" />)).toContain('id="second-title"');
   });
 });
+
+describe('Chart in any theme', () => {
+  const luminance = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a: string, b: string) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  it('text and lines take the text colour, and every series colour is visible on white and on dark', () => {
+    const series = ['a', 'b', 'c', 'd', 'e'].map((name) => ({ name, points: [{ x: '1', y: 1 }, { x: '2', y: 2 }] }));
+    const html = (['bar', 'line'] as const).map((kind) => renderToString(<Chart title="t" kind={kind} series={series} />)).join('');
+    expect(html.match(/<text [^>]*>/g)!.every((e) => e.includes('fill="currentColor"'))).toBe(true);
+    expect(html.match(/<line [^>]*>/g)!.every((e) => e.includes('stroke="currentColor"'))).toBe(true);
+    const colors = [...new Set(html.match(/#[0-9a-f]{3,6}\b/gi))];
+    expect(colors).toHaveLength(5);
+    for (const color of colors) for (const surface of ['#ffffff', '#0a0a0a', '#1e293b']) expect(contrast(color, surface), `${color} on ${surface}`).toBeGreaterThanOrEqual(3);
+  });
+});

@@ -46,7 +46,7 @@ export function visibleColumns<C extends TableColumn>(columns: readonly C[], sta
 export function formatCell(v: unknown): string {
   if (v === undefined || v === null) return '';
   if (v instanceof Money) return v.toDecimal();
-  if (v instanceof Date) return v.toISOString();
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? '' : v.toISOString();
   if (typeof v === 'boolean') return v ? 'yes' : 'no';
   return String(v);
 }

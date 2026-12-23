@@ -5,6 +5,7 @@ import { openSqlite } from './db';
 import { Money } from './money';
 import { DataTable } from './react';
 import { defineSchema, f } from './schema';
+import { defineSearchParams, sp } from './search-params';
 import { createRepository, tenantScope } from './tenancy';
 
 const Order = defineSchema('orders', {
@@ -74,5 +75,34 @@ describe('DataTable (ROADMAP goal 68)', () => {
     const res = csvResponse(csv, 'orders "2026".csv');
     expect(res.headers.get('content-disposition')).toBe('attachment; filename="orders__2026_.csv"');
     expect(res.headers.get('content-type')).toBe('text/csv; charset=utf-8');
+  });
+});
+
+describe('DataTable details', () => {
+  const Shipment = tableParams(['name', 'sent'] as const);
+  const custom = defineSearchParams({ ...Shipment.spec, status: sp.enum(['all', 'late'] as const).default('all') });
+  const render = (query: string, rows: Record<string, unknown>[] = []) => {
+    const state = custom.parse(query);
+    return renderToString(<DataTable columns={[{ key: 'name', label: 'Name' }, { key: 'sent', label: 'Sent' }, { key: 'actions', label: '' }]} rows={rows} total={rows.length} state={state} params={custom} basePath="/s" />);
+  };
+
+  it('shows dates to people and keeps the exact value for programs; CSV stays ISO', () => {
+    const rows = [{ name: 'a', sent: new Date('2026-12-23') }, { name: 'b', sent: new Date('2026-12-23T14:05:09Z') }, { name: 'c', sent: new Date(NaN) }];
+    const html = render('', rows);
+    expect(html).toContain('<td><time dateTime="2026-12-23T00:00:00.000Z">2026-12-23</time></td>');
+    expect(html).toContain('<td><time dateTime="2026-12-23T14:05:09.000Z">2026-12-23 14:05 UTC</time></td>');
+    expect(html).toContain('<td>c</td><td></td>');
+    expect(toCsv([{ key: 'sent', label: 'Sent' }], rows)).toBe('Sent\r\n2026-12-23T00:00:00.000Z\r\n2026-12-23T14:05:09.000Z\r\n\r\n');
+  });
+
+  it('every checkbox of the column picker has a name, also for a column without a heading', () => {
+    const picker = render('').match(/<label>.*?<\/label>/g)!.map((l) => l.replace(/<[^>]*>/g, '').trim());
+    expect(picker).toEqual(['Name', 'Sent', 'actions']);
+  });
+
+  it('a search keeps the custom filters, page size and columns, and starts at page 1', () => {
+    const form = /<form[^>]*role="search".*?<\/form>/.exec(render('status=late&pageSize=50&cols=name&sort=sent&dir=desc&page=3&q=x'))![0];
+    const hidden = [...form.matchAll(/type="hidden" name="(\w+)" value="(\w+)"/g)].map((m) => `${m[1]}=${m[2]}`).sort();
+    expect(hidden).toEqual(['cols=name', 'dir=desc', 'pageSize=50', 'sort=sent', 'status=late']);
   });
 });

@@ -89,3 +89,19 @@ describe('jobs dashboard view', () => {
     expect(q.names()).toEqual([]);
   });
 });
+
+it('no Retry button where it cannot work: a backend without retry, or a viewer who may not', async () => {
+  const s = await scenario({ ...memoryJobBackend(), retry: undefined });
+  const data = await loadJobsDashboard(s.queue);
+  expect(data).toMatchObject({ canRetry: false, deadLetters: [{ id: s.dead }] });
+  const without = [
+    renderToString(<JobsDashboard csrfToken="tok" retryAction="/api/jobs/retry" data={data} />),
+    renderToString(<JobsDashboard data={{ ...data, canRetry: true }} />),
+  ];
+  for (const html of without) {
+    expect(html).toContain('SMTP 421 try later');
+    expect(html).not.toMatch(/<form|<button|Actions/);
+  }
+  const able = await loadJobsDashboard((await scenario(memoryJobBackend())).queue);
+  expect(renderToString(<JobsDashboard csrfToken="tok" retryAction="/api/jobs/retry" data={able} />)).toContain('>Retry</button>');
+});

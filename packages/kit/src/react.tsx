@@ -750,6 +750,19 @@ export interface DataTableProps<R extends Record<string, unknown>> {
   columnPicker?: boolean;
 }
 
+/** `2026-12-23`, with the time when there is one: the same text on the server and in every browser. */
+function DateCell({ value }: { value: Date }) {
+  const iso = formatCell(value);
+  if (!iso) return null;
+  const day = iso.slice(0, 10);
+  return <time dateTime={iso}>{iso.endsWith('T00:00:00.000Z') ? day : `${day} ${iso.slice(11, 16)} UTC`}</time>;
+}
+
+function cell(value: unknown): ReactNode {
+  if (value instanceof Money) return value.format();
+  return value instanceof Date ? <DateCell value={value} /> : formatCell(value);
+}
+
 /**
  * Server-rendered table whose sort, page, search and export are links and a
  * GET form — all state lives in the URL, so it works without JS and every
@@ -772,7 +785,7 @@ export function DataTable<R extends Record<string, unknown>>(p: DataTableProps<R
             {keep(['cols']).map(([k, v], i) => <input key={`${k}${i}`} type="hidden" name={k} value={v} />)}
             {p.columns.map((c) => (
               <label key={c.key}>
-                <input type="checkbox" name="cols" value={c.key} defaultChecked={columns.includes(c)} /> {c.label}
+                <input type="checkbox" name="cols" value={c.key} defaultChecked={columns.includes(c)} /> {c.label.trim() || c.key}
               </label>
             ))}
             <button type="submit">Apply</button>
@@ -782,8 +795,7 @@ export function DataTable<R extends Record<string, unknown>>(p: DataTableProps<R
       {p.searchable !== false && (
         <form method="get" action={basePath} role="search">
           <input type="search" name="q" defaultValue={state.q} aria-label="Search" />
-          {state.sort !== params.spec.sort.fallback && <input type="hidden" name="sort" value={state.sort} />}
-          {state.dir !== 'asc' && <input type="hidden" name="dir" value={state.dir} />}
+          {keep(['q']).map(([k, v], i) => <input key={`${k}${i}`} type="hidden" name={k} value={v} />)}
           <button type="submit">Search</button>
         </form>
       )}
@@ -812,7 +824,7 @@ export function DataTable<R extends Record<string, unknown>>(p: DataTableProps<R
             p.rows.map((row, i) => (
               <tr key={p.rowKey ? String(row[p.rowKey]) : i}>
                 {columns.map((c) => (
-                  <td key={c.key}>{c.render ? c.render(row) : row[c.key] instanceof Money ? (row[c.key] as Money).format() : formatCell(row[c.key])}</td>
+                  <td key={c.key}>{c.render ? c.render(row) : cell(row[c.key])}</td>
                 ))}
               </tr>
             ))

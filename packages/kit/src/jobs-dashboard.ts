@@ -33,6 +33,8 @@ export interface JobsDashboardData {
   retrying: DashboardJob[];
   running: DashboardJob[];
   recent: DashboardJob[];
+  /** False when the queue's backend cannot retry jobs; the view then has no Retry buttons. */
+  canRetry?: boolean;
 }
 
 const view = (j: JobRecord): DashboardJob => ({
@@ -55,6 +57,7 @@ export async function loadJobsDashboard(queue: Queue, opts: { limit?: number } =
     retrying: retrying.slice(0, limit).map(view),
     running: running.map(view),
     recent: done.map(view),
+    canRetry: queue.backend.retry !== undefined,
   };
 }
 

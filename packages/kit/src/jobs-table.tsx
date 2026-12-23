@@ -1,6 +1,7 @@
 /**
  * Jobs dashboard view (ROADMAP-2 goal 171). Server-rendered, no client JS:
- * each Retry button is a plain form post to the `jobRetryAction` route.
+ * each Retry button is a plain form post to the `jobRetryAction` route. Leave
+ * `retryAction` out for people who may see the jobs but not retry them.
  */
 
 // The browser-safe module, not the package index (which pulls in Node-only code).
@@ -9,9 +10,10 @@ import type { DashboardJob, JobsDashboardData } from './jobs-dashboard';
 
 export interface JobsDashboardProps {
   data: JobsDashboardData;
-  /** POST target of the retry action route, e.g. `/api/jobs/retry`. */
-  retryAction: string;
-  csrfToken: string;
+  /** POST target of the retry action route, e.g. `/api/jobs/retry`. Without it there are no Retry buttons. */
+  retryAction?: string;
+  /** Needed with `retryAction`. */
+  csrfToken?: string;
   /** Formats a timestamp (default ISO, UTC). */
   formatTime?: (ms: number) => string;
 }
@@ -32,7 +34,7 @@ function JobRows({ jobs, retry, props }: { jobs: DashboardJob[]; retry: boolean;
           {retry && (
             <td>
               <form method="post" action={props.retryAction}>
-                <input type="hidden" name="_csrf" value={maskCsrfToken(props.csrfToken)} />
+                <input type="hidden" name="_csrf" value={maskCsrfToken(props.csrfToken ?? '')} />
                 <input type="hidden" name="id" value={j.id} />
                 <button type="submit" aria-label={`Retry job ${j.name} ${j.id}`}>Retry</button>
               </form>
@@ -70,6 +72,7 @@ function Section({ title, jobs, retry, empty, props }: { title: string; jobs: Da
 
 export function JobsDashboard(props: JobsDashboardProps) {
   const { counts } = props.data;
+  const retry = props.retryAction !== undefined && props.data.canRetry !== false;
   return (
     <div className="pledge-jobs">
       <dl className="pledge-jobs-counts">
@@ -79,7 +82,7 @@ export function JobsDashboard(props: JobsDashboardProps) {
         <div><dt>Dead letters</dt><dd>{counts.failed}</dd></div>
         <div><dt>Done</dt><dd>{counts.done}</dd></div>
       </dl>
-      <Section title="Dead letters" jobs={props.data.deadLetters} retry empty="No failed jobs." props={props} />
+      <Section title="Dead letters" jobs={props.data.deadLetters} retry={retry} empty="No failed jobs." props={props} />
       <Section title="Retrying" jobs={props.data.retrying} retry={false} empty="Nothing is waiting for a retry." props={props} />
       <Section title="Running" jobs={props.data.running} retry={false} empty="Nothing is running." props={props} />
     </div>

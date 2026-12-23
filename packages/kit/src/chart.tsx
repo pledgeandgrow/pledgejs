@@ -12,8 +12,9 @@
  *   Import it from a `*.sprout.tsx` file: `sprout('RevenueChart', Chart)`.
  * - Fed by loaders: `chartSeries(rows, { x, y })` turns loader rows
  *   (numbers or `Money`) into serialisable series props.
- * - Colours meet 3:1 contrast on white and series differ by dash pattern
- *   and marker too, not by colour alone.
+ * - Text and lines take the page's text colour. Series colours meet 3:1
+ *   contrast on white and on dark surfaces, and series differ by dash
+ *   pattern and marker too, not by colour alone.
  */
 
 import { useEffect, useState } from 'react';
@@ -50,7 +51,8 @@ export interface ChartProps {
   id?: string;
 }
 
-const COLORS = ['#1f5fbf', '#b4441b', '#2e7d32', '#6a1b9a', '#8a6d00'];
+/** Mid-tones, so they need not know the theme. */
+const COLORS = ['#2a78d6', '#d95926', '#1f9d6b', '#9a5fd0', '#a88000'];
 const DASHES = ['', '6 3', '2 3', '8 3 2 3', '1 2'];
 
 /** Turns loader rows into one series. `y` may be a number or a `Money`-like `{ toDecimal() }`. */
@@ -122,18 +124,18 @@ export function Chart(props: ChartProps) {
         <desc id={descId}>{chartSummary(props, fmt)}</desc>
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={pad.left} x2={width - pad.right} y1={yPos(t)} y2={yPos(t)} stroke="#d0d0d0" strokeWidth={1} />
-            <text x={pad.left - 6} y={yPos(t) + 4} textAnchor="end" fontSize={11} fill="#333">{fmt(t)}</text>
+            <line x1={pad.left} x2={width - pad.right} y1={yPos(t)} y2={yPos(t)} stroke="currentColor" strokeOpacity={0.2} strokeWidth={1} />
+            <text x={pad.left - 6} y={yPos(t) + 4} textAnchor="end" fontSize={11} fill="currentColor">{fmt(t)}</text>
           </g>
         ))}
-        {xs.map((x) => <text key={x} x={xMid(x)} y={height - pad.bottom + 16} textAnchor="middle" fontSize={11} fill="#333">{x}</text>)}
+        {xs.map((x) => <text key={x} x={xMid(x)} y={height - pad.bottom + 16} textAnchor="middle" fontSize={11} fill="currentColor">{x}</text>)}
         {kind === 'bar'
           ? visible.map((s, si) => {
             const bw = (band * 0.7) / Math.max(1, visible.length);
             const color = COLORS[props.series.indexOf(s) % COLORS.length];
             return s.points.map((p) => (
               <rect key={`${s.name}-${p.x}`} x={r(xMid(p.x) - (band * 0.35) + si * bw)} y={yPos(p.y)} width={r(Math.max(1, bw - 2))} height={r(Math.max(0, pad.top + plotH - yPos(p.y)))}
-                fill={color} stroke="#fff" strokeWidth={1} onMouseEnter={() => setHover(read(s, p))} />
+                fill={color} onMouseEnter={() => setHover(read(s, p))} />
             ));
           })
           : visible.map((s) => {
@@ -142,11 +144,11 @@ export function Chart(props: ChartProps) {
             return (
               <g key={s.name}>
                 <polyline fill="none" stroke={color} strokeWidth={2} strokeDasharray={DASHES[i % DASHES.length] || undefined} points={s.points.map((p) => `${xMid(p.x)},${yPos(p.y)}`).join(' ')} />
-                {s.points.map((p) => <circle key={p.x} cx={xMid(p.x)} cy={yPos(p.y)} r={i % 2 ? 4 : 3.5} fill={i % 2 ? '#fff' : color} stroke={color} strokeWidth={2} onMouseEnter={() => setHover(read(s, p))} />)}
+                {s.points.map((p) => <circle key={p.x} cx={xMid(p.x)} cy={yPos(p.y)} r={i % 2 ? 4 : 3.5} fill={i % 2 ? 'none' : color} stroke={color} strokeWidth={2} pointerEvents="all" onMouseEnter={() => setHover(read(s, p))} />)}
               </g>
             );
           })}
-        <line x1={pad.left} x2={width - pad.right} y1={pad.top + plotH} y2={pad.top + plotH} stroke="#333" strokeWidth={1} />
+        <line x1={pad.left} x2={width - pad.right} y1={pad.top + plotH} y2={pad.top + plotH} stroke="currentColor" strokeWidth={1} />
       </svg>
       {props.series.length > 1 && (
         interactive ? (
