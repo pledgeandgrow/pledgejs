@@ -86,6 +86,12 @@ describe('ui.css colours', () => {
     return (x + 0.05) / (y + 0.05);
   };
 
+  it('paper gets the content, not the controls, and no clipped tables', () => {
+    const print = css.slice(css.indexOf('@media print'));
+    expect(print).toMatch(/\.ps-nav,[^{]*\.ps-btn[^{]*\{ display: none/);
+    expect(print).toContain('.ps-table-wrap { overflow: visible; }');
+  });
+
   it('both ways to get the dark theme have the same colours', () => expect(darkSet).toEqual(darkAuto));
 
   it.each([['light', light], ['dark', darkAuto]])('%s: text reaches 4.5:1, the edges of controls 3:1 (WCAG 1.4.3, 1.4.11)', (_, c) => {

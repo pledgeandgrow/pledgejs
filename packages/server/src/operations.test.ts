@@ -2,7 +2,8 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { get, handlerFor, testApp } from '../../../test/app';
+import { EL, get, handlerFor, testApp } from '../../../test/app';
+import { errorPage } from './error-page';
 import { createHealthCheck } from './health';
 import { withSpan } from './tracing';
 import { startTracingFromEnv } from './tracing-env';
@@ -56,6 +57,22 @@ describe('startTracingFromEnv', () => {
 it('a health check that hangs counts as failed, and does not hold up the answer', async () => {
   const health = createHealthCheck({ timeoutMs: 20, checks: { db: () => new Promise<boolean>(() => {}), disk: () => true, bad: () => { throw new Error('x'); } } });
   expect(await health.check()).toMatchObject({ status: 'degraded', checks: { db: false, disk: true, bad: false } });
+});
+
+it('the built-in error page escapes its texts', () => {
+  const html = errorPage(false, 400, '<b>', '<img src=x onerror=alert(1)>');
+  expect(html).not.toMatch(/<b>|<img/);
+  expect(html).toContain('&lt;img src=x');
+});
+
+it("a layout's title names pages without one (F-20)", async () => {
+  const app = testApp({ 'app/layout.tsx': `${EL}export const metadata = { title: 'Ops' }; export default ({ children }) => el('html', { children: el('body', { children }) });`, 'app/page.tsx': `${EL}export default () => el('p', { children: 'x' });` });
+  try {
+    const res = await handlerFor(app)(get('/'));
+    expect(await new Response(res.body as BodyInit).text()).toContain('<title>Ops</title>');
+  } finally {
+    app.remove();
+  }
 });
 
 it('API routes answer without a locale in the address; pages still go to one', async () => {

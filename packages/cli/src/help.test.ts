@@ -68,7 +68,7 @@ describe('pledge <command> --help', () => {
 
   it('lists exactly the options bin.ts reads for the command', () => {
     const body = bin.slice(bin.indexOf('switch (command) {'), bin.indexOf('    default:'));
-    for (const part of body.split(/\n(?=    case ')/).slice(1)) {
+    for (const part of body.split(/\n(?= {4}case ')/).slice(1)) {
       const names = [...part.matchAll(/^ {4}case '([a-z-]+)':/gm)].map((m) => m[1]);
       const read = new Set([...part.matchAll(/values(?:\.(\w+)|\['([\w-]+)'\])/g)].map((m) => m[1] ?? m[2]));
       if (part.includes('opts.port') || part.includes('...opts')) read.add('port');

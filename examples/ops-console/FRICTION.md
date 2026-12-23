@@ -36,14 +36,14 @@ Status:
 | F-17 | Low/Med | Workaround | No PII display-masking helper; `<DataTable>` shows `.pii()` columns in full and export links by default |
 | F-18 | Low/Med | Workaround | ESLint: async RSC pages flagged; `no-unvalidated-input` misses `searchParams`/`params` and `Request` handlers |
 | F-19 | Low | Workaround | Strict build's secret scan fails on `password: '...'` in an e2e spec |
-| F-20 | Low | Workaround | Root layout `metadata.title` is not a default for pages without metadata |
+| F-20 | Low | Fixed in 0.4 | Root layout `metadata.title` is not a default for pages without metadata |
 | F-21 | Low | Workaround | `pledge doctor` cannot parse a commented `tsconfig.json`; `doctor` and `sessions revoke` miss `defineAuth` sessions |
 | F-22 | Low | Open | `pledge qualify` runs only from the framework repo; its PII-flow report ignores apps outside `templates/` |
 | F-23 | Low | Fixed in 0.4 | Denied `action()` audit entries carry no target |
 | F-24 | Low | Fixed in 0.4 | `defineFlags().set` cannot set a global rule |
 | F-25 | Low | Fixed in 0.4 | Every start prints `ExperimentalWarning: SQLite is an experimental feature` |
 | F-26 | Low | Workaround | Backups and restore drill exist only as a repo script, not a reusable command |
-| F-27 | Low | Open | `renderErrorPage` interpolates its message into HTML without escaping |
+| F-27 | Low | Fixed in 0.4 | `renderErrorPage` interpolates its message into HTML without escaping |
 | F-28 | Docs | Open | Docs gaps: sandbox scope, tracing promise, two secret variables, docker and monorepos |
 
 ---

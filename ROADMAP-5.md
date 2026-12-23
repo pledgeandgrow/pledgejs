@@ -27,7 +27,7 @@ goal can ask for more than was done here; its own line says what is left.
 410. [x] **Work stops when the visitor leaves.** `req.signal` in a route handler aborts on disconnect and at the timeout, and nothing is logged as an error. *Done when:* a test destroys the socket and sees the abort.
 411. [x] **A readable 404 without writing one.** Browsers get a page, `/api/` addresses and JSON clients get JSON. *Done when:* the tests in `request-answers.test.ts` pass.
 412. [x] **Refusals people can read.** 429 and 403 showed raw JSON in a browser; now a page that says how long to wait. *Done when:* the tests in `request-answers.test.ts` pass.
-413. [x] **One reference for page, header and log.** Error pages show the request id that `X-Request-Id` and the log line carry; it was on some pages only. *Done when:* the tests in `request-answers.test.ts` pass.
+413. [x] **One reference for page, header and log.** Error pages show the request id that `X-Request-Id` and the log line carry; it was on some pages only. The built-in page escapes its texts itself (F-27). *Done when:* the tests in `request-answers.test.ts` pass.
 414. [x] **A masked 403 hides itself.** `maskForbidden` changed the status to 404 but kept the text "CSRF check failed". *Done when:* the answer equals the one for an unknown address.
 415. [x] **One render for a cold ISR page.** Visitors arriving together each rendered it. *Done when:* 20 requests at once, one render.
 416. [x] **`global-error.tsx` works.** It was listed as a convention and never used. *Done when:* it answers a failing page; the built-in page takes over when it fails too.
@@ -38,7 +38,7 @@ goal can ask for more than was done here; its own line says what is left.
 
 ## B. Search, social and AI (421–442)
 
-421. [x] **Title templates (218).** `{ template: '%s · Acme', default: 'Acme' }` in a layout, `{ absolute }` in a page. *Done when:* `metadata.test.ts` covers nesting, override and absolute titles.
+421. [x] **Title templates (218, F-20).** `{ template: '%s · Acme', default: 'Acme' }` in a layout, `{ absolute }` in a page. *Done when:* `metadata.test.ts` covers nesting, override and absolute titles.
 422. [x] **Languages (219).** `alternates.languages` writes `hreflang` links, `x-default` included. *Done when:* the tests in `metadata.test.ts` pass.
 423. [x] **The full Open Graph set (220).** Image size, alt and type, locale, article dates, authors and tags, video and audio. *Done when:* `metadata.test.ts` pins every tag.
 424. [x] **Typed crawler rules (221).** `robots: { index: false, maxImagePreview: 'large' }`; an unknown rule is a type error. *Done when:* the tests in `metadata.test.ts` pass.
@@ -72,7 +72,7 @@ goal can ask for more than was done here; its own line says what is left.
 449. [x] **Progress, facts, numbers and empty states.** `Progress`, `Facts`, `Stat` and `EmptyState`. *Done when:* the tests in `more.test.tsx` pass, axe included.
 450. [x] **Tables that sort.** `sort` on a column makes its header a link and tells screen readers the order. *Done when:* the tests in `more.test.tsx` pass.
 451. [x] **Controls people can see.** The border of inputs had a contrast of 1.4 to 1; WCAG asks for 3. Every colour pair of both themes is now checked. *Done when:* the contrast test in `more.test.tsx`.
-452. [x] **Pages print well.** Navigation and buttons stay off paper, tables are not clipped and rows are not split. *Done when:* the print rules in `ui.css`.
+452. [x] **Pages print well.** Navigation and buttons stay off paper, tables are not clipped and rows are not split. *Done when:* the tests in `more.test.tsx` pass.
 453. [x] **Images cannot take the server over (291).** Drawn images and social cards are kept (`PLEDGE_IMAGE_CACHE_MB`, 64) instead of drawn per request; four are drawn at a time, and beyond 64 waiting the answer is 503. *Done when:* the tests in `packages/server/src/image-cache.test.ts` pass.
 
 ## D. Command line (454–464)
@@ -134,5 +134,5 @@ goal can ask for more than was done here; its own line says what is left.
 496. [x] **A build with a page that cannot load fails (F-07).** A missing package or a syntax error in the output was printed, then "Build complete" and exit 0. *Done when:* the tests in `packages/cli/src/commands/build.test.ts` pass.
 497. [x] **Pages the server hides are named, and false route warnings are gone (F-09).** A page at `/health`, `/ready` or `/metrics` could never be opened, without a word; `/orders/new` next to `/orders/[id]` was called a conflict on every build. *Done when:* the tests in `packages/core/src/router/conflicts.test.ts` pass.
 498. [x] **Tracing without code (F-08).** The standard OTEL_* variables switch it on: requests, actions, queries and jobs go to the collector every 5 s and at shutdown. Before, app code could only export database spans. *Done when:* the tests in `packages/server/src/operations.test.ts` pass.
-499. [x] **API routes answer without a locale (i18n).** With `localePrefix: 'always'` a webhook to `/api/hook` got a redirect, which webhook senders do not follow. *Done when:* the tests in `packages/server/src/operations.test.ts` pass.
+499. [x] **API routes under `/api/` answer without a locale (i18n).** With `localePrefix: 'always'` a webhook to `/api/hook` got a redirect, which webhook senders do not follow. *Done when:* the tests in `packages/server/src/operations.test.ts` pass.
 500. [x] **A hanging health check fails instead of hanging.** Checks run side by side with a limit of 2 s; WebSocket ids are random too, not derived from the time. *Done when:* the tests in `packages/server/src/operations.test.ts` pass.

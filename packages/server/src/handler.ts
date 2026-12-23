@@ -34,7 +34,8 @@ import { loadAppModule } from './app-module';
 import { CspReportCollector, cspReportFile, parseCspReports } from './csp-reports';
 import { generateETag, isETagMatch } from './etag';
 import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize, validateCsrfToken } from 'pledgestack-auth';
-import { randomBase64, hmacSha256Hex, sha256Hex, timingSafeEqualStr, setImageVersions, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, escapeHtml, isControlFlowError, compileRedirects, findRedirect } from 'pledgestack-shared';
+import { errorPage } from './error-page';
+import { randomBase64, hmacSha256Hex, sha256Hex, timingSafeEqualStr, setImageVersions, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, isControlFlowError, compileRedirects, findRedirect } from 'pledgestack-shared';
 import { corsMiddleware, isPreflightRequest, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
 import { setBruteForceStore } from './safety-net';
 import { requestTimeoutMs } from './env-limits';
@@ -486,7 +487,6 @@ function refusal(req: { url: URL; headers: Record<string, string | undefined> },
   if (wantedFormat(req) !== 'html') {
     return { status, headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(json) };
   }
-  // `message` is always the framework's own text, never request data.
   return {
     status,
     headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...headers },
@@ -1420,7 +1420,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         if (extracted) {
           matchPathname = extracted.pathWithoutLocale;
           requestLocale = extracted.locale;
-        } else if (router.match(req.url.pathname)?.route.mode !== 'api') {
+        } else if (!(req.url.pathname.startsWith('/api/') && router.match(req.url.pathname)?.route.mode === 'api')) {
           // An API route answers without a locale: a webhook sender or a
           // script does not follow redirects.
           // No locale prefix and 'always' strategy — redirect to detected locale
@@ -1924,7 +1924,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           return {
             status: httpStatus,
             headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
-            body: renderErrorPage(isDev, httpStatus, CLIENT_ERROR_TITLES[httpStatus] ?? 'Request Error', showErrorDetails(isDev) ? escapeHtml((err as Error).message) : 'The request could not be completed.'),
+            body: renderErrorPage(isDev, httpStatus, CLIENT_ERROR_TITLES[httpStatus] ?? 'Request Error', showErrorDetails(isDev) ? (err as Error).message : 'The request could not be completed.'),
           };
         }
         logRequestError('Render error', err, req, config);
@@ -2653,7 +2653,7 @@ function httpErrorResponse(err: Error, status: number, req: TransportRequest, is
   return {
     status,
     headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
-    body: renderErrorPage(isDev, status, title, showErrorDetails(isDev) ? escapeHtml(err.message) : 'The request could not be completed.'),
+    body: renderErrorPage(isDev, status, title, showErrorDetails(isDev) ? err.message : 'The request could not be completed.'),
   };
 }
 
@@ -2738,34 +2738,5 @@ export function httpErrorStatus(err: unknown): number | null {
 }
 
 function renderErrorPage(serverIsDev: boolean, status: number, title: string, message: string, devExtra = '', reference?: string): string {
-  const isDev = showErrorDetails(serverIsDev);
-  const devDetails = isDev ? `\n    <p class="detail">${message}</p>` : '';
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${title}</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0a0a0a; color: #e0e0e0; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
-    .container { text-align: center; max-width: 600px; padding: 2rem; }
-    .status { font-size: 6rem; font-weight: 700; color: #ff4444; line-height: 1; }
-    .title { font-size: 1.5rem; margin: 1rem 0; color: #fff; }
-    .message { color: #999; font-size: 1rem; margin-bottom: 2rem; }
-    .detail { color: #666; font-size: 0.875rem; margin-top: 1rem; padding: 1rem; background: #1a1a1a; border-radius: 8px; text-align: left; white-space: pre-wrap; word-break: break-word; }
-    a { color: #3b82f6; text-decoration: none; }
-    a:hover { text-decoration: underline; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="status">${status}</div>
-    <h1 class="title">${title}</h1>
-    <p class="message">${message}</p>${devDetails}${reference && /^[\w-]{1,128}$/.test(reference) ? `\n    <p class="message">Reference: <code>${reference}</code></p>` : ''}
-    <p><a href="/">Go home</a></p>
-  </div>${devExtra}
-</body>
-</html>`;
+  return errorPage(showErrorDetails(serverIsDev), status, title, message, devExtra, reference);
 }
