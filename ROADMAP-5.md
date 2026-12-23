@@ -1,4 +1,4 @@
-# PledgeStack Roadmap 5: goals 401–506
+# PledgeStack Roadmap 5: goals 401–517
 
 What 0.4 gained after its version was set. Continues [ROADMAP.md](./ROADMAP.md)
 (1–100), [ROADMAP-2.md](./ROADMAP-2.md) (101–200), [ROADMAP-3.md](./ROADMAP-3.md)
@@ -137,7 +137,7 @@ goal can ask for more than was done here; its own line says what is left.
 499. [x] **API routes under `/api/` answer without a locale (i18n).** With `localePrefix: 'always'` a webhook to `/api/hook` got a redirect, which webhook senders do not follow. *Done when:* the tests in `packages/server/src/operations.test.ts` pass.
 500. [x] **A hanging health check fails instead of hanging.** Checks run side by side with a limit of 2 s; WebSocket ids are random too, not derived from the time. *Done when:* the tests in `packages/server/src/operations.test.ts` pass.
 
-## I. Found with the starters and pledgepack 0.6 (501–506)
+## I. Found with the starters and pledgepack 0.6 (501–517)
 
 501. [x] **A page without JavaScript has its styles.** In production, a page with no browser code linked no stylesheet, so `globals.css` and every Tailwind class were lost, and pages with islands had only the islands' CSS. The CSS of layouts and pages is now built as files of its own and linked once per page: buffered, streamed and exported pages, the 404 page, `global-error.tsx` and `.mdx` pages. A page that hydrates whole gets its layouts' CSS before its own. *Done when:* `scripts/page-styles-e2e.mjs` (a real build, in CI) and the tests in `style-entries.test.ts` and `document-styles.test.ts` pass.
 502. [x] **`pledge dev` starts with `instrumentation.ts` and pledgepack 0.6.** The file was loaded before the bundler had set its access token, and every page answered 500. *Done when:* the tests in `dev-routes.test.ts` and `scripts/dev-https-e2e.mjs` pass.
@@ -145,3 +145,14 @@ goal can ask for more than was done here; its own line says what is left.
 504. [x] **Server code can read `pledge.config.ts` in dev.** pledgepack 0.6 refuses to hand the file out; the server now reads it itself, and the browser still gets a refusal. *Done when:* the tests in `dev-ssr-pledgepack.test.ts` and `dev-client-graph.test.ts` pass.
 505. [x] **A page that depends on the visitor is never stored.** A plain page under an async layout failed `pledge build`. Pages with an async page or layout, or that read cookies or headers (also when the app catches the error), are rendered per request, with React and with `render: 'html'`; the build lists each one with its reason. A static export awaits async layouts, and names page and layouts when one reads the request. *Done when:* the tests in `static.test.ts` and `render-ssr-async.test.ts` and `scripts/page-styles-e2e.mjs` pass.
 506. [x] **Several `pledge dev` run at once.** The bundler always took port 3001, so a second app, or the app's own tests, never answered. It takes a free port on loopback, tries another when that one is lost, and a taken configured port stops the start with its setting's name. A second start in one project leaves the first one's files alone. *Done when:* `scripts/dev-ports-e2e.mjs` (in CI) and the tests in `dev-port.test.ts` and `dev-sessions.test.ts` pass.
+507. [x] **No version warning with pledgepack 0.6.** `pledge dev` said "schema version 3, this adapter expects 2" to everyone. The number is that of the build manifest, which dev never reads and the build reads in both versions; only a version outside that range is a mismatch now. *Done when:* the tests in `packages/bundler-pledgepack/src/adapter.test.ts` pass.
+508. [x] **Input that does not fit is a 422.** `Repository.create()` and `update()` threw a plain error, so the visitor got a 500. They throw `ValidationError`, and actions, `apiRoute()` and route handlers answer with a reason per field. *Done when:* the tests in `packages/kit/src/tenancy.test.ts` and `packages/server/src/page-http-error-shape.test.ts` pass.
+509. [x] **The built-in 401 and 403 pages say what is wrong and lead nowhere in circles.** They have a `<main>`, and "Go home" is left out where home would only refuse again. *Done when:* the tests in `packages/server/src/page-http-error-shape.test.ts` pass.
+510. [x] **`<DataTable>`: readable dates, a name for every checkbox, and a search that keeps custom filters**, page size and columns. *Done when:* the tests in `packages/kit/src/data-table.test.tsx` pass.
+511. [x] **`<Chart>` is readable in dark themes, and `<JobsDashboard>` shows Retry only where it works.** *Done when:* the tests in `packages/kit/src/chart.test.tsx` and `jobs-dashboard.test.tsx` pass.
+512. [ ] **The pages of `pledge dev` name their language and pass a content security policy.** *Done when:* a test checks `lang` and the policy on them.
+513. [ ] **A 405 says so in words**, in a browser as in a program. *Done when:* a test reads the answer.
+514. [ ] **A layout can read the current path**, to mark the current link in a menu. *Done when:* a test renders such a layout for two pages.
+515. [ ] **The lint rule the starters stumbled over is right for them.** *Done when:* the starters pass `eslint-plugin-pledge` without exceptions.
+516. [ ] **The admin tutorial runs without React's key warning.** *Done when:* a test renders its pages and sees no warning.
+517. [ ] **React's 404 page has a title.** *Done when:* a test finds it in the built-in 404 page and in one from `not-found.tsx`.

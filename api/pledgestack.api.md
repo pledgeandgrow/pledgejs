@@ -12284,6 +12284,7 @@ interface JobsDashboardData {
     retrying: DashboardJob[];
     running: DashboardJob[];
     recent: DashboardJob[];
+    canRetry?: boolean;
 }
 
 // KeyValueStore
@@ -13322,6 +13323,13 @@ interface UploadSession {
     expiresAt: number;
 }
 
+// ValidationError
+class ValidationError extends HttpError {
+    readonly errors: Record<string, string>;
+    constructor(errors: Record<string, string>);
+    toResponse(): Response;
+}
+
 // ValidationErrors
 type ValidationErrors = Record<string, string>;
 
@@ -14344,8 +14352,8 @@ function JobsDashboard(props: JobsDashboardProps): import("react").JSX.Element;
 // JobsDashboardProps
 interface JobsDashboardProps {
     data: JobsDashboardData;
-    retryAction: string;
-    csrfToken: string;
+    retryAction?: string;
+    csrfToken?: string;
     formatTime?: (ms: number) => string;
 }
 
