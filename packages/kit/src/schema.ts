@@ -672,7 +672,12 @@ export class Schema<F extends Fields = Fields> {
       else if (c.kind === 'date') out[name] = v instanceof Date ? v : new Date(String(v));
       else if (c.kind === 'boolean') out[name] = v === true || v === 1 || v === 1n || v === '1' || v === 't';
       // `pg` returns BIGINT columns as strings.
-      else if (c.kind === 'int' || c.kind === 'number') out[name] = Number(v);
+      else if (c.kind === 'int' || c.kind === 'number') {
+        out[name] = Number(v);
+        if (c.kind === 'int' && Number.isInteger(out[name]) && !Number.isSafeInteger(out[name])) {
+          throw new RangeError(`${this.name}.${name}: ${v} is too large for a JavaScript number, which would round it. Store it as f.string(), or keep the column below 2^53.`);
+        }
+      }
       else out[name] = v;
     }
     return out as InferRow<Schema<F>>;

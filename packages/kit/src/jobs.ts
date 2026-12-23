@@ -57,12 +57,14 @@ const KEEP_DONE = 1000;
 
 export function memoryJobBackend(): JobBackend & { readonly jobs: Map<string, JobRecord> } {
   const jobs = new Map<string, JobRecord>();
-  const done: string[] = [];
+  /** Finished jobs, the oldest first. */
+  const done = new Set<string>();
   return {
     jobs,
     async push(job) {
       const old = jobs.get(job.id);
       if (old && (old.status === 'pending' || old.status === 'running')) return;
+      done.delete(job.id); // the same key again: a new job
       jobs.set(job.id, { ...job, createdAt: job.createdAt ?? job.runAt, updatedAt: job.updatedAt ?? job.runAt });
     },
     async claimDue(now, limit) {
@@ -74,12 +76,17 @@ export function memoryJobBackend(): JobBackend & { readonly jobs: Map<string, Jo
       const j = jobs.get(id);
       if (!j) return;
       j.status = 'done';
-      done.push(id);
-      while (done.length > KEEP_DONE) jobs.delete(done.shift() as string);
+      done.delete(id);
+      done.add(id);
+      for (const oldest of done) {
+        if (done.size <= KEEP_DONE) break;
+        done.delete(oldest);
+        jobs.delete(oldest);
+      }
     },
     async prune(before) {
       let removed = 0;
-      for (const [id, j] of jobs) if (j.status === 'done' && (j.updatedAt ?? 0) < before && jobs.delete(id)) removed++;
+      for (const [id, j] of jobs) if (j.status === 'done' && (j.updatedAt ?? 0) < before && jobs.delete(id)) { done.delete(id); removed++; }
       return removed;
     },
     async fail(id, error, retryAt) {
@@ -140,11 +147,11 @@ export interface JobHandle<P> {
 export interface QueueOptions {
   backend?: JobBackend;
   now?: () => number;
-  /** Jobs processed per tick (default 10). */
+  /** Most jobs processed per tick (default 10). */
   batchSize?: number;
   /** Poll interval for `start()` in ms (default 1000). */
   pollMs?: number;
-  /** Jobs run side by side (default 1). */
+  /** Jobs run side by side (default 1). An instance claims a job only when it can start it. */
   concurrency?: number;
   /** Finished jobs are deleted after this long (default 7 days; 0 keeps them). Failed ones stay. */
   keepDoneMs?: number;
@@ -157,8 +164,16 @@ export function createQueue(options: QueueOptions = {}) {
   const now = options.now ?? Date.now;
   const batch = options.batchSize ?? 10;
   const handlers = new Map<string, { fn: (payload: unknown, job: JobRecord) => Promise<void> | void; policy: RetryPolicy }>();
+  const concurrency = Math.max(1, options.concurrency ?? 1);
   let timer: ReturnType<typeof setInterval> | null = null;
   let ticking: Promise<number> | null = null;
+  /** The jobs this instance runs now, over all ticks. */
+  const running = new Map<string, Promise<void>>();
+  /** Slots of `concurrency` that a claim under way may fill. */
+  let reserved = 0;
+  const ticks = new Set<Promise<number>>();
+  let closing = false;
+  let renewal: ReturnType<typeof setInterval> | undefined;
   const keepDoneMs = options.keepDoneMs ?? 7 * 86_400_000;
   let nextPrune = 0;
   /** Set while the backend does not answer, so an outage is logged once. */
@@ -189,33 +204,68 @@ export function createQueue(options: QueueOptions = {}) {
     await backend.complete(job.id);
   }
 
-  async function tick(): Promise<number> {
-    const due = await backend.claimDue(now(), batch);
-    // Jobs still waiting their turn keep their claim too.
-    const open = new Set(due.map((j) => j.id));
-    const renewal = backend.renew && backend.leaseMs && due.length > 0
-      ? setInterval(() => { backend.renew?.([...open], now()).catch(() => undefined); }, Math.max(1000, backend.leaseMs / 3))
-      : undefined;
-    renewal?.unref?.();
-    const queue = [...due];
-    const errors: unknown[] = [];
-    try {
-      await Promise.all(Array.from({ length: Math.min(due.length, Math.max(1, options.concurrency ?? 1)) }, async () => {
-        for (let job = queue.shift(); job; job = queue.shift()) {
-          // One job that cannot be recorded does not stop the others.
-          await run(job).catch((e: unknown) => errors.push(e));
-          open.delete(job.id);
-        }
-      }));
-    } finally {
-      clearInterval(renewal);
+  function start(job: JobRecord, errors: unknown[]): Promise<void> {
+    if (backend.renew && backend.leaseMs) {
+      renewal ??= setInterval(() => { backend.renew?.([...running.keys()], now()).catch(() => undefined); }, Math.max(1000, backend.leaseMs / 3));
+      renewal.unref?.();
     }
+    // One job that cannot be recorded does not stop the others.
+    const p = run(job).catch((e: unknown) => { errors.push(e); }).finally(() => {
+      running.delete(job.id);
+      if (running.size > 0) return;
+      clearInterval(renewal);
+      renewal = undefined;
+    });
+    running.set(job.id, p);
+    return p;
+  }
+
+  /**
+   * Runs up to a batch of due jobs. Each is claimed when it can start: a
+   * claim counts as an attempt, so one taken early would be spent when a job
+   * before it ends the process, and no other instance could run it meanwhile.
+   */
+  async function work(): Promise<number> {
+    let ran = 0;
+    let more = true;
+    const errors: unknown[] = [];
+    const mine = new Set<Promise<void>>();
+    while (more && ran < batch && !closing) {
+      const free = Math.min(concurrency - running.size - reserved, batch - ran);
+      if (free <= 0) {
+        await (running.size > 0 ? Promise.race(running.values()) : new Promise((resolve) => setTimeout(resolve, 5)));
+        continue;
+      }
+      reserved += free;
+      let due: JobRecord[] = [];
+      try {
+        due = await backend.claimDue(now(), free);
+      } catch (e) {
+        errors.push(e);
+        more = false;
+      } finally {
+        reserved -= free;
+      }
+      if (due.length < free) more = false;
+      for (const job of due) {
+        ran++;
+        const p = start(job, errors).then(() => { mine.delete(p); });
+        mine.add(p);
+      }
+    }
+    await Promise.all(mine);
     if (errors.length > 0) throw errors[0];
     if (keepDoneMs > 0 && backend.prune && now() >= nextPrune) {
       nextPrune = now() + 3_600_000;
       await backend.prune(now() - keepDoneMs);
     }
-    return due.length;
+    return ran;
+  }
+
+  function tick(): Promise<number> {
+    const p = work().finally(() => { ticks.delete(p); });
+    ticks.add(p);
+    return p;
   }
 
   return {
@@ -241,7 +291,7 @@ export function createQueue(options: QueueOptions = {}) {
     },
     /** Processes one batch of due jobs; returns how many ran. */
     tick(): Promise<number> {
-      // Never run two ticks at once on the same queue.
+      // Calls that overlap share one tick.
       ticking ??= tick().finally(() => { ticking = null; });
       return ticking;
     },
@@ -266,8 +316,10 @@ export function createQueue(options: QueueOptions = {}) {
     start(): void {
       if (timer) return;
       timer = setInterval(() => {
+        // While a long job runs, the free slots go on with what is due.
+        if (reserved > 0 || running.size >= concurrency) return;
         // A database that is away for a minute must not end the process.
-        this.tick().then(() => {
+        tick().then(() => {
           if (down) console.error('[pledgestack] the job queue works again');
           down = false;
         }, (e: unknown) => {
@@ -288,7 +340,12 @@ export function createQueue(options: QueueOptions = {}) {
      */
     async shutdown(): Promise<void> {
       this.stop();
-      if (ticking) await ticking.catch(() => undefined);
+      closing = true;
+      try {
+        while (ticks.size > 0) await Promise.allSettled(ticks);
+      } finally {
+        closing = false;
+      }
     },
   };
 }

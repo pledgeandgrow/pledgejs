@@ -15,6 +15,32 @@ export interface SecurityKeyValueStore {
   set(key: string, value: string, ttlMs?: number): Promise<void>;
   /** Delete a key. */
   delete(key: string): Promise<void>;
+  /** For stores in a database: runs `fn`, which reads and then writes, as one transaction. */
+  atomic?<T>(fn: () => Promise<T>): Promise<T>;
+  /** Whether the calling code runs inside an open transaction of the store's database. */
+  inTransaction?(): boolean;
+}
+
+/**
+ * @internal Runs what reads and then writes one key of a store one after the
+ * other (in this process). Inside a transaction it does not wait for work
+ * outside it, which may itself be waiting for that transaction (SQLite); the
+ * store's `atomic` keeps the two apart.
+ */
+export class KeyedLock {
+  readonly #tails = new Map<string, Promise<unknown>>();
+
+  run<T>(store: SecurityKeyValueStore | null, key: string, fn: () => Promise<T>): Promise<T> {
+    const work = () => (store?.atomic ? store.atomic(fn) : fn());
+    if (store?.atomic && store.inTransaction?.()) return work();
+    const run = (this.#tails.get(key) ?? Promise.resolve()).then(work, work);
+    const tail = run.catch(() => undefined);
+    this.#tails.set(key, tail);
+    void tail.then(() => {
+      if (this.#tails.get(key) === tail) this.#tails.delete(key);
+    });
+    return run;
+  }
 }
 
 interface MemoryEntry {

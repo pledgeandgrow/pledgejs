@@ -16,7 +16,7 @@
 import { cronNextDelay, isStandardCron } from 'pledgestack-api/cron';
 import { sql, type Database } from './db';
 import type { JobHandle, Queue } from './jobs';
-import { ensureJobTables } from './sql-jobs';
+import { jobTables } from './sql-jobs';
 
 /** Where slot claims live: shared by every instance of the app. */
 export interface ScheduleStore {
@@ -40,10 +40,10 @@ export function memoryScheduleStore(): ScheduleStore & { readonly claims: Map<st
 
 /** Claims on the app database (`pledge_schedule_runs`, primary key `(name, slot)`). */
 export function sqlScheduleStore(db: Database): ScheduleStore {
-  let ready: Promise<void> | undefined;
+  const init = jobTables(db);
   return {
     async claim(name, slot, now) {
-      await (ready ??= ensureJobTables(db).catch((e: unknown) => { ready = undefined; throw e; }));
+      await init();
       const { rowsAffected } = await db.execute(sql`INSERT INTO pledge_schedule_runs (name, slot, claimed_at) VALUES (${name}, ${slot}, ${now}) ON CONFLICT DO NOTHING`);
       return rowsAffected === 1;
     },
@@ -73,7 +73,7 @@ const NAME_RE = /^[a-z][a-z0-9._-]{0,99}$/i;
 export function createScheduler(options: SchedulerOptions) {
   const now = options.now ?? Date.now;
   const timezone = options.timezone ?? 'UTC';
-  const entries: Array<{ name: string; cron: string; job: JobHandle<unknown>; payload: (slot: number) => unknown; cursor: number }> = [];
+  const entries: Array<{ name: string; cron: string; job: JobHandle<unknown>; payload: (slot: number) => unknown; cursor: number; claimed?: number }> = [];
   let timer: ReturnType<typeof setInterval> | null = null;
   let running: Promise<number> | null = null;
   let down = false;
@@ -82,19 +82,27 @@ export function createScheduler(options: SchedulerOptions) {
 
   async function tick(): Promise<number> {
     let enqueued = 0;
+    const errors: unknown[] = [];
     const t = now();
     for (const e of entries) {
-      // Only the latest missed slot runs (a restart after downtime does not replay a backlog).
-      let slot: number | null = null;
-      for (let next = nextAfter(e.cron, e.cursor); next <= t; next = nextAfter(e.cron, next)) slot = next;
-      if (slot === null) continue;
-      if (await options.store.claim(e.name, slot, t)) {
-        await e.job.enqueue(e.payload(slot));
-        enqueued++;
+      try {
+        // Only the latest missed slot runs (a restart after downtime does not replay a backlog).
+        let slot: number | null = null;
+        for (let next = nextAfter(e.cron, e.cursor); next <= t; next = nextAfter(e.cron, next)) slot = next;
+        if (slot === null) continue;
+        // A slot this instance has claimed but could not enqueue is still its own.
+        if (e.claimed === slot || (await options.store.claim(e.name, slot, t))) {
+          e.claimed = slot;
+          await e.job.enqueue(e.payload(slot));
+          enqueued++;
+        }
+        // Only now: when the storage did not answer, the slot is tried again.
+        e.cursor = slot;
+      } catch (err) {
+        errors.push(err); // the other schedules still get their turn
       }
-      // Only now: when the store did not answer, the slot is tried again.
-      e.cursor = slot;
     }
+    if (errors.length > 0) throw errors[0];
     return enqueued;
   }
 

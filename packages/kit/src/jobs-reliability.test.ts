@@ -40,7 +40,7 @@ describe('the job queue', () => {
     expect(await store.claim('a', 1, 1)).toBe(true);
   });
 
-  it('a job that takes longer than the lease, and the ones waiting behind it, run once', async () => {
+  it('a job that takes longer than the lease runs once, and another instance takes the next one', async () => {
     vi.useFakeTimers({ now: 1_000_000 });
     const db = await openSqlite();
     const ran: string[] = [];
@@ -54,12 +54,12 @@ describe('the job queue', () => {
     await a.job.enqueue('two');
     const working = a.q.tick();
     await vi.advanceTimersByTimeAsync(4000);
-    expect(await b.q.tick()).toBe(0);
+    const other = b.q.tick();
     await vi.advanceTimersByTimeAsync(4000);
-    expect(await b.q.tick()).toBe(0);
+    expect(await instance('c').q.tick()).toBe(0);
     await vi.advanceTimersByTimeAsync(4000);
-    expect(await working).toBe(2);
-    expect(ran.map((r) => r[0])).toEqual(['a', 'a']);
+    expect([await working, await other]).toEqual([1, 1]);
+    expect(ran).toEqual(['a:one', 'b:two']);
   });
 
   it('a job that takes the process down every time ends up failed, not in a loop', async () => {

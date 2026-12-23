@@ -9,7 +9,7 @@
  */
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { InMemorySecurityStore, type SecurityKeyValueStore } from './security-store';
+import { InMemorySecurityStore, KeyedLock, type SecurityKeyValueStore } from './security-store';
 
 export interface TOTPConfig {
   /** TOTP secret (base32 encoded) */
@@ -173,17 +173,10 @@ export class TotpReplayGuard {
    * with the same valid code can't both read the old record and both pass.
    * (In-process only — across instances, use a store with atomic writes.)
    */
-  private locks = new Map<string, Promise<unknown>>();
+  private locks = new KeyedLock();
 
   private serialize<T>(key: string, fn: () => Promise<T>): Promise<T> {
-    const prev = this.locks.get(key) ?? Promise.resolve();
-    const run = prev.then(fn, fn);
-    const tail = run.catch(() => undefined);
-    this.locks.set(key, tail);
-    void tail.then(() => {
-      if (this.locks.get(key) === tail) this.locks.delete(key);
-    });
-    return run;
+    return this.locks.run(this.store, key, fn);
   }
 
   private key(secret: string): string {

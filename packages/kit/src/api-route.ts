@@ -12,6 +12,7 @@
  * ```
  */
 
+import { canonicalPath } from 'pledgestack-shared';
 import { Money } from './money';
 import { Field, Schema, type AnySchema, type InferInput, type InferOutput, type ValidationErrors } from './schema';
 import type { InferSearchParams, SearchParam, SearchParamsDef } from './search-params';
@@ -101,8 +102,8 @@ function json(status: number, body: unknown): Response {
 }
 
 function matchParams(pattern: string, pathname: string): Record<string, string> | null {
-  const p = pattern.split('/').filter(Boolean);
-  const a = pathname.split('/').filter(Boolean);
+  const p = canonicalPath(pattern).split('/').filter(Boolean);
+  const a = canonicalPath(pathname).split('/').filter(Boolean);
   if (p.length !== a.length) return null;
   const out: Record<string, string> = {};
   for (let i = 0; i < p.length; i++) {
@@ -201,6 +202,17 @@ export type ApiClient<R extends Routes> = {
   [K in keyof R]: (args: CallArgs<R[K]>) => Promise<Types<R[K]>['output']>;
 };
 
+/** One signal for the time limit and the caller's own, without `AbortSignal.any` (missing in browsers before 2024). */
+function timeLimit(ms: number, signal?: AbortSignal): { signal?: AbortSignal; clear: () => void } {
+  if (!(ms > 0)) return { signal, clear: () => {} };
+  const both = new AbortController();
+  const abort = () => both.abort(signal!.reason);
+  if (signal?.aborted) abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(() => both.abort(new DOMException('The request took too long', 'TimeoutError')), ms);
+  return { signal: both.signal, clear: () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); } };
+}
+
 /**
  * A typed client: `client.createOrder({ body })` checks the body shape at
  * compile time and returns the route's wire output. Throws `ApiError` on a
@@ -226,14 +238,19 @@ export function createApiClient<R extends Routes>(manifest: ApiManifest<R>, opts
         }
         if (qs.size) url += `?${qs}`;
       }
+      const limit = timeLimit(timeoutMs, args.signal);
       const res = await doFetch(`${base}${url}`, {
         method,
         headers: { accept: 'application/json', ...(args.body !== undefined ? { 'content-type': 'application/json' } : {}), ...opts.headers },
         body: args.body !== undefined ? JSON.stringify(args.body) : undefined,
         credentials: 'same-origin',
-        signal: timeoutMs > 0 ? AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(args.signal ? [args.signal] : [])]) : args.signal,
-      });
-      const data = res.status === 204 ? null : await res.json().catch(() => null);
+        signal: limit.signal,
+      }).catch((e: unknown) => { limit.clear(); throw e; });
+      const data = res.status === 204 ? null : await res.json().catch((e: unknown) => {
+        // Cut off by the limit or the caller: that is not an empty answer.
+        if (limit.signal?.aborted) throw limit.signal.reason ?? e;
+        return null;
+      }).finally(limit.clear);
       if (!res.ok) throw new ApiError(res.status, data);
       return data;
     };

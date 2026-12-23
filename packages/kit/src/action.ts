@@ -314,7 +314,11 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
       const id = after && typeof after.id === 'string' ? after.id : undefined;
       target = auditOpts.target ? auditOpts.target(input as ActionInput<S>, result) : id && def.input ? `${def.input.name}/${id}` : id;
     } else if (input !== undefined && auditOpts.target) {
-      target = auditOpts.target(input, undefined);
+      try {
+        target = auditOpts.target(input, undefined);
+      } catch {
+        // Written for a result, which a refused call has not: the entry goes without.
+      }
     }
     await log.record({
       actor: ctx.user?.id ?? null,

@@ -2,7 +2,7 @@ import { recordAccessCheck } from 'pledgestack-shared';
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scryptSync, timingSafeEqual, scrypt as scryptCb } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { PledgeRequest } from 'pledgestack-shared';
-import { InMemorySecurityStore, type SecurityKeyValueStore } from './security-store';
+import { InMemorySecurityStore, KeyedLock, type SecurityKeyValueStore } from './security-store';
 import { purposeBound } from './token-purpose';
 import { isSafeRedirect } from './oauth-redirect';
 
@@ -365,17 +365,10 @@ export class SessionManager {
    * `revokeAllForUser` would miss that session. (In-process only, like
    * `AccountLockoutManager`.)
    */
-  private userLocks = new Map<string, Promise<unknown>>();
+  private userLocks = new KeyedLock();
 
   private serializeUser<T>(userId: string, fn: () => Promise<T>): Promise<T> {
-    const prev = this.userLocks.get(userId) ?? Promise.resolve();
-    const run = prev.then(fn, fn);
-    const tail = run.catch(() => undefined);
-    this.userLocks.set(userId, tail);
-    void tail.then(() => {
-      if (this.userLocks.get(userId) === tail) this.userLocks.delete(userId);
-    });
-    return run;
+    return this.userLocks.run(this.store, userId, fn);
   }
 
   private addUserSession(userId: string, jti: string): Promise<void> {
@@ -766,18 +759,10 @@ export class AccountLockoutManager {
    * (In-process only — for multi-instance deployments use a store with
    * atomic semantics, or accept per-worker counting.)
    */
-  private locks = new Map<string, Promise<unknown>>();
+  private locks = new KeyedLock();
 
   private serialize<T>(identifier: string, fn: () => Promise<T>): Promise<T> {
-    const key = this.key(identifier);
-    const prev = this.locks.get(key) ?? Promise.resolve();
-    const run = prev.then(fn, fn);
-    const tail = run.catch(() => undefined);
-    this.locks.set(key, tail);
-    void tail.then(() => {
-      if (this.locks.get(key) === tail) this.locks.delete(key);
-    });
-    return run;
+    return this.locks.run(this.store, this.key(identifier), fn);
   }
 
   /** Record a failed attempt for the given identifier. Returns the new lockout state. */

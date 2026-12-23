@@ -7,7 +7,7 @@
  * expires. Works on SQLite and Postgres through `Database`.
  */
 
-import { sql, type Database } from './db';
+import { createOnce, sql, type Database } from './db';
 import type { JobBackend, JobListFilter, JobRecord } from './jobs';
 
 interface JobRow {
@@ -38,9 +38,7 @@ export interface SqlJobBackendOptions {
   now?: () => number;
 }
 
-/** Creates the jobs and schedule tables if needed. Safe to call on every start. */
-export async function ensureJobTables(db: Database): Promise<void> {
-  await db.exec(`CREATE TABLE IF NOT EXISTS "pledge_jobs" (
+const JOB_TABLES = `CREATE TABLE IF NOT EXISTS "pledge_jobs" (
   "id" TEXT PRIMARY KEY,
   "name" TEXT NOT NULL,
   "payload" TEXT NOT NULL,
@@ -58,15 +56,23 @@ CREATE TABLE IF NOT EXISTS "pledge_schedule_runs" (
   "slot" BIGINT NOT NULL,
   "claimed_at" BIGINT NOT NULL,
   PRIMARY KEY ("name", "slot")
-);`);
+);`;
+
+/** Creates the jobs and schedule tables if needed. Safe to call on every start. */
+export async function ensureJobTables(db: Database): Promise<void> {
+  await db.exec(JOB_TABLES);
 }
+
+/** @internal */
+export const jobTables = (db: Database): (() => Promise<void>) => createOnce(db, JOB_TABLES);
+
+/** Read beyond the limit, for when other instances take the first ones. */
+const SPARE_CANDIDATES = 10;
 
 export function sqlJobBackend(db: Database, options: SqlJobBackendOptions = {}): JobBackend {
   const lease = options.leaseMs ?? 5 * 60_000;
   const clock = options.now ?? Date.now;
-  let ready: Promise<void> | undefined;
-  // A database that was away at the first call is asked again at the next.
-  const init = () => (ready ??= ensureJobTables(db).catch((e: unknown) => { ready = undefined; throw e; }));
+  const init = jobTables(db);
   return {
     leaseMs: lease,
     async renew(ids, now) {
@@ -89,9 +95,10 @@ export function sqlJobBackend(db: Database, options: SqlJobBackendOptions = {}):
       await init();
       const candidates = await db.query<JobRow>(sql`SELECT * FROM pledge_jobs
         WHERE (status = 'pending' AND run_at <= ${now}) OR (status = 'running' AND updated_at <= ${now - lease})
-        ORDER BY run_at LIMIT ${limit}`);
+        ORDER BY run_at LIMIT ${limit + SPARE_CANDIDATES}`);
       const claimed: JobRecord[] = [];
       for (const c of candidates) {
+        if (claimed.length === limit) break;
         // Only one instance's UPDATE matches the row version it read.
         const { rowsAffected } = await db.execute(sql`UPDATE pledge_jobs SET status = 'running', attempts = attempts + 1, updated_at = ${now}
           WHERE id = ${c.id} AND status = ${c.status} AND updated_at = ${Number(c.updated_at)} AND attempts = ${Number(c.attempts)}`);

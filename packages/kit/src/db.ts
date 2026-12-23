@@ -89,27 +89,105 @@ async function timed<T>(q: SqlQuery, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Nested transactions of one connection, one after the other: savepoints form a stack. */
-function savepoints(exec: (text: string) => Promise<unknown>): <T>(fn: () => Promise<T>) => Promise<T> {
-  let last: Promise<unknown> = Promise.resolve();
-  let n = 0;
-  return (fn) => {
-    const run = async () => {
-      const name = `pledge_sp_${++n}`;
-      await exec(`SAVEPOINT ${name}`);
-      try {
-        const out = await fn();
-        await exec(`RELEASE SAVEPOINT ${name}`);
-        return out;
-      } catch (e) {
+/** One open transaction or savepoint. */
+interface Scope {
+  open: boolean;
+  /** The transaction itself; a savepoint points at the one it is in. */
+  readonly root: Scope;
+  /** What the code that opened it was running in, on any connection of the adapter. */
+  readonly outer: Scope | undefined;
+  /** The savepoints directly inside, one after the other: they form a stack. */
+  queue: Promise<unknown>;
+  committed: Array<() => void>;
+}
+
+/**
+ * The transactions of one adapter. Every nested transaction goes inside the
+ * innermost one the calling code runs in, whichever `tx` it was called on:
+ * queued behind that one instead, it would wait for itself.
+ */
+class Transactions {
+  readonly #current = new AsyncLocalStorage<Scope>();
+  #names = 0;
+
+  /** The innermost open scope of the calling code, in the transaction `root` when given. */
+  innermost(root?: Scope): Scope | undefined {
+    for (let s = this.#current.getStore(); s; s = s.outer) if (s.open && (!root || s.root === root)) return s;
+    return root?.open ? root : undefined;
+  }
+
+  /** Runs `fn` between `begin` and `commit`, or `rollback`. */
+  async run<T>(fn: (scope: Scope) => Promise<T>, steps: { begin(): Promise<unknown>; commit(): Promise<unknown>; rollback(): Promise<unknown> }, parent?: Scope): Promise<T> {
+    await steps.begin();
+    const scope = { open: true, outer: this.#current.getStore() ?? parent, queue: Promise.resolve(), committed: [] } as unknown as { -readonly [K in keyof Scope]: Scope[K] };
+    scope.root = parent?.root ?? scope;
+    try {
+      const out = await this.#current.run(scope, () => fn(scope));
+      await this.#settle(scope);
+      scope.open = false;
+      await steps.commit();
+      if (parent) parent.committed.push(...scope.committed);
+      else for (const done of scope.committed) done();
+      return out;
+    } catch (e) {
+      // Savepoints that wait for their turn are refused; one that runs ends first,
+      // or its statements would land after the rollback.
+      scope.open = false;
+      await this.#settle(scope);
+      await steps.rollback();
+      throw e;
+    }
+  }
+
+  /** A savepoint in `parent`. */
+  nested<T>(parent: Scope, exec: (text: string) => Promise<unknown>, fn: (scope: Scope) => Promise<T>): Promise<T> {
+    const run = () => {
+      if (!parent.open) throw new Error('the transaction around this one has ended');
+      const name = `pledge_sp_${++this.#names}`;
+      return this.run(fn, {
+        begin: () => exec(`SAVEPOINT ${name}`),
+        commit: () => exec(`RELEASE SAVEPOINT ${name}`),
         // The error of `fn` is the one that matters.
-        await exec(`ROLLBACK TO SAVEPOINT ${name}`).then(() => exec(`RELEASE SAVEPOINT ${name}`)).catch(() => undefined);
-        throw e;
-      }
+        rollback: () => exec(`ROLLBACK TO SAVEPOINT ${name}`).then(() => exec(`RELEASE SAVEPOINT ${name}`)).catch(() => undefined),
+      }, parent);
     };
-    const p = last.then(run, run);
-    last = p.catch(() => undefined);
+    const p = parent.queue.then(run);
+    parent.queue = p.catch(() => undefined);
     return p;
+  }
+
+  async #settle(scope: Scope): Promise<void> {
+    for (let seen: unknown; seen !== scope.queue;) {
+      seen = scope.queue;
+      await scope.queue;
+    }
+  }
+}
+
+const OPEN_SCOPE = Symbol('pledgestack.openTransaction');
+/** What the adapters return: a `Database` that knows its transaction. */
+type ScopedDatabase = Database & { [OPEN_SCOPE](): Scope | undefined };
+
+/**
+ * @internal The transaction a statement on `db` would run in now, or undefined.
+ * Code inside one must not wait for work outside it: on SQLite that work waits
+ * for the transaction.
+ */
+export function openTransaction(db: Database): { readonly root: object; onCommit(fn: () => void): void } | undefined {
+  const scope = (db as Partial<ScopedDatabase>)[OPEN_SCOPE]?.();
+  return scope && { root: scope.root, onCommit: (fn) => { scope.committed.push(fn); } };
+}
+
+/** @internal Creates tables on first use: once per process, again after a failure or a rollback. */
+export function createOnce(db: Database, script: string): () => Promise<void> {
+  let done = false;
+  let running: Promise<void> | undefined;
+  return async () => {
+    if (done) return;
+    const tx = openTransaction(db);
+    if (!tx) return (running ??= db.exec(script).then(() => { done = true; }).finally(() => { running = undefined; }));
+    await db.exec(script);
+    tx.onCommit(() => { done = true; });
   };
 }
 
@@ -191,8 +269,10 @@ export function postgresAdapter(client: PgQueryable | PgPoolLike, options: { scr
   if (typeof events.on === 'function' && !events.listenerCount?.('error')) {
     events.on('error', (err) => console.error(`[pledgestack] lost an idle database connection: ${err.message}`));
   }
-  const make = (c: PgQueryable, inTx: boolean, nested = savepoints((text) => c.query(text))): Database => ({
+  const transactions = new Transactions();
+  const make = (c: PgQueryable, root?: Scope): ScopedDatabase => ({
     dialect: 'postgres',
+    [OPEN_SCOPE]: () => (root ? transactions.innermost(root) : undefined),
     async query<T>(q: SqlQuery) {
       assertQuery(q);
       return dbSpan('postgres', 'query', q, async () => (await c.query(q.text, [...q.values])).rows as T[]);
@@ -206,27 +286,28 @@ export function postgresAdapter(client: PgQueryable | PgPoolLike, options: { scr
       await c.query((options.scriptTimeoutMs ? { text: script, query_timeout: options.scriptTimeoutMs } : script) as string);
     },
     async transaction(fn) {
-      if (inTx) return nested(() => fn(make(c, true)));
+      if (root) return transactions.nested(transactions.innermost(root) ?? root, (text) => c.query(text), () => fn(make(c, root)));
       const pool = c as PgPoolLike;
       const conn = typeof pool.connect === 'function' ? await pool.connect() : null;
       const tc = conn ?? c;
       // Set when ROLLBACK itself fails: the connection's state is unknown,
       // so it is destroyed rather than handed back to the pool mid-transaction.
       let broken: Error | null = null;
-      try {
-        // BEGIN inside the try so a failed BEGIN still releases the connection.
-        await tc.query('BEGIN');
-        const out = await fn(make(tc, true));
-        await tc.query('COMMIT');
-        return out;
-      } catch (e) {
+      const rollback = async () => {
         try {
           await tc.query('ROLLBACK');
         } catch (rollbackErr) {
           // Never let a ROLLBACK failure mask the original error.
           broken = rollbackErr instanceof Error ? rollbackErr : new Error(String(rollbackErr));
         }
-        throw e;
+      };
+      try {
+        return await transactions.run((scope) => fn(make(tc, scope)), {
+          // Inside the try so a failed BEGIN still releases the connection.
+          begin: () => tc.query('BEGIN').catch(async (e: unknown) => { await rollback(); throw e; }),
+          commit: () => tc.query('COMMIT'),
+          rollback,
+        });
       } finally {
         if (conn) {
           if (broken) conn.release(broken);
@@ -235,10 +316,10 @@ export function postgresAdapter(client: PgQueryable | PgPoolLike, options: { scr
       }
     },
     async close() {
-      if (!inTx) await (c as PgPoolLike).end?.();
+      if (!root) await (c as PgPoolLike).end?.();
     },
   });
-  return make(client, false);
+  return make(client);
 }
 
 export interface PostgresOptions {
@@ -305,18 +386,20 @@ export function sqliteAdapter(handle: SqliteLike): Database {
   // a transaction they have nothing to do with.
   let chain: Promise<unknown> = Promise.resolve();
   let waiting = 0;
-  /** The transaction the current code runs in, for code that uses `db` instead of `tx`. */
-  const current = new AsyncLocalStorage<{ open: boolean; tx: Database }>();
+  const transactions = new Transactions();
   const inOrder = <T>(run: () => Promise<T>): Promise<T> => {
     waiting++;
     const p = chain.then(run, run).finally(() => { waiting--; });
     chain = p.catch(() => undefined);
     return p;
   };
-  const make = (inTx: boolean, nested = savepoints(async (text) => handle.exec(text))): Database => {
-    const statement = <T>(run: () => T): Promise<T> => (inTx || waiting === 0 || current.getStore()?.open ? (async () => run())() : inOrder(async () => run()));
+  const make = (root?: Scope): ScopedDatabase => {
+    // Also for code that uses `db` instead of `tx` inside a transaction.
+    const scope = () => transactions.innermost(root);
+    const statement = <T>(run: () => T): Promise<T> => (root || waiting === 0 || scope() ? (async () => run())() : inOrder(async () => run()));
     return {
     dialect: 'sqlite',
+    [OPEN_SCOPE]: scope,
     async query<T>(q: SqlQuery) {
       assertQuery(q);
       return dbSpan('sqlite', 'query', q, () => statement(() => handle.prepare(toSqlitePlaceholders(q.text)).all(...q.values.map(sqliteValue)) as T[]));
@@ -329,35 +412,22 @@ export function sqliteAdapter(handle: SqliteLike): Database {
       return statement(() => handle.exec(script));
     },
     async transaction<T>(fn: (tx: Database) => Promise<T>): Promise<T> {
-      if (inTx) return nested(() => fn(make(true)));
-      const outer = current.getStore();
-      if (outer?.open) return outer.tx.transaction(fn);
-      return inOrder(async () => {
-        handle.exec('BEGIN IMMEDIATE');
-        const scope = { open: true, tx: make(true) };
-        try {
-          const out = await current.run(scope, () => fn(scope.tx));
-          scope.open = false;
-          handle.exec('COMMIT');
-          return out;
-        } catch (e) {
-          scope.open = false;
-          try {
-            handle.exec('ROLLBACK');
-          } catch {
-            // SQLite may already have rolled back (e.g. after SQLITE_FULL);
-            // the original error is the one that matters.
-          }
-          throw e;
-        }
-      });
+      const parent = scope() ?? root;
+      if (parent) return transactions.nested(parent, async (text) => handle.exec(text), (inner) => fn(make(inner.root)));
+      return inOrder(() => transactions.run((outer) => fn(make(outer)), {
+        begin: async () => handle.exec('BEGIN IMMEDIATE'),
+        commit: async () => handle.exec('COMMIT'),
+        // SQLite may already have rolled back (e.g. after SQLITE_FULL);
+        // the original error is the one that matters.
+        rollback: async () => { try { handle.exec('ROLLBACK'); } catch { /* see above */ } },
+      }));
     },
     async close() {
-      if (!inTx) handle.close?.();
+      if (!root) handle.close?.();
     },
     };
   };
-  return make(false);
+  return make();
 }
 
 export interface SqliteOptions {

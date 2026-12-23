@@ -3,15 +3,9 @@
  * several instances share them and a restart keeps them. SQLite and Postgres.
  */
 import { createAuditLog, AuditConflictError, GENESIS_HASH, verifyAuditChain, type AuditChainResult, type AuditEvent, type AuditLog } from './audit';
-import { sql, type Database } from './db';
+import { createOnce, openTransaction, sql, type Database } from './db';
 import type { FlagStore } from './flags';
 import type { IdempotencyStore } from './webhooks';
-
-/** Creates the tables on first use, again after a failure. */
-function tables(db: Database, script: string): () => Promise<void> {
-  let ready: Promise<void> | undefined;
-  return () => (ready ??= db.exec(script).catch((e: unknown) => { ready = undefined; throw e; }));
-}
 
 export interface KeyValueStore {
   get(key: string): Promise<string | null>;
@@ -19,6 +13,10 @@ export interface KeyValueStore {
   /** Stores the value only when the key is free (or expired): true for one caller only. */
   add(key: string, value: string, ttlMs?: number): Promise<boolean>;
   delete(key: string): Promise<void>;
+  /** Runs `fn` as one transaction, or as part of the one around it. */
+  atomic?<T>(fn: () => Promise<T>): Promise<T>;
+  /** Whether the calling code runs inside an open transaction of the store's database. */
+  inTransaction?(): boolean;
 }
 
 const SWEEP_EVERY_MS = 3_600_000;
@@ -30,7 +28,7 @@ const SWEEP_EVERY_MS = 3_600_000;
  */
 export function sqlKeyValueStore(db: Database, options: { now?: () => number } = {}): KeyValueStore {
   const now = options.now ?? Date.now;
-  const init = tables(db, `CREATE TABLE IF NOT EXISTS "pledge_kv" ("key" TEXT PRIMARY KEY, "value" TEXT NOT NULL, "expires_at" BIGINT);
+  const init = createOnce(db, `CREATE TABLE IF NOT EXISTS "pledge_kv" ("key" TEXT PRIMARY KEY, "value" TEXT NOT NULL, "expires_at" BIGINT);
 CREATE INDEX IF NOT EXISTS "pledge_kv_expires_idx" ON "pledge_kv" ("expires_at");`);
   let nextSweep = 0;
   const expiry = (ttlMs?: number) => (ttlMs === undefined ? null : now() + Math.max(1, Math.floor(ttlMs)));
@@ -61,6 +59,8 @@ CREATE INDEX IF NOT EXISTS "pledge_kv_expires_idx" ON "pledge_kv" ("expires_at")
       await init();
       await db.execute(sql`DELETE FROM pledge_kv WHERE key = ${key}`);
     },
+    atomic: (fn) => db.transaction(() => fn()),
+    inTransaction: () => openTransaction(db) !== undefined,
   };
 }
 
@@ -75,7 +75,7 @@ export function sqlIdempotencyStore(db: Database, options: { now?: () => number 
 
 /** Flag rules in the table `pledge_flags`. */
 export function sqlFlagStore(db: Database): FlagStore {
-  const init = tables(db, `CREATE TABLE IF NOT EXISTS "pledge_flags" ("flag" TEXT NOT NULL, "tenant" TEXT NOT NULL, "role" TEXT NOT NULL, "enabled" INTEGER NOT NULL, PRIMARY KEY ("flag", "tenant", "role"));`);
+  const init = createOnce(db, `CREATE TABLE IF NOT EXISTS "pledge_flags" ("flag" TEXT NOT NULL, "tenant" TEXT NOT NULL, "role" TEXT NOT NULL, "enabled" INTEGER NOT NULL, PRIMARY KEY ("flag", "tenant", "role"));`);
   return {
     async rules(flag) {
       await init();
@@ -106,11 +106,12 @@ export interface SqlAuditLog extends AuditLog {
  * a restart and shared by every instance (`setDefaultAuditLog(sqlAuditLog(db))`).
  */
 export function sqlAuditLog(db: Database, options: { now?: () => Date } = {}): SqlAuditLog {
-  const init = tables(db, `CREATE TABLE IF NOT EXISTS "pledge_audit" ("seq" BIGINT PRIMARY KEY, "at" TEXT NOT NULL, "actor" TEXT, "action" TEXT NOT NULL, "target" TEXT, "outcome" TEXT NOT NULL, "hash" TEXT NOT NULL, "entry" TEXT NOT NULL);
+  const init = createOnce(db, `CREATE TABLE IF NOT EXISTS "pledge_audit" ("seq" BIGINT PRIMARY KEY, "at" TEXT NOT NULL, "actor" TEXT, "action" TEXT NOT NULL, "target" TEXT, "outcome" TEXT NOT NULL, "hash" TEXT NOT NULL, "entry" TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS "pledge_audit_actor_idx" ON "pledge_audit" ("actor");
 CREATE INDEX IF NOT EXISTS "pledge_audit_target_idx" ON "pledge_audit" ("target");`);
   const log = createAuditLog({
     now: options.now,
+    lane: () => openTransaction(db)?.root,
     resume: async () => {
       await init();
       const [last] = await db.query<{ seq: number | string; hash: string }>(sql`SELECT seq, hash FROM pledge_audit ORDER BY seq DESC LIMIT 1`);

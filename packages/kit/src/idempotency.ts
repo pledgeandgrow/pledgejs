@@ -49,6 +49,8 @@ export interface IdempotencyOptions {
 
 /** How long a request may run before the same key may start again (its instance died). */
 const RUNNING_MS = 5 * 60_000;
+/** Refusals that end by themselves or after signing in: nothing was done, so the key stays free. */
+const TEMPORARY = new Set([401, 403, 408, 409, 425, 429]);
 /** Larger answers are not kept: the key then only prevents a second run. */
 const MAX_KEPT_BYTES = 256 * 1024;
 
@@ -59,7 +61,9 @@ const refuse = (status: number, error: string, headers: Record<string, string> =
  * Wraps a route handler: `export const POST = withIdempotency(createOrder.handle, { store, scope })`.
  * The first request with a key runs; repeats get its answer with
  * `Idempotency-Replayed: true`, 409 while it still runs, and 422 when the key
- * comes with a different request. Failures (5xx, or a throw) may be retried.
+ * comes with a different request. Failures (5xx, or a throw) and refusals that can
+ * pass (401, 403, 408, 409, 425, 429) free the key. An answer over 256 KB is
+ * not kept: a repeat gets 409, saying that the first request was completed.
  */
 export function withIdempotency<C>(handler: (request: Request, ctx?: C) => Promise<Response> | Response, options: IdempotencyOptions): (request: Request, ctx?: C) => Promise<Response> {
   const { store, ttlMs = 86_400_000 } = options;
@@ -77,8 +81,9 @@ export function withIdempotency<C>(handler: (request: Request, ctx?: C) => Promi
     const id = `idempotency:${hash(await options.scope(request), request.method, url.pathname, key)}`;
     const print = hash(url.search, body);
     if (!(await store.add(id, JSON.stringify({ print }), RUNNING_MS))) {
-      const known = JSON.parse((await store.get(id)) ?? 'null') as { print: string; answer?: { status: number; headers: Array<[string, string]>; body: string } } | null;
+      const known = JSON.parse((await store.get(id)) ?? 'null') as { print: string; done?: number; answer?: { status: number; headers: Array<[string, string]>; body: string } } | null;
       if (known && known.print !== print) return refuse(422, 'This Idempotency-Key was used for a different request');
+      if (known?.done) return refuse(409, `The first request with this Idempotency-Key was completed (status ${known.done}); its answer was too large to keep`);
       if (!known?.answer) return refuse(409, 'The first request with this Idempotency-Key is still running', { 'retry-after': '1' });
       const { status, headers, body: kept } = known.answer;
       return new Response([204, 205, 304].includes(status) ? null : Buffer.from(kept, 'base64'), { status, headers: [...headers, ['idempotency-replayed', 'true']] });
@@ -90,14 +95,14 @@ export function withIdempotency<C>(handler: (request: Request, ctx?: C) => Promi
       await store.delete(id);
       throw err;
     }
-    if (response.status >= 500) {
+    if (response.status >= 500 || TEMPORARY.has(response.status)) {
       await store.delete(id);
       return response;
     }
     const bytes = Buffer.from(await response.clone().arrayBuffer());
     // Cookies are for the first answer only.
     const answer = { status: response.status, headers: [...response.headers].filter(([name]) => name !== 'set-cookie'), body: bytes.toString('base64') };
-    await store.set(id, JSON.stringify({ print, ...(bytes.length <= MAX_KEPT_BYTES ? { answer } : {}) }), ttlMs);
+    await store.set(id, JSON.stringify({ print, ...(bytes.length <= MAX_KEPT_BYTES ? { answer } : { done: response.status }) }), ttlMs);
     return response;
   };
 }

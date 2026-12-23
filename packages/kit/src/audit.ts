@@ -137,6 +137,11 @@ export interface AuditLogOptions {
    * write to as well.
    */
   resume?: { hash: string; seq: number } | (() => Promise<{ hash: string; seq: number } | undefined>);
+  /**
+   * @internal The database transaction `record()` is called in. Its entries only
+   * wait for each other: an earlier one from outside may wait for the transaction.
+   */
+  lane?: () => object | undefined;
 }
 
 export function createAuditLog(options: AuditLogOptions = {}): AuditLog {
@@ -148,7 +153,8 @@ export function createAuditLog(options: AuditLogOptions = {}): AuditLog {
   let seq = typeof resume === 'object' ? resume.seq : 0;
   let prevHash = typeof resume === 'object' ? resume.hash : GENESIS_HASH;
   // Entries are chained and written in call order even when record() calls overlap.
-  let tail: Promise<unknown> = Promise.resolve();
+  const outside = {};
+  const tails = new WeakMap<object, Promise<unknown>>();
   return {
     sinks,
     async record(input) {
@@ -180,14 +186,10 @@ export function createAuditLog(options: AuditLogOptions = {}): AuditLog {
         }
       };
       const append = async (): Promise<AuditEvent> => {
-        if (stored) {
-          const last = await stored();
-          seq = last?.seq ?? 0;
-          prevHash = last?.hash ?? GENESIS_HASH;
-        }
-        const event: AuditEvent = { ...base, seq: seq + 1 };
+        const last = stored ? (await stored()) ?? { seq: 0, hash: GENESIS_HASH } : { seq, hash: prevHash };
+        const event: AuditEvent = { ...base, seq: last.seq + 1 };
         if (chain) {
-          event.prevHash = prevHash;
+          event.prevHash = last.hash;
           event.hash = auditEntryHash(event);
         }
         Object.freeze(event);
@@ -198,8 +200,9 @@ export function createAuditLog(options: AuditLogOptions = {}): AuditLog {
         if (chain && event.hash) prevHash = event.hash;
         return event;
       };
-      const p = tail.then(write, write);
-      tail = p.catch(() => undefined);
+      const lane = options.lane?.() ?? outside;
+      const p = (tails.get(lane) ?? Promise.resolve()).then(write);
+      tails.set(lane, p.catch(() => undefined));
       return p;
     },
   };
