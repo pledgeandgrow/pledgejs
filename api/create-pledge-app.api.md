@@ -10,6 +10,8 @@ interface CliOptions extends Partial<CreateOptions> {
     help?: boolean;
     version?: boolean;
     yes?: boolean;
+    list?: boolean;
+    dryRun?: boolean;
 }
 
 // CreateAppError
@@ -52,6 +54,12 @@ const PACKAGE_MANAGERS: readonly [
 // PackageManager
 type PackageManager = (typeof PACKAGE_MANAGERS)[number];
 
+// ScaffoldResult
+interface ScaffoldResult {
+    dir: string;
+    install: 'done' | 'skipped' | 'failed' | 'interrupted';
+}
+
 // TEMPLATES
 const TEMPLATES: readonly [
     "default",
@@ -86,6 +94,15 @@ function createApp(argv?: string[]): Promise<void>;
 // detectPackageManager
 function detectPackageManager(userAgent?: string): PackageManager;
 
+// didYouMean
+function didYouMean(value: string, known: readonly string[]): string;
+
+// enclosingPnpmWorkspace
+function enclosingPnpmWorkspace(dir: string): string | null;
+
+// fsErrorMessage
+function fsErrorMessage(err: unknown): string | null;
+
 // generateDevEnv
 function generateDevEnv(template: Template, random?: () => string): string | null;
 
@@ -109,6 +126,8 @@ function generatePackageJson(name: string, versions: {
     private: boolean;
     type: string;
     scripts: {
+        typecheck?: string | undefined;
+        test?: string | undefined;
         dev: string;
         build: string;
         start: string;
@@ -148,16 +167,27 @@ function generateTsConfig(template?: string): {
         forceConsistentCasingInFileNames: boolean;
         resolveJsonModule: boolean;
         isolatedModules: boolean;
+        noEmit: boolean;
+        allowImportingTsExtensions: boolean;
         jsx: string;
     };
     include: string[];
 };
+
+// mergeGitignore
+function mergeGitignore(existing: string, ours: string): string;
 
 // nodeSupportsSqlite
 function nodeSupportsSqlite(version?: string): boolean;
 
 // parseArgs
 function parseArgs(argv: string[]): CliOptions;
+
+// plannedFiles
+function plannedFiles(options: Pick<CreateOptions, 'name' | 'template' | 'packageManager'>): string[];
+
+// recoverNpmOptions
+function recoverNpmOptions(args: string[], env?: NodeJS.ProcessEnv): string[];
 
 // registryBase
 function registryBase(env?: NodeJS.ProcessEnv): string;
@@ -178,7 +208,10 @@ function runScript(pm: PackageManager, script: string): string;
 function sanitizeTerminal(value: string): string;
 
 // scaffold
-function scaffold(options: CreateOptions): Promise<void>;
+function scaffold(options: CreateOptions): Promise<ScaffoldResult>;
+
+// targetProblem
+function targetProblem(name: string): string | null;
 
 // validateProjectName
 function validateProjectName(name: string): string | null;

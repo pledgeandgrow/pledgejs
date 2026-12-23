@@ -90,8 +90,13 @@ async function withServer(mode, use, ready = '/check') {
     if (child.exitCode !== null) {
       failures.push(`pledge ${mode} stopped by itself`);
       console.error(`pledge ${mode} exited with ${child.exitCode}\n${log.slice(-4000)}`);
-    } else if (shell) execFileSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore' });
-    else process.kill(-child.pid, 'SIGKILL');
+    } else {
+      const stopped = new Promise((done) => child.once('exit', done));
+      // taskkill gives up when a process of the group ends at that moment.
+      if (!shell) process.kill(-child.pid, 'SIGKILL');
+      else if (spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore' }).status !== 0) child.kill();
+      await stopped;
+    }
   }
 }
 
@@ -259,6 +264,16 @@ try {
       const aliased = await fetch(`${base}/components/Aliased.tsx`);
       check('the browser finds @/components/… too', importer.includes('"/components/Aliased.tsx"') && /javascript/.test(aliased.headers.get('content-type')), aliased.headers.get('content-type'));
     }
+    // The tests start a server of their own, next to the one a developer has open.
+    // Not with run(): that would stop reading what this server prints.
+    const tests = await new Promise((done) => {
+      const child = spawn('npm', ['test'], { cwd: app, shell });
+      let out = '';
+      child.stdout.on('data', (d) => (out += d));
+      child.stderr.on('data', (d) => (out += d));
+      child.once('close', (code) => done(code === 0 ? '' : `exit ${code}\n${out}`));
+    });
+    check('npm test passes while pledge dev is running', tests === '', tests.slice(-1500));
     for (const path of ['/app/api/check/route.ts', '/app/api/check/%72oute.ts', '/__pledge_router']) {
       const text = await (await fetch(new URL(path, base))).text();
       check(`no API route code at ${path}`, !text.includes('server-code-marker') && !/from '[^']*route\.ts'/.test(text));

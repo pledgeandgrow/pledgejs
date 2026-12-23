@@ -1066,6 +1066,8 @@ export function generateTsConfig(template?: string) {
       isolatedModules: true,
       // Without it, `npx tsc` writes a .js file next to every source file.
       noEmit: true,
+      // Files that Node loads itself, such as app/feed.ts, name their imports with the extension.
+      allowImportingTsExtensions: true,
       jsx: 'react-jsx',
       ...(html ? { jsxImportSource: 'pledgestack/html' } : {}),
       // The framework's default aliases, so editors and `pledge typecheck` know them.

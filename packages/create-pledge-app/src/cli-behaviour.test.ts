@@ -251,7 +251,7 @@ describe('what the new app holds', () => {
   });
 
   it('a tsconfig that never writes JavaScript next to the sources', () => {
-    expect(generateTsConfig('default').compilerOptions).toMatchObject({ noEmit: true });
+    expect(generateTsConfig('default').compilerOptions).toMatchObject({ noEmit: true, allowImportingTsExtensions: true });
   });
 
   it('pnpm-workspace.yaml for pnpm alone, and none inside another workspace', async () => {

@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 let base;
 let server;
 /** Asks the app under test. */
-const get = (path, init) => fetch(new URL(path, base), init);
+const get = (path, init) => fetch(new URL(path, base), { signal: AbortSignal.timeout(30_000), ...init });
 
 before(async () => {
   const port = await new Promise((done) => {
@@ -31,16 +31,21 @@ before(async () => {
   server.stderr.on('data', (chunk) => (log += chunk));
   for (let tries = 0; tries < 200; tries++) {
     if (server.exitCode !== null) throw new Error(`pledge dev stopped:\n${log}`);
-    if (await fetch(new URL(base)).then(() => true, () => false)) return;
+    if (await get('/').then(() => true, () => false)) return;
     await new Promise((next) => setTimeout(next, 300));
   }
   throw new Error(`pledge dev did not answer within a minute:\n${log}`);
 });
 
-after(() => {
+after(async () => {
   if (!server?.pid || server.exitCode !== null) return;
-  if (process.platform === 'win32') spawn('taskkill', ['/T', '/F', '/PID', String(server.pid)], { stdio: 'ignore' });
-  else process.kill(-server.pid, 'SIGKILL');
+  const stopped = new Promise((done) => server.once('exit', done));
+  if (process.platform === 'win32') {
+    // taskkill stops the bundler as well. It gives up when a process of the
+    // group ends at that moment, so the server is stopped directly then.
+    spawn('taskkill', ['/T', '/F', '/PID', String(server.pid)], { stdio: 'ignore' }).once('exit', (code) => code !== 0 && server.kill());
+  } else process.kill(-server.pid, 'SIGKILL');
+  await stopped;
 });
 
 for (const path of ['/', '/projects', '/team', '/accept-invite']) {
