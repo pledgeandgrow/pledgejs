@@ -120,6 +120,11 @@ async function checkStarter(base) {
   const page = await res.text();
   check('an unknown address answers 404, in the frame of the app', res.status === 404 && page.includes('class="skip-link"'), `status ${res.status}`);
   check('the starter is styled', /\.skip-link\s*\{/.test(await pageCss(base, page)), 'no CSS for .skip-link');
+  // The same page, asked for by a page that calls notFound().
+  if (['blog', 'default'].includes(template)) {
+    const post = await fetch(new URL('/blog/no-such-post', base));
+    check('a missing post answers 404, styled', post.status === 404 && /\.skip-link\s*\{/.test(await pageCss(base, await post.text())), `status ${post.status}`);
+  }
 }
 
 /** Checks that hold in dev and in production. */
