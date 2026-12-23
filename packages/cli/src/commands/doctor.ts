@@ -6,6 +6,8 @@ import type { PledgeConfig, ResolvedRoute } from 'pledgestack-shared';
 import { checkVisionPosture } from './doctor-vision';
 import { applyDoctorFixes, type DoctorFixId } from './doctor-fix';
 import { checkHorizontalScaling } from './doctor-scaling';
+import { checkLaunch, checkNodeVersion } from './doctor-launch';
+import { parseJsonc } from '../jsonc';
 
 export interface Diagnostic {
   level: 'error' | 'warning' | 'info' | 'ok';
@@ -22,7 +24,7 @@ export interface Diagnostic {
  * With --production flag, also checks production environment settings
  * (debug flags, NODE_ENV, required production env).
  */
-export async function doctorCommand(config: PledgeConfig, opts?: { production?: boolean; fix?: boolean }): Promise<void> {
+export async function doctorCommand(config: PledgeConfig, opts?: { production?: boolean; fix?: boolean; json?: boolean }): Promise<void> {
   let diagnostics = await runDoctorChecks(config, opts);
   if (opts?.fix) {
     // A fix can uncover the next problem (an app/ dir lets the route checks
@@ -34,15 +36,21 @@ export async function doctorCommand(config: PledgeConfig, opts?: { production?: 
       applied.push(...done);
       diagnostics = await runDoctorChecks(config, opts);
     }
-    console.log(applied.length ? bold('\n[Fixed]') : '\nNothing to fix automatically.');
-    for (const a of applied) console.log(`  ${green('✓')} ${a}`);
+    const say = opts.json ? console.error : console.log;
+    say(applied.length ? bold('\n[Fixed]') : '\nNothing to fix automatically.');
+    for (const a of applied) say(`  ${green('✓')} ${a}`);
+  }
+
+  const errors = diagnostics.filter((d) => d.level === 'error');
+  const warnings = diagnostics.filter((d) => d.level === 'warning');
+  if (opts?.json) {
+    process.stdout.write(`${JSON.stringify({ schema: 'pledge-doctor/v1', errors: errors.length, warnings: warnings.length, diagnostics }, null, 2)}\n`);
+    process.exitCode = errors.length > 0 ? 1 : 0;
+    return;
   }
 
   // Print results
   printDiagnostics(diagnostics);
-
-  const errors = diagnostics.filter((d) => d.level === 'error');
-  const warnings = diagnostics.filter((d) => d.level === 'warning');
 
   if (errors.length > 0) {
     console.log(`\n${red('✗')} ${errors.length} error(s) found`);
@@ -57,6 +65,8 @@ export async function doctorCommand(config: PledgeConfig, opts?: { production?: 
 /** Runs every doctor check and returns the diagnostics (no output). */
 export async function runDoctorChecks(config: PledgeConfig, opts?: { production?: boolean }): Promise<Diagnostic[]> {
   const diagnostics: Diagnostic[] = [];
+
+  checkNodeVersion(diagnostics);
 
   // Check config file
   checkConfigFile(config, diagnostics);
@@ -104,6 +114,7 @@ export async function runDoctorChecks(config: PledgeConfig, opts?: { production?
   if (opts?.production) {
     checkNoDebugEnv(config, diagnostics);
     checkProductionEnv(config, diagnostics);
+    checkLaunch(config, diagnostics);
   }
   return diagnostics;
 }
@@ -221,7 +232,7 @@ function checkTsConfig(config: PledgeConfig, diags: Diagnostic[]): void {
       level: 'warning',
       category: 'TypeScript',
       message: 'No tsconfig.json found',
-      fix: 'Run: pledgestack create to scaffold a new project with tsconfig.json',
+      fix: 'Run: pledge init, which writes one',
     });
     return;
   }
@@ -230,7 +241,8 @@ function checkTsConfig(config: PledgeConfig, diags: Diagnostic[]): void {
 
   try {
     const content = readFileSync(tsconfigPath, 'utf-8');
-    const tsconfig = JSON.parse(content);
+    // tsconfig.json may hold comments, and `tsc --init` writes many.
+    const tsconfig = parseJsonc(content) as { compilerOptions?: { jsx?: string } };
 
     if (!tsconfig.compilerOptions?.jsx) {
       diags.push({
@@ -242,13 +254,7 @@ function checkTsConfig(config: PledgeConfig, diags: Diagnostic[]): void {
       });
     }
 
-    if (tsconfig.compilerOptions?.moduleResolution === 'bundler') {
-      diags.push({
-        level: 'info',
-        category: 'TypeScript',
-        message: 'moduleResolution is "bundler" — may cause issues with workspace packages',
-      });
-    }
+
   } catch {
     diags.push({
       level: 'error',
@@ -289,7 +295,8 @@ function checkPackageJson(config: PledgeConfig, diags: Diagnostic[]): void {
       });
     }
 
-    if (!allDeps['react'] || !allDeps['react-dom']) {
+    // Pages rendered as HTML need React only for sprouts.
+    if (config.render !== 'html' && (!allDeps['react'] || !allDeps['react-dom'])) {
       diags.push({
         level: 'error',
         category: 'Package',
@@ -579,24 +586,15 @@ function printDiagnostics(diags: Diagnostic[]): void {
   }
 }
 
-function red(s: string): string {
-  return `\x1b[31m${s}\x1b[0m`;
-}
-function green(s: string): string {
-  return `\x1b[32m${s}\x1b[0m`;
-}
-function yellow(s: string): string {
-  return `\x1b[33m${s}\x1b[0m`;
-}
-function blue(s: string): string {
-  return `\x1b[34m${s}\x1b[0m`;
-}
-function bold(s: string): string {
-  return `\x1b[1m${s}\x1b[0m`;
-}
-function dim(s: string): string {
-  return `\x1b[2m${s}\x1b[0m`;
-}
+/** Colours for people, not for files, logs or anyone who set NO_COLOR. */
+const paint = (code: number) => (s: string): string =>
+  (process.stdout.isTTY && !process.env.NO_COLOR) || process.env.FORCE_COLOR ? `\x1b[${code}m${s}\x1b[0m` : s;
+const red = paint(31);
+const green = paint(32);
+const yellow = paint(33);
+const blue = paint(34);
+const bold = paint(1);
+const dim = paint(2);
 
 /** Summarizes `<outDir>/csp-reports.json` (written by the `/__pledge__/csp-report` endpoint). */
 export async function checkCspReports(config: PledgeConfig, diags: Diagnostic[]): Promise<void> {

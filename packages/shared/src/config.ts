@@ -859,6 +859,28 @@ export function frameworkMigrationMessage(framework: string): string {
   return `config.framework must be 'react' (got: "${framework}"). PledgeStack renders with React only.`;
 }
 
+/** Every setting. Typed as complete: a setting added to PledgeConfig must be added here. */
+const CONFIG_KEYS: Record<keyof PledgeConfig, true> = {
+  rootDir: true, appDir: true, publicDir: true, outDir: true, defaultRuntime: true, framework: true, render: true,
+  rsc: true, tailwind: true, output: true, middlewarePath: true, plugins: true, pledgepack: true, mdx: true,
+  alias: true, bundler: true, siteUrl: true, i18n: true, trailingSlash: true, redirects: true, aiCrawlers: true, llms: true,
+  indexable: true, feed: true, security: true, session: true, securityHeaders: true, hydration: true,
+  isolationHeaders: true, csrf: true, ppr: true, botDetection: true, rateLimit: true, actionAudit: true,
+  bruteForceProtection: true, trustedProxies: true, supplyChain: true, cdn: true, geoRestriction: true, cors: true,
+  csp: true, cspReportOnly: true, allowedRedirects: true, authPaths: true, maskForbidden: true, compression: true,
+  envSchema: true, capabilities: true, jsBudgets: true, egress: true, ssrf: true, onionLocation: true, onion: true,
+  tripwires: true, publishAttestation: true, logging: true, sandbox: true, instances: true, unsafe: true,
+};
+
+export function knownConfigKeys(): string[] {
+  return Object.keys(CONFIG_KEYS);
+}
+
+/** Settings in the config file that PledgeStack does not have: a typo there silently does nothing. */
+export function unknownConfigKeys(config: object): string[] {
+  return Object.keys(config).filter((key) => !Object.hasOwn(CONFIG_KEYS, key));
+}
+
 /**
  * Validates a resolved PledgeConfig and returns an array of error messages.
  * Returns an empty array if the config is valid.

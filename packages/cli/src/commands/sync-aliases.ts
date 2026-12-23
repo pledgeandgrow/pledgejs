@@ -10,6 +10,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PledgeConfig } from 'pledgestack-shared';
+import { parseJsonc } from '../jsonc';
 
 /**
  * Generates tsconfig.json paths from the config alias map.
@@ -22,6 +23,15 @@ function aliasToTsPaths(alias: Record<string, string>, _rootDir: string): Record
     paths[key] = [`./${value}`];
   }
   return paths;
+}
+
+function isPlainJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -42,10 +52,9 @@ export async function syncAliasesCommand(config: PledgeConfig): Promise<void> {
   if (existsSync(tsconfigPath)) {
     existingContent = await readFile(tsconfigPath, 'utf-8');
     try {
-      tsconfig = JSON.parse(existingContent);
-    } catch {
-      console.error('  Error: tsconfig.json is not valid JSON');
-      process.exit(1);
+      tsconfig = parseJsonc(existingContent) as Record<string, unknown>;
+    } catch (err) {
+      throw new Error(`tsconfig.json is not valid JSON: ${(err as Error).message}`);
     }
   } else {
     tsconfig = {
@@ -78,6 +87,14 @@ export async function syncAliasesCommand(config: PledgeConfig): Promise<void> {
 
   if (pathsMatch) {
     console.log('\n  ✓ tsconfig.json paths already up to date.\n');
+    return;
+  }
+
+  // Rewriting a file with comments would lose them.
+  if (existingContent && !isPlainJson(existingContent)) {
+    console.log('\n  tsconfig.json has comments, so it was left alone. Add these to compilerOptions.paths:\n');
+    for (const [key, value] of Object.entries(paths)) console.log(`    ${JSON.stringify(key)}: ${JSON.stringify(value)},`);
+    console.log();
     return;
   }
 

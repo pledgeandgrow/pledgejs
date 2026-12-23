@@ -2,69 +2,29 @@
 import { parseArgs } from 'node:util';
 import { join } from 'node:path';
 import { parsePort } from './parse-port';
-import { helpText, deployOptionalNotice } from './help';
+import { COMMAND_NAMES, commandHelpText, helpText, deployOptionalNotice } from './help';
+import { COMMAND_OPTIONS, COMMON_OPTIONS, OPTIONS, closest, type OptionName } from './options';
 // Registers all bundled renderer adapters (side-effect) — required by
 // dev/build/start commands that render pages.
 import './renderers';
 
-const { values, positionals } = parseArgs({
-  allowPositionals: true,
-  options: {
-    port: { type: 'string', short: 'p' },
-    hostname: { type: 'string', short: 'H' },
-    version: { type: 'boolean' },
-    verbose: { type: 'boolean', short: 'v' },
-    check: { type: 'boolean', short: 'c' },
-    production: { type: 'boolean' },
-    force: { type: 'boolean' },
-    'skip-install': { type: 'boolean' },
-    'skip-codemods': { type: 'boolean' },
-    'dry-run': { type: 'boolean' },
-    target: { type: 'string' },
-    branch: { type: 'string' },
-    project: { type: 'string' },
-    output: { type: 'string', short: 'o' },
-    help: { type: 'boolean', short: 'h' },
-    static: { type: 'boolean' },
-    dist: { type: 'string' },
-    keep: { type: 'boolean' },
-    json: { type: 'boolean' },
-    run: { type: 'boolean' },
-    sandbox: { type: 'boolean' },
-    verify: { type: 'boolean' },
-    fix: { type: 'boolean' },
-    diff: { type: 'string' },
-    https: { type: 'boolean' },
-    markdown: { type: 'boolean' },
-    // pledge report: fail on warnings too.
-    strict: { type: 'boolean' },
-    against: { type: 'string' },
-    key: { type: 'string' },
-    url: { type: 'string' },
-    remote: { type: 'boolean' },
-    only: { type: 'string' },
-    sarif: { type: 'string' },
-    openapi: { type: 'string' },
-    'no-js': { type: 'boolean' },
-    digest: { type: 'string' },
-    // Zero-downtime releases.
-    release: { type: 'boolean' },
-    write: { type: 'boolean' },
-    security: { type: 'boolean' },
-    reload: { type: 'boolean' },
-    workers: { type: 'string' },
-    // pledge start: record where the time goes.
-    profile: { type: 'boolean' },
-    seconds: { type: 'string' },
-    // Incident tooling (ROADMAP-2 goal 190).
-    all: { type: 'boolean' },
-    user: { type: 'string' },
-    message: { type: 'string' },
-    'revoke-all': { type: 'boolean' },
-  },
-});
+const { values, positionals } = readArgs();
 
 const command = positionals[0];
+
+/** Reads the command line; a mistake in it gets one line and exit code 2, not a stack trace. */
+function readArgs() {
+  try {
+    return parseArgs({ allowPositionals: true, options: OPTIONS });
+  } catch (err) {
+    const { code, message } = err as { code?: string; message: string };
+    const option = code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' ? /'-{1,2}([\w-]+)/.exec(message)?.[1] : undefined;
+    const meant = option && closest(option, Object.keys(OPTIONS));
+    console.error(option ? `  ✖ Unknown option --${option}.${meant ? ` Did you mean --${meant}?` : ''}` : `  ✖ ${message.split('. ')[0]}.`);
+    console.error('    pledge <command> --help lists the options of a command.');
+    process.exit(2);
+  }
+}
 
 async function main() {
   if (values.version) {
@@ -72,9 +32,11 @@ async function main() {
     process.exit(0);
   }
   if (values.help || !command) {
-    printHelp();
+    console.log((command && commandHelpText(command)) || helpText());
     process.exit(0);
   }
+  const unread = (Object.keys(values) as OptionName[]).filter((o) => COMMAND_OPTIONS[command] && ![...COMMON_OPTIONS, ...COMMAND_OPTIONS[command]].includes(o));
+  if (unread.length > 0) console.error(`  ⚠ pledge ${command} does not use ${unread.map((o) => `--${o}`).join(', ')} (pledge ${command} --help).`);
 
   const opts = {
     port: parsePort(values.port),
@@ -130,11 +92,28 @@ async function main() {
       await startCommand({ ...opts, profile: values.profile as boolean | undefined, seconds, static: values.static as boolean | undefined, sandbox: values.sandbox as boolean | undefined, verify: values.verify as boolean | undefined, reload: values.reload as boolean | undefined, workers });
       break;
     }
+    case 'routes': {
+      const { routesCommand } = await import('./commands/routes');
+      const { loadConfig } = await import('./config-loader');
+      process.exitCode = await routesCommand(await loadConfig(), { json: values.json });
+      break;
+    }
+    case 'seo': {
+      const { seoCommand } = await import('./commands/seo');
+      process.exitCode = await seoCommand({ url: values.url, remote: values.remote, json: values.json, strict: values.strict });
+      break;
+    }
+    case 'support': {
+      const { supportCommand } = await import('./commands/support');
+      const { loadConfig } = await import('./config-loader');
+      process.exitCode = await supportCommand(await loadConfig(), { output: values.output });
+      break;
+    }
     case 'doctor': {
       const { doctorCommand } = await import('./commands/doctor');
       const { loadConfig } = await import('./config-loader');
       const config = await loadConfig();
-      await doctorCommand(config, { production: values.production as boolean | undefined, fix: values.fix as boolean | undefined });
+      await doctorCommand(config, { json: values.json, production: values.production as boolean | undefined, fix: values.fix as boolean | undefined });
       break;
     }
     case 'typecheck': {
@@ -382,8 +361,8 @@ async function main() {
       break;
     }
     default:
-      console.error(`Unknown command: ${command}`);
-      printHelp();
+      console.error(`  ✖ Unknown command: ${command}.${closest(command, COMMAND_NAMES) ? ` Did you mean pledge ${closest(command, COMMAND_NAMES)}?` : ''}`);
+      console.error('    pledge --help lists the commands.');
       process.exit(1);
   }
 }
@@ -398,10 +377,6 @@ async function printVersion() {
   } catch {
     console.log('unknown');
   }
-}
-
-function printHelp() {
-  console.log(helpText());
 }
 
 main().catch((err) => {

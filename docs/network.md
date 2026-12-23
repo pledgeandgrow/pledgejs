@@ -70,7 +70,6 @@ it.
 | `slsa.dev` | Provenance predicate type |
 | `token.actions.githubusercontent.com` | Expected issuer string when verifying provenance |
 | `globalprivacycontrol.org` | Link in a comment |
-| `pledgestack.dev` | Link in an error message |
 | `youtube.com` | Example in a documentation comment |
 | `edge-config.vercel.com` | Example in a comment |
 | `local.invalid` | Base for parsing relative URLs; `.invalid` never resolves |

@@ -2,7 +2,8 @@ import { join } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import type { PledgeConfig, UserConfig } from 'pledgestack-shared';
-import { resolveConfig, validateConfig } from 'pledgestack-shared';
+import { knownConfigKeys, resolveConfig, unknownConfigKeys, validateConfig } from 'pledgestack-shared';
+import { closest } from './options';
 
 /**
  * Loads the pledge.config.ts or pledge.config.js from the project root.
@@ -69,6 +70,11 @@ export async function loadConfig(rootDir?: string): Promise<PledgeConfig> {
     ? deepMergeConfig(baseConfig, envConfig)
     : baseConfig;
 
+  for (const key of unknownConfigKeys(mergedConfig)) {
+    const meant = closest(key, knownConfigKeys());
+    console.warn(`  ⚠ pledge.config: "${key}" is not a setting, so it does nothing.${meant ? ` Did you mean "${meant}"?` : ''}`);
+  }
+
   const resolved = resolveConfig({ ...mergedConfig, rootDir: root });
   // Hosts approved through `pledge egress --write` (a reviewable file).
   {
@@ -86,7 +92,7 @@ export async function loadConfig(rootDir?: string): Promise<PledgeConfig> {
   const errors = validateConfig(resolved);
   if (errors.length > 0) {
     const msg = errors.map((e) => `  • ${e}`).join('\n');
-    throw new Error(`Invalid pledge.config.ts:\n${msg}\n\nSee https://pledgestack.dev/docs/config for valid options.`);
+    throw new Error(`Invalid pledge.config.ts:\n${msg}\n\nEvery setting: https://github.com/pledgeandgrow/pledgejs/blob/main/docs/config.md`);
   }
 
   return resolved;
