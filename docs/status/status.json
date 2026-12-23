@@ -32,7 +32,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 35,
-      "testFiles": 42
+      "testFiles": 43
     },
     {
       "dir": "bundler-pledgepack",
@@ -136,7 +136,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 48,
-      "testFiles": 55
+      "testFiles": 56
     },
     {
       "dir": "mdx",
@@ -176,7 +176,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 4,
-      "testFiles": 4
+      "testFiles": 5
     },
     {
       "dir": "rss",
@@ -208,14 +208,14 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 83,
-      "testFiles": 120
+      "testFiles": 123
     },
     {
       "dir": "shared",
       "name": "pledgestack-shared",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 36,
+      "sourceFiles": 37,
       "testFiles": 29
     },
     {

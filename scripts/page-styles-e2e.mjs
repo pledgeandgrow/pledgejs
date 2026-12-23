@@ -5,7 +5,9 @@
  *
  * - Every page links the CSS of its layouts and of what it renders, once,
  *   with the hash of the file that is served: buffered and streamed pages,
- *   islands, whole-page hydration, the 404 page, the failure page.
+ *   islands, whole-page hydration, the 404 page, the failure page, and the
+ *   CSS of a package whose address has no .css ending. With `render: 'html'`
+ *   the 404 page of a post that does not exist has its styles too.
  * - A page whose layout is async, or that reads cookies, is rendered per
  *   request: the build says so and stores no copy; a static export refuses it.
  * - `pledge dev` renders pages of an app with instrumentation.ts, runs routes
@@ -34,8 +36,12 @@ const FILES = {
   'app/global-error.tsx': "import './ge.css';\nexport default function GlobalError() { return <p>sorry</p>; }",
   'app/ge.css': '.in-ge { top: 2px }',
   'app/shop/layout.tsx': layout('./shop.css', '<div className="in-shop">{children}</div>'),
+  // As `swiper/css`: a package that names its stylesheet in `exports`.
+  'node_modules/look/package.json': '{"name":"look","version":"1.0.0","exports":{".":"./index.js","./css":"./dist/look.css"}}',
+  'node_modules/look/index.js': 'export {};',
+  'node_modules/look/dist/look.css': '.in-look { gap: 5px }',
   'app/shop/shop.css': '.in-shop { padding: 7px }',
-  'app/shop/page.tsx': "import { Card } from '../../components/Card';\nexport default function Page() { return <Card />; }",
+  'app/shop/page.tsx': "import 'look/css';\nimport { Card } from '../../components/Card';\nexport default function Page() { return <Card />; }",
   'components/Card.tsx': "import s from './card.module.css';\nexport function Card() { return <b className={s.card}>card</b>; }",
   'components/card.module.css': '.card { margin: 9px; background: url("./dot.svg") }',
   'components/dot.svg': `<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><desc>${'dot '.repeat(3000)}</desc></svg>`,
@@ -65,7 +71,7 @@ export default defineConfig({ rsc: true, tailwind: true, hydration: 'islands', c
 /** Page → status, marks its CSS must have, marks it must not have. */
 const EXPECT = {
   '/': [200, ['.in-globals', '.text-3xl{'], ['.in-shop', '.in-ge']],
-  '/shop': [200, ['.in-globals', '.in-shop', 'margin:9px'], ['.in-full']],
+  '/shop': [200, ['.in-globals', '.in-shop', 'margin:9px', '.in-look'], ['.in-full']],
   '/isl': [200, ['.in-globals', '.in-box', 'margin:9px'], ['.in-shop']],
   '/full': [200, ['.in-globals', '.in-full'], ['.in-shop']],
   '/slow': [200, ['.in-globals', '.in-load'], ['.in-shop']],
@@ -93,6 +99,7 @@ async function checkStyles(where, html, wanted, unwanted, read) {
 }
 
 let dir;
+let blog;
 let exitCode = 1;
 try {
   requireBuiltWorkspace();
@@ -183,11 +190,28 @@ try {
   }, { command: 'dev' });
   console.log('page-styles-e2e: pledge dev serves pages, routes with an extension and keeps the config private');
 
+  blog = await scaffoldStarter('blog');
+  await buildStarter(blog);
+  await withServer(blog, PORT + 2, { NODE_ENV: 'production' }, async (base) => {
+    const linked = async (path) => {
+      const res = await get(base, path);
+      if (res.status !== 404) fail(`blog, GET ${path}: ${res.status}, expected 404`);
+      return [...String(res.bytes).matchAll(/<link rel="stylesheet"[^>]*href="([^"]+)"/g)].map((m) => m[1]);
+    };
+    const unmatched = await linked('/no/such/page');
+    const ghost = await linked('/blog/ghost');
+    if (unmatched.length === 0 || new Set(ghost).size !== ghost.length || unmatched.some((url) => !ghost.includes(url))) {
+      fail(`render: 'html', the 404 page of a missing post links ${ghost.join(', ') || 'no stylesheet'}, that of an unknown address ${unmatched.join(', ') || 'none'}`);
+    }
+  });
+  console.log("page-styles-e2e: render: 'html', a page that calls notFound() has its styles");
+
   console.log('\npage-styles-e2e: OK');
   exitCode = 0;
 } catch (e) {
   console.error(`\npage-styles-e2e: FAIL — ${e instanceof E2eFailure ? e.message : e?.stack ?? e}`);
 } finally {
   if (dir) cleanup(dir, keep);
+  if (blog) cleanup(blog, keep);
 }
 process.exit(exitCode);

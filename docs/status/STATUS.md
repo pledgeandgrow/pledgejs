@@ -36,7 +36,7 @@ Generated from commit `working tree` on 2026-12-23.
 | `pledgestack-a11y` | 0.2.0 | no | 6 | 2 | 86.71 | 76.43 |
 | `pledgestack-adapters` | 0.2.0 | no | 7 | 6 | 56.08 | 39.53 |
 | `pledgestack-api` | 0.2.0 | no | 15 | 15 | 77.58 | 68.44 |
-| `pledgestack-auth` | 0.2.0 | no | 35 | 42 | 88.85 | 79.78 |
+| `pledgestack-auth` | 0.2.0 | no | 35 | 43 | 88.85 | 79.78 |
 | `pledgestack-bundler-pledgepack` | 0.2.0 | no | 13 | 16 | 87.33 | 77.88 |
 | `pledgestack-bundler-vite` | 0.2.0 | no | 2 | 2 | 93.98 | 74.55 |
 | `pledgestack` | 0.4.0 | yes | 88 | 58 | 60.15 | 59.9 |
@@ -49,23 +49,23 @@ Generated from commit `working tree` on 2026-12-23.
 | `pledgestack-font` | 0.2.0 | no | 1 | 4 | 74.24 | 76.56 |
 | `pledgestack-html` | 0.2.0 | no | 8 | 5 | 93.59 | 81.36 |
 | `pledgestack-image` | 0.2.0 | no | 3 | 1 | 100 | 97.78 |
-| `@pledgestack/kit` | 0.2.0 | no | 48 | 55 | 94.38 | 83.76 |
+| `@pledgestack/kit` | 0.2.0 | no | 48 | 56 | 94.38 | 83.76 |
 | `pledgestack-mdx` | 0.2.0 | no | 1 | 2 | 68.97 | 46.67 |
 | `pledgestack-og` | 0.2.0 | no | 1 | 1 | 98.08 | 92.31 |
 | `pledgestack-overlay` | 0.2.0 | no | 7 | 1 | 46.78 | 49.55 |
 | `pledgestack-privacy` | 0.2.0 | no | 17 | 11 | 70.21 | 62.19 |
-| `pledgestack-renderer-react` | 0.2.0 | no | 4 | 4 | 50.98 | 36.36 |
+| `pledgestack-renderer-react` | 0.2.0 | no | 4 | 5 | 50.98 | 36.36 |
 | `pledgestack-rss` | 0.2.0 | no | 1 | 2 | 70.59 | 59.72 |
 | `@pledgestack/secret` | 0.2.0 | no | 1 | 2 | 100 | 90.63 |
 | `pledgestack-seo` | 0.2.0 | no | 6 | 2 | 25 | 20 |
-| `pledgestack-server` | 0.2.0 | no | 83 | 120 | 86.98 | 77.92 |
-| `pledgestack-shared` | 0.2.0 | no | 36 | 29 | 86.87 | 77.61 |
+| `pledgestack-server` | 0.2.0 | no | 83 | 123 | 86.98 | 77.92 |
+| `pledgestack-shared` | 0.2.0 | no | 37 | 29 | 86.87 | 77.61 |
 | `pledgestack-sitemap` | 0.2.0 | no | 1 | 2 | 68.52 | 79.25 |
 | `pledgestack-state` | 0.2.0 | no | 10 | 6 | 42.46 | 39.31 |
 | `@pledgestack/ui` | 0.2.0 | no | 3 | 2 | 87.5 | 76.8 |
 | `pledgestack-ws` | 0.2.0 | no | 2 | 2 | 45 | 36.49 |
 
-31 packages, 487 source files, 470 test files under packages/*/src.
+31 packages, 488 source files, 476 test files under packages/*/src.
 
 ## Coverage by package
 

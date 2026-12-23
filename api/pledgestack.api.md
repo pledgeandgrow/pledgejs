@@ -656,6 +656,7 @@ interface MiddlewareModule {
 // MiddlewareResult
 interface MiddlewareResult {
     headers?: Record<string, string>;
+    responseHeaders?: Record<string, string>;
     rewrite?: string;
     redirect?: {
         destination: string;
@@ -1988,6 +1989,9 @@ function canStaticExport(route: ResolvedRoute): boolean;
 // canonicalAuditJson
 function canonicalAuditJson(v: unknown): string;
 
+// canonicalPath
+function canonicalPath(path: string): string;
+
 // checkBudgets
 function checkBudgets(measurements: RouteMeasurement[], config: BudgetConfig): BudgetResult[];
 
@@ -2179,6 +2183,9 @@ function devImportMapScript(versions?: {
 
 // encodeFlight
 function encodeFlight(payload: FlightPayload): string;
+
+// encodedPath
+function encodedPath(path: string): string;
 
 // ensureTailwindConfig
 function ensureTailwindConfig(rootDir: string): Promise<boolean>;
@@ -2944,6 +2951,9 @@ function withCacheHeaders(response: PledgeResponse, config: CacheConfig): Pledge
 
 // withRawSearch
 function withRawSearch<T extends object>(record: T, search: string): T;
+
+// withSearch
+function withSearch(to: string, search: string): string;
 
 // withoutRequest
 function withoutRequest<T>(render: () => T | Promise<T>): Promise<T>;
@@ -3857,7 +3867,7 @@ class PledgeResponse {
     static redirect(destination: RedirectTarget, status?: number): PledgeResponse;
     static permanentRedirect(destination: RedirectTarget): PledgeResponse;
     static rewrite(destination: string): MiddlewareResult;
-    static next(headers?: Record<string, string>): MiddlewareResult;
+    static next(headers?: Record<string, string>, responseHeaders?: Record<string, string>): MiddlewareResult;
     static stream(stream: ReadableStream<Uint8Array>, options?: {
         status?: number;
         headers?: Record<string, string>;
@@ -4716,7 +4726,7 @@ function createMaintenanceGate(rootDir: string, opts?: {
 };
 
 // createMatcher
-function createMatcher(matcher: MatcherPattern[]): (pathname: string) => boolean;
+function createMatcher(matcher: MatcherPattern[], i18n?: I18nConfig): (pathname: string) => boolean;
 
 // createMetricsCollector
 function createMetricsCollector(): MetricsCollector;
@@ -7635,6 +7645,8 @@ interface SecurityKeyValueStore {
     get(key: string): Promise<string | null>;
     set(key: string, value: string, ttlMs?: number): Promise<void>;
     delete(key: string): Promise<void>;
+    atomic?<T>(fn: () => Promise<T>): Promise<T>;
+    inTransaction?(): boolean;
 }
 
 // SessionData
@@ -11691,6 +11703,7 @@ interface AuditLogOptions {
         hash: string;
         seq: number;
     } | undefined>);
+    lane?: () => object | undefined;
 }
 
 // AuditSink
@@ -12273,6 +12286,8 @@ interface KeyValueStore {
     set(key: string, value: string, ttlMs?: number): Promise<void>;
     add(key: string, value: string, ttlMs?: number): Promise<boolean>;
     delete(key: string): Promise<void>;
+    atomic?<T>(fn: () => Promise<T>): Promise<T>;
+    inTransaction?(): boolean;
 }
 
 // KmsClient

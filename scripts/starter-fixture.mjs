@@ -38,7 +38,7 @@ export async function scaffoldStarter(template, { extraDependencies = {} } = {})
   const pkg = cpa.generatePackageJson(`${template}-e2e`, { pledgestack: '0.0.0', pledgepack: '0.0.0' }, template);
   Object.assign(pkg.dependencies, extraDependencies);
   writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg, null, 2));
-  writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify(cpa.generateTsConfig(), null, 2));
+  writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify(cpa.generateTsConfig(template), null, 2));
 
   const nm = join(dir, 'node_modules');
   mkdirSync(join(nm, '@pledgestack'), { recursive: true });
