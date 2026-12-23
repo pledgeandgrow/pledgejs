@@ -10,12 +10,12 @@ import { Member, Settings, Tenant } from './schema';
 
 /**
  * Process-wide state, kept on globalThis so it survives module reloads in
- * development. Only the database can be kept on disk (SQLITE_PATH). The audit
+ * development. Only the database can be kept on disk (SQLITE_PATH, a file in data/). The audit
  * log, jobs, feature flags and notifications are in memory and empty again
  * after a restart: README.md names what to use instead.
  */
 interface AppState {
-  db: Promise<Database>;
+  db?: Promise<Database>;
   auditSink: MemoryAuditSink;
   queue: ReturnType<typeof createQueue>;
   /** Ids of export jobs that already failed once (the demo "flaky export service"). */
@@ -29,16 +29,25 @@ function state(): AppState {
   if (g[KEY]) return g[KEY];
   const auditSink = new MemoryAuditSink();
   const queue = createQueue({ backend: memoryJobBackend() });
-  const s: AppState = { auditSink, queue, flaky: new Set(), flags: createFlags(), db: Promise.resolve(null as unknown as Database) };
+  const s: AppState = { auditSink, queue, flaky: new Set(), flags: createFlags() };
   g[KEY] = s;
-  s.db = init(s);
   return s;
 }
 
 export const auditSink = () => state().auditSink;
 export const auditLog = createAuditLog({ sinks: [{ write: (e) => state().auditSink.write(e) }] });
 export const queue = () => state().queue;
-export const getDb = () => state().db;
+
+/** The database, opened by the first request that needs it. */
+export function getDb(): Promise<Database> {
+  const s = state();
+  s.db ??= init(s).catch((e) => {
+    // The next request tries again.
+    s.db = undefined;
+    throw e;
+  });
+  return s.db;
+}
 
 export const users = async () => createRepository(await getDb(), Member);
 export const tenants = async () => createRepository(await getDb(), Tenant);
@@ -88,7 +97,7 @@ function registerSampleJob(s: AppState): void {
 }
 
 async function init(s: AppState): Promise<Database> {
-  const db = await openSqlite(process.env.SQLITE_PATH ?? ':memory:');
+  const db = await openSqlite(process.env.SQLITE_PATH || ':memory:');
   await runMigrations(db, loadMigrations('migrations'));
   if (demoMode()) await addSampleData(db, s);
   return db;
@@ -157,7 +166,8 @@ export async function currentUser(): Promise<CurrentUser | null> {
 
 /** Signed-in user + tenant scope, or a 401. */
 export async function requireContext(): Promise<{ user: CurrentUser; tenant: TenantScope }> {
-  state();
+  // The sample jobs and notifications are made together with the sample data.
+  if (demoMode()) await getDb();
   const user = await currentUser();
   if (!user) throw new UnauthorizedError();
   return { user, tenant: tenantScope(user.tenantId) };

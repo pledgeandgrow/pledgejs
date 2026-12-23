@@ -16,14 +16,21 @@ export const STORE: TenantScope = tenantScope('shop');
 // One database per process, shared by every route (and across module reloads in development).
 const g = globalThis as unknown as { __pledgeShopDb?: Promise<Database> };
 
-/** SQLite via node:sqlite (set SQLITE_PATH to persist); swap in openPostgres(DATABASE_URL) for production. */
+/**
+ * SQLite, in memory until SQLITE_PATH names a file in data/, where
+ * pledge.config.ts lets the app write. Or swap in openPostgres(DATABASE_URL).
+ */
 export function getDb(): Promise<Database> {
   g.__pledgeShopDb ??= (async () => {
-    const db = await openSqlite(process.env.SQLITE_PATH ?? ':memory:');
+    const db = await openSqlite(process.env.SQLITE_PATH || ':memory:');
     await runMigrations(db, loadMigrations('migrations'));
     if (demoMode()) await addSampleProducts(db);
     return db;
-  })();
+  })().catch((e) => {
+    // The next request tries again.
+    g.__pledgeShopDb = undefined;
+    throw e;
+  });
   return g.__pledgeShopDb;
 }
 

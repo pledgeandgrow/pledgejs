@@ -69,6 +69,11 @@ export async function failOrder(db: Database, store: TenantScope, id: string, fr
   });
 }
 
+/** Orders with a problem that staff must solve, the newest first. */
+export async function ordersToCheck(db: Database, store: TenantScope): Promise<{ id: string; problem: string }[]> {
+  return db.query(sql`SELECT id, problem FROM orders WHERE tenant_id = ${store.tenantId} AND problem IS NOT NULL ORDER BY placed_at DESC LIMIT 100`);
+}
+
 /**
  * Reservations nobody paid for in time. Checked whenever products or orders
  * are read, so it needs no timer and no message from the provider, and works

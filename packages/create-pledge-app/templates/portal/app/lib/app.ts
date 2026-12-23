@@ -18,15 +18,16 @@ interface State {
   db?: Promise<Database>;
 }
 const g = globalThis as unknown as { __pledgePortal?: State };
+const uploadDir = process.env.UPLOAD_DIR || (demoMode() ? '' : 'data/uploads');
 const state = (g.__pledgePortal ??= {
   auditLog: createAuditLog({ sinks: [new MemoryAuditSink()] }),
-  storage: process.env.UPLOAD_DIR ? localDiskStorage(process.env.UPLOAD_DIR) : memoryStorage(),
+  storage: uploadDir ? localDiskStorage(uploadDir) : memoryStorage(),
   inbox: devInbox(),
 });
 
 export const auditLog = state.auditLog;
 
-/** Uploaded files: local disk when UPLOAD_DIR is set, memory otherwise. Swap for S3/R2 by implementing StorageDriver. */
+/** Uploaded files: in UPLOAD_DIR (data/uploads on the server), in memory in development. Swap for S3/R2 by implementing StorageDriver. */
 export const storage = state.storage;
 
 /** Downloads are signed, short-lived URLs — no guessable public file paths. */
@@ -57,13 +58,18 @@ export const mailer = createMailer({
   },
 });
 
+/** SQLite, in memory until SQLITE_PATH names a file in data/, where pledge.config.ts lets the app write. */
 export function getDb(): Promise<Database> {
   state.db ??= (async () => {
-    const db = await openSqlite(process.env.SQLITE_PATH ?? ':memory:');
+    const db = await openSqlite(process.env.SQLITE_PATH || ':memory:');
     await runMigrations(db, loadMigrations('migrations'));
     if (demoMode()) await addSampleProjects(db);
     return db;
-  })();
+  })().catch((e) => {
+    // The next request tries again.
+    state.db = undefined;
+    throw e;
+  });
   return state.db;
 }
 

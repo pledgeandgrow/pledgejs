@@ -34,6 +34,8 @@ export const Order = defineSchema('orders', {
   payment_ref: f.string({ max: 255 }).optional(),
   /** How much was paid back so far; `status` only says `refunded` once it is everything. */
   refunded: f.money('USD'),
+  /** What staff must look into, in words: see lib/payment-events.ts. Gone once everything is refunded. */
+  problem: f.string({ max: 200 }).optional(),
   /** ISO time. Not paid by then: the products go back on sale. */
   reserved_until: f.string({ max: 40 }),
   /** ISO time. */

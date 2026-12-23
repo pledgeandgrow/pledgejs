@@ -1,7 +1,7 @@
 import { HttpError, Money } from 'pledgestack/kit';
 import { cookies } from 'pledgestack/server';
 import { orders, requireContext } from '../../lib/app';
-import { ORDER_STATUS } from '../../lib/labels';
+import { ORDER_PROBLEM, ORDER_STATUS } from '../../lib/labels';
 import { ORDERS_COOKIE, parseOrderIds } from '../../lib/orders';
 import { permissions } from '../../lib/permissions';
 import type { OrderLine } from '../../lib/schema';
@@ -23,7 +23,7 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
     <div className="container">
       <h1>Order {order.id.slice(0, 8)}</h1>
       <p>Status: <strong data-order-status={status} className={`badge ${ORDER_STATUS[status].color}`}>{status}</strong></p>
-      <p>{ORDER_STATUS[status].text}</p>
+      <p>{order.problem ? ORDER_PROBLEM : ORDER_STATUS[status].text}</p>
       <div className="table-scroll" tabIndex={0} role="region" aria-label="Products table">
         <table>
           <thead><tr><th scope="col">Product</th><th scope="col">Price</th><th scope="col">Number</th><th scope="col">Sum</th></tr></thead>
@@ -37,7 +37,7 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
       </div>
       <p><strong>Total: {order.total.format('en-US')}</strong></p>
       {status !== 'refunded' && !order.refunded.isZero() && <p>Paid back so far: {order.refunded.format('en-US')}</p>}
-      {status === 'failed' && <p><a href="/cart">Back to your cart</a></p>}
+      {status === 'failed' && !order.problem && <p><a href="/cart">Back to your cart</a></p>}
       <p><a href="/orders">Your orders</a> · <a href="/">Keep shopping</a></p>
     </div>
   );

@@ -34,17 +34,21 @@ export function auditEvents(tenant: TenantScope) {
 }
 
 /**
- * SQLite via Node's built-in node:sqlite (Node >= 22.5) — set SQLITE_PATH to
- * persist. For Postgres: `openPostgres(secretFromEnv('DATABASE_URL').reveal())`
+ * SQLite, built into Node 22.13 and later. Set SQLITE_PATH to keep the data:
+ * a file in data/, where pledge.config.ts lets the app write. For Postgres: `openPostgres(secretFromEnv('DATABASE_URL').reveal())`
  * (from `pledgestack/secret`) and add `pg`.
  */
 export function getDb(): Promise<Database> {
   state.db ??= (async () => {
-    const db = await openSqlite(process.env.SQLITE_PATH ?? ':memory:');
+    const db = await openSqlite(process.env.SQLITE_PATH || ':memory:');
     await runMigrations(db, loadMigrations('migrations'));
     if (demoMode()) await addSampleOrders(db);
     return db;
-  })();
+  })().catch((e) => {
+    // The next request tries again.
+    state.db = undefined;
+    throw e;
+  });
   return state.db;
 }
 

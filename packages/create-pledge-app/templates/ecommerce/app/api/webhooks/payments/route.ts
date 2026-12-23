@@ -23,10 +23,11 @@ export async function POST(request: Request) {
   handler ??= webhook<PaymentEvent>('stripe', async (event) => {
     const outcome = await applyPaymentEvent(await getDb(), STORE, event.payload);
     if (!outcome) return;
+    // Someone has to look at this one: it is in the server log and at /admin/orders.
+    if (outcome.problem) console.error(`[shop] Check order ${outcome.order}: ${outcome.problem}`);
     await auditLog.record({
       actor: 'payments-webhook', action: `orders.${outcome.action}`, target: `orders/${outcome.order}`,
-      // Paid for, but sold out: someone has to look at this one.
-      outcome: outcome.action === 'oversold' ? 'error' : 'success',
+      outcome: outcome.problem ? 'error' : 'success',
     });
   }, { secret });
   return handler(request);

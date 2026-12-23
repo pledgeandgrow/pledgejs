@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS "orders" (
   "provider_ref" TEXT,
   "payment_ref" TEXT,
   "refunded" BIGINT NOT NULL,
+  "problem" TEXT,
   "reserved_until" TEXT NOT NULL,
   "placed_at" TEXT NOT NULL
 );

@@ -13,7 +13,8 @@ export default defineConfig({
   security: 'strict',
   // App code may use the database and env. Outbound fetch is off until you
   // grant hosts, e.g. defaultApp: ['db', 'env', 'net:hooks.example.com'].
-  capabilities: { defaultApp: ['db', 'env'] },
+  // `pledge start` may write files in data/ and nowhere else.
+  capabilities: { defaultApp: ['db', 'env', 'fs:write:./data'] },
   // Production rate limiting needs a shared store with more than one
   // instance: rateLimit: { store: redisRateLimitStore({ client }) }.
   rateLimit: { maxTokens: 60, refillRate: 5, methods: ['POST', 'PUT', 'PATCH', 'DELETE'], allowPerProcessStore: true },

@@ -1,6 +1,7 @@
 /** Rules an app with real customers depends on: who sees what, whose money it is, and what production starts with. */
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -84,7 +85,7 @@ describe('shop: what a payment event does to its order', () => {
       },
     };
   };
-  const session = (order: string, more: Record<string, unknown>) => ({ object: 'checkout.session', client_reference_id: order, payment_intent: 'pi_1', ...more });
+  const session = (order: string, more: Record<string, unknown>) => ({ object: 'checkout.session', client_reference_id: order, payment_intent: 'pi_1', amount_total: 7998, currency: 'usd', ...more });
   const charge = (more: Record<string, unknown>) => ({ object: 'charge', payment_intent: 'pi_1', amount: 7998, metadata: {}, ...more });
 
   it('counts an order as paid only once the money is there', async () => {
@@ -140,6 +141,88 @@ describe('shop: what a payment event does to its order', () => {
     await s.send('checkout.session.completed', session(id, { payment_status: 'paid' }));
     expect((await s.order(id)).status).toBe('paid');
     expect(await s.lamps()).toBe(s.full - 2);
+  });
+
+  const adminPage = async () => {
+    jar.demo_role = 'admin';
+    const { default: Orders } = await import('../templates/ecommerce/app/admin/orders/page');
+    return html(await Orders({}));
+  };
+  const customerPage = async (id: string) => {
+    delete jar.demo_role;
+    jar.orders = id;
+    const { default: Order } = await import('../templates/ecommerce/app/orders/[id]/page');
+    return html(await Order({ params: { id } }));
+  };
+
+  it('does not take a wrong amount, a wrong currency or no amount for a payment, and shows it to staff', async () => {
+    const s = await shop();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const audit = vi.spyOn(s.app.auditLog, 'record');
+    for (const [more, said] of [
+      [{ amount_total: 1 }, 'Received $0.01, but the order costs $79.98.'],
+      [{ amount_total: 7999 }, 'Received $79.99, but'],
+      [{ currency: 'jpy' }, 'Received 7998 of the smallest unit of JPY, but'],
+      [{ amount_total: null }, 'Received an unknown amount, but'],
+      [{ currency: undefined }, 'Received an unknown amount, but'],
+    ] as const) {
+      for (const type of ['checkout.session.completed', 'checkout.session.async_payment_succeeded']) {
+        const id = await s.place(1);
+        const before = await s.lamps();
+        log.mockClear();
+        for (let i = 0; i < 2; i++) await s.send(type, session(id, { payment_status: 'paid', ...more }));
+        const order = await s.order(id);
+        expect(order.status, JSON.stringify(more)).toBe('processing');
+        expect(order.problem).toContain(said);
+        // Once in the log and in the audit log, although the event came twice.
+        expect(log.mock.calls.map(String)).toEqual([expect.stringContaining(`Check order ${id}: ${said}`)]);
+        expect(audit).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'orders.wrong-amount', target: `orders/${id}`, outcome: 'error' }));
+        const page = await adminPage();
+        expect(page).toContain('Orders to check');
+        expect(page).toContain(`<li data-problem="${id}"><a href="/orders/${id}">Order ${id.slice(0, 8)}</a>: ${said}`);
+        // Its money is here, so it is not given up like one that nobody paid.
+        vi.useFakeTimers({ now: Date.now() + 61_000, toFake: ['Date'] });
+        expect(await s.lamps()).toBe(before);
+        vi.useRealTimers();
+        const seen = await customerPage(id);
+        expect(seen).toContain('the shop has to check this order');
+        expect(seen).not.toContain('Received');
+      }
+    }
+  });
+
+  it('counts nothing to pay as paid for a free order only', async () => {
+    const s = await shop();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { Money, sql } = await import('pledgestack/kit');
+    const nothing = { payment_status: 'no_payment_required', payment_intent: null, amount_total: 0 };
+    // A discount of 100 % that only the provider knows of: staff decide.
+    const discounted = await s.place(1);
+    await s.send('checkout.session.completed', session(discounted, nothing));
+    expect(await s.order(discounted)).toMatchObject({ status: 'processing', problem: expect.stringContaining('Received $0.00, but the order costs $79.98.') });
+    const free = await s.place(1);
+    await (await s.app.getDb()).execute(sql`UPDATE orders SET total = ${Money.zero('USD').minor} WHERE id = ${free}`);
+    await s.send('checkout.session.completed', session(free, nothing));
+    expect(await s.order(free)).toMatchObject({ status: 'paid', problem: undefined });
+    // Without a payment there is nothing to refund.
+    expect(await adminPage()).not.toContain(`Refund order ${free.slice(0, 8)}`);
+  });
+
+  it('tells staff about an order that is paid but sold out, until it is refunded', async () => {
+    const s = await shop();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const id = await s.place(2);
+    await s.send('checkout.session.expired', session(id, { payment_status: 'unpaid', payment_intent: null }));
+    expect(await adminPage()).not.toContain('Orders to check');
+    await s.place(s.full);
+    await s.send('checkout.session.completed', session(id, { payment_status: 'paid' }));
+    expect(await s.order(id)).toMatchObject({ status: 'paid', problem: expect.stringContaining('sold out') });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(`Check order ${id}: Paid after its time was up`));
+    expect(await adminPage()).toContain(`data-problem="${id}"`);
+    expect(await s.lamps()).toBe(0);
+    await s.send('charge.refunded', charge({ amount_refunded: 7998, refunded: true }));
+    expect(await s.order(id)).toMatchObject({ status: 'refunded', problem: undefined });
+    expect(await adminPage()).not.toContain('Orders to check');
   });
 
   it('refunds only what is left after a partial refund', async () => {
@@ -430,6 +513,44 @@ describe('what production starts with', () => {
     const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
     const loose = files(TEMPLATES).filter((f) => /NODE_ENV\s*[!=]==?\s*['"]production/.test(readFileSync(f, 'utf8')));
     expect(loose).toEqual([]);
+  });
+});
+
+describe('the database on disk', () => {
+  it.each([['dashboard', '../templates/dashboard/app/lib/app'], ['ecommerce', '../templates/ecommerce/app/lib/app'], ['portal', '../templates/portal/app/lib/app'], ['admin', '../templates/admin/app/lib/app']])('%s: opens it again after a failure, not only after a restart', async (template, module) => {
+    start(template);
+    const folder = mkdtempSync(join(tmpdir(), 'pledge-db-'));
+    try {
+      // A file where the folder should be: the first request cannot open the database.
+      writeFileSync(join(folder, 'data'), '');
+      vi.stubEnv('SQLITE_PATH', join(folder, 'data', 'app.db'));
+      const { getDb } = await import(module) as { getDb(): Promise<{ close?(): Promise<void> }> };
+      await expect(getDb()).rejects.toThrow();
+      rmSync(join(folder, 'data'));
+      const db = await getDb();
+      expect(await getDb()).toBe(db);
+      await db.close?.();
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('starters with a database may write in data/ and nowhere else; the others nowhere', async () => {
+    for (const template of readdirSync(TEMPLATES).filter((t) => !t.startsWith('.'))) {
+      const config = readFileSync(join(TEMPLATES, template, 'pledge.config.ts'), 'utf8');
+      const grants = /^ {2}capabilities: \{ defaultApp: \[(.*)\] \},$/m.exec(config)?.[1];
+      expect(grants, template).toBe(['admin', 'dashboard', 'ecommerce', 'portal'].includes(template) ? "'db', 'env', 'fs:write:./data'" : "'db', 'env'");
+    }
+  });
+
+  it('portal: keeps uploads in data/uploads on the server, and in memory in development', async () => {
+    for (const [mode, dir, where] of [['production', '', 'data/uploads'], ['production', 'data/files', 'data/files'], ['development', '', null]] as const) {
+      start('portal');
+      vi.stubEnv('NODE_ENV', mode);
+      vi.stubEnv('UPLOAD_DIR', dir);
+      const { storage } = await import('../templates/portal/app/lib/app') as { storage: { pathFor?(key: string): string } };
+      expect(storage.pathFor?.('a.png') ?? null).toBe(where && join(process.cwd(), where, 'a.png'));
+    }
   });
 });
 

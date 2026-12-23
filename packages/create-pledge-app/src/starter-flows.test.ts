@@ -53,7 +53,7 @@ describe('e-commerce starter (ROADMAP goal 84)', () => {
     expect(rows[0].total.toDecimal()).toBe('159.98');
 
     vi.stubEnv('PAYMENTS_WEBHOOK_SECRET', 'whsec_test_only_0123456789abcdef');
-    const body = JSON.stringify({ id: 'evt_1', type: 'checkout.session.completed', data: { object: { object: 'checkout.session', client_reference_id: rows[0].id, payment_status: 'paid', payment_intent: 'pi_1' } } });
+    const body = JSON.stringify({ id: 'evt_1', type: 'checkout.session.completed', data: { object: { object: 'checkout.session', client_reference_id: rows[0].id, payment_status: 'paid', payment_intent: 'pi_1', amount_total: 15998, currency: 'usd' } } });
     const signed = () => new Request('http://localhost/api/webhooks/payments', {
       method: 'POST', body, headers: { 'stripe-signature': stripeSignatureHeader(body, 'whsec_test_only_0123456789abcdef', Math.floor(Date.now() / 1000)) },
     });

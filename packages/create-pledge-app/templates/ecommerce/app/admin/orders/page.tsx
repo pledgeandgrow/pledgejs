@@ -1,8 +1,9 @@
 import { CSRF_FIELD, loadTable, tableParams } from 'pledgestack/kit';
 import { FlashMessage } from '../../FlashMessage';
-import { csrfToken, orders, requireContext } from '../../lib/app';
+import { csrfToken, getDb, orders, requireContext } from '../../lib/app';
 import { takeFlash } from '../../lib/flash';
 import { ORDER_STATUS } from '../../lib/labels';
+import { ordersToCheck } from '../../lib/orders';
 import { permissions } from '../../lib/permissions';
 import type { OrderRow } from '../../lib/schema';
 
@@ -18,6 +19,8 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams?:
   permissions.assert(ctx.user, 'orders.read');
   const state = { ...params.parse(searchParams ?? {}), format: 'html' as const };
   const { rows, total } = await loadTable(await orders(), ctx.tenant, state);
+  // Named above the table: in it, an older order can be many pages away.
+  const toCheck = await ordersToCheck(await getDb(), ctx.tenant);
   const pages = Math.max(1, Math.ceil(total / state.pageSize));
   const canRefund = permissions.can(ctx.user, 'orders.refund');
   const token = canRefund ? await csrfToken() : '';
@@ -25,6 +28,12 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams?:
     <div className="container">
       <h1>All orders</h1>
       <FlashMessage flash={await takeFlash()} />
+      {toCheck.length > 0 && (
+        <section className="notice error" aria-labelledby="to-check">
+          <h2 id="to-check">Orders to check</h2>
+          <ul>{toCheck.map((o) => <li key={o.id} data-problem={o.id}><a href={`/orders/${o.id}`}>Order {o.id.slice(0, 8)}</a>: {o.problem}</li>)}</ul>
+        </section>
+      )}
       <div className="table-scroll" tabIndex={0} role="region" aria-label="Orders table">
         <table>
           <thead><tr><th scope="col">Order</th><th scope="col">Placed</th><th scope="col">Email</th><th scope="col">Total</th><th scope="col">Status</th><th scope="col">Refund</th></tr></thead>
@@ -36,9 +45,9 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams?:
                 <td>{o.placed_at.slice(0, 16).replace('T', ' ')} UTC</td>
                 <td>{o.email}</td>
                 <td>{o.total.format('en-US')}</td>
-                <td><span className={`badge ${ORDER_STATUS[o.status ?? 'pending'].color}`}>{o.status}</span>{o.status !== 'refunded' && !o.refunded.isZero() && <> {o.refunded.format('en-US')} paid back</>}</td>
+                <td><span className={`badge ${ORDER_STATUS[o.status ?? 'pending'].color}`}>{o.status}</span>{o.status !== 'refunded' && !o.refunded.isZero() && <> {o.refunded.format('en-US')} paid back</>}{o.problem && <> <span className="badge red">check</span></>}</td>
                 <td>
-                  {canRefund && o.status === 'paid' && (
+                  {canRefund && o.status === 'paid' && o.payment_ref && (
                     <form method="post" action="/api/orders/refund">
                       <input type="hidden" name={CSRF_FIELD} value={token} />
                       <input type="hidden" name="id" value={o.id} />

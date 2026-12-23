@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 import {
   TEMPLATES,
   TEMPLATE_INFO,
@@ -139,7 +140,14 @@ describe('generated environment files', () => {
   it('documents every variable in .env.example and only for templates that read some', () => {
     expect(generateEnvExample('default')).toBeNull();
     const ex = generateEnvExample('portal')!;
-    for (const v of ['DOWNLOAD_URL_SECRET=', 'PUBLIC_URL=', 'UPLOAD_DIR=', 'SQLITE_PATH=']) expect(ex).toContain(`\n${v}\n`);
+    for (const v of ['DOWNLOAD_URL_SECRET=', 'PUBLIC_URL=', 'UPLOAD_DIR=', 'SQLITE_PATH=']) expect(ex).toContain(`\n# ${v}\n`);
+  });
+
+  it('sets nothing to an empty value: a copy of .env.example would hide the real one in .env', () => {
+    for (const t of TEMPLATES) {
+      const set = Object.entries(parseEnv(generateEnvExample(t) ?? ''));
+      expect(set).toEqual(TEMPLATE_ENV[t].flatMap((v) => (v.value ? [[v.name, v.value]] : [])));
+    }
   });
 
   it('generates distinct 64-hex dev secrets the starters accept (32+ characters)', () => {
@@ -177,7 +185,7 @@ describe('generated environment files', () => {
       }
       names.delete('NODE_ENV'); // set by pledge itself
       const documented = generateEnvExample(t) ?? '';
-      for (const n of names) expect(documented, `${t} reads ${n}`).toContain(`\n${n}=`);
+      for (const n of names) expect(documented, `${t} reads ${n}`).toMatch(new RegExp(`^(# )?${n}=`, 'm'));
     }
   });
 });
@@ -205,7 +213,7 @@ describe('scaffold output', () => {
   it('writes .env.example, dev secrets and a README for a starter that needs secrets', async () => {
     await scaffold({ name: 'shop', template: 'ecommerce', installDeps: false, packageManager: 'npm' });
     const dir = join(cwd, 'shop');
-    expect(await readFile(join(dir, '.env.example'), 'utf8')).toContain('PAYMENTS_WEBHOOK_SECRET=\n');
+    expect(await readFile(join(dir, '.env.example'), 'utf8')).toContain('\n# PAYMENTS_WEBHOOK_SECRET=\n');
     expect(await readFile(join(dir, '.env.development.local'), 'utf8')).toMatch(/^PAYMENTS_WEBHOOK_SECRET=[0-9a-f]{64}$/m);
     const readme = await readFile(join(dir, 'README.md'), 'utf8');
     expect(readme).toContain('# shop');

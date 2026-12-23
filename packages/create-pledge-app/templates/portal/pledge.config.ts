@@ -13,7 +13,8 @@ export default defineConfig({
   // App code may use the database and env. Outbound fetch is off until you
   // grant hosts, e.g. defaultApp: ['db', 'env', 'net:api.example.com'] —
   // the egress allowlist then refuses every other host.
-  capabilities: { defaultApp: ['db', 'env'] },
+  // `pledge start` may write files in data/ and nowhere else.
+  capabilities: { defaultApp: ['db', 'env', 'fs:write:./data'] },
   // Uploads and invites are rate limited. With several instances, pass a
   // shared store: rateLimit: { store: redisRateLimitStore({ client }) }.
   rateLimit: { maxTokens: 30, refillRate: 2, methods: ['POST'], allowPerProcessStore: true },

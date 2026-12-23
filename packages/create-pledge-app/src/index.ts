@@ -515,7 +515,7 @@ interface EnvVar {
   value?: string;
 }
 
-const SQLITE_PATH: EnvVar = { name: 'SQLITE_PATH', description: 'SQLite file to persist data in (in-memory when unset)' };
+const SQLITE_PATH: EnvVar = { name: 'SQLITE_PATH', description: 'SQLite file to keep the data in, such as data/app.db (in memory when unset)' };
 
 export const TEMPLATE_ENV: Record<Template, EnvVar[]> = {
   default: [],
@@ -538,20 +538,24 @@ export const TEMPLATE_ENV: Record<Template, EnvVar[]> = {
     { name: 'PUBLIC_URL', description: 'Origin used in invite links (default http://localhost:3000)' },
     // 10 MB files plus the rest of the form. The server's own limit is 1 MiB.
     { name: 'PLEDGE_MAX_BODY_SIZE', description: 'Largest request the server accepts, in bytes: room for a 10 MB file. Without it uploads over 1 MB are refused', value: '11534336' },
-    { name: 'UPLOAD_DIR', description: 'Directory for uploaded files (kept in memory when unset)' },
+    { name: 'UPLOAD_DIR', description: 'Folder for uploaded files (default data/uploads; in memory in development)' },
     SQLITE_PATH,
   ],
   admin: [SQLITE_PATH],
 };
 
-/** `.env.example`: every variable the template reads, documented; empty unless the starter needs one value. */
+/**
+ * `.env.example`: every variable the template reads, documented. One without
+ * a value is a comment: `NAME=` in a copy of this file would count as set, and
+ * hide the value from a less specific file.
+ */
 export function generateEnvExample(template: Template): string | null {
   const vars = TEMPLATE_ENV[template];
   if (vars.length === 0) return null;
   return [
     '# Environment variables this app reads. Copy to .env.local (or set them in',
-    '# your host) and fill in real values. .env*.local files are git-ignored.',
-    ...vars.flatMap((v) => ['', `# ${v.description}`, `${v.name}=${v.value ?? ''}`]),
+    '# your host): remove the # and fill in the value. .env*.local files are git-ignored.',
+    ...vars.flatMap((v) => ['', `# ${v.description}`, v.value ? `${v.name}=${v.value}` : `# ${v.name}=`]),
   ].join('\n') + '\n';
 }
 

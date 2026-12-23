@@ -9,6 +9,9 @@ import { demoMode } from './demo';
  * - `payment_intent_data: { metadata: { order_id: reference } }`: how refunds
  *   do. A refund event carries neither the session nor its reference.
  * - `expires_at`: `expiresAt` in seconds.
+ * - `line_items` that add up to exactly `total`. The webhook compares what was
+ *   paid with the order, so shipping, taxes and discounts belong in the order
+ *   first: one that only the provider knows of is reported to staff.
  */
 export interface PaymentProvider {
   /** Starts a hosted checkout; the customer is sent to `url`. */

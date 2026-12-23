@@ -9,6 +9,9 @@ export const ORDER_STATUS = {
   refunded: { color: 'blue', text: 'The full amount was refunded.' },
 } as const;
 
+/** For the customer, in place of the text above, while staff look into an order. */
+export const ORDER_PROBLEM = 'Your payment arrived, but the shop has to check this order before it can go on.';
+
 export function stockText(stock: number): string {
   if (stock === 0) return 'Sold out';
   return stock <= 5 ? `Only ${stock} left` : 'In stock';

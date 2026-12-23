@@ -20,11 +20,13 @@ interface SignIn {
   /** Replaces the demo session: the function of the same name in app/lib/app.ts. */
   code: string[];
   notes?: string[];
+  /** The starter has no database of its own, so its config does not allow one yet. */
+  needsDataFolder?: boolean;
 }
 
 const SIGN_IN = 'Replace the demo session with real accounts: see “Real sign-in” above. It works in development only; in production these pages answer 401 until you do this.';
-const DATABASE = 'Set `SQLITE_PATH` to a file on a disk that is kept and backed up, or switch `app/lib/app.ts` to Postgres. Without it all data is in memory and gone after a restart.';
-const AUDIT = 'Give the audit log a durable sink in `app/lib/app.ts` (such as `jsonlAuditSink` from `pledgestack/kit`): it is in memory too.';
+const DATABASE = 'Set `SQLITE_PATH` to `data/app.db`, keep that folder on a disk that is backed up (in a container: a volume), or switch `app/lib/app.ts` to Postgres. Without it all data is in memory and gone after a restart. The app may write in `data/` only; for another folder, add its `fs:write:<folder>` to `capabilities` in `pledge.config.ts`.';
+const AUDIT = 'Give the audit log a durable sink in `app/lib/app.ts` (such as `jsonlAuditSink("data/audit.jsonl")` from `pledgestack/kit`): it is in memory too.';
 const REMOVE_DEMO = 'Delete the demo switch: `app/DemoBar.tsx`, its use in `app/layout.tsx` and `app/api/demo-session/`.';
 /** For starters whose sign-in function returns the account as it is. */
 const CURRENT_USER = [
@@ -82,7 +84,7 @@ const GUIDES: Record<Template, Guide> = {
       'Set `PLEDGE_SESSION_SECRET` (32+ random characters).',
       'Replace the demo `POST /api/session` with real sign-in: see “Real sign-in” above.',
     ],
-    signIn: { roles: 'admin member', first: 'admin main', code: [], notes: ['Delete `app/api/session/`: it is a demonstration, and the new routes in `app/api/auth/` take its place.', 'In a page for members, call `getSessionUser()` from `app/lib/session.ts`; it returns null when nobody is signed in. Link to `/login` where visitors should find it.'] },
+    signIn: { roles: 'admin member', first: 'admin main', code: [], needsDataFolder: true, notes: ['Delete `app/api/session/`: it is a demonstration, and the new routes in `app/api/auth/` take its place.', 'In a page for members, call `getSessionUser()` from `app/lib/session.ts`; it returns null when nobody is signed in. Link to `/login` where visitors should find it.'] },
   },
   portfolio: {
     files: [
@@ -122,6 +124,7 @@ const GUIDES: Record<Template, Guide> = {
     live: [
       'Connect a payment provider in `app/lib/payments.ts` and set `PAYMENTS_WEBHOOK_SECRET` to the one it gives you. The test checkout refuses to run in production.',
       'With Stripe, send these events to `/api/webhooks/payments`: `checkout.session.completed`, `.expired`, `.async_payment_succeeded` and `.async_payment_failed`, and `charge.refunded`. Their fields come from the public documentation of Stripe; the starter was never tried with a Stripe account, so make a payment and a full and a partial refund in the test mode of Stripe first.',
+      'Put shipping, taxes and discounts in the total of the order before the payment. A payment of another amount or currency does not count as paid: it is listed at `/admin/orders`, for you to look into.',
       SIGN_IN.replace('in production these pages answer 401', 'in production `/admin` answers 403'),
       DATABASE,
       'Add your products at `/admin/products/new`: the sample products exist in development only, and the shop starts empty.',
@@ -160,7 +163,7 @@ const GUIDES: Record<Template, Guide> = {
     live: [
       SIGN_IN,
       DATABASE,
-      'Set `DOWNLOAD_URL_SECRET` (32+ random characters), `UPLOAD_DIR` and `PUBLIC_URL`.',
+      'Set `DOWNLOAD_URL_SECRET` (32+ random characters) and `PUBLIC_URL`. Uploaded files go to `data/uploads`, or to `UPLOAD_DIR`: back them up with the database.',
       'Set `PLEDGE_MAX_BODY_SIZE=11534336` on the server, and allow requests of that size in the proxy in front of it: otherwise uploads over 1 MB are refused.',
       'Create your first project at `/projects`, signed in as staff: the sample projects exist in development only.',
       'Send real email: replace `devInbox()` in `app/lib/app.ts` with `smtpTransport(…)`.',
@@ -237,13 +240,18 @@ function signInGuide(signIn: SignIn | undefined): string[] {
     '',
     '## Real sign-in',
     '',
-    'Accounts, sessions and a sign-in page come from the command line tool:',
+    'Accounts, sessions and a sign-in page come from the command line tool. The accounts are kept in SQLite, which needs Node 22.13 or later:',
     '',
     '```bash',
     `npx pledge add auth ${signIn.roles}`,
     '```',
     '',
-    'It adds files and a migration, and changes none of yours. Put two lines in `.env` (git-ignored; on the server, set them as variables):',
+    'It adds files and a migration, and changes none of yours.',
+    '',
+    ...(signIn.needsDataFolder
+      ? ['In production the app may not write files yet. Allow the folder of the database, in `pledge.config.ts`:', '', '```js', "capabilities: { defaultApp: ['db', 'env', 'fs:write:./data'] },", '```', '']
+      : []),
+    'Put two lines in `.env` (git-ignored; on the server, set them as variables):',
     '',
     '```ini',
     'SQLITE_PATH=data/app.db',
