@@ -16,7 +16,7 @@ type GraphConfig = Pick<PledgeConfig, 'rootDir' | 'alias'> & Partial<Pick<Pledge
 const SCRIPT_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.cjs', '.mts', '.cts', '.mdx', '.md'];
 const SCRIPT_RE = /\.(?:tsx?|jsx?|[mc][jt]s|mdx?)$/i;
 /** Modules that never run in a browser, whatever imports them. */
-const SERVER_FILE_RE = /(?:^|\/)(?:route|middleware|instrumentation)\.[a-z]+$|\.server\.[a-z]+$/i;
+const SERVER_FILE_RE = /(?:^|\/)(?:route|middleware|instrumentation)\.[a-z]+$|\.server\.[a-z]+$|^pledge\.config\.[a-z]+$/i;
 const IMPORT_RE = /(?:\b(?:import|export)\b[^'"`;]*?\bfrom\s*|\bimport\s*\(?\s*)(['"])([^'"\n]+)\1/g;
 
 /**
@@ -48,6 +48,21 @@ function projectSourceFile(config: GraphConfig, pathname: string): string | null
   const file = real.split(sep).join('/');
   if (/(?:^|\/)node_modules\//i.test(file) || /^\.pledge[-/]/i.test(file)) return null;
   return SCRIPT_RE.test(file) ? file : null;
+}
+
+/** Whether `pathname` names a file the bundler serves: a source or asset below the root, or one in `public/`. */
+export function isProjectFile(config: GraphConfig, pathname: string): boolean {
+  let rel: string;
+  try {
+    rel = decodeURIComponent(pathname).replace(/\\/g, '/').replace(/^\/+/, '');
+  } catch {
+    return false;
+  }
+  const root = resolve(config.rootDir);
+  return [join(root, config.publicDir ?? 'public'), root].some((dir) => {
+    const found = resolveFile(resolve(dir, rel));
+    return found !== null && found.startsWith(dir + sep);
+  });
 }
 
 function resolveFile(base: string): string | null {

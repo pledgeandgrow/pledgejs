@@ -38,6 +38,7 @@ import { projectAliases } from './dev-client-graph';
  */
 export const DEV_SSR_HOOKS_SOURCE = String.raw`
 import { realpathSync } from 'node:fs';
+import * as nodeModule from 'node:module';
 import { readFile, stat } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 let roots = [];
@@ -92,6 +93,7 @@ async function transformWithPledgepack(clean, jsx) {
   return text;
 }
 const EXTS = ['.tsx', '.ts', '.jsx', '.mts', '.js', '.mjs'];
+const CONFIG = /\/pledge\.config\.m?ts$/;
 const TRANSFORM = /\.(tsx|ts|jsx|mts)$/;
 const ASSET = /\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp4|webm|mp3|wav)$/;
 const strip = (u) => u.split('?')[0].split('#')[0];
@@ -136,9 +138,18 @@ export async function load(url, context, next) {
         : 'export default "";';
       return { format: 'module', source, shortCircuit: true };
     }
+    // pledgepack hands out no config file, so that no browser gets one. This
+    // is the server loading its own settings: Node strips the types itself.
+    if (CONFIG.test(clean) && roots.some((r) => clean.startsWith(r) && !clean.slice(r.length).includes('/'))) {
+      if (process.features.typescript) return next(url, { ...context, format: 'module-typescript' });
+      if (typeof nodeModule.stripTypeScriptTypes === 'function') {
+        return { format: 'module', source: nodeModule.stripTypeScriptTypes(await readFile(fileURLToPath(clean), 'utf8')), shortCircuit: true };
+      }
+      if (!esbuildUrl) throw new Error('pledge dev: server code cannot import pledge.config.ts on Node ' + process.versions.node + '. Move the settings you share to a file of their own (such as app/site.ts) and import it from both, or update to Node 22.13 or later.');
+    }
     if (TRANSFORM.test(clean)) {
       const jsx = /\.sprout\.[jt]sx?$/.test(clean) ? 'react' : jsxImportSource;
-      if (ssrUrl) {
+      if (ssrUrl && !CONFIG.test(clean)) {
         const code = await transformWithPledgepack(clean, jsx);
         if (code !== null) return { format: 'module', source: code, shortCircuit: true };
         ssrUrl = '';

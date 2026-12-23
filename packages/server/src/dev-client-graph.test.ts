@@ -61,6 +61,12 @@ describe('dev server: only client modules reach the browser', () => {
     expect(blocked('/app/api/orders/route.ts')).toBe('app/api/orders/route.ts');
   });
 
+  it('never sends pledge.config.ts, even when a client module imports it', () => {
+    write('pledge.config.ts');
+    write('app/docs/lazy.tsx', "import '../../pledge.config';\n");
+    for (const p of ['/pledge.config.ts', '/pledge.config', '/%70ledge.config.ts']) expect(blocked(p), p).toBe('pledge.config.ts');
+  });
+
   it('sees an import added after the first request', () => {
     write('app/docs/new.ts');
     expect(blocked('/app/docs/new.ts')).toBe('app/docs/new.ts');

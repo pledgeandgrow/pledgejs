@@ -1957,10 +1957,14 @@ export function createRequestHandler(options: RequestHandlerOptions) {
             tree: context.tree!,
             modules: context.modules as Map<string, PageModule | LayoutModule | LoadingModule | ErrorModule | NotFoundModule | HeadModule>,
           });
+          // An address without a page: the not-found file's own styles. A
+          // page that called notFound() gets that page's (withRouteAssets).
+          const ownFile = notFoundRoute.notFoundFilePath ?? notFoundRoute.filePath;
+          const routed = (req as TransportRequest & { _pledgeRouteFile?: string })._pledgeRouteFile;
           return {
             status: 404,
             headers: { 'Content-Type': 'text/html; charset=utf-8' },
-            body: applyScriptSecurity(html, security),
+            body: applyScriptSecurity(routed ? html : withDocumentStyles(html, ownFile, cspNonce), security),
             cspNonce,
           };
         } catch (err) {
@@ -1983,6 +1987,12 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     };
   }
 
+  /** The stylesheets of a not-found or global-error page, which no route in the table stands for. */
+  function withDocumentStyles(html: string, file: string, nonce: string): string {
+    const page = localCtx?.routeAssets ? pageAssetsFor(localCtx.routeAssets, config.rootDir, file) : null;
+    return page && !page.dev ? injectRouteAssets(html, page, { nonce }) : html;
+  }
+
   /**
    * The 500 page: the app's `global-error.tsx` when it has one, else the
    * built-in page. Both show the request's reference, which the server log
@@ -1998,7 +2008,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         const cspNonce = generateCspNonce();
         const digest = reference ?? '';
         const html = await renderGlobalError(mod.default, { error: Object.assign(new Error('Something went wrong.'), { digest, stack: undefined }), digest, reset: () => {} });
-        return { status: 500, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, body: applyScriptSecurity(html, { cspNonce, assetIntegrity: localCtx?.assetIntegrity ?? {} }), cspNonce };
+        return { status: 500, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, body: applyScriptSecurity(withDocumentStyles(html, own!, cspNonce), { cspNonce, assetIntegrity: localCtx?.assetIntegrity ?? {} }), cspNonce };
       } catch (renderErr) {
         console.error('[pledgestack] global-error.tsx failed to render, using the built-in page:', renderErr);
       }
@@ -2170,6 +2180,22 @@ export function createRequestHandler(options: RequestHandlerOptions) {
   }
 
   /**
+   * Whether the app itself answers `pathname`: a route, a redirect from the
+   * config or the JSON feed. `pledge dev` asks before it takes an address
+   * with a file extension for a file (`/files/x.png`, `/api/openapi.json`).
+   */
+  async function answersPath(pathname: string): Promise<boolean> {
+    if (redirectRules.length > 0 && findRedirect(pathname, redirectRules)) return true;
+    const context = await ensureContext();
+    if (pathname === '/feed.json') return true;
+    if (context.router.match(pathname)) return true;
+    if (!config.i18n) return false;
+    const { extractLocale } = await import('pledgestack-core');
+    const extracted = extractLocale(pathname, config.i18n);
+    return extracted ? context.router.match(extracted.pathWithoutLocale) !== null : false;
+  }
+
+  /**
    * The HTTP-side checks a WebSocket upgrade must pass before the socket is
    * accepted. Upgrades never reach `handler`, so without this they skipped
    * the rate limiter and the app's middleware (an auth middleware guarding
@@ -2225,7 +2251,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     }
   }
 
-  return { handler, invalidate, resolveWsRoute, checkWsUpgrade, routeLabel };
+  return { handler, invalidate, resolveWsRoute, checkWsUpgrade, routeLabel, answersPath };
 }
 
 /** A ws route handler is an object with at least one of the socket callbacks. */

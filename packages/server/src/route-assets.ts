@@ -29,6 +29,8 @@ export interface PageAssets {
 export interface RouteAssets {
   version: 1;
   pages: Record<string, PageAssets>;
+  /** Answers that are not one of the pages: not-found, global-error and .mdx files (styles only). */
+  documents?: Record<string, PageAssets>;
   integrity: Record<string, string>;
 }
 
@@ -50,7 +52,7 @@ export function parseRouteAssets(raw: unknown): RouteAssets {
   for (const [url, sri] of Object.entries(r.integrity)) {
     if (!URL_RE.test(url) || url.includes('..') || typeof sri !== 'string' || !SRI_RE.test(sri)) throw new Error(`route-assets.json: bad integrity entry for ${url.slice(0, 80)}`);
   }
-  for (const [file, p] of Object.entries(r.pages)) {
+  for (const [file, p] of [...Object.entries(r.pages), ...Object.entries(r.documents ?? {})]) {
     for (const k of ['scripts', 'preload', 'styles'] as const) {
       if (!Array.isArray(p?.[k]) || !p[k].every(validRef)) throw new Error(`route-assets.json: bad ${k} for ${file.slice(0, 80)}`);
       for (const ref of p[k]) if (r.integrity[ref.url] !== ref.integrity) throw new Error(`route-assets.json: ${ref.url} integrity mismatch`);
@@ -67,7 +69,8 @@ export function pageAssetsFor(assets: RouteAssets, rootDir: string, pageFilePath
   const caseFold = /^[A-Za-z]:/.test(root);
   const starts = caseFold ? file.toLowerCase().startsWith(root.toLowerCase() + '/') : file.startsWith(root + '/');
   if (!starts) return null;
-  return assets.pages[file.slice(root.length + 1)] ?? null;
+  const key = file.slice(root.length + 1);
+  return assets.pages[key] ?? assets.documents?.[key] ?? null;
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -118,7 +121,7 @@ const PLEDGE_MANIFEST_RE = /<script id="__pledge_manifest__" type="application\/
 /**
  * pledgejs's own `client.css` link goes when the manifest styles the page —
  * and on every page of a production build (goal 107: the page's CSS is what
- * it imports, built and hashed by pledgepack). Dev keeps it.
+ * it and its layouts import, built and hashed by pledgepack). Dev keeps it.
  */
 function dropsClientCss(page: PageAssets): boolean {
   return page.styles.length > 0 || page.dev !== true;
@@ -145,8 +148,9 @@ export function injectRouteAssets(html: string, page: PageAssets, o?: InjectOpti
   if (dropsClientCss(page)) html = html.replace(CLIENT_CSS_RE, '');
   if (page.scripts.length === 0) {
     const stripped = stripFrameworkScripts(html);
-    const styles = page.styles.length ? routeHeadTags({ ...page, preload: [] }, o) : '';
-    return styles && !stripped.includes(page.styles[0].url) ? addToHead(stripped, styles) : stripped;
+    // A page can pass here twice (once rendered, once as the answer).
+    const missing = page.styles.filter((s) => !stripped.includes(`href="${esc(s.url)}"`));
+    return missing.length ? addToHead(stripped, routeHeadTags({ ...page, styles: missing, preload: [] }, o)) : stripped;
   }
   if (!CLIENT_TAG_RE.test(html) && !RSC_CLIENT_TAG_RE.test(html)) return html;
   const withScripts = replaceClientTags(html, routeScriptTags(page, o));

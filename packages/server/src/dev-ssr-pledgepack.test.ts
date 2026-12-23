@@ -39,6 +39,10 @@ describe('dev SSR through pledgepack (goal 109)', () => {
         res.statusCode = 422;
         return void res.end('app/broken.tsx: Unexpected token (1:5)');
       }
+      if (req.url!.includes('pledge.config')) {
+        res.statusCode = 403;
+        return void res.end('Access denied');
+      }
       res.statusCode = 404;
       res.end();
     });
@@ -58,12 +62,17 @@ describe('dev SSR through pledgepack (goal 109)', () => {
       const page = await import(${url('page.tsx')});
       await import(${url('view.sprout.tsx')});
       const err = await import(${url('broken.tsx')}).then(() => 'loaded', (e) => e.message);
-      console.log(JSON.stringify([page.out, err]));
+      // pledgepack refuses the config file to everyone; the server still reads its own.
+      const config = await import(${JSON.stringify(pathToFileURL(join(root, 'pledge.config.ts')).href + '?v=0')});
+      console.log(JSON.stringify([page.out, err, config.default.siteUrl]));
     `;
+    writeFileSync(join(root, 'pledge.config.ts'), "type C = { siteUrl: string };\nexport default { siteUrl: 'https://acme.test' } satisfies C;\n");
     const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], { cwd: root, encoding: 'utf8' });
-    const [out, err] = JSON.parse(stdout.trim().split('\n').pop()!);
+    const [out, err, siteUrl] = JSON.parse(stdout.trim().split('\n').pop()!);
     expect(out).toBe('pledgepack:2');
     expect(err).toMatch(/Unexpected token/);
+    expect(siteUrl).toBe('https://acme.test');
+    expect(requests.some((r) => r.url.includes('pledge.config'))).toBe(false);
     expect(requests.map((r) => r.url)).toEqual(expect.arrayContaining([
       '/__pledge_ssr/app/page.tsx?jsx=pledgestack/html',
       '/__pledge_ssr/app/lib.ts?jsx=pledgestack/html',

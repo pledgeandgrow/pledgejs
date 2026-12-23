@@ -28,7 +28,7 @@ import { createMaintenanceGate, isMaintenanceExempt, maintenanceResponse } from 
 import { createWsUpgradeHandler, type WsRouteHandler, type WsUpgradeOptions } from './ws-upgrade';
 import { createHMRWatcher, type HMRWatcher } from './hmr';
 import { createHmrFrameFilter } from './hmr-filter';
-import { devServerOnlySource } from './dev-client-graph';
+import { devServerOnlySource, isProjectFile } from './dev-client-graph';
 import { prewarmDevSsr } from './dev-prewarm';
 import type { RuntimeCsp } from './runtime-security';
 import { mayCompress } from './compression-policy';
@@ -183,7 +183,7 @@ export function startNodeServer(options: NodeServerOptions) {
   }
   // Dev adds pledgepack's HMR policy (CONTRACT §6).
   const trustedTypesPolicies = runtimeCsp.trustedTypesPolicies ?? (isDev ? ['pledge', 'pledge#hmr'] : ['pledge']);
-  const { handler, invalidate, resolveWsRoute, checkWsUpgrade, routeLabel } = createRequestHandler({ config, isDev, pledgepackPort, adapter });
+  const { handler, invalidate, resolveWsRoute, checkWsUpgrade, routeLabel, answersPath } = createRequestHandler({ config, isDev, pledgepackPort, adapter });
   // ROADMAP goal 58: truncated (or omitted) client IPs in framework logs.
   applyLoggingPrivacy(config);
 
@@ -376,8 +376,12 @@ export function startNodeServer(options: NodeServerOptions) {
       // handed scanners the full page and API map with source paths.
       if (isDev && tryServeRouterModule(req, res, config)) return;
 
-      if (proxyTarget && shouldProxyToBundler(url.pathname)) {
-        const serverOnly = devServerOnlySource(config, url.pathname);
+      const toBundler = proxyTarget !== undefined && shouldProxyToBundler(url.pathname);
+      const serverOnly = toBundler ? devServerOnlySource(config, url.pathname) : null;
+      // An address that only looks like a file (`/files/x.png`) may be a route.
+      // Files of the project come first, so `app/[...slug]` does not swallow them.
+      const isRoute = toBundler && !serverOnly && !isBundlerPath(url.pathname) && !isProjectFile(config, url.pathname) && await answersPath(url.pathname);
+      if (proxyTarget && toBundler && !isRoute) {
         if (serverOnly) {
           writeError(res, 403, `${serverOnly} only runs on the server: no client entry imports it, so the dev server does not send its source to the browser.`);
           return;
@@ -734,7 +738,9 @@ export function startNodeServer(options: NodeServerOptions) {
     process.exit(1);
   });
 
-  loadInstrumentation(config, server, isDev, pledgepackPort, adapter).then(
+  // In dev it waits for the bundler: loading the file registers the module
+  // hooks, which keep the access token the bundler's start has just set.
+  Promise.resolve(isDev ? bundlerReady?.catch(() => {}) : undefined).then(() => loadInstrumentation(config, server, isDev, pledgepackPort, adapter)).then(
     () => { startup = 'done'; },
     (err) => {
       startup = 'failed';
@@ -762,17 +768,15 @@ function describeOnionListen(listen: number | string): string {
 
 const MODULE_EXTENSIONS = /\.(js|ts|tsx|jsx|mjs|cjs|css|json|png|jpg|jpeg|gif|svg|ico|woff2?|ttf|eot|wasm)$/;
 
+const BUNDLER_PREFIXES = ['/src/', '/app/', '/node_modules/', '/@fs/', '/@id/', '/__pledge_hmr', '/__pledge_public/', '/__pledge_error'];
+
 function shouldProxyToBundler(pathname: string): boolean {
-  if (pathname.startsWith('/src/')) return true;
-  if (pathname.startsWith('/app/')) return true;
-  if (pathname.startsWith('/node_modules/')) return true;
-  if (pathname.startsWith('/@fs/')) return true;
-  if (pathname.startsWith('/@id/')) return true;
-  if (pathname.startsWith('/__pledge_hmr')) return true;
-  if (pathname.startsWith('/__pledge_public/')) return true;
-  if (pathname.startsWith('/__pledge_error')) return true;
-  if (MODULE_EXTENSIONS.test(pathname)) return true;
-  return false;
+  return BUNDLER_PREFIXES.some((prefix) => pathname.startsWith(prefix)) || MODULE_EXTENSIONS.test(pathname);
+}
+
+/** The bundler's own addresses, whatever the app's routes are. */
+function isBundlerPath(pathname: string): boolean {
+  return BUNDLER_PREFIXES.some((prefix) => pathname.startsWith(prefix)) || /^\/(?:__pledge|\.pledge)/.test(pathname);
 }
 
 /**
