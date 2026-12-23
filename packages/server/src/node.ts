@@ -378,7 +378,7 @@ export function startNodeServer(options: NodeServerOptions) {
       // handed scanners the full page and API map with source paths.
       if (isDev && tryServeRouterModule(req, res, config)) return;
 
-      const toBundler = proxyTarget !== undefined && shouldProxyToBundler(url.pathname);
+      const toBundler = proxyTarget !== null && shouldProxyToBundler(url.pathname);
       const serverOnly = toBundler ? devServerOnlySource(config, url.pathname) : null;
       // An address that only looks like a file (`/files/x.png`) may be a route.
       // Files of the project come first, so `app/[...slug]` does not swallow them.
