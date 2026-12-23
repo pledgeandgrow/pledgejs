@@ -5,6 +5,8 @@ export interface HealthCheckOptions {
   path?: string;
   /** Custom checks to run */
   checks?: Record<string, () => Promise<boolean> | boolean>;
+  /** A check that takes longer has failed (default: 2000) */
+  timeoutMs?: number;
   /** Include memory usage in response (default: true) */
   includeMemory?: boolean;
   /** Include uptime in response (default: true) */
@@ -25,20 +27,25 @@ export function createHealthCheck(options: HealthCheckOptions = {}) {
     checks = {},
     includeMemory = true,
     includeUptime = true,
+    timeoutMs = 2000,
   } = options;
 
   const startTime = Date.now();
 
   async function check(): Promise<HealthStatus> {
-    const results: Record<string, boolean> = {};
-
-    for (const [name, fn] of Object.entries(checks)) {
+    // Side by side and with a limit: a check that hangs (a database that does
+    // not answer) must not hang the health check.
+    const results = Object.fromEntries(await Promise.all(Object.entries(checks).map(async ([name, fn]) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        results[name] = await fn();
+        const late = new Promise<false>((resolve) => { timer = setTimeout(resolve, timeoutMs, false); });
+        return [name, await Promise.race([Promise.resolve().then(fn), late])] as const;
       } catch {
-        results[name] = false;
+        return [name, false] as const;
+      } finally {
+        clearTimeout(timer);
       }
-    }
+    }))) as Record<string, boolean>;
 
     // Tri-state: all pass → healthy; all fail → unhealthy; a mix → degraded.
     // (Previously `anyUnhealthy` was the exact negation of `allHealthy`, so the

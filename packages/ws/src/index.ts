@@ -1,4 +1,5 @@
 import type { PledgePlugin, PluginServerContext } from 'pledgestack-shared';
+import { randomUUID } from 'node:crypto';
 import { deflateSync, inflateSync } from 'node:zlib';
 
 /** Upper bound on a decompressed message (decompression-bomb guard). */
@@ -231,10 +232,10 @@ export class WSRoom {
 }
 
 /**
- * Generate a unique WebSocket connection ID.
+ * Generate a unique WebSocket connection ID that nobody can guess.
  */
 export function generateConnectionId(): string {
-  return `ws_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
+  return `ws_${randomUUID()}`;
 }
 
 export { createAuthenticatedWSRoute, extractWSToken, getWSUserId, RateLimiter, type WSAuthConfig, type AuthenticatedConnection } from './auth';

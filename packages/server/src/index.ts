@@ -22,6 +22,7 @@ export * from './maintenance';
 export * from './metrics';
 export * from './cdn-purge';
 export * from './tracing';
+export * from './tracing-env';
 export * from './database';
 export * from './mime-types';
 export * from './dns-rebinding';

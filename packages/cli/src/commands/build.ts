@@ -20,6 +20,16 @@ import { assertEnv, isPlaceholderSecurityTxt, setImageVersions, setPledgeAssetMa
  * 3. Generates static pages (SSG) using the pre-bundled modules.
  * 4. Copies public assets.
  */
+const BROKEN_MODULE = new Set(['ERR_MODULE_NOT_FOUND', 'MODULE_NOT_FOUND', 'ERR_PACKAGE_PATH_NOT_EXPORTED', 'ERR_PACKAGE_IMPORT_NOT_DEFINED', 'ERR_UNSUPPORTED_DIR_IMPORT', 'ERR_UNKNOWN_FILE_EXTENSION']);
+
+/**
+ * True when a module can never load, wherever it runs. An error thrown by the
+ * module's own code is not: it may only miss a variable the server will have.
+ */
+export function isBrokenModule(err: unknown): boolean {
+  return err instanceof Error && (err.name === 'SyntaxError' || BROKEN_MODULE.has((err as { code?: string }).code ?? '') || /^(?:Production m|M)odule not found:/.test(err.message));
+}
+
 export async function buildCommand(): Promise<void> {
   const { loadConfig } = await import('../config-loader');
   let config: PledgeConfig;
@@ -161,6 +171,12 @@ export async function buildCommand(): Promise<void> {
   // asset can't execute. (No CSP nonce on static pages — a nonce frozen
   // into shared markup is worthless.)
   let buildFailed = false;
+  const unloadable = routes.filter((r) => isBrokenModule(moduleLoader.loadError(r.filePath)));
+  if (unloadable.length > 0) {
+    // Every request for these would fail: that is not a finished build.
+    buildFailed = true;
+    for (const r of unloadable) console.error(`  ✗ ${relative(config.rootDir, r.filePath)} cannot be loaded: ${(moduleLoader.loadError(r.filePath) as Error).message.split('\n')[0]}`);
+  }
   let assetIntegrity: Record<string, string> = {};
   try {
     assetIntegrity = await computeAssetIntegrity(config, false);

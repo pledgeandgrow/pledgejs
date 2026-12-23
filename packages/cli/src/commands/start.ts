@@ -23,6 +23,7 @@ import {
   OsSandboxUnavailableError,
   type OsSandboxProfile,
   type RuntimeCsp,
+  startTracingFromEnv,
 } from 'pledgestack-server';
 import { tmpdir } from 'node:os';
 import { resolveBundlerAdapter } from '../bundler-resolver';
@@ -440,6 +441,9 @@ export async function startCommand(options: { port?: number; hostname?: string; 
   if (!options.profile && !worker && (options.sandbox === true || config.sandbox === 'landlock') && relaunchInOsSandbox(config, runtime.capabilities, port)) return;
 
   if (!options.profile && relaunchUnderPermission(config, runtime.capabilities)) return;
+
+  // OTEL_EXPORTER_OTLP_ENDPOINT: before the guards, see startTracingFromEnv.
+  if (startTracingFromEnv()) console.log('  → Tracing: sent to the OpenTelemetry endpoint from the environment\n');
 
   // ROADMAP goal 46: outbound requests limited to declared hosts, on top of
   // the SSRF guard (ROADMAP-2 goal 147, on by default).

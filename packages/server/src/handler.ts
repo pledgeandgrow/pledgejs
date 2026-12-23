@@ -1420,7 +1420,9 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         if (extracted) {
           matchPathname = extracted.pathWithoutLocale;
           requestLocale = extracted.locale;
-        } else {
+        } else if (router.match(req.url.pathname)?.route.mode !== 'api') {
+          // An API route answers without a locale: a webhook sender or a
+          // script does not follow redirects.
           // No locale prefix and 'always' strategy — redirect to detected locale
           const acceptLang = req.headers['accept-language'] ?? '';
           const { detectLocale, addLocalePrefix } = await import('pledgestack-core');

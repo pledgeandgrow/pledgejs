@@ -32,6 +32,18 @@ describe('detectRouteConflicts', () => {
     expect(conflicts.length).toBeGreaterThanOrEqual(1);
   });
 
+  it('a fixed address next to a parameter or a catch-all is no conflict: the most exact one wins', () => {
+    const routes = ['/', '/orders/new', '/orders/:id', '/orders/*rest', '/:lang/new'].map((pattern) => ({ pattern, filePath: `${pattern}/page.tsx`, mode: 'ssr' }) as ResolvedRoute);
+    expect(detectRouteConflicts(routes)).toEqual([]);
+  });
+
+  it('names pages the server never lets through', () => {
+    const routes = ['/health', '/ready', '/metrics', '/__pledge__/x', '/healthy', '/account/health'].map((pattern) => ({ pattern, filePath: `app${pattern}/page.tsx`, mode: 'ssr' }) as ResolvedRoute);
+    const conflicts = detectRouteConflicts(routes);
+    expect(conflicts.map((c) => c.conflictingPattern)).toEqual(['/health', '/ready', '/metrics', '/__pledge__/x']);
+    expect(formatRouteConflicts(conflicts)).toContain('/health is answered by the server itself, so this page is never reached\n    app/health/page.tsx');
+  });
+
   it('ignores layouts and not-found routes', () => {
     const routes: ResolvedRoute[] = [
       { pattern: '/blog', filePath: 'blog/layout.tsx', mode: 'ssr', isLayout: true } as ResolvedRoute,
