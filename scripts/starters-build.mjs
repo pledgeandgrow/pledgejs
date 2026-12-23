@@ -41,14 +41,24 @@ export function discoverTemplates(dir = templatesDir) {
 }
 
 /**
+ * Strict refuses a per-process session store, so a starter's
+ * `store: 'memory'` becomes `'redis'`: the change the comment above it tells
+ * a user to make for production (the build does not connect to it).
+ */
+export function sharedSessionStore(source, file) {
+  const next = source.replace(/^(\s*store:\s*)['"]memory['"]/m, "$1'redis'");
+  if (next === source) throw new Error(`${file} has no \`store: 'memory'\` to replace. Did the session options move? Update scripts/starters-build.mjs.`);
+  return next;
+}
+
+/** Starters that configure sessions, and the file that holds the options. */
+const SESSION_FILE = { saas: 'app/lib/session.ts' };
+
+/**
  * Adds `security: 'strict'` to a pledge config (replacing an existing
- * `security:` setting). Strict refuses a per-process session store, so a
- * starter's `session.store: 'memory'` becomes `'redis'` — the change its
- * config comment tells a user to make for production (the build does not
- * connect to it).
+ * `security:` setting).
  */
 export function makeStrict(source) {
-  source = source.replace(/^(\s*store:\s*)['"]memory['"]/m, "$1'redis'");
   if (/^\s*security:\s*['"][a-z]+['"],?/m.test(source)) return source.replace(/^(\s*)security:\s*['"][a-z]+['"],?/m, "$1security: 'strict',");
   if (!/defineConfig\(\{/.test(source)) throw new Error('pledge config has no defineConfig({ … }) to make strict');
   return source.replace(/defineConfig\(\{/, "defineConfig({\n  security: 'strict',");
@@ -142,6 +152,10 @@ async function main() {
         const configPath = ['ts', 'js', 'mjs'].map((e) => join(appDir, `pledge.config.${e}`)).find(existsSync);
         if (!configPath) throw new Error('scaffolded app has no pledge config');
         writeFileSync(configPath, makeStrict(readFileSync(configPath, 'utf8')));
+        if (SESSION_FILE[template]) {
+          const sessionPath = join(appDir, SESSION_FILE[template]);
+          writeFileSync(sessionPath, sharedSessionStore(readFileSync(sessionPath, 'utf8'), SESSION_FILE[template]));
+        }
 
         const pkgPath = join(appDir, 'package.json');
         const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));

@@ -21,6 +21,8 @@ export default defineConfig({
 
   // High-security deployments: hard-fails on disabled protections and
   // forces supplyChain: 'strict'. See docs/security.md.
+  // It refuses sessions kept in memory: first set `store` to 'redis' in
+  // app/lib/session.ts.
   // security: 'strict',
   // Rate limits live in this process's memory, which is right for one
   // instance. With several instances or workers, use a shared store instead:
