@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
-import { BoundedLRUMap, MAX_TRANSFORM_CACHE_ENTRIES, FILE_CONVENTIONS } from 'pledgestack-shared';
+import { BoundedLRUMap, MAX_TRANSFORM_CACHE_ENTRIES, FILE_CONVENTIONS, bundlerHostname, probePort, startOnBundlerPort } from 'pledgestack-shared';
 import type {
   BundlerAdapter,
   BuildResult,
@@ -124,24 +124,35 @@ export const viteAdapter: BundlerAdapter = {
     options: DevServerOptions,
   ): Promise<DevServerHandle> {
     const { createServer } = await import('vite');
-    const port = options.bundlerPort ?? 3001;
-    const hostname = options.hostname ?? 'localhost';
+    const hostname = bundlerHostname(options.hostname);
 
-    const server = await createServer({
-      root: config.rootDir,
-      mode: 'development',
-      server: {
-        port,
-        host: hostname,
-        hmr: true,
-      },
-      resolve: {
-        alias: buildAliasMap(config),
-      },
-      logLevel: 'info',
+    const { server, port } = await startOnBundlerPort({ hostname, configured: options.bundlerPort, appPort: options.port }, async (port) => {
+      const server = await createServer({
+        root: config.rootDir,
+        mode: 'development',
+        server: {
+          port,
+          // Otherwise Vite moves to the next port without saying which.
+          strictPort: true,
+          host: hostname,
+          hmr: true,
+        },
+        resolve: {
+          alias: buildAliasMap(config),
+        },
+        logLevel: 'info',
+      });
+
+      try {
+        await server.listen();
+      } catch (err) {
+        await server.close();
+        // Vite's error for a taken port has no code.
+        await probePort(hostname, port);
+        throw err;
+      }
+      return { server, port };
     });
-
-    await server.listen();
 
     return {
       port,

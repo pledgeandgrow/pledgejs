@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import type { ManifestV3 } from './manifest';
 import type { ClientEntryPlan } from './entries';
 import type { StyleEntryPlan } from './style-entries';
+import { writeSharedFile } from './dev-sessions';
 
 /** URL prefix the server serves `<outDir>/client/*` under. */
 export const CLIENT_URL_PREFIX = '/__pledge__/';
@@ -167,7 +168,6 @@ export function devRouteAssetsFromPlan(plan: Pick<ClientEntryPlan, 'pages' | 'en
 
 export function writeDevRouteAssets(rootDir: string, assets: DevRouteAssets): string {
   const path = join(rootDir, DEV_ROUTE_ASSETS_FILE);
-  mkdirSync(join(rootDir, '.pledge'), { recursive: true });
-  writeFileSync(path, JSON.stringify(assets, null, 2) + '\n', 'utf-8');
+  writeSharedFile(path, JSON.stringify(assets, null, 2) + '\n');
   return path;
 }

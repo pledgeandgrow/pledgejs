@@ -94,7 +94,9 @@ jobs:
         working-directory: pledgestack
         env:
           PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
-        run: node scripts/page-styles-e2e.mjs
+        run: |
+          node scripts/page-styles-e2e.mjs
+          node scripts/dev-ports-e2e.mjs
 
       # The packed packages in a scaffolded app: titles, Tailwind, favicon, API
       # routes, and no server code sent by the dev server.

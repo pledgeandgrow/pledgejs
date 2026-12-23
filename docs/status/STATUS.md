@@ -37,12 +37,12 @@ Generated from commit `working tree` on 2026-12-23.
 | `pledgestack-adapters` | 0.2.0 | no | 7 | 6 | 56.08 | 39.53 |
 | `pledgestack-api` | 0.2.0 | no | 15 | 15 | 77.58 | 68.44 |
 | `pledgestack-auth` | 0.2.0 | no | 35 | 42 | 88.85 | 79.78 |
-| `pledgestack-bundler-pledgepack` | 0.2.0 | no | 12 | 15 | 87.33 | 77.88 |
+| `pledgestack-bundler-pledgepack` | 0.2.0 | no | 13 | 16 | 87.33 | 77.88 |
 | `pledgestack-bundler-vite` | 0.2.0 | no | 2 | 2 | 93.98 | 74.55 |
 | `pledgestack` | 0.4.0 | yes | 88 | 58 | 60.15 | 59.9 |
 | `pledgestack-client` | 0.2.0 | no | 33 | 31 | 94.7 | 81.98 |
 | `pledgestack-content` | 0.2.0 | no | 1 | 2 | 97.47 | 87.1 |
-| `pledgestack-core` | 0.2.0 | no | 46 | 28 | 41.69 | 31.23 |
+| `pledgestack-core` | 0.2.0 | no | 48 | 29 | 41.69 | 31.23 |
 | `create-pledge-app` | 0.3.0 | yes | 2 | 10 | 87.45 | 77.87 |
 | `pledgestack-deploy` | 0.2.0 | no | 1 | 3 | 82.73 | 54.9 |
 | `pledgestack-eslint-plugin` | 0.2.0 | no | 3 | 3 | 94.71 | 79.53 |
@@ -59,13 +59,13 @@ Generated from commit `working tree` on 2026-12-23.
 | `@pledgestack/secret` | 0.2.0 | no | 1 | 2 | 100 | 90.63 |
 | `pledgestack-seo` | 0.2.0 | no | 6 | 2 | 25 | 20 |
 | `pledgestack-server` | 0.2.0 | no | 83 | 120 | 86.98 | 77.92 |
-| `pledgestack-shared` | 0.2.0 | no | 35 | 28 | 86.87 | 77.61 |
+| `pledgestack-shared` | 0.2.0 | no | 36 | 29 | 86.87 | 77.61 |
 | `pledgestack-sitemap` | 0.2.0 | no | 1 | 2 | 68.52 | 79.25 |
 | `pledgestack-state` | 0.2.0 | no | 10 | 6 | 42.46 | 39.31 |
 | `@pledgestack/ui` | 0.2.0 | no | 3 | 2 | 87.5 | 76.8 |
 | `pledgestack-ws` | 0.2.0 | no | 2 | 2 | 45 | 36.49 |
 
-31 packages, 483 source files, 467 test files under packages/*/src.
+31 packages, 487 source files, 470 test files under packages/*/src.
 
 ## Coverage by package
 

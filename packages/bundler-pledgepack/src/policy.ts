@@ -12,10 +12,11 @@
  * ROADMAP goals 42–45 (secret, boundary and capability checks), 79 (JS
  * budgets) and 38 (Trusted Types policy names).
  */
-import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import type { PledgeConfig } from 'pledgestack-shared';
 import { toPledgepackPath, type PolicyEntry } from './entries';
+import { writeSharedFile } from './dev-sessions';
 
 export const BUILD_POLICY_SCHEMA_VERSION = 1;
 /** Policy path relative to the project root (CONTRACT §3). */
@@ -392,8 +393,7 @@ export function writeBuildPolicy(rootDir: string, policy: BuildPolicy): string {
   const problems = validateBuildPolicy(policy);
   if (problems.length) throw new Error(`refusing to write an invalid build policy: ${problems.join('; ')}`);
   const path = join(rootDir, BUILD_POLICY_REL_PATH);
-  mkdirSync(join(rootDir, '.pledge'), { recursive: true });
-  writeFileSync(path, JSON.stringify(policy, null, 2) + '\n', 'utf-8');
+  writeSharedFile(path, JSON.stringify(policy, null, 2) + '\n');
   return path;
 }
 
@@ -443,7 +443,6 @@ export function writeBuildPolicyV2(rootDir: string, policy: BuildPolicyV2): stri
   const problems = validateBuildPolicy(policy);
   if (problems.length) throw new Error(`refusing to write an invalid build policy: ${problems.join('; ')}`);
   const path = join(rootDir, BUILD_POLICY_REL_PATH);
-  mkdirSync(join(rootDir, '.pledge'), { recursive: true });
-  writeFileSync(path, JSON.stringify(policy, null, 2) + '\n', 'utf-8');
+  writeSharedFile(path, JSON.stringify(policy, null, 2) + '\n');
   return path;
 }

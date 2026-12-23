@@ -491,7 +491,7 @@ export interface PledgePackConfig {
   compressBrotli?: boolean;
   /** Dev server configuration */
   devServer?: {
-    /** Port for PledgePack dev server (default: 3001) */
+    /** Internal port of the PledgePack dev server, behind the app's port (default: a free one). `pledge dev` stops when a port set here is taken. */
     port?: number;
     /** Hostname for PledgePack dev server (default: 'localhost') */
     host?: string;

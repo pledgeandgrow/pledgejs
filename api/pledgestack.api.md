@@ -1159,6 +1159,14 @@ interface PluginServerContext {
     port: number;
 }
 
+// PortInUseError
+class PortInUseError extends Error {
+    readonly port: number;
+    readonly hostname: string;
+    readonly name = "PortInUseError";
+    constructor(port: number, hostname: string);
+}
+
 // PredicateSchema
 type PredicateSchema<T> = ((input: unknown) => input is T) | ((input: unknown) => boolean);
 
@@ -1347,6 +1355,11 @@ class RequestCache {
     clear(): void;
     size(): number;
     pendingCount(): number;
+}
+
+// RequestDataError
+class RequestDataError extends Error {
+    readonly name = "RequestDataError";
 }
 
 // RequestInput
@@ -1603,6 +1616,10 @@ interface SSGContext {
     config: PledgeConfig;
     routes: ResolvedRoute[];
     modules: Map<string, PageModule>;
+    onPerRequest?: (page: {
+        path: string;
+        reason: string;
+    }) => void;
 }
 
 // SSRContext
@@ -1949,6 +1966,9 @@ function buildLazyLayoutTree(pageElement: ReactNode, match: RouteMatch, tree: Ro
 
 // buildRouteTree
 function buildRouteTree(routes: ResolvedRoute[]): RouteTree;
+
+// bundlerHostname
+function bundlerHostname(hostname?: string): string;
 
 // cachedFetch
 function cachedFetch(url: string | URL, options?: RequestInit & {
@@ -2525,6 +2545,9 @@ function prerenderError(route: ResolvedRoute, pathname: string, rootDir: string 
 // prerenderStaticShell
 function prerenderStaticShell(ctx: PPRContext): Promise<string>;
 
+// probePort
+function probePort(hostname: string, port: number): Promise<number>;
+
 // processTailwind
 function processTailwind(options: TailwindOptions): Promise<string>;
 
@@ -2785,6 +2808,13 @@ const sql: SqlTag;
 // startIsrSweep
 function startIsrSweep(): void;
 
+// startOnBundlerPort
+function startOnBundlerPort<T>(opts: {
+    hostname: string;
+    configured?: number;
+    appPort?: number;
+}, start: (port: number) => Promise<T>): Promise<T>;
+
 // stopCacheCleanup
 function stopCacheCleanup(): void;
 
@@ -2914,6 +2944,9 @@ function withCacheHeaders(response: PledgeResponse, config: CacheConfig): Pledge
 
 // withRawSearch
 function withRawSearch<T extends object>(record: T, search: string): T;
+
+// withoutRequest
+function withoutRequest<T>(render: () => T | Promise<T>): Promise<T>;
 
 // writeRouteTypes
 function writeRouteTypes(config: PledgeConfig, outputPath?: string): Promise<string>;
@@ -3627,6 +3660,7 @@ interface NodeServerOptions {
     hostname?: string;
     isDev?: boolean;
     pledgepackPort?: number;
+    pledgepackHostname?: string;
     adapter?: BundlerAdapter;
     wsRoutes?: Record<string, WsRouteHandler>;
     wsAuthenticate?: WsUpgradeOptions['authenticate'];
@@ -4004,6 +4038,7 @@ interface RobotsFile {
 interface RouteAssets {
     version: 1;
     pages: Record<string, PageAssets>;
+    documents?: Record<string, PageAssets>;
     integrity: Record<string, string>;
 }
 
@@ -4714,6 +4749,7 @@ function createRequestHandler(options: RequestHandlerOptions): {
         text: string;
     } | null>;
     routeLabel: (pathname: string) => Promise<string>;
+    answersPath: (pathname: string) => Promise<boolean>;
 };
 
 // createRequestLogger

@@ -6,7 +6,6 @@ import { startNodeServer, loadEnv, loadOrCreateDevCertificate } from 'pledgestac
 import { createDevStyles } from '../styles';
 import { assertEnv } from 'pledgestack-shared';
 
-const DEFAULT_BUNDLER_PORT = 3001;
 
 /**
  * SECURITY-100 G-70: the warning printed when the dev server binds off
@@ -102,7 +101,6 @@ export async function devCommand(options: { port?: number; hostname?: string; ht
   // silently serving on 0.0.0.0 / a NIC address.
   const bindWarning = devBindWarning(hostname);
   if (bindWarning) console.warn(bindWarning);
-  const bundlerPort = config.pledgepack?.devServer?.port ?? DEFAULT_BUNDLER_PORT;
 
   // ROADMAP-2 goal 121: `pledge dev --https` — a self-signed certificate
   // made with node:crypto (cached in .pledge/dev-https/, nothing installed
@@ -128,8 +126,9 @@ export async function devCommand(options: { port?: number; hostname?: string; ht
   console.log(`  → Starting ${bundlerName} dev server...`);
 
   // A dev route table from an earlier pledgepack session must not steer
-  // another bundler's pages (the pledgepack adapter rewrites it on start).
-  rmSync(join(config.rootDir, '.pledge', 'dev-route-assets.json'), { force: true });
+  // another bundler's pages. The pledgepack adapter updates it on start: a
+  // second `pledge dev` in the project must not take it from the first.
+  if (bundlerName !== 'pledgepack') rmSync(join(config.rootDir, '.pledge', 'dev-route-assets.json'), { force: true });
   // Server errors in dev point at the source line (transforms carry inline
   // source maps), for the overlay's code frame (ROADMAP-2 goal 118).
   process.setSourceMapsEnabled?.(true);
@@ -151,47 +150,29 @@ export async function devCommand(options: { port?: number; hostname?: string; ht
   }
 
   const adapter = await resolveBundlerAdapter(bundlerName);
-  const devServerStart = adapter.startDevServer(config, {
-    port,
-    bundlerPort,
-    hostname,
+  // The bundler's port is known once it listens, so the app opens after it:
+  // a page is never offered that could not be answered.
+  const devServer = await adapter.startDevServer(config, { port, bundlerPort: config.pledgepack?.devServer?.port, hostname }).catch((err: unknown) => {
+    console.error(`\n  ✖ The ${bundlerName} dev server did not start: ${err instanceof Error ? err.message : err}\n`);
+    process.exit(1);
   });
-
-  // ROADMAP-2 goal 117: pledgepack serves on the port it is given, so the
-  // Node SSR server starts while it boots; requests wait for it
-  // (`bundlerReady`). Other bundlers may pick their own port: start after.
-  if (bundlerName === 'pledgepack') {
-    startNodeServer({
-      config,
-      port,
-      hostname,
-      isDev: true,
-      devStyles,
-      pledgepackPort: bundlerPort,
-      adapter,
-      bundlerReady: devServerStart,
-      https: tls,
-    });
-  }
-  const devServer = await devServerStart;
 
   // The bundler port is internal (module transforms/HMR only) — opening it in
   // a browser shows a bare client-only shell, so don't present it as a URL.
   console.log(`  → ${bundlerName} ready (internal port ${devServer.port})`);
 
-  if (bundlerName !== 'pledgepack') {
-    // Start PledgeStack's Node.js SSR server
-    startNodeServer({
-      config,
-      port,
-      hostname,
-      isDev: true,
-      devStyles,
-      pledgepackPort: devServer.port,
-      adapter,
-      https: tls,
-    });
-  }
+  startNodeServer({
+    config,
+    port,
+    hostname,
+    isDev: true,
+    devStyles,
+    pledgepackPort: devServer.port,
+    pledgepackHostname: devServer.hostname,
+    adapter,
+    bundlerReady: Promise.resolve(),
+    https: tls,
+  });
 }
 
 export type { PledgeConfig };

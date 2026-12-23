@@ -46,6 +46,8 @@ export interface NodeServerOptions {
   isDev?: boolean;
   /** Bundler dev server port for proxying module/asset/HMR requests */
   pledgepackPort?: number;
+  /** Where the bundler's dev server listens (default: `hostname`). */
+  pledgepackHostname?: string;
   /** Optional bundler adapter — if provided, used for module transforms instead of legacy transformFile */
   adapter?: BundlerAdapter;
   /**
@@ -166,7 +168,7 @@ export function shutdownNodeServer(server: Server, reason = 'shutdownNodeServer'
 }
 
 export function startNodeServer(options: NodeServerOptions) {
-  const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, adapter, wsRoutes = {}, wsAuthenticate, wsLoader, runtimeCsp = {}, bundlerReady, https: tls, onShutdown = [] } = options;
+  const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, pledgepackHostname = hostname, adapter, wsRoutes = {}, wsAuthenticate, wsLoader, runtimeCsp = {}, bundlerReady, https: tls, onShutdown = [] } = options;
   const scheme = tls ? 'https' : 'http';
   const siteOrigin = requestOrigin({ scheme, siteUrl: config.siteUrl, bindHostname: hostname, port });
   // The caller reports a failed bundler start; here it only gates requests.
@@ -210,7 +212,7 @@ export function startNodeServer(options: NodeServerOptions) {
   }
 
   let startup: 'running' | 'done' | 'failed' = 'running';
-  const proxyTarget = pledgepackPort ? `http://${hostname}:${pledgepackPort}` : null;
+  const proxyTarget = pledgepackPort ? `http://${pledgepackHostname}:${pledgepackPort}` : null;
 
   // Set up health check endpoint
   // Memory and uptime help an attacker time and size attacks: dev only.
@@ -461,10 +463,10 @@ export function startNodeServer(options: NodeServerOptions) {
         ? {
             // React and react-refresh come from esm.sh in dev (the dev import
             // map); hash-only CSPs (error pages, no nonce) need the host.
-            scriptSrc: [`http://${hostname}:${pledgepackPort}`, `http://localhost:${pledgepackPort}`, 'https://esm.sh'],
+            scriptSrc: [`http://${pledgepackHostname}:${pledgepackPort}`, `http://localhost:${pledgepackPort}`, 'https://esm.sh'],
             connectSrc: [
-              `http://${hostname}:${pledgepackPort}`, `http://localhost:${pledgepackPort}`,
-              `ws://${hostname}:${pledgepackPort}`, `ws://localhost:${pledgepackPort}`,
+              `http://${pledgepackHostname}:${pledgepackPort}`, `http://localhost:${pledgepackPort}`,
+              `ws://${pledgepackHostname}:${pledgepackPort}`, `ws://localhost:${pledgepackPort}`,
             ],
             allowEval: true,
           }

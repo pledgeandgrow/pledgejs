@@ -17,8 +17,9 @@
  * `none`, the page ships no JS at all (goal 104).
  */
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
+import { writeSharedFile } from './dev-sessions';
 
 /** Generated entry files live here, relative to the project root (CONTRACT-V3 §2). */
 export const GEN_CLIENT_DIR = '.pledge/gen/client';
@@ -322,10 +323,14 @@ mountIsland(${JSON.stringify(name)}, Island);
 
 /** Replaces `<root>/.pledge/gen/client` with the plan's files. */
 export function writeClientEntries(rootDir: string, plan: ClientEntryPlan): void {
-  rmSync(join(rootDir, GEN_CLIENT_DIR), { recursive: true, force: true });
-  for (const [rel, content] of Object.entries(plan.files)) {
-    const abs = join(rootDir, rel);
-    mkdirSync(dirname(abs), { recursive: true });
-    writeFileSync(abs, content, 'utf-8');
+  // Not emptied first: another `pledge dev` of the project may be serving them.
+  const dir = join(rootDir, GEN_CLIENT_DIR);
+  const wanted = new Set(Object.keys(plan.files).map((rel) => join(rootDir, rel)));
+  if (existsSync(dir)) {
+    for (const e of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      const abs = join(e.parentPath, e.name);
+      if (!e.isDirectory() && !wanted.has(abs)) rmSync(abs, { force: true });
+    }
   }
+  for (const [rel, content] of Object.entries(plan.files)) writeSharedFile(join(rootDir, rel), content);
 }

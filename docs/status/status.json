@@ -39,8 +39,8 @@
       "name": "pledgestack-bundler-pledgepack",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 12,
-      "testFiles": 15
+      "sourceFiles": 13,
+      "testFiles": 16
     },
     {
       "dir": "bundler-vite",
@@ -79,8 +79,8 @@
       "name": "pledgestack-core",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 46,
-      "testFiles": 28
+      "sourceFiles": 48,
+      "testFiles": 29
     },
     {
       "dir": "create-pledge-app",
@@ -215,8 +215,8 @@
       "name": "pledgestack-shared",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 35,
-      "testFiles": 28
+      "sourceFiles": 36,
+      "testFiles": 29
     },
     {
       "dir": "sitemap",

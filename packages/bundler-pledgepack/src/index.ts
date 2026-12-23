@@ -1,7 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
-import { createServer as createNetServer } from 'node:net';
 import { dirname, join, extname, relative } from 'node:path';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -24,7 +23,8 @@ export { resolveBinary, runPledgepack };
 import { EXPECTED_MANIFEST_SCHEMA_VERSION, isSafeManifestFile, resolveContained } from './manifest';
 export { LATEST_MANIFEST_SCHEMA_VERSION, type ManifestV3, type ManifestEntryV3, type ManifestRouteV3 } from './manifest';
 export { EXPECTED_MANIFEST_SCHEMA_VERSION, isSafeManifestFile, resolveContained, validateManifestFile, validateRouteManifest } from './manifest';
-import { PLEDGEPACK_DEFAULT_PORT } from './transforms';
+import { bundlerHostname, probePort, startOnBundlerPort } from 'pledgestack-shared';
+import { openDevSession } from './dev-sessions';
 import { contractArgs, createBuildPolicy, createBuildPolicyV2, writeBuildPolicy, writeBuildPolicyV2 } from './policy';
 import { PledgepackDiagnosticsError, formatDiagnostics, readDiagnostics } from './diagnostics';
 export * from './policy';
@@ -228,8 +228,7 @@ export const pledgepackAdapter: BundlerAdapter = {
     config: PledgeConfig,
     options: DevServerOptions,
   ): Promise<DevServerHandle> {
-    const port = options.bundlerPort ?? PLEDGEPACK_DEFAULT_PORT;
-    const hostname = options.hostname ?? 'localhost';
+    const hostname = bundlerHostname(options.hostname);
 
     const resolvedBinary = resolveBinary();
     if (!resolvedBinary) {
@@ -245,15 +244,12 @@ export const pledgepackAdapter: BundlerAdapter = {
     // invalidated — rebinding sidesteps the question instead of fighting it.
     const binary: string = resolvedBinary;
 
-    // Goal 80: probe the port before spawning, so a conflict surfaces as an
-    // immediate, specific error instead of a generic 5s "did not start"
-    // timeout from waitForServer with no indication of why.
-    await checkPortAvailable(hostname, port);
-
     const aliasArgs = await pledgepackAliasArgs(config);
-    // Dev app transforms from an earlier session would enter the policy graph.
-    await removeDevTransformCaches(config.rootDir);
-    const spawnArgs = [...prepareDevPolicyArgs(config, { hostname }), ...aliasArgs, 'dev', '--port', String(port), '--host', hostname];
+    // Dev app transforms from an earlier session would enter the policy
+    // graph; those of a session that still runs are in use.
+    const session = openDevSession(config.rootDir);
+    if (session.alone) await removeDevTransformCaches(config.rootDir);
+    const globalArgs = [...prepareDevPolicyArgs(config, { hostname: options.hostname }), ...aliasArgs];
     // Access token for the internal PledgePack dev server. PledgePack reads
     // PLEDGEPACK_DEV_TOKEN (consumed-and-removed on its side, so it can't be
     // inlined into client modules) and requires it on every request; this
@@ -276,84 +272,104 @@ export const pledgepackAdapter: BundlerAdapter = {
         RUST_LOG: process.env.RUST_LOG ?? 'warn',
       },
     };
-    const spawnQuiet = () => {
-      const child = spawn(binary, spawnArgs, spawnOpts);
-      forwardFiltered(child.stdout, process.stdout);
-      forwardFiltered(child.stderr, process.stderr);
-      return child;
-    };
-
-    let proc = spawnQuiet();
-    let stopped = false;
-    const restartState = { restarts: 0 };
-    const MAX_RESTARTS = 5;
-
-    // Goal 78-79: track a startup-time failure (spawn error or the process
-    // exiting before it ever became reachable) so `waitForServer`'s retry
-    // loop can fail fast and with a real cause, instead of retrying blindly
-    // for the full 5s timeout and reporting only "did not start" — spawn
-    // failures, immediate crashes, ECONNREFUSED-while-still-booting, and
-    // ECONNRESET-after-crashing previously all looked identical to the
-    // caller.
-    let startupFailure: Error | null = null;
-    let resolveStartupFailure: (() => void) | null = null;
-    const startupFailurePromise = new Promise<void>((resolve) => {
-      resolveStartupFailure = resolve;
-    });
-
-    function bindStartupFailureHandlers(p: ChildProcess) {
-      const onSpawnError = (err: Error) => {
-        startupFailure = new Error(
-          `Failed to launch the PledgePack dev server binary (${binary}): ${err.message}`,
-        );
-        resolveStartupFailure?.();
+    const startOn = async (port: number): Promise<DevServerHandle> => {
+      const spawnArgs = [...globalArgs, 'dev', '--port', String(port), '--host', hostname];
+      const spawnQuiet = () => {
+        const child = spawn(binary, spawnArgs, spawnOpts);
+        forwardFiltered(child.stdout, process.stdout);
+        forwardFiltered(child.stderr, process.stderr);
+        return child;
       };
-      const onEarlyExit = (code: number | null, signal: NodeJS.Signals | null) => {
-        startupFailure = new Error(
-          `PledgePack dev server process exited before it started responding ` +
-            `(code=${code ?? 'null'}, signal=${signal ?? 'none'}). Check its output above for the real cause.`,
-        );
-        resolveStartupFailure?.();
-      };
-      p.once('error', onSpawnError);
-      p.once('exit', onEarlyExit);
-      return { onSpawnError, onEarlyExit };
-    }
 
-    const startupHandlers = bindStartupFailureHandlers(proc);
+      let proc = spawnQuiet();
+      let stopped = false;
+      const restartState = { restarts: 0 };
+      const MAX_RESTARTS = 5;
 
-    try {
-      await Promise.race([
-        waitForServer(hostname, port, 5000, () => startupFailure),
-        startupFailurePromise.then(() => {
-          throw startupFailure ?? new Error('PledgePack dev server failed to start');
-        }),
-      ]);
-    } finally {
-      // These handlers were only for detecting a *startup* failure; once
-      // we're past startup (success or failure) the crash-handling below
-      // takes over instead.
-      proc.off('error', startupHandlers.onSpawnError);
-      proc.off('exit', startupHandlers.onEarlyExit);
-    }
+      // Goal 78-79: track a startup-time failure (spawn error or the process
+      // exiting before it ever became reachable) so `waitForServer`'s retry
+      // loop can fail fast and with a real cause, instead of retrying blindly
+      // for the full 5s timeout and reporting only "did not start" — spawn
+      // failures, immediate crashes, ECONNREFUSED-while-still-booting, and
+      // ECONNRESET-after-crashing previously all looked identical to the
+      // caller.
+      let startupFailure: Error | null = null;
+      let resolveStartupFailure: (() => void) | null = null;
+      const startupFailurePromise = new Promise<void>((resolve) => {
+        resolveStartupFailure = resolve;
+      });
 
-    // Goal 83: bounded auto-restart after a post-startup crash; respawned
-    // children get an 'error' listener too (see dev-restart.ts).
-    attachCrashHandler(proc, {
-      stopped: () => stopped,
-      respawn: () => (proc = spawnQuiet()),
-      maxRestarts: MAX_RESTARTS,
-      state: restartState,
-    });
+      function bindStartupFailureHandlers(p: ChildProcess) {
+        const onSpawnError = (err: Error) => {
+          startupFailure = new Error(
+            `Failed to launch the PledgePack dev server binary (${binary}): ${err.message}`,
+          );
+          resolveStartupFailure?.();
+        };
+        const onEarlyExit = (code: number | null, signal: NodeJS.Signals | null) => {
+          startupFailure = new Error(
+            `PledgePack dev server process exited before it started responding ` +
+              `(code=${code ?? 'null'}, signal=${signal ?? 'none'}). Check its output above for the real cause.`,
+          );
+          resolveStartupFailure?.();
+        };
+        p.once('error', onSpawnError);
+        p.once('exit', onEarlyExit);
+        return { onSpawnError, onEarlyExit };
+      }
 
-    return {
-      port,
-      hostname,
-      async stop() {
-        stopped = true;
+      const startupHandlers = bindStartupFailureHandlers(proc);
+
+      try {
+        await Promise.race([
+          waitForServer(hostname, port, 5000, () => startupFailure, devToken),
+          startupFailurePromise.then(() => {
+            throw startupFailure ?? new Error('PledgePack dev server failed to start');
+          }),
+        ]);
+      } catch (err) {
         await stopProcessGracefully(proc);
-      },
+        // It ends when it cannot bind: say so when the port has an owner now.
+        await probePort(hostname, port);
+        throw err;
+      } finally {
+        // These handlers were only for detecting a *startup* failure; once
+        // we're past startup (success or failure) the crash-handling below
+        // takes over instead.
+        proc.off('error', startupHandlers.onSpawnError);
+        proc.off('exit', startupHandlers.onEarlyExit);
+      }
+
+      // Goal 83: bounded auto-restart after a post-startup crash; respawned
+      // children get an 'error' listener too (see dev-restart.ts).
+      attachCrashHandler(proc, {
+        stopped: () => stopped,
+        respawn: () => (proc = spawnQuiet()),
+        maxRestarts: MAX_RESTARTS,
+        state: restartState,
+      });
+
+      // `process.exit` (the app's port is taken) must not leave it behind.
+      const killOnExit = () => void proc.kill();
+      process.once('exit', killOnExit);
+
+      return {
+        port,
+        hostname,
+        async stop() {
+          stopped = true;
+          process.off('exit', killOnExit);
+          await stopProcessGracefully(proc);
+          session.close();
+        },
+      };
     };
+    try {
+      return await startOnBundlerPort({ hostname, configured: options.bundlerPort, appPort: options.port }, startOn);
+    } catch (err) {
+      session.close();
+      throw err;
+    }
   },
 
   async transformFile(
@@ -760,37 +776,6 @@ function loadManifest(manifestPath: string): Array<{ file?: string }> | null {
 }
 
 /**
- * Probes whether `port` on `hostname` is free by briefly binding to it.
- * Goal 80: previously the only signal a port conflict gave was
- * waitForServer's generic 5s "did not start" timeout.
- */
-function checkPortAvailable(hostname: string, port: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const tester = createNetServer();
-    tester.once('error', (err: NodeJS.ErrnoException) => {
-      if (err.code === 'EADDRINUSE') {
-        reject(
-          new Error(
-            `Port ${port} on ${hostname} is already in use — is another dev server (or a previous ` +
-              `PledgePack instance that didn't shut down cleanly) still running on it?`,
-          ),
-        );
-      } else {
-        // Some other bind error (e.g. EACCES on a privileged port, or a
-        // permissions/firewall quirk) — don't block startup on a probe
-        // failure that isn't actually "something else owns this port"; let
-        // the real spawn attempt surface it if it's a real problem.
-        resolve();
-      }
-    });
-    tester.once('listening', () => {
-      tester.close(() => resolve());
-    });
-    tester.listen(port, hostname);
-  });
-}
-
-/**
  * Goal 79: waits for the dev server to respond, distinguishing *why* each
  * attempt failed instead of treating every connection error identically.
  * `getStartupFailure` lets the caller inject "the process already died" as
@@ -801,6 +786,8 @@ export function waitForServer(
   port: number,
   timeoutMs: number,
   getStartupFailure?: () => Error | null,
+  /** Sent along; a server that refuses it belongs to another `pledge dev`. */
+  token?: string,
 ): Promise<void> {
   const startTime = Date.now();
   let lastErrorCode: string | undefined;
@@ -823,7 +810,13 @@ export function waitForServer(
         reject(new Error(`PledgePack dev server did not start within ${timeoutMs}ms${reasonSuffix}`));
         return;
       }
-      const req = httpRequest(`http://${hostname}:${port}/__pledge_router`, { method: 'GET', timeout: 1000 }, (res: import('node:http').IncomingMessage) => {
+      const req = httpRequest(`http://${hostname}:${port}/__pledge_router`, { method: 'GET', timeout: 1000, ...(token ? { headers: { 'x-pledge-token': token } } : {}) }, (res: import('node:http').IncomingMessage) => {
+        if (token && (res.statusCode === 401 || res.statusCode === 403)) {
+          res.destroy();
+          lastErrorCode = `HTTP ${res.statusCode}`;
+          setTimeout(attempt, 25);
+          return;
+        }
         const schemaVersion = res.headers['x-pledgepack-schema-version'];
         if (schemaVersion !== undefined) {
           const parsed = Array.isArray(schemaVersion) ? schemaVersion[0] : schemaVersion;

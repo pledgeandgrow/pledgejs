@@ -153,7 +153,7 @@ export interface BundlerAdapter {
 export interface DevServerOptions {
   /** Port for the main SSR server */
   port?: number;
-  /** Port for the bundler's dev server (if separate) */
+  /** Port for the bundler's dev server; without one the adapter takes a free port and returns it */
   bundlerPort?: number;
   /** Hostname to listen on */
   hostname?: string;
