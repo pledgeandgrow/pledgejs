@@ -139,7 +139,7 @@ describe('goal 90: the tutorial is executable', () => {
     const { tutorialBlocks } = await load<{ tutorialBlocks(): Array<{ code: string; tutorial: { kind: string } }> }>('scripts/tutorial-e2e.mjs');
     const runs = tutorialBlocks().filter((b) => b.tutorial.kind === 'run').map((b) => b.code.trim());
     expect(runs[0]).toMatch(/^npx create-pledge-app \S+ --template admin$/m);
-    expect(runs).toContain('npx pledge add auth');
+    expect(runs).toContain('npx pledge add auth admin editor viewer');
     expect(runs.some((r) => r.startsWith('npx pledge add resource orders'))).toBe(true);
     expect(runs).toContain('npx pledge build');
     expect(runs.at(-1)).toBe('npx pledge audit');
