@@ -281,8 +281,10 @@ function signInGuide(signIn: SignIn | undefined): string[] {
   ];
 }
 
+// Apart from the import: the release check reads this file as code, and this package does not use the framework.
+const KIT = 'pledgestack/kit';
 const ACCOUNT_BAR = [
-  "import { CSRF_FIELD } from 'pledgestack/kit';",
+  `import { CSRF_FIELD } from '${KIT}';`,
   "import { csrfToken } from './lib/app';",
   "import { getSessionUser } from './lib/session';",
   '',
@@ -317,7 +319,7 @@ export function readmeGuide(template: Template): string[] {
     ...[
       ...guide.live,
       ...(NEEDS_SECRET.has(template) ? ['Set `PLEDGE_SECRET` (32+ random characters) on the server: it signs forms and cookies.'] : []),
-      'Set `siteUrl` in `pledge.config.ts` to your public address.',
+      'Set `siteUrl` in `pledge.config.ts` to your public address: in production, forms sent from any other address are refused.',
       'Put your own contact in `public/.well-known/security.txt`: it is not published until you do.',
       'Run `npx pledge doctor` and `npx pledge audit`: they list what is still open.',
     ].map((line) => `- [ ] ${line}`),

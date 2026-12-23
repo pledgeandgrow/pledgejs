@@ -42,8 +42,6 @@ beforeEach(() => { vi.stubEnv('PAYMENTS_WEBHOOK_SECRET', SECRET); });
 afterEach(() => { for (const k of Object.keys(jar)) delete jar[k]; vi.unstubAllEnvs(); vi.useRealTimers(); });
 afterAll(() => process.chdir(repository));
 
-const flash = () => JSON.parse(jar.flash || '{}') as { ok?: string; error?: string; errors?: Record<string, string> };
-
 async function post(path: string, fields: Record<string, string>, opts: { page?: boolean; headers?: Record<string, string> } = {}): Promise<Request> {
   const { issueCsrfToken } = await import('pledgestack/kit');
   const csrf = (jar.__pledge_csrf ??= issueCsrfToken().token);
@@ -202,11 +200,11 @@ describe('shop: cart, checkout and staff', () => {
 
   it('shows every product, page by page', async () => {
     const { add } = await load();
-    await add(60);
+    await add(130);
     const { default: Catalog } = await import('../templates/ecommerce/app/page');
     const seen = new Set<string>();
-    for (const page of ['1', '2', '3']) for (const [, slug] of (await html(await Catalog({ searchParams: { page } }))).matchAll(/href="\/products\/([^"]+)"/g)) seen.add(slug);
-    expect(seen.size).toBe(66);
+    for (const page of ['1', '2', '3', '4', '5', '6']) for (const [, slug] of (await html(await Catalog({ searchParams: { page } }))).matchAll(/href="\/products\/([^"]+)"/g)) seen.add(slug);
+    expect(seen.size).toBe(136);
   });
 
   it('keeps the stock when the order cannot be stored', async () => {
@@ -392,12 +390,14 @@ describe('portal: files, lists and invites', () => {
     expect((await invites.findInvite(second)).status).toBe('valid');
   });
 
-  it('keeps the development inbox, with its invite links, out of every other place', async () => {
+  it('keeps the development inbox and the email previews out of every other place', async () => {
     await load();
-    const { GET } = await import('../templates/portal/app/dev-inbox/route');
-    expect((await GET()).status).toBe(200);
+    const { GET: inbox } = await import('../templates/portal/app/dev-inbox/route');
+    const { GET: previews } = await import('../templates/admin/app/dev/emails/route');
+    const open = async () => [(await inbox()).status, (await previews(new Request('http://localhost/dev/emails'))).status];
+    expect(await open()).toEqual([200, 200]);
     vi.stubEnv('NODE_ENV', 'staging');
-    expect((await GET()).status).toBe(404);
+    expect(await open()).toEqual([404, 404]);
   });
 });
 

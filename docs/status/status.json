@@ -88,7 +88,7 @@
       "version": "0.3.0",
       "private": false,
       "sourceFiles": 2,
-      "testFiles": 10
+      "testFiles": 11
     },
     {
       "dir": "deploy",

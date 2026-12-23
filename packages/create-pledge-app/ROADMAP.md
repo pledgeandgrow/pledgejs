@@ -1,4 +1,4 @@
-# create-pledge-app roadmap: C1–C106
+# create-pledge-app roadmap: C1–C127
 
 What a person meets in the first hour: the command, the nine starters, and the
 check that keeps them working. Written for 0.3.0. The framework has its own
@@ -11,6 +11,7 @@ lists in the root of this repository.
 
 **Where the list comes from** (2026-12-23): every template read, every starter
 created, type-checked, built and used in a browser, at desktop and phone size.
+C107–C127 come from an independent review of the result.
 
 Paths of tests are inside this package, `scripts/` is in the repository. "Seen
 in a browser" means checked by hand, with no test to repeat it.
@@ -147,3 +148,27 @@ C103. [x] **Tests that always end.** On Windows a test run could hang, because i
 C104. [x] **A config that server code can read.** Eight starters imported their config helper from the main package, which a production build refuses in server code. *Done when:* all nine import `pledgestack/config`. *Proof:* `src/starter-pages.test.ts`.
 C105. [x] **Check against an unreleased bundler.** It needed a change to a file of another package. *Done when:* `PLEDGEPACK_RANGE` replaces the version in the test app. *Proof:* `scripts/new-app-check.mjs`.
 C106. [x] **Addresses that end like a file.** The bug with the portal's images could come back unseen. *Done when:* routes ending in .png, .css, .js and .pdf are asked in development and production. *Proof:* `scripts/new-app-check.mjs`.
+
+## J. After the review (C107–C127)
+
+C107. [x] **Files as large as promised.** The portal promised 10 MB, but the server stopped at 1 MB with a bare error. *Done when:* a 2 MB file uploads in development and production, and one of 10.5 MB gets the message on the page. (Above 11 MB the server itself still answers with a bare 413.) *Proof:* `templates/portal/tests/app.test.mjs`, `scripts/starter-auth-e2e.mjs`, `src/cli.test.ts`.
+C108. [x] **`pledge add auth` fits every starter.** It left out files that existed, reported success, and saas and admin no longer worked. *Done when:* in all five starters whose README recommends it, it adds everything it needs and changes nothing. *Proof:* `src/cli-behaviour.test.ts`, `scripts/starter-auth-e2e.mjs`.
+C109. [x] **`pledge add auth` says what is in the way.** A file with other content was skipped in silence. *Done when:* it writes nothing, ends with exit code 1 and names the missing exports and the clashing table; a second run adds no second migration. *Proof:* `packages/cli/src/commands/add.test.ts`.
+C110. [x] **From the demo to real accounts.** "Add real sign-in" was one line, and nobody had tried it. *Done when:* the README has every step, and a script that follows it creates accounts, signs in and uses the app in production. *Proof:* `scripts/starter-auth-e2e.mjs`.
+C111. [x] **One list of migrations.** Starters made their tables in code, so generated migrations clashed with them in a shared database. *Done when:* all tables are in `migrations/`, equal to the schemas, and one database holds them all. *Proof:* `src/starter-rules.test.ts`, `scripts/starter-auth-e2e.mjs`.
+C112. [x] **Only operators see the platform.** The admin of any customer saw all tenants and jobs, and could create and retry. *Done when:* pages, routes, menu and overview need a permission that only members of the tenant `operator` get; tested with two customers. *Proof:* `src/starter-rules.test.ts`, `scripts/admin-e2e.mjs`, `scripts/starter-auth-e2e.mjs`.
+C113. [x] **Paid means paid.** An order counted as paid as soon as the checkout ended, also when the money came days later or never. *Done when:* `payment_status` decides, and later success and failure are handled. *Proof:* `src/starter-rules.test.ts`.
+C114. [x] **Refunds find their order.** The code read a field that refund events do not have, and took a part for the whole. *Done when:* the order is found by metadata or payment; a partial refund is shown as one, and the rest can be refunded. *Proof:* `src/starter-rules.test.ts`.
+C115. [x] **Events in any order.** Repeated and late events were not considered. *Done when:* each change happens once, whatever the order. *Proof:* `src/starter-rules.test.ts`.
+C116. [x] **Production starts empty.** Sample products and an invented admin were created in production. *Done when:* all tables are empty there, no job fails on purpose, and empty pages name the first step. *Proof:* `src/starter-rules.test.ts`, `scripts/starter-auth-e2e.mjs`.
+C117. [x] **Staff can add products.** The shop had no page for it. *Done when:* a form for staff, which refuses double names and prices of zero. *Proof:* `src/starter-rules.test.ts`, `scripts/shop-e2e.mjs`.
+C118. [x] **Large shops.** Products beyond the first 200 could not be bought, or seen. *Done when:* the cart asks for its own products, missing ones are reported, and the shop has pages. *Proof:* `src/starter-rules.test.ts`.
+C119. [x] **Stock that cannot leak.** Stock was taken before the order was stored, and 20 products did not fit in an order. *Done when:* both happen or neither does, with 20 products. *Proof:* `src/starter-rules.test.ts`.
+C120. [x] **Unpaid orders end.** Products of an abandoned checkout stayed reserved. *Done when:* they return after 35 minutes, without a restart or a message. *Proof:* `src/starter-rules.test.ts`.
+C121. [x] **Stock levels do not overwrite sales.** A number counted before a sale replaced it. *Done when:* the change is refused, with both numbers. *Proof:* `src/starter-rules.test.ts`.
+C122. [x] **One refund wins.** Two at the same moment both passed the check (dashboard). *Done when:* one statement checks and changes. *Proof:* `src/starter-rules.test.ts`.
+C123. [x] **A fixed way back.** "Mark read" followed the address of the page before. *Done when:* it always leads to `/`. *Proof:* `src/starter-rules.test.ts`.
+C124. [x] **The demo only where it was asked for.** It was on everywhere but in production, so also in staging. *Done when:* only `development` and `test` switch it on; no file compares with `production`. *Proof:* `src/starter-rules.test.ts`, `src/starter-tools.test.ts`.
+C125. [x] **Lists that show everything.** The portal stopped at 100 or 200 rows without a word, and downloads had random names. *Done when:* lists have pages, and downloads keep their name, safely encoded. *Proof:* `src/starter-rules.test.ts`.
+C126. [x] **One person per address.** Sam@Example.com and sam@example.com got two invites and two accounts. *Done when:* addresses are kept in lower case. *Proof:* `src/starter-rules.test.ts`, `scripts/starter-auth-e2e.mjs`.
+C127. [x] **The check looks where users look.** It opened only a 404 page of the untouched app in production, and CI ran one starter. *Done when:* every page of the nine starters with its expected status, a form, the demo off, the packed command, and a failure when a build lists no routes; nine jobs side by side in CI. *Proof:* `scripts/new-app-check.mjs`, `scripts/starters-build.mjs`; the CI jobs have not run yet, because nothing was pushed.

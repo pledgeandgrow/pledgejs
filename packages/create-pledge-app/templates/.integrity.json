@@ -193,7 +193,7 @@
     "portal/app/api/projects/[id]/files/route.ts": "69ce6d32a34c9c967072c1ede0aea5c654466d2ed2da489de2fa1626b8301b5f",
     "portal/app/api/projects/[id]/route.ts": "38d7fdb3361651767fb5a99ffa5a50dbd7b177b8483896b3073a402c65f2b594",
     "portal/app/DemoBar.tsx": "43cdd8f47272dc7ac15fcea22f25e65ece43dd29ad1b5aaf3588143b58337392",
-    "portal/app/dev-inbox/route.ts": "f9fc77b1282524030f46647da115147c1a44627184f27bdc3c9bab4765cb2bf1",
+    "portal/app/dev-inbox/route.ts": "c91dd789122554f5977b1d95b627d59447377569d3388e1763d12d16c6020c92",
     "portal/app/error.tsx": "1f8af52a857dbf5cdd0ed9a071fa084f29e2a75e64a77a6232ac855bfc3a204e",
     "portal/app/favicon.ico": "751ab63704ffc39119007c52044642c9ba457a9c1f1dda8f65c2cb9148c2475c",
     "portal/app/files/[...key]/route.ts": "a256e3c56166a3cc6a8e956335ae229daec91d8046bc49f4d7d3e240d9b68e4b",

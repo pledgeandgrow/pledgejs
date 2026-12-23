@@ -68,7 +68,7 @@ async function withServer(mode, use, ready = '/check') {
   const child = spawn(process.execPath, [join(app, 'node_modules/pledgestack/dist/bin.js'), mode, '--port', String(port)], {
     cwd: app,
     detached: !shell,
-    env: { ...process.env, PORT: String(port), NODE_ENV: mode === 'start' ? 'production' : 'development', PLEDGE_SECRET: 'new-app-check-'.repeat(4) },
+    env: { ...process.env, PORT: String(port), NODE_ENV: mode === 'start' ? 'production' : 'development', PLEDGE_SECRET: 'new-app-check-'.repeat(4), PLEDGE_SESSION_SECRET: 'new-app-session-'.repeat(4) },
   });
   let log = '';
   child.stdout.on('data', (d) => (log += d));
@@ -221,7 +221,8 @@ async function checkForm(base) {
   const page = await fetch(new URL('/form', base));
   const token = /name="_csrf" value="([^"]+)"/.exec(await page.text())?.[1] ?? '';
   const cookie = page.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
-  const send = (csrf) => fetch(new URL('/api/form', base), { method: 'POST', redirect: 'manual', headers: { cookie, origin: base }, body: new URLSearchParams({ _csrf: csrf, name: 'Ada' }) });
+  // The app has a siteUrl by now, and then takes forms from that address only.
+  const send = (csrf) => fetch(new URL('/api/form', base), { method: 'POST', redirect: 'manual', headers: { cookie, origin: 'https://site.test' }, body: new URLSearchParams({ _csrf: csrf, name: 'Ada' }) });
   const sent = await send(token);
   check('a form is received', sent.status === 303 && sent.headers.get('location') === '/check?name=Ada', `status ${sent.status}`);
   check('a forged form is not', (await send('0'.repeat(64))).status === 403);
