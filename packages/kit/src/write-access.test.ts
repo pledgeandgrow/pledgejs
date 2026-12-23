@@ -23,7 +23,7 @@ beforeAll(async () => {
   work = mkdtempSync(join(tmpdir(), 'pledge-write-access-'));
   const src = (file: string) => JSON.stringify(fileURLToPath(new URL(file, import.meta.url)));
   await build({
-    stdin: { contents: ['db', 'uploads', 'email', 'audit'].map((f) => `export * from ${src(`./${f}.ts`)};`).join('\n'), resolveDir: work },
+    stdin: { contents: ['db', 'uploads', 'email', 'audit', 'write-access'].map((f) => `export * from ${src(`./${f}.ts`)};`).join('\n'), resolveDir: work },
     outfile: join(work, 'kit.mjs'), bundle: true, format: 'esm', platform: 'node', external: ['better-sqlite3', 'pg'], logLevel: 'silent',
   });
 });
@@ -52,8 +52,12 @@ describe('writing files in the sandbox of pledge start', () => {
   });
 
   it.runIf(nodeHasSqlite)('does not ask for a folder that exists', () => {
-    // An app with a read-only database needs no grant for its folder.
-    expect(run("return refusal(() => kit.openSqlite('data/app.db')).then((m) => m === null || !/mkdir/.test(m));", ['db'], { data: true }).result).toBe(true);
+    // Making a folder that is there is refused too, without the right to write.
+    const { result } = run("return [await refusal(() => kit.ensureFolder('data')), await refusal(() => kit.openSqlite('data/app.db'))];", ['db'], { data: true });
+    const [folder, database] = result as (string | null)[];
+    expect(folder).toBeNull();
+    // Node 24.10 does not check node:sqlite itself; one that does says which grant is missing.
+    if (database !== null) expect(database).toContain("add 'fs:write:./data'");
   });
 
   it('names the grant to add when writing is refused', () => {
