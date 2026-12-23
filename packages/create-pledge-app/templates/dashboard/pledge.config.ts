@@ -6,6 +6,10 @@ export default defineConfig({
   // siteUrl: 'https://www.your-domain.com',
   rsc: true,
   tailwind: true,
+  // Pages are server-rendered HTML: the layout reads the signed-in user, so
+  // it cannot run in the browser. Interactive parts go in sprouts
+  // (*.sprout.tsx), and only the sprouts a page imports are sent there.
+  hydration: 'islands',
   // App code may use the database and env. Outbound fetch is off until you
   // grant hosts, e.g. defaultApp: ['db', 'env', 'net:api.example.com'] —
   // the egress allowlist then refuses every other host.

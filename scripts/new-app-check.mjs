@@ -39,6 +39,8 @@ if (!TEMPLATES.includes(template)) {
 }
 /** The blog renders its own HTML: its pages have no React, so no hooks and no React components. */
 const htmlStarter = template === 'blog';
+/** Starters whose layout reads the signed-in user: their pages cannot run in the browser, only sprouts do. */
+const serverLayout = ['admin', 'dashboard', 'ecommerce', 'portal'].includes(template);
 const work = mkdtempSync(join(tmpdir(), 'pledge-new-app-'));
 const app = join(work, 'app');
 const shell = process.platform === 'win32';
@@ -85,7 +87,10 @@ async function withServer(mode, use, ready = '/check') {
     await use(base).catch((err) => { failures.push(`pledge ${mode} stopped answering`); console.error(err); });
     if (failures.length > before) console.error(`\nWhat pledge ${mode} printed:\n${log.slice(-4000)}`);
   } finally {
-    if (shell) execFileSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore' });
+    if (child.exitCode !== null) {
+      failures.push(`pledge ${mode} stopped by itself`);
+      console.error(`pledge ${mode} exited with ${child.exitCode}\n${log.slice(-4000)}`);
+    } else if (shell) execFileSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore' });
     else process.kill(-child.pid, 'SIGKILL');
   }
 }
@@ -114,9 +119,11 @@ async function checkStarter(base) {
 
 /** Checks that hold in dev and in production. */
 async function checkPage(base, title, more = []) {
+  // `/check` is what a user adds first: a page with nothing but a component.
   // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
   const html = await (await fetch(`${base}/check`)).text();
   const found = /<title>(.*?)<\/title>/s.exec(html)?.[1];
+  check("a plain page has the starter's frame and styles", html.includes('class="skip-link"') && /\.skip-link\s*\{/.test(await pageCss(base, html)));
   check('the page has the layout title', found === title, `got "${found}"`);
   check('the page has the layout description', /<meta name="description" content="[^"]+"/.test(html));
   const css = await pageCss(base, html);
@@ -222,7 +229,12 @@ try {
     ? "export function Aliased() {\n  return <b>aliased-component</b>;\n}\n"
     : "import { useState } from 'react';\nexport function Aliased() {\n  const [n] = useState('aliased-component');\n  return <b>{n}</b>;\n}\n";
   writeFileSync(join(app, 'components/Aliased.tsx'), aliased);
-  page('alias', `import { Aliased } from '@/components/Aliased';\n${htmlStarter ? '' : "export const hydration = 'full';\n"}export default function Alias() {\n  return <Aliased />;\n}\n`);
+  if (serverLayout) {
+    page('alias', "import Live from './Live.sprout';\nexport default function Alias() {\n  return <Live />;\n}\n");
+    writeFileSync(join(app, 'app/alias/Live.sprout.tsx'), "import { sprout } from 'pledgestack/client';\nimport { Aliased } from '@/components/Aliased';\nexport default sprout('Live', Aliased);\n");
+  } else {
+    page('alias', `import { Aliased } from '@/components/Aliased';\n${htmlStarter ? '' : "export const hydration = 'full';\n"}export default function Alias() {\n  return <Aliased />;\n}\n`);
+  }
   page('hidden', "export const metadata = { robots: 'noindex' };\nexport default function Hidden() {\n  return <h1>hidden</h1>;\n}\n");
   const share = `${htmlStarter ? '' : "import { Image } from 'pledgestack/image';\nexport const hydration = 'none';\n"}export const metadata = { title: 'Shared', themeColor: '#123456' };\nexport const generateStaticParams = async () => [{ slug: 'hello' }];\nexport default function Share({ params }: { params: { slug: string } }) {\n  return <div><h1>{params.slug}</h1><${htmlStarter ? 'img' : 'Image'} src="/photo.png" alt="A photo" width={800} height={400} /></div>;\n}\n`;
   page('share/[slug]', share);
@@ -242,7 +254,7 @@ try {
     if (!htmlStarter) {
       // The browser gets the file itself, transformed (needs pledgepack 0.6.0).
       // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
-      const importer = await (await fetch(`${base}/app/alias/page.tsx`)).text();
+      const importer = await (await fetch(`${base}/app/alias/${serverLayout ? 'Live.sprout' : 'page'}.tsx`)).text();
       // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
       const aliased = await fetch(`${base}/components/Aliased.tsx`);
       check('the browser finds @/components/… too', importer.includes('"/components/Aliased.tsx"') && /javascript/.test(aliased.headers.get('content-type')), aliased.headers.get('content-type'));

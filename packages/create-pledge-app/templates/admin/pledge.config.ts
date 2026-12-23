@@ -5,6 +5,10 @@ export default defineConfig({
   // images need it.
   // siteUrl: 'https://www.your-domain.com',
   rsc: true,
+  // Pages are server-rendered HTML: the layout reads the signed-in user, so
+  // it cannot run in the browser. Interactive parts go in sprouts
+  // (*.sprout.tsx), and only the sprouts a page imports are sent there.
+  hydration: 'islands',
   // The high-security profile: strict build policy, strict CSP and headers.
   security: 'strict',
   // App code may use the database and env. Outbound fetch is off until you
