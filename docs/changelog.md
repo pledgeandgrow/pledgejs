@@ -6,7 +6,7 @@ Each release has a page: what breaks, how to upgrade and what changed.
 
 | pledgestack | Released | create-pledge-app | In short |
 | --- | --- | --- | --- |
-| [0.4.0](./releases/0.4.0.md) | 2026-12-23 | 0.3.0 | Much faster server, Tailwind without setup, real social images, and import aliases in dev. Needs pledgepack 0.6.0. |
+| [0.4.0](./releases/0.4.0.md) | 2026-12-23 | 0.3.0 | A server ready for production traffic, complete SEO, safer sign-in and roles, new components, and starters you can take live. Pages are served about six times faster. Needs pledgepack 0.6.0. |
 | [0.3.2](./releases/0.3.2.md) | 2026-12-22 | 0.2.1 | Security and correctness fixes. Contains everything in 0.3.1. |
 | [0.3.1](./releases/0.3.1.md) | not on npm | 0.2.1 | Hardened forms, compliance reports, passkeys-first sign-in and releases without dropped requests. It went out as part of 0.3.2. |
 | [0.3.0](./releases/0.3.0.md) | 2026-12-16 | 0.2.0 | React only, plain TypeScript, a smaller command line, and the add-ons inside one package. |

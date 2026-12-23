@@ -9,6 +9,59 @@
 - New apps have the PledgeStack logo as their tab icon, 9 KB instead of 285 KB.
 - b246b86: Tailwind classes win over the templates' own element styles. The reset (`*{margin:0;padding:0}`) and the link defaults were outside any CSS layer, which beats every Tailwind class: `p-4` or a text color on a link did nothing. They are now in `@layer base` in `app/globals.css`, and plain form buttons follow the theme.
 
+- **The command**
+
+  - `--list` prints the nine starters, and `--dry-run` lists the files that would be created without creating them.
+  - A mistyped starter or option gets a suggestion ("Did you mean "dashboard"?"), and names such as "shop" lead to the right starter.
+  - `npm create pledge-app my-app --template blog` now makes the blog, also without the `--` npm asks for.
+  - You can start in a repository just made on GitHub: your README is kept, and missing lines are added to your .gitignore.
+  - A folder that is in use, a name Windows cannot use or a package manager that is not installed is reported before anything is created.
+  - When the install fails or you press Ctrl+C, the app is kept, the command says how to go on, and it ends with exit code 1 or 130.
+  - A full disk or a missing permission is explained in plain words, and a half-made app is removed.
+  - The command says when it could not reach the registry, and when git could not make the first commit.
+  - An app called like one of its packages ("react") gets the suffix `-app`, so it can be installed.
+  - `pnpm-workspace.yaml` is only written for pnpm, and not inside another workspace.
+
+- **Every starter**
+
+  - New apps come with a test (`npm test`), a `typecheck` script, a README made for that starter and an AGENTS.md for coding assistants.
+  - All starters follow the light or dark theme of the system, have readable contrast, and work with the keyboard and on a phone.
+  - Error pages show details in development only.
+  - The .gitignore covers databases, uploads and `.env.production`.
+  - globals.css is readable and commented, and Tailwind classes win over it.
+
+- **Starters**
+
+  - default: a start page with first steps instead of an advertisement; `/api/health` no longer names the framework and version.
+  - blog: a feed, the latest posts on the home page, links to the older and newer post, structured data.
+  - api: search, filters, sorting, links to the next page, timestamps, an OpenAPI description at `/api/openapi`; wrong queries answer 422 instead of being ignored.
+  - saas: an honest sample product with all texts in one file and common questions; the invented quotes are gone.
+  - portfolio: one content file with clearly marked placeholders; the self-given skill levels and the project icons are gone.
+  - dashboard: a page per order with its history, a status filter, totals over all orders, form errors at the field.
+  - ecommerce: change the cart, "Your orders", stock that is reserved at checkout and returned after a cancelled payment, stock editing for staff. Checkout refuses to run in production until a payment provider is connected.
+  - ecommerce: the old name `devProvider` for the test payment provider is gone; it is `testModeProvider`.
+  - portal: staff create projects and change their status, files can be deleted, invites withdrawn; a new invite replaces the old one.
+  - admin: only admins can grant the admin role; search and pages for users and tenants; feature flags that switch real features; audit export.
+  - dashboard, ecommerce, portal and admin: switch the demo user with a click, in development only.
+
+- **Ready for real customers**
+
+  - dashboard, ecommerce, portal and admin start empty in production: sample products, orders, projects and people exist in development only, and empty pages say how to add the first real data.
+  - The demo user, the sample data and the development inbox work only when NODE_ENV is `development` or `test`, no longer everywhere except in production.
+  - The README of saas, dashboard, ecommerce, portal and admin has a section "Real sign-in" with every step from the demo user to real accounts.
+  - `pledge add auth` takes the names of your roles (`pledge add auth admin support viewer`) and adds `tools/create-user.mjs`, which applies the migrations and creates an account.
+  - `pledge add auth` stops and writes nothing when a file or table it needs is already something else, and names what is missing. Before, it left the file out, reported success, and the app did not build. Running it twice no longer adds a second migration.
+  - The sign-in page ignores upper and lower case in email addresses.
+  - The starters keep their tables in `migrations/`, so `pledge add auth` and `pledge add resource` work in the same database.
+  - admin: tenants and jobs belong to the people who run the platform (members of the tenant `operator`). The admin of a customer no longer sees them, in the menu, the pages, the routes or the overview. The table `users` is now called `members`.
+  - admin: the overview shows the real number of members per role instead of sample sign-ups, and the count at the bell can be read in the dark theme.
+  - ecommerce: staff add products at `/admin/products/new`.
+  - ecommerce: an order counts as paid only when the payment provider says the money is there. Payments that take days, failed ones, partial refunds, and events that arrive twice or in another order are handled. The fields follow the public documentation of Stripe; it was not tried with a Stripe account.
+  - ecommerce: products of a checkout nobody paid for go back on sale after 35 minutes.
+  - ecommerce: a cart works in a shop of any size, the shop has pages of 24 products, and a stock level that changed in the meantime is not overwritten.
+  - portal: files up to 10 MB can really be uploaded (the server stopped at 1 MB). On your server, set `PLEDGE_MAX_BODY_SIZE=11534336`.
+  - portal: downloads keep the name of the file, long lists have pages, and an invite to Sam@Example.com is the same as one to sam@example.com.
+
 ## 0.2.1
 
 ### Patch Changes
