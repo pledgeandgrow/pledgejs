@@ -1,4 +1,4 @@
-# create-pledge-app roadmap: C1–C102
+# create-pledge-app roadmap: C1–C106
 
 What a person meets in the first hour: the command, the nine starters, and the
 check that keeps them working. Written for 0.3.0. The framework has its own
@@ -44,7 +44,7 @@ C21. [x] **Exit codes and new options are documented.** They could only be found
 C22. [x] **A README for this app.** Every starter had the same few lines. *Done when:* it names the important files, things to try and the steps before going live, all per starter. *Proof:* `src/cli-behaviour.test.ts`: every file named exists.
 C23. [x] **Instructions for coding assistants.** Assistants guessed commands and patterns. *Done when:* AGENTS.md holds the commands, the layout and the rules of the framework. *Proof:* `src/cli-behaviour.test.ts`.
 C24. [x] **A test that runs.** There was no test to start from. *Done when:* `npm test` starts the app and checks its pages in all nine starters. *Proof:* run in all nine apps.
-C25. [x] **`typecheck` as a script.** Types, routes and links were only checked by those who knew the command. *Done when:* `npm run typecheck` works in every starter. *Proof:* run in all nine apps.
+C25. [x] **`typecheck` as a script.** Types, routes and links were only checked by those who knew the command. *Done when:* `npm run typecheck` passes in every starter. *Proof:* `scripts/new-app-check.mjs`.
 C26. [x] **Private files stay out of git.** Databases, uploads and `.env.production` could be committed. *Done when:* .gitignore covers them. *Proof:* `src/cli-behaviour.test.ts`.
 C27. [x] **No JavaScript next to the sources.** Running `tsc` in an app wrote .js files all over it. *Done when:* tsconfig.json has `noEmit`. *Proof:* `src/cli-behaviour.test.ts`.
 
@@ -65,8 +65,7 @@ C39. [x] **Titles that tell pages apart.** Browser tabs and history showed one t
 C40. [x] **Every link leads somewhere.** Nothing checked the links inside the starters. *Done when:* a test resolves each internal link and form address to a page or route. *Proof:* `src/starter-pages.test.ts`.
 C41. [x] **No invented praise.** Sample pages quoted customers and numbers that do not exist. *Done when:* no testimonials or customer counts remain, and a test keeps them out. *Proof:* `src/starter-pages.test.ts`.
 C42. [x] **Styles a person can change.** They were one line of minified CSS that beat every Tailwind class. *Done when:* it is readable, grouped and commented, and lives in layers that Tailwind classes win over. *Proof:* read in the nine files.
-C43. [~] **Styled in production as well.** Starters whose pages send no browser code arrive without their stylesheet in a production build. *Done when:* the "starter is styled" check passes for all nine. *Proof:* `scripts/new-app-check.mjs`.
-    *Left:* the framework must link the stylesheet; the starters need no change.
+C43. [x] **Styled in production as well.** Starters whose pages send no browser code arrive without their stylesheet in a production build. *Done when:* the "starter is styled" check passes for all nine. *Proof:* `scripts/new-app-check.mjs`.
 
 ## D. default, blog, api, saas, portfolio (C44–C66)
 
@@ -126,8 +125,7 @@ C87. [x] **Delete a file.** An upload was forever. *Done when:* it is removed fr
 C88. [x] **Withdraw an invite.** A wrong address kept a working link. *Done when:* the link stops working. *Proof:* `src/starter-tools.test.ts`.
 C89. [x] **A new invite replaces the old one.** Several links for one person worked at once. *Done when:* only the latest does. *Proof:* `src/starter-tools.test.ts`.
 C90. [x] **Uploads explain a refusal.** A refused upload answered with raw JSON. *Done when:* the page names the rule: size, type or content. *Proof:* seen in a browser, desktop and phone size, light and dark.
-C91. [~] **Images open from their link.** Signed links to .png files answer 404 in development. *Done when:* the starter's test uploads a picture and opens it. *Proof:* the starter's own `npm test`.
-    *Left:* `pledge dev` must let routes answer addresses with a file ending. The test is written and fails until then.
+C91. [x] **Images open from their link.** Signed links to .png files answer 404 in development. *Done when:* the starter's test uploads a picture and opens it. *Proof:* the starter's own `npm test`.
 C92. [x] **Invites stay out of search engines.** The page address holds the secret. *Done when:* the page is marked noindex. *Proof:* read in the page's HTML.
 
 ## H. admin (C93–C98)
@@ -139,10 +137,13 @@ C96. [x] **Feature flags that do something.** They changed nothing. *Done when:*
 C97. [x] **Failed jobs for managers.** They got a retry button that answered 403. *Done when:* they see the list, and only those who may retry get the button. *Proof:* seen in a browser, desktop and phone size, light and dark.
 C98. [x] **Settings that tell the truth.** A switch promised two-step sign-in that did not exist. *Done when:* the text says what it does and what is still to be connected. *Proof:* seen in a browser, desktop and phone size, light and dark.
 
-## I. Checking all of it (C99–C102)
+## I. Checking all of it (C99–C106)
 
-C99. [~] **All nine starters in one command.** The release check covered one starter at a time, and stopped at names it did not know. *Done when:* `--all` runs each in its own process and names those that failed. *Proof:* `scripts/new-app-check.mjs`.
-    *Left:* the full run over all nine waits for the two framework fixes above.
+C99. [x] **All nine starters in one command.** The release check covered one starter at a time, and stopped at names it did not know. *Done when:* `--all` runs each in its own process and names those that failed. *Proof:* `scripts/new-app-check.mjs`.
 C100. [x] **The starter as it comes.** The check changed the app first, which hid the missing stylesheet. *Done when:* the untouched app is tested, built and opened in production before anything is added. *Proof:* `scripts/new-app-check.mjs`.
-C101. [x] **Check against an unreleased bundler.** It needed a change to a file of another package. *Done when:* `PLEDGEPACK_RANGE` replaces the version in the test app. *Proof:* `scripts/new-app-check.mjs`.
-C102. [x] **Addresses that end like a file.** The bug with the portal's images could come back unseen. *Done when:* routes ending in .png, .css, .js and .pdf are asked in development and production. *Proof:* `scripts/new-app-check.mjs`.
+C101. [x] **The first page a user adds.** In the four starters with roles a plain new page broke the production build. *Done when:* a page with nothing but a component builds and is styled in all nine. *Proof:* `scripts/new-app-check.mjs`.
+C102. [x] **Tests next to an open dev server.** `npm test` failed while `npm run dev` was open. *Done when:* both run at the same time. *Proof:* `scripts/new-app-check.mjs`.
+C103. [x] **Tests that always end.** On Windows a test run could hang, because its server was not stopped. *Done when:* the server is stopped in every case, and each request has a time limit. *Proof:* the nine test files, run in ``scripts/new-app-check.mjs``.
+C104. [x] **A config that server code can read.** Eight starters imported their config helper from the main package, which a production build refuses in server code. *Done when:* all nine import `pledgestack/config`. *Proof:* `src/starter-pages.test.ts`.
+C105. [x] **Check against an unreleased bundler.** It needed a change to a file of another package. *Done when:* `PLEDGEPACK_RANGE` replaces the version in the test app. *Proof:* `scripts/new-app-check.mjs`.
+C106. [x] **Addresses that end like a file.** The bug with the portal's images could come back unseen. *Done when:* routes ending in .png, .css, .js and .pdf are asked in development and production. *Proof:* `scripts/new-app-check.mjs`.

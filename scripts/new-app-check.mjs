@@ -162,7 +162,10 @@ async function checkSharing(base) {
   if (!htmlStarter) check('the page names its own social image, in full', head.includes('<meta property="og:image" content="https://site.test/share/hello/opengraph-image" />'));
   check('the page is shared under its own title', head.includes('<meta property="og:title" content="Shared" />'));
   check('one theme-color tag', (head.match(/name="theme-color"/g) ?? []).length <= 1);
-  check('a page without forms or scripts can be cached', /^public, max-age=0/.test(shared.res.headers.get('cache-control')) && !shared.res.headers.has('set-cookie'), `${shared.res.headers.get('cache-control')} ${shared.res.headers.get('set-cookie')}`);
+  const cache = shared.res.headers.get('cache-control');
+  // The shop shows the visitor's cart on every page: a shared cache would show it to others.
+  if (template === 'ecommerce') check('a page with the visitor\'s cart is never stored', /no-store/.test(cache), cache);
+  else check('a page without forms or scripts can be cached', /^public, max-age=0/.test(cache) && !shared.res.headers.has('set-cookie'), `${cache} ${shared.res.headers.get('set-cookie')}`);
 
   // A picture and a drawn social image need React components.
   if (!htmlStarter) await checkImages(get, shared);
