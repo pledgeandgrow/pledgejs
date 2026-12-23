@@ -12,10 +12,11 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { stopTree } from './starter-fixture.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const keep = process.argv.includes('--keep');
@@ -46,8 +47,8 @@ try {
   link('pledgestack', join(ROOT, 'packages/cli'));
   // pledgestack/kit and pledgestack/secret ship inside pledgestack. React is
   // linked from the same place the framework resolves it (one React).
-  for (const dep of ['react', 'react-dom', 'pledgepack']) link(dep, join(ROOT, 'packages/cli/node_modules', dep));
-  link('vitest', join(ROOT, 'node_modules/vitest'));
+  for (const dep of ['react', 'react-dom', 'pledgepack']) link(dep, realpathSync(join(ROOT, 'packages/cli/node_modules', dep)));
+  link('vitest', realpathSync(join(ROOT, 'node_modules/vitest')));
 
   const cli = (args, env = {}) => {
     const r = spawnSync(process.execPath, [join(ROOT, 'packages/cli/dist/bin.js'), ...args], {
@@ -68,7 +69,10 @@ try {
   if (!config.includes('rsc: true,')) fail('unexpected starter config');
   // The starter already opts into the per-process rate-limit store (one instance).
   if (!config.includes('allowPerProcessStore: true')) fail('starter config lacks the rate-limit opt-in');
-  writeFileSync(configPath, config.replace('rsc: true,', "rsc: true,\n  security: 'strict',"));
+  // What the command says to add: without it `pledge start` refuses to open the database.
+  const grant = /^ {4}for example {2}(capabilities: \{.*\},)$/m.exec(add.stdout)?.[1];
+  if (!grant || !config.includes("capabilities: { defaultApp: ['db', 'env'] },")) fail('pledge add resource did not name the folder the app must be allowed to write in');
+  writeFileSync(configPath, config.replace('rsc: true,', "rsc: true,\n  security: 'strict',").replace("capabilities: { defaultApp: ['db', 'env'] },", grant));
 
   // 3. Build with pledgepack.
   console.log('\nresource-e2e: pledge build (security: strict)');
@@ -108,9 +112,7 @@ try {
     const server = spawn(process.execPath, [join(ROOT, 'packages/cli/dist/bin.js'), 'start', '--port', String(port), '--hostname', '127.0.0.1'], {
       cwd: dir,
       stdio: ['ignore', 'pipe', 'pipe'],
-      // The workspace packages are junctions outside the app, which Node's permission
-      // sandbox (pledge start relaunches under it) cannot read: run unsandboxed here.
-      env: { ...process.env, NODE_ENV: 'production', PLEDGE_SECRET: randomBytes(32).toString('hex'), PLEDGE_SANDBOXED: '1', E2E_SIGNED_IN: signedIn ? '1' : '0' },
+      env: { ...process.env, NODE_ENV: 'production', PLEDGE_SECRET: randomBytes(32).toString('hex'), E2E_SIGNED_IN: signedIn ? '1' : '0' },
     });
     let log = '';
     server.stdout.on('data', (d) => { log += d; });
@@ -122,10 +124,10 @@ try {
         if (!up) await new Promise((r) => setTimeout(r, 200));
       }
       if (!up) fail(`server did not start:\n${log}`);
+      if (!log.includes('Sandbox: Node permission model')) fail(`pledge start did not start its sandbox:\n${log}`);
       await fn(() => log).catch((e) => fail(`${e?.stack ?? e}\n--- server log ---\n${log.slice(-4000)}`));
     } finally {
-      server.kill();
-      await new Promise((r) => server.once('exit', r));
+      await stopTree(server);
     }
   }
   const expectStatus = (res, want, what, log) => {

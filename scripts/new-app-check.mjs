@@ -19,6 +19,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { missingPages } from './app-pages.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (name, fallback) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
@@ -269,9 +270,9 @@ try {
   const bin = join(app, 'node_modules/pledgestack/dist/bin.js');
   run('node', [bin, 'build'], app);
   // A build that lists no routes would pass every check made per route.
-  const built = JSON.parse(readFileSync(join(app, '.pledge/__pledge_ps_manifest.json'), 'utf8')).routes?.length ?? 0;
-  const pages = readdirSync(join(app, 'app'), { recursive: true }).filter((f) => /(^|[\\/])page\.tsx$/.test(f)).length;
-  check('the build lists every page', built >= pages && pages > 0, `${built} routes for ${pages} pages`);
+  const routes = JSON.parse(readFileSync(join(app, '.pledge/__pledge_ps_manifest.json'), 'utf8')).routes ?? [];
+  const missing = missingPages(readdirSync(join(app, 'app'), { recursive: true }), routes);
+  check('the build lists every page', missing.length === 0 && routes.length > 0, `missing: ${missing.join(', ') || 'all routes'}`);
   await withServer('start', checkStarter, '/no-such-page');
 
   // A page, an icon and an API route a user would add.

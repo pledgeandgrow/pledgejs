@@ -37,6 +37,9 @@ describe('SECURITY-100 #77: cross-repo contract CI', () => {
     expect(existsSync(join(repoRoot, 'scripts', 'check-contract.mjs'))).toBe(true);
     expect(wf).toMatch(/run:\s*node scripts\/check-contract\.mjs \.\.\/pledgepack/);
     expect(wf).toMatch(/repository:\s*pledgeandgrow\/pledgepack/);
+    // It only reads: a step that was tampered with cannot write to the repository.
+    expect(wf).toMatch(/^permissions:\r?\n {2}contents: read\r?\n\r?\n/m);
+    expect(wf).not.toMatch(/:\s*write\b/);
   });
 
   it('runs on push, pull_request, a daily schedule and on demand with a selectable ref', () => {

@@ -127,6 +127,12 @@ export function slope(points) {
   return den ? num / den : 0;
 }
 
+/**
+ * PLEDGE_SANDBOXED=1: `pledge start` would relaunch itself in the sandbox, and
+ * then the process this script talks to (memory after a full GC, over the IPC
+ * channel of spawn) is not the one that serves the pages. The sandbox itself
+ * is covered by starter-auth-e2e, tutorial-e2e and new-app-check.
+ */
 function startServer(dir, preloadPath) {
   const child = spawn(process.execPath, ['--require', preloadPath, join(dir, 'node_modules/pledgestack/dist/bin.js'), 'start', '--port', String(PORT), '--hostname', '127.0.0.1'], {
     cwd: dir,

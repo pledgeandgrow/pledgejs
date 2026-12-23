@@ -61,7 +61,6 @@ try {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       ...process.env,
-      PLEDGE_SANDBOXED: '1',
       NO_COLOR: '1',
       PLEDGE_SECRET: randomBytes(32).toString('hex'),
       PLEDGE_SESSION_SECRET: randomBytes(32).toString('hex'),

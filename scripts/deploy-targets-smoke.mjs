@@ -22,7 +22,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildStarter, cleanup, E2eFailure, fail, pledge, requireBuiltWorkspace, scaffoldStarter } from './starter-fixture.mjs';
+import { buildStarter, cleanup, E2eFailure, fail, pledge, requireBuiltWorkspace, scaffoldStarter, stopTree } from './starter-fixture.mjs';
 
 const keep = process.argv.includes('--keep');
 const BASE_PORT = Number(process.env.DEPLOY_SMOKE_PORT ?? 4200);
@@ -57,10 +57,7 @@ async function runTarget(dir, target, command, port, extraPaths = []) {
   const child = spawn(exe, args, {
     cwd: dir,
     stdio: ['ignore', 'pipe', 'pipe'],
-    // The workspace packages are junctions outside the app, which the Node
-    // permission sandbox refuses to read: run unsandboxed here (as the
-    // starter e2e scripts do). A real install has them inside the app.
-    env: { ...process.env, NODE_ENV: 'production', PORT: String(port), PLEDGE_SANDBOXED: '1', PLEDGE_SECRET: 'x'.repeat(64) },
+    env: { ...process.env, NODE_ENV: 'production', PORT: String(port), PLEDGE_SECRET: 'x'.repeat(64) },
   });
   let log = '';
   child.stdout.on('data', (d) => { log += d; });
@@ -73,10 +70,13 @@ async function runTarget(dir, target, command, port, extraPaths = []) {
       const r = await fetch(`${base}${path}`);
       if (r.status !== 200) fail(`${target}: GET ${path} → ${r.status}\n${log.slice(-3000)}`);
     }
+    if (!log.includes('Sandbox: Node permission model')) fail(`${target}: pledge start did not start its sandbox\n${log.slice(-3000)}`);
   } finally {
     // SIGTERM is what every platform sends; on Windows Node can only terminate.
-    child.kill('SIGTERM');
+    if (process.platform === 'win32') await stopTree(child);
+    else child.kill('SIGTERM');
     const code = await new Promise((res) => {
+      if (child.exitCode !== null || child.signalCode !== null) return res(child.exitCode ?? child.signalCode);
       const t = setTimeout(() => { child.kill('SIGKILL'); res('killed'); }, 15000);
       child.once('exit', (c, sig) => { clearTimeout(t); res(c ?? sig); });
     });

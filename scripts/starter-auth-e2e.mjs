@@ -5,7 +5,9 @@
  * Follows the section "Real sign-in" of the generated README.md for every
  * starter that has one: runs its commands, applies its code, removes the
  * demo as its go-live list says. Then it type-checks and builds the app, and
- * uses it in production with two accounts of different tenants.
+ * uses it in production with two accounts of different tenants: `pledge start`
+ * in its sandbox, with the database and the uploads on disk. After a restart
+ * everything must still be there.
  *
  *   PLEDGEPACK_BINARY=… node scripts/starter-auth-e2e.mjs [starter …] [--keep]
  */
@@ -36,6 +38,31 @@ async function submit(c, path, action, fields) {
   const res = await c.post(action, { ...hiddenFields(await (await c.get(path)).text(), action), ...fields });
   ok(`POST ${action} from ${path}`, res.status === 303 && !/error/.test(res.headers.get('location') ?? ''), `status ${res.status} ${res.headers.get('location')}\n${(await res.text()).slice(0, 600)}`);
 }
+
+/** What is still there after a restart. `kept` is what the check of the same starter returned. */
+const AFTER_RESTART = {
+  async saas({ first }) {
+    await open(first, '/members', 200, ['admin of main']);
+  },
+  async dashboard({ first }) {
+    await open(first, '/orders', 200, ['Grace Hopper']);
+  },
+  async ecommerce({ anon }) {
+    await open(anon, '/', 200, ['Oak Table']);
+  },
+  async portal({ first, anon, kept }) {
+    await open(first, kept.project, 200, ['Übersicht.png']);
+    const file = await anon.get(kept.link);
+    ok('the uploaded file is still there', file.status === 200 && (await file.arrayBuffer()).byteLength === 2 * 1024 * 1024 + 8, `status ${file.status}`);
+  },
+  async admin({ first, signedIn, kept }) {
+    await open(first, '/tenants', 200, ['Globex']);
+    // Moved to another tenant while signed in as a member of the old one.
+    const moved = await signedIn('boss@globex.example', kept.password);
+    await open(moved, '/', 200, ['Members'], ['Failed jobs']);
+    await open(moved, '/settings', 403);
+  },
+};
 
 /** What the first account and one of another tenant see. `account(email, role, tenant)` creates one more. */
 const CHECKS = {
@@ -80,8 +107,9 @@ const CHECKS = {
     const globex = await account('globex@example.com', 'client_admin', 'globex');
     await open(globex, '/projects', 200, [], ['New website']);
     await open(globex, project, 404);
+    return { project, link };
   },
-  async admin({ first, anon, account }) {
+  async admin({ first, anon, account, createUser }) {
     await open(anon, '/', 401);
     await open(first, '/', 200, ['Tenants', 'Failed jobs']);
     await open(first, '/users', 200, ['you@example.com'], ['Ada Lovelace']);
@@ -96,6 +124,7 @@ const CHECKS = {
     ok('a customer cannot create a tenant', created.status === 403, `status ${created.status}`);
     // The members table decides the role from now on, not the account.
     await open(first, '/jobs', 200, [], ['Retry job']);
+    return { password: createUser('boss@globex.example', 'viewer', 'acme') };
   },
 };
 
@@ -105,7 +134,7 @@ function signInSteps(readme) {
   if (!section) return null;
   const blocks = [...section.matchAll(/```(\w+)\n([\s\S]*?)```/g)].map(([, lang, code]) => ({ lang, code }));
   const of = (lang) => blocks.filter((b) => b.lang === lang).map((b) => b.code);
-  return { commands: of('bash').flatMap((c) => c.trim().split('\n')), env: of('ini')[0], code: of('ts')[0], accountBar: of('tsx')[0] };
+  return { commands: of('bash').flatMap((c) => c.trim().split('\n')), env: of('ini')[0], config: of('js')[0], code: of('ts')[0], accountBar: of('tsx')[0] };
 }
 
 function typecheck(dir) {
@@ -128,14 +157,21 @@ async function check(template, readme) {
       if (after === before) fail(`nothing to change in ${file}`);
       writeFileSync(join(dir, file), after);
     };
+    const known = new Set();
     const createUser = (...args) => {
       const r = spawnSync(process.execPath, ['tools/create-user.mjs', ...args], { cwd: dir, encoding: 'utf8' });
       const password = /password: (\S+)/.exec(r.stdout)?.[1];
       ok(`create-user ${args.join(' ')}`, r.status === 0 && password, `${r.stdout}${r.stderr}`);
+      ok('  it says when a restart is needed', known.has(args[0]) === /restart the app now/.test(r.stdout), r.stdout);
+      known.add(args[0]);
       return password;
     };
     const [add, create] = steps.commands;
-    ok(add, pledge(dir, add.split(' ').slice(2)).status === 0);
+    const added = pledge(dir, add.split(' ').slice(2));
+    ok(add, added.status === 0);
+    // Only an app that may not write in data/ yet is told so, by the command and by the README.
+    ok('the command names the missing grant', /add 'fs:write:\.\/data'/.test(added.stdout) === Boolean(steps.config), added.stdout);
+    if (steps.config) edit('pledge.config.ts', (s) => s.replace("capabilities: { defaultApp: ['db', 'env'] },", steps.config.trim()));
     writeFileSync(join(dir, '.env'), steps.env.replace(/<32[^>]*>/, randomBytes(32).toString('hex')));
     const [email, ...rest] = create.split(' ').slice(2);
     const password = createUser(email, ...rest);
@@ -154,7 +190,7 @@ async function check(template, readme) {
     const env = template === 'portal'
       ? { DOWNLOAD_URL_SECRET: randomBytes(32).toString('hex'), PUBLIC_URL: 'https://portal.example', PLEDGE_MAX_BODY_SIZE: /PLEDGE_MAX_BODY_SIZE=(\d+)/.exec(readme)[1] }
       : {};
-    await withServer(dir, PORT, env, async (base) => {
+    const people = (base) => {
       const visitor = () => {
         const c = client(base);
         return Object.assign(c, {
@@ -170,15 +206,27 @@ async function check(template, readme) {
         await signIn(c, who, pw);
         return c;
       };
+      return { visitor, signedIn };
+    };
+    let kept;
+    await withServer(dir, PORT, env, async (base) => {
+      const { visitor, signedIn } = people(base);
       const login = await (await visitor().get('/login')).text();
       ok('the sign-in page has one main area and one heading', login.match(/<main[\s>]/g)?.length === 1 && login.match(/<h1[\s>]/g)?.length === 1);
       // Typed with a capital: still the same account.
       const first = await signedIn(email.replace(/^./, (c) => c.toUpperCase()), password);
-      await CHECKS[template]({ first, anon: visitor(), account: async (who, role, tenant) => signedIn(who, createUser(who, role, tenant)) });
+      kept = await CHECKS[template]({ first, anon: visitor(), createUser, account: async (who, role, tenant) => signedIn(who, createUser(who, role, tenant)) });
       if (steps.code) {
         const res = await first.post('/api/auth/logout', hiddenFields(await (await first.get('/')).text(), '/api/auth/logout'));
         ok('sign out', res.status === 303 && ![...first.jar.keys()].some((k) => /pledge_session$/.test(k)), `status ${res.status}`);
       }
+    });
+    // A new release lies in another folder; the data stays where it is.
+    if (template === 'dashboard') ok('pledge build --release', pledge(dir, ['build', '--release'], { NODE_ENV: 'production' }).status === 0);
+    console.log('  restart');
+    await withServer(dir, PORT, env, async (base) => {
+      const { visitor, signedIn } = people(base);
+      await AFTER_RESTART[template]({ first: await signedIn(email, password), anon: visitor(), signedIn, kept });
     });
   } finally {
     cleanup(dir, keep);

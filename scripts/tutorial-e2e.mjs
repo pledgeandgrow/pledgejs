@@ -21,9 +21,9 @@
  * in place of `npm install` (scripts/starter-fixture.mjs), `npx pledge …`
  * runs the workspace CLI, `node <file>` runs in the app. Anything else
  * fails the run, so the tutorial cannot grow a command this script does not
- * execute. Servers run on a free port with PLEDGE_SANDBOXED=1, because the
- * linked workspace packages sit outside the app where Node's permission
- * model cannot read them (as in the other starter e2e scripts).
+ * execute. Servers run on a free port, and `pledge start` in its sandbox, as
+ * for a reader. The production server is started twice: the order made in the
+ * first one must still be there.
  *
  *   PLEDGEPACK_BINARY=… node scripts/tutorial-e2e.mjs [--keep] [--no-browser]
  *
@@ -395,6 +395,14 @@ async function main() {
             await checkBrowser(base, passwords);
           }
         }, { command: sub });
+        if (sub === 'start') {
+          await withServer(dir, PORT, {}, async (base) => {
+            const c = client(base);
+            await signIn(c, 'ada@acme.example', passwords['ada@acme.example']);
+            await page(c, '/orders', ['Grace Hopper']);
+            console.log('    ✓ after a restart the order is still there');
+          });
+        }
       }
       timings.push({ where, kind, path, ms: Date.now() - t0 });
     }

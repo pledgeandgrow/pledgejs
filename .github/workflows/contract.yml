@@ -1,5 +1,8 @@
 name: PledgePack Contract
 
+permissions:
+  contents: read
+
 # PJ-77: drift between this repo and pledgepack breaks both — the manifest
 # schema, the dev-token env channel, and the canonical-JSON signature
 # payload are cross-repo contracts. This workflow checks out the sibling

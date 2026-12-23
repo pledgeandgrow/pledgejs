@@ -19,7 +19,7 @@ const running = [];
 
 function dev(dir, port) {
   const child = spawn(process.execPath, [join(dir, 'node_modules/pledgestack/dist/bin.js'), 'dev', '--port', String(port), '--hostname', '127.0.0.1'], {
-    cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NODE_ENV: 'development', PLEDGE_SANDBOXED: '1', NO_COLOR: '1' },
+    cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NODE_ENV: 'development', NO_COLOR: '1' },
   });
   const app = { child, base: `http://127.0.0.1:${port}`, log: '' };
   for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { app.log += d; });

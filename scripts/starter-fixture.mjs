@@ -54,8 +54,8 @@ export async function scaffoldStarter(template, { extraDependencies = {} } = {})
     if (!existsSync(join(nm, dep))) link(dep, realpathSync(join(ROOT, 'packages/cli/node_modules', dep)));
   }
   // pledgestack/kit and pledgestack/secret ship inside the copied framework.
-  for (const dep of ['react', 'react-dom']) link(dep, join(ROOT, 'packages/cli/node_modules', dep));
-  link('vitest', join(ROOT, 'node_modules/vitest'));
+  for (const dep of ['react', 'react-dom']) link(dep, realpathSync(join(ROOT, 'packages/cli/node_modules', dep)));
+  link('vitest', realpathSync(join(ROOT, 'node_modules/vitest')));
   return dir;
 }
 
@@ -80,15 +80,15 @@ export function buildStarter(dir) {
 
 /**
  * Starts `pledge start` (or `command`, e.g. `dev`) on `port` and calls `fn(base, log)`; always stops it.
- * The workspace packages are junctions outside the app, which Node's
- * permission sandbox (pledge start relaunches under it) cannot read, so the
- * server runs unsandboxed here.
+ * `pledge start` relaunches itself under Node's permission sandbox, as for a
+ * reader: this fails when it did not, so a test can't pass on rights that
+ * production does not have.
  */
 export async function withServer(dir, port, env, fn, { command = 'start' } = {}) {
   const server = spawn(process.execPath, [join(dir, 'node_modules/pledgestack/dist/bin.js'), command, '--port', String(port), '--hostname', '127.0.0.1'], {
     cwd: dir,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, PLEDGE_SECRET: randomBytes(32).toString('hex'), PLEDGE_SANDBOXED: '1', ...env },
+    env: { ...process.env, PLEDGE_SECRET: randomBytes(32).toString('hex'), ...env },
   });
   let log = '';
   server.stdout.on('data', (d) => { log += d; });
@@ -103,14 +103,23 @@ export async function withServer(dir, port, env, fn, { command = 'start' } = {})
       if (!up) await new Promise((r) => setTimeout(r, 200));
     }
     if (!up) fail(`server did not start:\n${log}`);
+    if (command === 'start' && !log.includes('Sandbox: Node permission model')) fail(`pledge start did not start its sandbox:\n${log}`);
     await fn(base, () => log).catch((e) => {
       if (e instanceof E2eFailure) e.message += `\n--- server log ---\n${log.slice(-4000)}`;
       throw e;
     });
   } finally {
-    server.kill();
-    if (server.exitCode === null) await new Promise((r) => server.once('exit', r));
+    await stopTree(server);
   }
+}
+
+/** Stops a server together with the sandboxed process it started. */
+export async function stopTree(server) {
+  if (server.exitCode !== null || server.signalCode !== null) return;
+  const exited = new Promise((r) => server.once('exit', r));
+  // Windows has no signals: killing the parent alone would leave the child on the port.
+  if (process.platform !== 'win32' || spawnSync('taskkill', ['/T', '/F', '/PID', String(server.pid)], { stdio: 'ignore' }).status !== 0) server.kill();
+  await exited;
 }
 
 /** Chromium from Playwright, else the installed Chrome or Edge (never downloads a browser). */

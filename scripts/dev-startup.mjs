@@ -56,7 +56,7 @@ export async function measureDevStartup(dir, port, { timeoutMs = 60_000 } = {}) 
   const child = spawn(process.execPath, [join(dir, 'node_modules/pledgestack/dist/bin.js'), 'dev', '--port', String(port), '--hostname', '127.0.0.1'], {
     cwd: dir,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, PLEDGE_SANDBOXED: '1', NO_COLOR: '1' },
+    env: { ...process.env, NO_COLOR: '1' },
     detached: process.platform !== 'win32',
   });
   let log = '';

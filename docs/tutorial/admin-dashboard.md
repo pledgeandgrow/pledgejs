@@ -435,7 +435,8 @@ CI.
   example, a page that ships to the browser and reads a server-only
   environment variable fails the build (`PP-SEC-002`).
 - `pledge start` runs Node under its permission model: the app reads its
-  own directory and writes files only where a capability grants it
+  own directory and writes files only where a capability grants it: here
+  in `data/`, the `fs:write:./data` in `pledge.config.ts`
   ([`runtime-security.test.ts`](../../packages/server/src/runtime-security.test.ts)).
   One gap we measured on Node 24.10: `node:sqlite` writes its database
   file without a write grant, so the permission model does not protect
