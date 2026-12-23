@@ -12,6 +12,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { fromPlaceholders, type Database, type SqlQuery } from './db';
+import { ValidationError } from './permissions';
 import { quoteIdent, type AnySchema, type InferInput, type InferRow } from './schema';
 import { decryptField, encryptField, type FieldKeyring } from './field-encryption';
 
@@ -116,7 +117,9 @@ export interface Repository<S extends AnySchema> {
   readonly schema: S;
   list(scope: Scope, opts?: ListOptions): Promise<ListResult<InferRow<S>>>;
   get(scope: Scope, id: string): Promise<InferRow<S> | null>;
+  /** Rejects with a `ValidationError` (422, a reason per field) when `input` does not fit the schema. */
   create(scope: Scope, input: InferInput<S>): Promise<InferRow<S>>;
+  /** Checks the fields in `patch` like `create()`; null when there is no such row. */
   update(scope: Scope, id: string, patch: Partial<InferInput<S>>): Promise<InferRow<S> | null>;
   remove(scope: Scope, id: string): Promise<boolean>;
 }
@@ -273,7 +276,7 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S, o
     },
     async create(scope, input) {
       const parsed = schema.parse(input);
-      if (!parsed.ok) throw new Error(`invalid ${schema.name}: ${JSON.stringify(parsed.errors)}`);
+      if (!parsed.ok) throw new ValidationError(parsed.errors);
       const value: Record<string, unknown> = { ...(parsed.value as Record<string, unknown>) };
       if (pk) value[pk] = randomUUID();
       const plainRow = schema.toRow(value, db.dialect);
@@ -295,7 +298,7 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S, o
     },
     async update(scope, id, patch) {
       const parsed = schema.parse(patch, { partial: true });
-      if (!parsed.ok) throw new Error(`invalid ${schema.name}: ${JSON.stringify(parsed.errors)}`);
+      if (!parsed.ok) throw new ValidationError(parsed.errors);
       const row = await encryptRow(schema.toRow(parsed.value as Record<string, unknown>, db.dialect));
       const b = new Builder();
       const sets = Object.entries(row).filter(([k]) => k !== pk).map(([k, v]) => `${quoteIdent(k)} = ${b.add(v)}`);

@@ -14,6 +14,7 @@
 
 import { canonicalPath } from 'pledgestack-shared';
 import { Money } from './money';
+import { ValidationError } from './permissions';
 import { Field, Schema, type AnySchema, type InferInput, type InferOutput, type ValidationErrors } from './schema';
 import type { InferSearchParams, SearchParam, SearchParamsDef } from './search-params';
 import type { Page } from './pagination';
@@ -166,6 +167,7 @@ export function apiRoute<const P extends `/${string}`, B extends AnySchema | Any
       } catch (err) {
         // A tampered or stale pagination cursor is the client's mistake.
         if (err instanceof Error && err.name === 'CursorError') return json(400, { error: 'invalid_cursor' });
+        if (err instanceof ValidationError) return json(422, { error: err.message, errors: err.errors });
         throw err;
       }
       if (def.output === 'empty' || status === 204) return new Response(null, { status: 204 });

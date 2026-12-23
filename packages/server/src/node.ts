@@ -629,13 +629,13 @@ export function startNodeServer(options: NodeServerOptions) {
   </style>
 </head>
 <body>
-  <div class="container">
+  <main class="container">
     <div class="status">500</div>
     <h1 class="title">Internal Server Error</h1>
     <p class="message">Something went wrong on the server.</p>
     ${showDetails ? `<pre style="text-align:left;background:#1a1a1a;padding:1rem;border-radius:8px;overflow:auto;font-size:0.85rem;color:#ff6b6b;">${String(err).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}</pre>` : ''}
     <p><a href="/">Go home</a></p>
-  </div>
+  </main>
 </body>
 </html>`;
       writeError(res, 500, errorHtml, 'text/html; charset=utf-8');

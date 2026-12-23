@@ -23,6 +23,10 @@ Give every customer-owned schema a `tenantColumn` and query through
 call without a tenant scope throws `TenantScopeError`; there is no unscoped
 query to forget.
 
+`create()` and `update()` check their input against the schema and throw a
+`ValidationError` when it does not fit. Actions and `apiRoute()` answer it with
+status 422 and a reason per field, which `<Form>` shows next to the field.
+
 ## Documents and uploads
 
 `createUploader` enforces a size limit and checks the real file type from its

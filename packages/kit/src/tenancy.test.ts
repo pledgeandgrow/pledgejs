@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { action } from './action';
+import { apiRoute } from './api-route';
 import { fromPlaceholders, openSqlite, postgresAdapter } from './db';
 import { Money } from './money';
+import { HttpError, httpErrorResponse, ValidationError } from './permissions';
 import { defineSchema, f } from './schema';
 import { createRepository, GLOBAL_SCOPE, tenantScope, TenantScopeError } from './tenancy';
 
@@ -89,5 +92,41 @@ describe('multi-tenancy (ROADMAP goal 76)', () => {
     // Unknown sort column falls back to the primary key instead of reaching SQL.
     await expect(invoices.list(acme, { sort: 'total; DROP TABLE invoices' })).resolves.toMatchObject({ total: 4 });
     expect((await invoices.list(acme, { filters: { status: 'draft' } })).total).toBe(4);
+  });
+});
+
+describe('input that does not fit the schema', () => {
+  it('create() and update() reject with a 422 that names the refused fields, not the table or the rest of the row', async () => {
+    const { invoices } = await setup();
+    const { id } = await invoices.create(acme, { customer: 'Ada', total: Money.of('3', 'EUR') });
+    for (const refused of [() => invoices.create(acme, { customer: 'secret-value', total: 'nope' } as never), () => invoices.update(acme, id, { total: 'nope' } as never)]) {
+      const err = await refused().then(() => null, (e: unknown) => e as ValidationError);
+      expect(err).toBeInstanceOf(ValidationError);
+      expect(err).toBeInstanceOf(HttpError);
+      const res = httpErrorResponse(err);
+      expect(res.status).toBe(422);
+      const body = await res.text();
+      expect(JSON.parse(body)).toEqual({ error: 'Validation failed', errors: { total: expect.any(String) } });
+      expect(body + err!.message).not.toMatch(/invoices|secret-value/);
+    }
+    expect((await invoices.list(acme)).total).toBe(1);
+  });
+
+  it('actions and API routes answer with the usual form errors', async () => {
+    const { invoices } = await setup();
+    const save = action({ name: 'invoice.save', input: defineSchema('save', { customer: f.string(), total: f.string() }), audit: false }, async (input) => invoices.create(acme, input as never));
+    expect(await save.run({ customer: 'Ada', total: 'nope' })).toMatchObject({ ok: false, status: 422, error: 'Validation failed', errors: { total: expect.any(String) } });
+
+    // A column the app fills in itself: the sender hears nothing of it, the log does.
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const own = action({ name: 'invoice.own', input: defineSchema('own', { customer: f.string() }), audit: false }, async (input) => invoices.create(acme, { ...input, total: 'nope' } as never));
+    expect(await own.run({ customer: 'Ada' })).toMatchObject({ ok: false, status: 422, errors: {} });
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/action "invoice\.own".*total: /));
+    log.mockRestore();
+
+    const route = apiRoute({ method: 'POST', path: '/api/invoices', output: 'empty' }, async () => { await invoices.create(acme, { customer: 'Ada' } as never); });
+    const res = await route.handle(new Request('http://localhost/api/invoices', { method: 'POST' }));
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({ error: 'Validation failed', errors: { total: 'Required' } });
   });
 });

@@ -24,7 +24,7 @@ import { recordAccessCheck, traceSpan, readCsrfCookie, csrfCookieSecure } from '
 import { readLimitedBody, BodyTooLargeError } from 'pledgestack-shared/limited-body';
 import { generateCsrfToken, csrfCookie, validateCsrfToken, checkStepUp, type StepUpPolicy, type StepUpSession } from 'pledgestack-auth';
 import { auditDiff, getDefaultAuditLog, type AuditLog } from './audit';
-import { HttpError, type Actor, type Permissions } from './permissions';
+import { HttpError, ValidationError, type Actor, type Permissions } from './permissions';
 import type { AnySchema, InferInput, ValidationErrors } from './schema';
 import type { TenantScope } from './tenancy';
 
@@ -376,6 +376,15 @@ export function action<S extends AnySchema | undefined, R, P extends string = st
       await audit('success', ctx, input, before, data);
       return { ok: true, data, revalidate };
     } catch (e) {
+      if (e instanceof ValidationError) {
+        await audit('invalid', ctx, input, before);
+        // The sender gets reasons for what they sent; a column the app fills itself is for the log.
+        const sent = Object.entries(e.errors).filter(([path]) => !def.input || schemaFields.includes(path.split('.')[0]));
+        if (sent.length < Object.keys(e.errors).length) {
+          console.error(`[pledgestack] action "${def.name}": the row was refused: ${Object.entries(e.errors).map(([path, why]) => `${path}: ${why}`).join('; ')}`);
+        }
+        return { ok: false, status: 422, error: e.message, errors: Object.fromEntries(sent), values };
+      }
       if (e instanceof HttpError) {
         await audit(e.status === 403 || e.status === 401 ? 'denied' : 'error', ctx, input, before);
         return { ok: false, status: e.status, error: e.message };

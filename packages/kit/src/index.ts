@@ -17,7 +17,7 @@ export {
 } from './search-params';
 export {
   definePermissions, createCan, permissionMatches, httpErrorResponse,
-  HttpError, ForbiddenError, UnauthorizedError,
+  HttpError, ForbiddenError, UnauthorizedError, ValidationError,
   type Actor, type Permissions, type PermissionsConfig,
 } from './permissions';
 export {

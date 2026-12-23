@@ -1948,7 +1948,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           return {
             status: httpStatus,
             headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
-            body: renderErrorPage(isDev, httpStatus, CLIENT_ERROR_TITLES[httpStatus] ?? 'Request Error', showErrorDetails(isDev) ? (err as Error).message : 'The request could not be completed.'),
+            body: renderErrorPage(isDev, httpStatus, CLIENT_ERROR_TITLES[httpStatus] ?? 'Request Error', showErrorDetails(isDev) ? (err as Error).message : clientErrorText(httpStatus), '', undefined, homeCanHelp(httpStatus, req.url.pathname, config)),
           };
         }
         logRequestError('Render error', err, req, config);
@@ -2184,7 +2184,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       const httpStatus = clientErrorStatus(err) ?? httpErrorStatus(err);
       if (httpStatus !== null) {
         if (config.maskForbidden === true && httpStatus === 403) return await maskedResponse(req);
-        return finalizeResponse(httpErrorResponse(err as Error, httpStatus, req, isDev), req, config, localCtx?.devImportMap);
+        return finalizeResponse(httpErrorResponse(err as Error, httpStatus, req, isDev, config), req, config, localCtx?.devImportMap);
       }
       logRequestError('Unhandled request error', err, req, config);
       // ROADMAP-2 goal 118: in dev the page carries the error (message,
@@ -2695,13 +2695,39 @@ export function parseCookies(headers: Record<string, string>): Record<string, st
   return cookies;
 }
 
+/** What a refused visitor reads in production, where the error's own message is not shown. */
+function clientErrorText(status: number): string {
+  if (status === 401) return 'You need to sign in to see this page.';
+  if (status === 403) return 'You do not have access to this page.';
+  return 'The request could not be completed.';
+}
+
+/**
+ * Whether "Go home" leads out of an error page. Someone who is not signed in
+ * may be sent round in circles (home often needs sign-in, or redirects to a
+ * page that does), and the home page itself has no other place to offer.
+ */
+function homeCanHelp(status: number, pathname: string, config: PledgeConfig): boolean {
+  if (status === 401) return false;
+  if (status !== 403) return true;
+  const path = canonicalPath(pathname);
+  return ((config.i18n && extractLocale(path, config.i18n)?.pathWithoutLocale) || path) !== '/';
+}
+
+/** The reasons per field of kit's `ValidationError`, as `<Form>` and the API client read them. */
+function fieldErrors(err: Error): { errors?: Record<string, string> } {
+  const errors = (err as Error & { errors?: unknown }).errors;
+  if (!errors || typeof errors !== 'object' || Array.isArray(errors)) return {};
+  return { errors: Object.fromEntries(Object.entries(errors).filter((e): e is [string, string] => typeof e[1] === 'string')) };
+}
+
 /**
  * The answer to an HTTP error thrown by a route handler or middleware: JSON
  * (`{ error }`, the shape of kit's `HttpError.toResponse()`) for API-style
  * requests, an error page for the rest. The message is shown when the error
  * declares it safe (an HttpError with `toResponse()`) or in dev.
  */
-function httpErrorResponse(err: Error, status: number, req: TransportRequest, isDev: boolean): PledgeResponse {
+function httpErrorResponse(err: Error, status: number, req: TransportRequest, isDev: boolean, config: PledgeConfig): PledgeResponse {
   const title = CLIENT_ERROR_TITLES[status] ?? 'Request Error';
   const safeMessage = typeof (err as Error & { toResponse?: unknown }).toResponse === 'function' || showErrorDetails(isDev);
   const accept = req.headers['accept'] ?? req.headers['Accept'] ?? '';
@@ -2710,13 +2736,13 @@ function httpErrorResponse(err: Error, status: number, req: TransportRequest, is
     return {
       status,
       headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-      body: JSON.stringify({ error: safeMessage ? err.message : title }),
+      body: JSON.stringify({ error: safeMessage ? err.message : title, ...(status === 422 && safeMessage ? fieldErrors(err) : {}) }),
     };
   }
   return {
     status,
     headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
-    body: renderErrorPage(isDev, status, title, showErrorDetails(isDev) ? err.message : 'The request could not be completed.'),
+    body: renderErrorPage(isDev, status, title, showErrorDetails(isDev) ? err.message : clientErrorText(status), '', undefined, homeCanHelp(status, req.url.pathname, config)),
   };
 }
 
@@ -2800,6 +2826,6 @@ export function httpErrorStatus(err: unknown): number | null {
   return Number.isInteger(e.status) && e.status >= 400 && e.status <= 499 ? e.status : null;
 }
 
-function renderErrorPage(serverIsDev: boolean, status: number, title: string, message: string, devExtra = '', reference?: string): string {
-  return errorPage(showErrorDetails(serverIsDev), status, title, message, devExtra, reference);
+function renderErrorPage(serverIsDev: boolean, status: number, title: string, message: string, devExtra = '', reference?: string, homeLink = true): string {
+  return errorPage(showErrorDetails(serverIsDev), status, title, message, devExtra, reference, homeLink);
 }

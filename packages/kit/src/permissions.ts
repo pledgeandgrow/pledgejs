@@ -50,6 +50,24 @@ export class UnauthorizedError extends HttpError {
   }
 }
 
+/**
+ * Input that does not fit a schema, thrown by `Repository.create()` and
+ * `update()`: status 422, with a reason per field as `<Form>` shows them. It
+ * names the fields, never the table.
+ */
+export class ValidationError extends HttpError {
+  readonly errors: Record<string, string>;
+  constructor(errors: Record<string, string>) {
+    super(422, 'Validation failed');
+    this.name = 'ValidationError';
+    this.errors = errors;
+  }
+
+  override toResponse(): Response {
+    return Response.json({ error: this.message, errors: this.errors }, { status: this.status });
+  }
+}
+
 const PERM_RE = /^(\*|[a-z][a-zA-Z0-9_-]*(\.([a-z][a-zA-Z0-9_-]*|\*))*)$/;
 
 /** Whether granted pattern `grant` (e.g. `orders.*`, `*`) covers `perm`. */

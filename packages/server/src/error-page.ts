@@ -1,7 +1,10 @@
 import { escapeHtml } from 'pledgestack-shared';
 
-/** The built-in error page. Its texts are escaped here; `devExtra` is markup. */
-export function errorPage(showDetails: boolean, status: number, plainTitle: string, plainMessage: string, devExtra = '', reference?: string): string {
+/**
+ * The built-in error page. Its texts are escaped here; `devExtra` is markup.
+ * `homeLink` is false where the home page would only refuse the visitor again.
+ */
+export function errorPage(showDetails: boolean, status: number, plainTitle: string, plainMessage: string, devExtra = '', reference?: string, homeLink = true): string {
   const title = escapeHtml(plainTitle);
   const message = escapeHtml(plainMessage);
   const devDetails = showDetails ? `\n    <p class="detail">${message}</p>` : '';
@@ -25,12 +28,11 @@ export function errorPage(showDetails: boolean, status: number, plainTitle: stri
   </style>
 </head>
 <body>
-  <div class="container">
+  <main class="container">
     <div class="status">${status}</div>
     <h1 class="title">${title}</h1>
-    <p class="message">${message}</p>${devDetails}${reference && /^[\w-]{1,128}$/.test(reference) ? `\n    <p class="message">Reference: <code>${reference}</code></p>` : ''}
-    <p><a href="/">Go home</a></p>
-  </div>${devExtra}
+    <p class="message">${message}</p>${devDetails}${reference && /^[\w-]{1,128}$/.test(reference) ? `\n    <p class="message">Reference: <code>${reference}</code></p>` : ''}${homeLink ? '\n    <p><a href="/">Go home</a></p>' : ''}
+  </main>${devExtra}
 </body>
 </html>`;
 }
