@@ -1,11 +1,13 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
-  addCommand, generateAuth, generatePayments, generateResource, nextMigrationId, parseFieldSpec, STUB_MARKER, writeGenerated,
+  addCommand, generateAuth, generatePayments, generateResource, grantsDataFolder, nextMigrationId, parseFieldSpec, STUB_MARKER, writeGenerated,
 } from './add';
 
 const REPO = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../..');
@@ -198,6 +200,104 @@ describe('pledge add auth / payments (ROADMAP goal 82)', () => {
     expect(readFileSync(join(root, 'app/login/page.tsx'), 'utf8')).not.toContain('<main');
     expect(generateAuth().find((f) => f.path === 'app/login/page.tsx')!.contents).toContain('<main id="main"');
     for (const bad of [['Admin'], ["a'b"], ['admin', 'admin']]) expect(() => generateAuth({ roles: bad })).toThrow(/role/);
+  });
+
+  /** What the command prints. */
+  const printed = (args: string[], root: string) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(addCommand(args, { cwd: root })).toBe(0);
+      return log.mock.calls.join('\n');
+    } finally {
+      log.mockRestore();
+    }
+  };
+
+  it('says which grant the database needs in production, unless the app has it', () => {
+    const lacks = ["export default { capabilities: { defaultApp: ['db', 'env'] } };", "export default {\n  // capabilities: { defaultApp: ['fs:write:./data'] },\n};", "export default { capabilities: { defaultApp: ['fs:write:./public'] } };", 'export default {};'];
+    const has = ["export default { capabilities: { defaultApp: ['db', 'fs:write:./data'] } };", 'export default { capabilities: { defaultApp: ["fs:write:data/"] } };', "export default { capabilities: { defaultApp: ['fs'] } };"];
+    for (const what of [['auth'], ['resource', 'orders', 'name:string']]) {
+      for (const [configs, told] of [[lacks, true], [has, false]] as const) {
+        for (const config of configs) {
+          const root = tempProject();
+          writeFileSync(join(root, 'pledge.config.ts'), config);
+          expect(grantsDataFolder(root)).toBe(!told);
+          expect(printed(what, root).includes("add 'fs:write:./data' to capabilities.defaultApp"), config).toBe(told);
+        }
+      }
+    }
+    expect(printed(['auth'], tempProject())).toContain('Node 22.13 or later');
+  });
+
+  it('the generated getDb() tries again after a failure', async () => {
+    const root = tempProject();
+    writeGenerated(root, generateAuth());
+    // The compiled file, with stand-ins for what it imports.
+    const code = ts.transpileModule(readFileSync(join(root, 'app/lib/app-context.ts'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+    const modules = join(root, 'node_modules/pledgestack');
+    mkdirSync(modules, { recursive: true });
+    writeFileSync(join(root, 'app-context.cjs'), code);
+    writeFileSync(join(root, 'session.js'), '');
+    writeFileSync(join(modules, 'server.js'), '');
+    writeFileSync(join(modules, 'kit.js'), "exports.opened = [];\nexports.openSqlite = async (path) => { exports.opened.push(path); if (exports.opened.length === 1) throw new Error('refused'); return 'db'; };");
+    const load = createRequire(join(root, 'app-context.cjs'));
+    const { getDb } = load('./app-context.cjs') as { getDb(): Promise<unknown> };
+    vi.stubEnv('SQLITE_PATH', '');
+    await expect(getDb()).rejects.toThrow('refused');
+    expect(await Promise.all([getDb(), getDb()])).toEqual(['db', 'db']);
+    expect((load('pledgestack/kit') as { opened: string[] }).opened).toEqual(['data/app.db', 'data/app.db']);
+    vi.unstubAllEnvs();
+  });
+
+  describe('tools/create-user.mjs', () => {
+    /** The tool as it runs in an app: `pledgestack` is this workspace's build of it. */
+    const withTool = (membersSql?: string) => {
+      const root = tempProject();
+      if (membersSql) {
+        mkdirSync(join(root, 'migrations'));
+        writeFileSync(join(root, 'migrations/0001_create_members.sql'), membersSql);
+      }
+      printed(['auth'], root);
+      const kit = pathToFileURL(join(REPO, 'packages/kit/dist/index.js')).href;
+      const auth = pathToFileURL(join(REPO, 'packages/auth/dist/index.js')).href;
+      const tool = join(root, 'tools/create-user.mjs');
+      writeFileSync(tool, readFileSync(tool, 'utf8').replace("'pledgestack/auth'", `'${auth}'`).replace("'pledgestack/kit'", `'${kit}'`));
+      return { root, run: (args: string[], node: string[] = []) => spawnSync(process.execPath, [...node, 'tools/create-user.mjs', ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, SQLITE_PATH: '', NODE_OPTIONS: '' } }) };
+    };
+    const MEMBERS = 'CREATE TABLE IF NOT EXISTS "members" (\n  "tenant_id" TEXT NOT NULL,\n  "id" TEXT PRIMARY KEY,\n  "name" TEXT NOT NULL,\n  "role" TEXT NOT NULL\n);\n';
+
+    it('moves an existing account in the members table too, and says that a restart ends its sessions', async () => {
+      const { openSqlite, sql } = await import('pledgestack/kit');
+      const { root, run } = withTool(MEMBERS);
+      const first = run(['Ada@example.com', 'admin', 'acme']);
+      expect(first.stdout, first.stderr).toMatch(/^ada@example\.com is admin of acme in data\/app\.db, password: \S+\n$/);
+      const file = join(root, 'data/app.db');
+      let db = await openSqlite(file);
+      const [{ id }] = await db.query<{ id: string }>(sql`SELECT id FROM users`);
+      await db.execute(sql`INSERT INTO members (tenant_id, id, name, role) VALUES ('acme', ${id}, 'Ada', 'admin'), ('acme', 'other', 'Bob', 'admin')`);
+      await db.close?.();
+
+      const again = run(['ada@example.com', 'viewer', 'globex']);
+      expect(again.stdout, again.stderr).toContain('restart the app now');
+      db = await openSqlite(file);
+      expect(await db.query(sql`SELECT id, role, tenant_id FROM members ORDER BY name`)).toEqual([{ id, role: 'viewer', tenant_id: 'globex' }, { id: 'other', role: 'admin', tenant_id: 'acme' }]);
+      expect(await db.query(sql`SELECT id, role, tenant_id FROM users`)).toEqual([{ id, role: 'viewer', tenant_id: 'globex' }]);
+      await db.close?.();
+    }, 60_000);
+
+    it('leaves the members table alone where there is none with a role', () => {
+      for (const own of [undefined, 'CREATE TABLE members (id TEXT PRIMARY KEY, club TEXT);']) {
+        const { root } = withTool(own);
+        expect(readFileSync(join(root, 'tools/create-user.mjs'), 'utf8')).not.toContain('UPDATE members');
+      }
+    });
+
+    it('names the Node version it needs, without a stack trace', () => {
+      const r = withTool().run(['ada@example.com', 'admin', 'acme'], ['--no-experimental-sqlite']);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('built into Node 22.13 and later');
+      expect(r.stderr).not.toContain('    at ');
+    }, 30_000);
   });
 
   it('auth: no top-level await, and the login page ships only the guard sprout (strict builds, registry bundles)', () => {

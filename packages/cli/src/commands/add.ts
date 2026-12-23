@@ -142,6 +142,20 @@ export interface GenerateOptions {
   existing?: readonly string[];
 }
 
+/** What the generated getDb() needs in production: its database is data/app.db. */
+const DATA_GRANT = 'fs:write:./data';
+
+/**
+ * Whether the app may write in data/ (`pledge start` refuses it otherwise).
+ * Read as text: a capability is a plain string in the config file.
+ */
+export function grantsDataFolder(root: string): boolean {
+  return ['pledgestack.config.ts', 'pledgestack.config.js', 'pledge.config.ts', 'pledge.config.js', 'pledge.config.mjs']
+    .map((f) => join(root, f))
+    .filter((f) => existsSync(f))
+    .some((f) => /^(?![ \t]*(?:\/\/|\*)).*(['"`])fs(?::write(?::(?:\.\/)?data\/?)?)?\1/m.test(readFileSync(f, 'utf8')));
+}
+
 /** Shared helpers every generator relies on; written only when missing. */
 function appContextFiles(appDir: string): GeneratedFile[] {
   return [
@@ -153,9 +167,13 @@ import { getSessionUser, type SessionUser } from './session';
 
 let db: Promise<Database> | undefined;
 
-/** The app database. SQLite file by default; use openPostgres(process.env.DATABASE_URL!) in production. */
+/**
+ * The app database. SQLite file by default; use openPostgres(process.env.DATABASE_URL!) in production.
+ * \`pledge start\` may write in data/ because pledge.config.ts grants '${DATA_GRANT}'.
+ */
 export function getDb(): Promise<Database> {
-  db ??= openSqlite(process.env.SQLITE_PATH ?? 'data/app.db');
+  // Opening it failed: the next request tries again.
+  db ??= openSqlite(process.env.SQLITE_PATH || 'data/app.db').catch((e) => { db = undefined; throw e; });
   return db;
 }
 
@@ -579,6 +597,8 @@ export interface AuthOptions extends GenerateOptions {
   roles?: readonly string[];
   /** The root layout already draws `<main>`, so the sign-in page must not nest another. */
   mainInLayout?: boolean;
+  /** The app keeps a role and tenant per person in a table `members` too (the admin starter does). */
+  membersTable?: boolean;
 }
 
 /** `pledge add auth [role…]` — defineAuth presets, users table, a hardened login form, logout, session lookup, a script for the first account. */
@@ -792,7 +812,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Record
 //   node tools/create-user.mjs <email> <${roles.join('|')}> <tenant>
 // Applies the SQL files in migrations/ first. The password is random and
 // shown once. On the server, set the same variables as the app (or
-// NODE_ENV=production, to read .env.production).
+// NODE_ENV=production, to read .env.production). SQLite is built into
+// Node 22.13 and later.
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { hashPassword } from 'pledgestack/auth';
@@ -813,15 +834,28 @@ for (const file of [\`.env.\${mode}.local\`, \`.env.\${mode}\`, '.env.local', '.
 
 // The same database as getDb() in ${appDir}/lib/app-context.ts: when you change one, change both.
 const file = process.env.SQLITE_PATH || 'data/app.db';
-const db = await openSqlite(file);
+const db = await openSqlite(file).catch((e) => {
+  console.error(e.message);
+  process.exit(1);
+});
 await runMigrations(db, loadMigrations('migrations'));
 
 const password = randomBytes(12).toString('base64url');
-await db.execute(sql\`INSERT INTO users (id, email, password_hash, role, tenant_id)
-  VALUES (\${randomUUID()}, \${email.toLowerCase()}, \${await hashPassword(password)}, \${role}, \${tenant})
-  ON CONFLICT (email) DO UPDATE SET password_hash = excluded.password_hash, role = excluded.role, tenant_id = excluded.tenant_id\`);
+const hash = await hashPassword(password);
+const [account] = await db.query(sql\`SELECT id FROM users WHERE email = \${email.toLowerCase()}\`);
+await db.transaction(async (tx) => {
+  await tx.execute(sql\`INSERT INTO users (id, email, password_hash, role, tenant_id)
+    VALUES (\${randomUUID()}, \${email.toLowerCase()}, \${hash}, \${role}, \${tenant})
+    ON CONFLICT (email) DO UPDATE SET password_hash = excluded.password_hash, role = excluded.role, tenant_id = excluded.tenant_id\`);
+${opts.membersTable ? `  // Someone who signed in before is a member as well, with a role and tenant there.
+  if (account) await tx.execute(sql\`UPDATE members SET role = \${role}, tenant_id = \${tenant} WHERE id = \${account.id}\`);
+` : ''}});
 await db.close?.();
 console.log(\`\${email.toLowerCase()} is \${role} of \${tenant} in \${file}, password: \${password}\`);
+if (account) {
+  console.log('This account existed. Whoever is signed in with it stays signed in, and can keep the old role and tenant.');
+  console.log('Sessions are in the memory of the app: restart the app now to end them. (If you set another store in ${appDir}/lib/auth.ts, delete the sessions of user ' + account.id + ' there.)');
+}
 `,
     },
   ];
@@ -915,7 +949,8 @@ export async function POST(request: Request) {
 async function onEvent(event: { type: string }): Promise<void> {
   switch (event.type) {
     case 'checkout.session.completed':
-      // Mark the payment paid here (look it up by provider reference).
+      // Look the payment up by its provider reference. Mark it paid only when the event says
+      // that it was paid, and with the amount and currency you asked for.
       break;
     default:
       break;
@@ -1032,6 +1067,14 @@ function listMigrations(root: string): string[] {
   return existsSync(dir) ? readdirSync(dir).map((f) => `migrations/${f}`) : [];
 }
 
+/** A table `members` with a role and tenant per person, as in the admin starter. */
+function hasMembersTable(root: string): boolean {
+  return listMigrations(root).filter((f) => f.endsWith('.sql')).some((f) => {
+    const columns = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?members"?\s*\(([^;]*)\)/i.exec(readFileSync(join(root, f), 'utf8'))?.[1] ?? '';
+    return ['id', 'tenant_id', 'role'].every((name) => new RegExp(`(^|[\\s",(])${name}["\\s]`).test(columns));
+  });
+}
+
 export const ADD_USAGE = 'pledge add list | pledge add resource <name> [field:type…] | pledge add auth [role…] | pledge add payments [stripe|generic]';
 
 /** CLI entry: `pledge add <what> …`. Returns the process exit code. */
@@ -1051,7 +1094,7 @@ export function addCommand(args: readonly string[], opts: { cwd?: string; force?
       files = generateResource(name, fields, { existing });
     } else if (what === 'auth') {
       const layout = ['app/layout.tsx', 'app/layout.jsx'].map((f) => join(root, f)).find((f) => existsSync(f));
-      files = generateAuth({ existing, roles: rest, mainInLayout: layout !== undefined && /<main[\s>]/.test(readFileSync(layout, 'utf8')) });
+      files = generateAuth({ existing, roles: rest, mainInLayout: layout !== undefined && /<main[\s>]/.test(readFileSync(layout, 'utf8')), membersTable: hasMembersTable(root) });
     } else if (what === 'payments') {
       const provider = rest[0] === 'generic' ? 'generic' : 'stripe';
       files = generatePayments({ existing, provider });
@@ -1073,9 +1116,14 @@ export function addCommand(args: readonly string[], opts: { cwd?: string; force?
   const { written, skipped } = writeGenerated(root, files, opts);
   for (const f of written) console.log(`  ${opts.dryRun ? 'would write' : 'created'} ${f}`);
   for (const f of skipped) console.log(`  skipped ${f} (exists)`);
+  if (!opts.dryRun && files.some((f) => f.path.endsWith('/lib/app-context.ts')) && !grantsDataFolder(root)) {
+    console.log(`\n  ⚠ In production this app may not write files yet, and its database is data/app.db.`);
+    console.log(`    In pledge.config.ts, add '${DATA_GRANT}' to capabilities.defaultApp:`);
+    console.log(`    for example  capabilities: { defaultApp: ['db', 'env', '${DATA_GRANT}'] },`);
+  }
   if (what === 'auth' && !opts.dryRun) {
     const role = rest[0] ?? DEFAULT_ROLES[0];
-    console.log('\n  Next:');
+    console.log('\n  Next (accounts are kept in SQLite, which needs Node 22.13 or later):');
     console.log('  1. Set PLEDGE_SESSION_SECRET to 32 or more random characters (in development: in .env).');
     console.log(`  2. node tools/create-user.mjs you@example.com ${role} main   applies migrations/ and makes the first account.`);
     console.log('  3. Sign in at /login. getSessionUser() in app/lib/session.ts tells your pages who is signed in.');
