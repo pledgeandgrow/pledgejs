@@ -12,6 +12,7 @@
   --surface: #ffffff;
   --surface2: #e9ebfd;
   --border: #d5d9f3;
+  --control: #7780a8;
   --text: #151a37;
   --muted: #525a7d;
   --accent: #4338ca;
@@ -25,6 +26,7 @@
     --surface: #141729;
     --surface2: #1f2440;
     --border: #30375c;
+    --control: #7982ad;
     --text: #eceefb;
     --muted: #a5acce;
     --accent: #a5b4fc;
@@ -77,6 +79,43 @@
     font-family: ui-monospace, monospace;
     font-size: 0.9em;
     overflow-wrap: anywhere;
+  }
+
+  /* For the sign-in page of `pledge add auth`, and forms of your own. */
+  label {
+    font-weight: 500;
+  }
+
+  input,
+  select,
+  textarea,
+  button {
+    font: inherit;
+    padding: 0.5rem 0.9rem;
+    border: 1px solid var(--control);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  button {
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  button[type='submit'] {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  form [data-field] {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    width: 24rem;
+    max-width: 100%;
+    margin-block: 1rem;
   }
 
   :focus-visible {

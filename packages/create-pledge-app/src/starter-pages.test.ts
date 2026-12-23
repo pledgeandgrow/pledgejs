@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { readmeGuide } from './guides';
 import { TEMPLATES } from './index';
 import { applyQuery, pageLinks, parseListQuery } from '../templates/api/app/api/items/query';
 import { neighbours, newestFirst } from '../templates/blog/app/posts';
@@ -57,6 +58,13 @@ describe.each([...TEMPLATES])('%s', (template) => {
     const css = read(template, 'app/globals.css');
     expect(css).toContain(':focus-visible');
     expect(css).toContain('prefers-reduced-motion');
+  });
+
+  it('has styles for the sign-in form that its README adds', () => {
+    if (!readmeGuide(template).includes('## Real sign-in')) return;
+    const css = read(template, 'app/globals.css');
+    // Tailwind's reset leaves fields without a border: they would be invisible.
+    for (const rule of [/\binput,[^{]*\{[^}]*border: 1px solid var\(--control\)/, /\[data-field\]\s*\{/, /\bbutton\b[^{]*\{[^}]*border/]) expect(css).toMatch(rule);
   });
 
   it('has a page for errors, for wrong addresses and for waiting', () => {
