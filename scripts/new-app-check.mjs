@@ -4,13 +4,14 @@
  * repository, install the packages in it, then check it in `pledge dev` and
  * in a production build.
  *
- *   node scripts/new-app-check.mjs [--template dashboard] [--keep]
+ *   node scripts/new-app-check.mjs [--template dashboard | --all] [--keep]
  *
  * Needs built packages (`pnpm build:packages`). PLEDGEPACK_BINARY picks an
- * unreleased pledgepack. Each check exists because it was once broken in a
+ * unreleased pledgepack; until the version pledgestack asks for is on npm,
+ * PLEDGEPACK_RANGE=^0.5.0 makes npm install another one next to it. Each check exists because it was once broken in a
  * published version while every unit test passed.
  */
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -21,7 +22,23 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (name, fallback) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
+const TEMPLATES = readdirSync(join(ROOT, 'packages/create-pledge-app/templates')).filter((t) => !t.startsWith('.'));
 const template = arg('--template', 'dashboard');
+if (process.argv.includes('--all')) {
+  // One after the other, each in its own process: a failure does not hide the next.
+  const failed = TEMPLATES.filter((t) => {
+    const rest = process.argv.slice(2).filter((a) => a !== '--all');
+    return spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--template', t, ...rest], { stdio: 'inherit' }).status !== 0;
+  });
+  console.log(failed.length === 0 ? `\n✓ all ${TEMPLATES.length} starters` : `\n✗ ${failed.length} of ${TEMPLATES.length} starters failed: ${failed.join(', ')}`);
+  process.exit(failed.length === 0 ? 0 : 1);
+}
+if (!TEMPLATES.includes(template)) {
+  console.error(`No starter called "${template}". There are: ${TEMPLATES.join(', ')}`);
+  process.exit(1);
+}
+/** The blog renders its own HTML: its pages have no React, so no hooks and no React components. */
+const htmlStarter = template === 'blog';
 const work = mkdtempSync(join(tmpdir(), 'pledge-new-app-'));
 const app = join(work, 'app');
 const shell = process.platform === 'win32';
@@ -44,7 +61,7 @@ const freePort = () =>
   });
 
 /** Runs `pledge <mode>`, calls `use(base URL)`, then stops it. */
-async function withServer(mode, use) {
+async function withServer(mode, use, ready = '/check') {
   const port = await freePort();
   const child = spawn(process.execPath, [join(app, 'node_modules/pledgestack/dist/bin.js'), mode, '--port', String(port)], {
     cwd: app,
@@ -59,8 +76,7 @@ async function withServer(mode, use) {
     const until = Date.now() + 60_000;
     for (;;) {
       if (child.exitCode !== null) throw new Error(`pledge ${mode} exited with ${child.exitCode}\n${log.slice(-2000)}`);
-      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
-      const up = await fetch(`${base}/check`, { signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false);
+      const up = await fetch(base + ready, { signal: AbortSignal.timeout(10_000) }).then((r) => r.status < 500, () => false);
       if (up) break;
       if (Date.now() > until) throw new Error(`pledge ${mode} did not answer in 60 s\n${log.slice(-2000)}`);
       await new Promise((r) => setTimeout(r, 300));
@@ -74,6 +90,28 @@ async function withServer(mode, use) {
   }
 }
 
+/** The CSS a page brings: its stylesheets, and what is written in the page. */
+async function pageCss(base, html) {
+  let css = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('');
+  for (const [link] of html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)) {
+    const res = await fetch(new URL(/href="([^"]+)"/.exec(link)[1], base));
+    const text = await res.text();
+    const pinned = /integrity="sha384-([^"]+)"/.exec(link)?.[1];
+    check('the browser accepts the stylesheet', res.ok && (!pinned || createHash('sha384').update(text).digest('base64') === pinned));
+    css += text;
+  }
+  return css;
+}
+
+/** The starter as it comes, before a page with browser code is added to it. */
+async function checkStarter(base) {
+  // A 404 page everyone gets: some starters show nothing else without sign-in.
+  const res = await fetch(new URL('/no-such-page', base));
+  const page = await res.text();
+  check('an unknown address answers 404, in the frame of the app', res.status === 404 && page.includes('class="skip-link"'), `status ${res.status}`);
+  check('the starter is styled', /\.skip-link\s*\{/.test(await pageCss(base, page)), 'no CSS for .skip-link');
+}
+
 /** Checks that hold in dev and in production. */
 async function checkPage(base, title, more = []) {
   // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
@@ -81,15 +119,7 @@ async function checkPage(base, title, more = []) {
   const found = /<title>(.*?)<\/title>/s.exec(html)?.[1];
   check('the page has the layout title', found === title, `got "${found}"`);
   check('the page has the layout description', /<meta name="description" content="[^"]+"/.test(html));
-  let css = '';
-  for (const [link] of html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)) {
-     
-    const res = await fetch(new URL(/href="([^"]+)"/.exec(link)[1], base));
-    const text = await res.text();
-    const pinned = /integrity="sha384-([^"]+)"/.exec(link)?.[1];
-    check('the browser accepts the stylesheet', res.ok && (!pinned || createHash('sha384').update(text).digest('base64') === pinned));
-    css += text;
-  }
+  const css = await pageCss(base, html);
   for (const [name, re] of [...more, ['p-4', /\.p-4\s*\{/], ['a theme color', /\.text-brand\s*\{/], ['an arbitrary value', /\.bg-\\\[var\\\(--accent\\\)\\\]/], ['a variant', /\.md\\:hover\\:underline/]]) {
     check(`Tailwind: ${name}`, re.test(css));
   }
@@ -101,6 +131,10 @@ async function checkPage(base, title, more = []) {
   // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
   const alias = await (await fetch(`${base}/alias`)).text();
   check('a component imported as @/components/… renders', alias.includes('aliased-component'));
+  for (const file of ['a.png', 'b.css', 'c.js', 'd.pdf']) {
+    const res = await fetch(new URL(`/drawn/${file}`, base));
+    check(`a route answers at an address ending in ${file.slice(1)}`, (await res.text()) === `drawn /drawn/${file}`, `status ${res.status}`);
+  }
   check('an API route answers', api.ok && (await api.json()).pong === true, `status ${api.status}`);
 }
 
@@ -113,11 +147,23 @@ async function checkSharing(base) {
 
   const shared = await get('/share/hello');
   const head = shared.body.toString().split('</head>')[0];
-  check('the page names its own social image, in full', head.includes('<meta property="og:image" content="https://site.test/share/hello/opengraph-image" />'));
+  if (!htmlStarter) check('the page names its own social image, in full', head.includes('<meta property="og:image" content="https://site.test/share/hello/opengraph-image" />'));
   check('the page is shared under its own title', head.includes('<meta property="og:title" content="Shared" />'));
   check('one theme-color tag', (head.match(/name="theme-color"/g) ?? []).length <= 1);
   check('a page without forms or scripts can be cached', /^public, max-age=0/.test(shared.res.headers.get('cache-control')) && !shared.res.headers.has('set-cookie'), `${shared.res.headers.get('cache-control')} ${shared.res.headers.get('set-cookie')}`);
 
+  // A picture and a drawn social image need React components.
+  if (!htmlStarter) await checkImages(get, shared);
+
+  const sitemap = (await get('/sitemap.xml')).body.toString();
+  check('the sitemap lists public pages, generated ones too', sitemap.includes('https://site.test/share/hello<') && sitemap.includes('https://site.test/check<'));
+  check('the sitemap has no hidden or login page', !/hidden|orders|audit/.test(sitemap));
+  const slash = await get('/check/');
+  check('the address with a slash redirects', slash.res.status === 308 && slash.res.headers.get('location') === '/check');
+  check('the starter security contact is not published', (await get('/.well-known/security.txt')).res.status === 404);
+}
+
+async function checkImages(get, shared) {
   const card = await get('/share/hello/opengraph-image');
   const pixels = await sharp(card.body).removeAlpha().raw().toBuffer({ resolveWithObject: true }).catch(() => null);
   check('the social image is a drawn PNG', card.res.headers.get('content-type') === 'image/png' && pixels?.info.width === 1200 && pixels.data[1] === 255 && pixels.data[0] === 0, card.res.headers.get('content-type'));
@@ -126,13 +172,6 @@ async function checkSharing(base) {
   const image = await get(url ?? '/no-image-url');
   const meta = await sharp(image.body).metadata().catch(() => ({}));
   check('images are resized: 640 px AVIF, kept for a year', image.res.headers.get('content-type') === 'image/avif' && meta.width === 640 && /immutable/.test(image.res.headers.get('cache-control')), `${url} ${image.res.headers.get('content-type')} ${meta.width}`);
-
-  const sitemap = (await get('/sitemap.xml')).body.toString();
-  check('the sitemap lists public pages, generated ones too', sitemap.includes('https://site.test/share/hello<') && sitemap.includes('https://site.test/check<'));
-  check('the sitemap has no hidden or login page', !/hidden|orders|audit/.test(sitemap));
-  const slash = await get('/check/');
-  check('the address with a slash redirects', slash.res.status === 308 && slash.res.headers.get('location') === '/check');
-  check('the starter security contact is not published', (await get('/.well-known/security.txt')).res.status === 404);
 }
 
 try {
@@ -143,30 +182,51 @@ try {
   const pkg = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'));
   pkg.dependencies.pledgestack = tarball('pledgestack-');
   pkg.overrides = { ...pkg.overrides, 'create-pledge-app': tarball('create-pledge-app-') };
+  if (process.env.PLEDGEPACK_RANGE) pkg.overrides.pledgepack = process.env.PLEDGEPACK_RANGE;
   writeFileSync(join(app, 'package.json'), JSON.stringify(pkg, null, 2));
   // Resolved from scratch by npm: nothing from this workspace.
   rmSync(join(app, 'node_modules'), { recursive: true, force: true });
   rmSync(join(app, 'pnpm-lock.yaml'), { force: true });
   run('npm', ['install', '--no-audit', '--no-fund'], app);
 
+  console.log('\nthe app as it comes');
+  let own = '';
+  try {
+    run('npm', ['test'], app);
+  } catch (err) {
+    own = `${err.stdout}${err.stderr}`;
+  }
+  check('its own tests pass (npm test)', own === '', own.slice(-1500));
+  const bin = join(app, 'node_modules/pledgestack/dist/bin.js');
+  run('node', [bin, 'build'], app);
+  await withServer('start', checkStarter, '/no-such-page');
+
   // A page, an icon and an API route a user would add.
   const layout = readFileSync(join(app, 'app/layout.tsx'), 'utf8');
-  const title = /title: '([^']+)'/.exec(layout)[1];
+  // The portfolio takes its name from content.ts.
+  const title = /title: ['`]([^'`]+)['`]/.exec(layout)[1].replace('${profile.name}', () => /name: '([^']+)'/.exec(readFileSync(join(app, 'app/content.ts'), 'utf8'))[1]);
   mkdirSync(join(app, 'app/check'), { recursive: true });
   mkdirSync(join(app, 'app/api/check'), { recursive: true });
   writeFileSync(join(app, 'app/check/page.tsx'), 'export default function Check() {\n  return <h1 className="p-4 text-brand bg-[var(--accent)] md:hover:underline">check</h1>;\n}\n');
   writeFileSync(join(app, 'app/api/check/route.ts'), "const marker = 'server-code-marker';\nexport async function GET() {\n  return Response.json({ pong: marker.length > 0 });\n}\n");
+  // An address made by a route may end like a file (the portal's signed links do).
+  mkdirSync(join(app, 'app/drawn/[name]'), { recursive: true });
+  writeFileSync(join(app, 'app/drawn/[name]/route.ts'), "export async function GET(request: Request) {\n  return new Response('drawn ' + new URL(request.url).pathname);\n}\n");
   writeFileSync(join(app, 'app/favicon.ico'), 'ICON');
   const page = (dir, code) => {
     mkdirSync(join(app, 'app', dir), { recursive: true });
     writeFileSync(join(app, 'app', dir, 'page.tsx'), code);
   };
   mkdirSync(join(app, 'components'), { recursive: true });
-  writeFileSync(join(app, 'components/Aliased.tsx'), "import { useState } from 'react';\nexport function Aliased() {\n  const [n] = useState('aliased-component');\n  return <b>{n}</b>;\n}\n");
-  page('alias', "import { Aliased } from '@/components/Aliased';\nexport const hydration = 'full';\nexport default function Alias() {\n  return <Aliased />;\n}\n");
+  const aliased = htmlStarter
+    ? "export function Aliased() {\n  return <b>aliased-component</b>;\n}\n"
+    : "import { useState } from 'react';\nexport function Aliased() {\n  const [n] = useState('aliased-component');\n  return <b>{n}</b>;\n}\n";
+  writeFileSync(join(app, 'components/Aliased.tsx'), aliased);
+  page('alias', `import { Aliased } from '@/components/Aliased';\n${htmlStarter ? '' : "export const hydration = 'full';\n"}export default function Alias() {\n  return <Aliased />;\n}\n`);
   page('hidden', "export const metadata = { robots: 'noindex' };\nexport default function Hidden() {\n  return <h1>hidden</h1>;\n}\n");
-  page('share/[slug]', "import { Image } from 'pledgestack/image';\nexport const hydration = 'none';\nexport const metadata = { title: 'Shared', themeColor: '#123456' };\nexport const generateStaticParams = async () => [{ slug: 'hello' }];\nexport default function Share({ params }: { params: { slug: string } }) {\n  return <div><h1>{params.slug}</h1><Image src=\"/photo.png\" alt=\"A photo\" width={800} height={400} /></div>;\n}\n");
-  writeFileSync(join(app, 'app/share/[slug]/opengraph-image.tsx'), "export default function Card({ params }: { params: { slug: string } }) {\n  return <div style={{ display: 'flex', width: 1200, height: 630, background: '#00ff00' }}>Hi {params.slug}</div>;\n}\n");
+  const share = `${htmlStarter ? '' : "import { Image } from 'pledgestack/image';\nexport const hydration = 'none';\n"}export const metadata = { title: 'Shared', themeColor: '#123456' };\nexport const generateStaticParams = async () => [{ slug: 'hello' }];\nexport default function Share({ params }: { params: { slug: string } }) {\n  return <div><h1>{params.slug}</h1><${htmlStarter ? 'img' : 'Image'} src="/photo.png" alt="A photo" width={800} height={400} /></div>;\n}\n`;
+  page('share/[slug]', share);
+  if (!htmlStarter) writeFileSync(join(app, 'app/share/[slug]/opengraph-image.tsx'), "export default function Card({ params }: { params: { slug: string } }) {\n  return <div style={{ display: 'flex', width: 1200, height: 630, background: '#00ff00' }}>Hi {params.slug}</div>;\n}\n");
   await sharp({ create: { width: 800, height: 400, channels: 3, background: '#cc0000' } }).png().toFile(join(app, 'public/photo.png'));
   const config = join(app, 'pledge.config.ts');
   writeFileSync(config, readFileSync(config, 'utf8').replace('defineConfig({', "defineConfig({\n  siteUrl: 'https://site.test',"));
@@ -179,15 +239,16 @@ try {
     const page = join(app, 'app/check/page.tsx');
     writeFileSync(page, readFileSync(page, 'utf8').replace('p-4', 'p-4 mt-7'));
     await checkPage(base, title, [['a class added later', /\.mt-7\s*\{/]]);
-    // The browser gets the file itself, transformed (needs pledgepack 0.6.0).
-    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
-    const importer = await (await fetch(`${base}/app/alias/page.tsx`)).text();
-    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
-    const aliased = await fetch(`${base}/components/Aliased.tsx`);
-    check('the browser finds @/components/… too', importer.includes('"/components/Aliased.tsx"') && /javascript/.test(aliased.headers.get('content-type')), aliased.headers.get('content-type'));
+    if (!htmlStarter) {
+      // The browser gets the file itself, transformed (needs pledgepack 0.6.0).
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
+      const importer = await (await fetch(`${base}/app/alias/page.tsx`)).text();
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
+      const aliased = await fetch(`${base}/components/Aliased.tsx`);
+      check('the browser finds @/components/… too', importer.includes('"/components/Aliased.tsx"') && /javascript/.test(aliased.headers.get('content-type')), aliased.headers.get('content-type'));
+    }
     for (const path of ['/app/api/check/route.ts', '/app/api/check/%72oute.ts', '/__pledge_router']) {
-       
-      const text = await (await fetch(base + path)).text();
+      const text = await (await fetch(new URL(path, base))).text();
       check(`no API route code at ${path}`, !text.includes('server-code-marker') && !/from '[^']*route\.ts'/.test(text));
     }
   });
@@ -214,15 +275,18 @@ try {
     await checkSharing(base);
   });
 
-  console.log('\nserver code in a page that runs in the browser');
-  page('mixed', "import { cookies } from 'pledgestack/server';\nexport default function Mixed() {\n  return <h1>{typeof cookies}</h1>;\n}\n");
-  let refused = '';
-  try {
-    run('node', [join(app, 'node_modules/pledgestack/dist/bin.js'), 'build'], app);
-  } catch (err) {
-    refused = `${err.stdout}${err.stderr}`;
+  // The blog's pages never run in the browser.
+  if (!htmlStarter) {
+    console.log('\nserver code in a page that runs in the browser');
+    page('mixed', "import { cookies } from 'pledgestack/server';\nexport default function Mixed() {\n  return <h1>{typeof cookies}</h1>;\n}\n");
+    let refused = '';
+    try {
+      run('node', [join(app, 'node_modules/pledgestack/dist/bin.js'), 'build'], app);
+    } catch (err) {
+      refused = `${err.stdout}${err.stderr}`;
+    }
+    check('the build names the page, the import and the fix', refused.includes('app/mixed/page.tsx:1') && refused.includes('pledgestack/server') && refused.includes("hydration = 'none'"), refused.slice(-400));
   }
-  check('the build names the page, the import and the fix', refused.includes('app/mixed/page.tsx:1') && refused.includes('pledgestack/server') && refused.includes("hydration = 'none'"), refused.slice(-400));
 } catch (err) {
   console.error(err.stdout?.slice?.(-3000) ?? '', err.stderr?.slice?.(-3000) ?? '');
   console.error(err);
