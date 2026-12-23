@@ -1,31 +1,289 @@
 @import "tailwindcss";
 
 /*
+ * Colours of both themes: the visitor's system setting picks one. Every text
+ * and background pair used below has a contrast of at least 4.5:1, and every
+ * input border at least 3:1; `npm test` does not check yours, so check
+ * again when you change them.
+ */
+:root {
+  color-scheme: light dark;
+  --bg: #fafafe;
+  --surface: #ffffff;
+  --surface2: #eeedfb;
+  --border: #d9d7ee;
+  --text: #17152b;
+  --muted: #55526e;
+  --accent: #4f46c8;
+  --on-accent: #ffffff;
+  --radius: 12px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b0a14;
+    --surface: #15131f;
+    --surface2: #211e30;
+    --border: #322e47;
+    --text: #ecebf5;
+    --muted: #a7a3bd;
+    --accent: #a5a0ff;
+    --on-accent: #17152b;
+  }
+}
+
+/*
  * Element defaults. In the base layer, so that classes win over them:
  * a rule outside a layer beats every Tailwind class.
  */
 @layer base {
+  html {
+    scroll-behavior: smooth;
+    /* A section reached from the menu is not hidden behind the sticky bar. */
+    scroll-padding-top: 5rem;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, sans-serif;
+    line-height: 1.6;
+  }
+
   h1 {
-    font-size: 2em;
-    font-weight: 700;
+    font-size: clamp(2rem, 6vw, 2.75rem);
+    font-weight: 800;
+    line-height: 1.15;
   }
 
   h2 {
-    font-size: 1.5em;
+    font-size: 1.5rem;
     font-weight: 700;
   }
 
   h3 {
-    font-size: 1.17em;
+    font-size: 1.125rem;
     font-weight: 700;
   }
 
+  /* Underlined: colour alone does not tell a link from text. */
   a {
     color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  code {
+    font-family: ui-monospace, monospace;
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  [tabindex='-1']:focus {
+    outline: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+
+    *,
+    *::before,
+    *::after {
+      transition: none !important;
+    }
+  }
+}
+
+@layer components {
+  .skip-link {
+    position: absolute;
+    left: 1rem;
+    top: -4rem;
+    z-index: 200;
+    padding: 0.5rem 1rem;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .skip-link:focus {
+    top: 1rem;
+  }
+
+  .nav {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+    padding: 0.75rem 1.5rem;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .nav-brand {
+    font-size: 1.25rem;
+    font-weight: 800;
     text-decoration: none;
   }
 
-  a:hover {
+  .nav-links {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .nav-links a {
+    padding: 0.5rem 0.75rem;
+    border-radius: 8px;
+    color: var(--text);
+    font-weight: 500;
+    text-decoration: none;
+  }
+
+  .nav-links a:hover {
+    background: var(--surface2);
+  }
+
+  .container {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 2.5rem 1.5rem;
+  }
+
+  .muted {
+    color: var(--muted);
+  }
+
+  .button {
+    display: inline-block;
+    padding: 0.7rem 1.4rem;
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+    transition: filter 0.2s;
+  }
+
+  .button:hover {
+    filter: brightness(1.15);
+  }
+
+  .button.primary {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .footer {
+    padding: 2rem 1.5rem;
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 0.875rem;
+    text-align: center;
+  }
+
+  .message {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+    padding-block: 5rem;
+    text-align: center;
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1.25rem;
+  }
+
+  .stack > * {
+    max-width: 100%;
+  }
+
+  .stack > .grid,
+  .stack > .code-block,
+  .stack > ul {
+    width: 100%;
+  }
+
+  .hero {
+    padding-block: 2.5rem 1rem;
+  }
+
+  .post-card {
+    display: block;
+    padding: 1.5rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .post-card:hover {
+    border-color: var(--accent);
+  }
+
+  .post-card:hover h2,
+  .post-card:hover h3 {
     text-decoration: underline;
+  }
+
+  .stack > article {
+    width: 100%;
+  }
+
+  .date,
+  .excerpt {
+    color: var(--muted);
+  }
+
+  /* About 70 characters a line. */
+  .post {
+    max-width: 44rem;
+    font-size: 1.0625rem;
+    line-height: 1.75;
+  }
+
+  .post code {
+    padding: 0.1rem 0.3rem;
+    background: var(--surface2);
+    border-radius: 4px;
+  }
+
+  .share {
+    padding: 0.6rem 1.2rem;
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    color: var(--accent);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .share-status {
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  .more {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 1rem;
+    width: 100%;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--border);
   }
 }

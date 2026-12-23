@@ -1,7 +1,3 @@
 export default function Loading() {
-  return (
-    <div className="container loading">
-      <p>Loading posts…</p>
-    </div>
-  );
+  return <p role="status" className="container muted">Loading…</p>;
 }

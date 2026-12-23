@@ -51,6 +51,17 @@ export function findPost(slug: string): Post | undefined {
   return posts.find((p) => p.slug === slug);
 }
 
+export function newestFirst(): Post[] {
+  return [...posts].sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/** The posts before and after this one. */
+export function neighbours(slug: string): { newer?: Post; older?: Post } {
+  const all = newestFirst();
+  const at = all.findIndex((p) => p.slug === slug);
+  return { newer: all[at - 1], older: all[at + 1] };
+}
+
 /** `2026-07-17` → `July 17, 2026` (fixed locale and time zone: the same at build time everywhere). */
 export function formatDate(iso: string): string {
   return new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });

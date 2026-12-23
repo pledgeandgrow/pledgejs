@@ -1,13 +1,13 @@
-import config from '../../../pledge.config';
 import { createSessionManager } from 'pledgestack/auth';
+import { session as options } from '../../lib/session';
 
-// Session manager built from the `session` block in pledge.config.ts —
+// Session manager built from app/lib/session.ts —
 // AES-256-GCM encrypted payload + server-side revocation ('memory' store;
 // swap for 'redis' in multi-instance deployments). PLEDGE_SESSION_SECRET
 // supplies the signing key. Created on the first request, not at import:
 // `pledge build` loads this module, and must not connect to the store.
 let manager: ReturnType<typeof createSessionManager> | undefined;
-const getSessions = () => (manager ??= createSessionManager(config.session ?? {}));
+const getSessions = () => (manager ??= createSessionManager(options));
 
 // The cookie is `__Host-pledge_session` (Secure, Path=/, no Domain) — the
 // manager reads it under the name it issues.

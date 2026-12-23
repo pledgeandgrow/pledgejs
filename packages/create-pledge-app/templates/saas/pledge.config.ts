@@ -1,8 +1,5 @@
-// `pledgestack/config` (not `pledgestack`): app/api/session/route.ts imports
-// this file, and the CLI barrel must not enter the server bundle.
-// `pledgestack/config` (not `pledgestack`): app/api/session/route.ts imports
-// this file, and the light entry keeps the CLI out of the server bundle.
 import { defineConfig } from 'pledgestack/config';
+import { session } from './app/lib/session';
 
 export default defineConfig({
   // Your public address: the sitemap, feeds, canonical links and social
@@ -19,16 +16,8 @@ export default defineConfig({
   // the egress allowlist then refuses every other host.
   capabilities: { defaultApp: ['db', 'env'] },
 
-  // Revocable, encrypted sessions — consumed by
-  // `createSessionManager(config.session)` in app/api/session/route.ts.
-  // `store: 'memory'` is per-process: switch to 'redis' (or
-  // `{ url: process.env.REDIS_URL }` + `npm i ioredis`) for multi-instance
-  // deployments. The signing secret comes from PLEDGE_SESSION_SECRET.
-  session: {
-    store: 'memory',
-    encrypt: true,
-    cookie: { sameSite: 'lax' },
-  },
+  // Revocable, encrypted sessions: see app/lib/session.ts.
+  session,
 
   // High-security deployments: hard-fails on disabled protections and
   // forces supplyChain: 'strict'. See docs/security.md.

@@ -30,6 +30,7 @@ export async function PATCH(request: Request) {
     ...(name !== undefined && { name }),
     ...(description !== undefined && { description }),
     ...(done !== undefined && { done }),
+    updated_at: new Date().toISOString(),
   };
   items.set(item.id, updated);
   return Response.json(updated);

@@ -13,7 +13,8 @@ export const Item = defineSchema('items', {
   done: f.boolean().default(false),
 });
 
-export type ItemRow = InferRow<typeof Item>;
+/** What the API returns: the schema's fields, and times set by the server. */
+export type ItemRow = InferRow<typeof Item> & { created_at: string; updated_at: string };
 
 /** The store refuses new items past this many: an unbounded Map is a memory DoS. */
 export const MAX_ITEMS = 1_000;
@@ -21,8 +22,8 @@ export const MAX_ITEMS = 1_000;
 export const items = new Map<string, ItemRow>();
 
 /** A JSON error body: `{ error, fields? }`, the same shape on every route. */
-export function jsonError(status: number, error: string, fields?: Record<string, string>): Response {
-  return Response.json(fields ? { error, fields } : { error }, { status });
+export function jsonError(status: number, error: string, fields?: Record<string, string>, headers?: Record<string, string>): Response {
+  return Response.json(fields ? { error, fields } : { error }, { status, headers });
 }
 
 /** Read a JSON object body, or the 400 response to send instead. */

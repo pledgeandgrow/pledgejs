@@ -1,25 +1,22 @@
-export default function BlogPage() {
-  const posts = [
-    { slug: 'hello-pledgestack', title: 'Hello PledgeStack', date: '2026-07-17', excerpt: 'Why we built a React framework where the safe way is the default way.' },
-    { slug: 'safe-by-type', title: 'Safe by Type', date: '2026-07-16', excerpt: 'How SafeHtml, SafeUrl, sql`…` and SafePath turn whole bug classes into type errors.' },
-    { slug: 'how-builds-work', title: 'How a Build Works', date: '2026-07-15', excerpt: 'From pledge build to a manifest the server checks before it serves a single page.' },
-  ];
+import { formatDate, posts } from '../posts';
 
+export const metadata = {
+  title: 'Blog — My PledgeStack app',
+  description: 'All posts, newest first.',
+};
+
+export default function BlogPage() {
+  const newestFirst = [...posts].sort((a, b) => b.date.localeCompare(a.date));
   return (
-    <div className="container">
-      <section style={{ paddingTop: '3rem' }}>
-        <span className="badge">Blog</span>
-        <h1 style={{ fontSize: '2.5rem', marginBottom: '2rem' }}>Latest Posts</h1>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          {posts.map((post) => (
-            <a key={post.slug} href={`/blog/${post.slug}`} className="card" style={{ textDecoration: 'none', color: 'inherit' }}>
-              <h3 style={{ marginBottom: '0.25rem' }}>{post.title}</h3>
-              <p style={{ fontSize: '0.85rem', color: 'var(--muted)', marginBottom: '0.5rem' }}>{post.date}</p>
-              <p>{post.excerpt}</p>
-            </a>
-          ))}
-        </div>
-      </section>
+    <div className="container stack">
+      <h1>Latest posts</h1>
+      {newestFirst.map((post) => (
+        <article key={post.slug} className="card">
+          <h2><a href={`/blog/${post.slug}`}>{post.title}</a></h2>
+          <p><time dateTime={post.date}>{formatDate(post.date)}</time></p>
+          <p>{post.excerpt}</p>
+        </article>
+      ))}
     </div>
   );
 }
