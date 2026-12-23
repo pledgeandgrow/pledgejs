@@ -10,6 +10,8 @@ let base;
 let server;
 /** Asks the app under test. */
 const get = (path, init) => fetch(new URL(path, base), { signal: AbortSignal.timeout(30_000), ...init });
+/** The demo user who runs the platform. */
+const operator = { headers: { cookie: 'demo_role=operator' } };
 
 before(async () => {
   const port = await new Promise((done) => {
@@ -50,7 +52,7 @@ after(async () => {
 
 for (const path of ['/', '/users', '/roles', '/tenants', '/audit', '/jobs', '/settings']) {
   test(`${path} has a title, a heading and a main area`, async () => {
-    const page = await get(path);
+    const page = await get(path, operator);
     assert.equal(page.status, 200);
     const html = await page.text();
     assert.match(html, /<title>[^<]+<\/title>/);
@@ -66,6 +68,12 @@ test('an unknown address answers 404', async () => {
 test('a viewer cannot open the settings or the audit log', async () => {
   for (const path of ['/settings', '/audit', '/jobs']) {
     assert.equal((await get(path, { headers: { cookie: 'demo_role=viewer' } })).status, 403, path);
+  }
+});
+
+test('the admin of a customer cannot open the pages about all customers', async () => {
+  for (const path of ['/tenants', '/jobs']) {
+    assert.equal((await get(path, { headers: { cookie: 'demo_role=admin' } })).status, 403, path);
   }
 });
 

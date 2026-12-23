@@ -113,12 +113,45 @@ async function pageCss(base, html) {
   return css;
 }
 
+/**
+ * The pages of each starter in production, right after `create`: nobody is
+ * signed in, there are no sample rows, and the demo is off.
+ */
+const PRODUCTION = {
+  default: { '/': 200, '/features': 200, '/blog': 200, '/blog/hello-pledgestack': 200, '/api/health': 200 },
+  blog: { '/': 200, '/blog': 200, '/blog/hello-pledgestack': 200 },
+  api: { '/': 200, '/api/items': 200, '/api/openapi': 200 },
+  saas: { '/': 200, '/api/session': 200 },
+  portfolio: { '/': 200 },
+  dashboard: { '/': 401, '/orders': 401, '/orders/new': 401, '/audit': 401 },
+  ecommerce: { '/': 200, '/?category=home': 200, '/cart': 200, '/orders': 200, '/products/desk-lamp': 404, '/admin/orders': 403, '/admin/products': 403, '/admin/products/new': 403 },
+  portal: { '/': 401, '/projects': 401, '/team': 401, '/accept-invite': 200, '/dev-inbox': 404 },
+  admin: { '/': 401, '/users': 401, '/roles': 401, '/tenants': 401, '/audit': 401, '/jobs': 401, '/settings': 401, '/dev/emails': 404 },
+};
+
+async function checkProduction(base) {
+  if (!PRODUCTION[template]) return check('this check knows the pages of the starter', false, `add ${template} to PRODUCTION`);
+  const demo = { cookie: 'demo_role=admin; demo_tenant=acme' };
+  for (const [path, status] of Object.entries(PRODUCTION[template])) {
+    const res = await fetch(new URL(path, base), { headers: demo, redirect: 'manual' });
+    const text = await res.text();
+    const page = /html/.test(res.headers.get('content-type'));
+    check(`${path} answers ${status}`, res.status === status && (status !== 200 || !page || /<h1[\s>]/.test(text)) && !/api\/demo-session/.test(text), `status ${res.status}`);
+  }
+  const send = (path, type, body) => fetch(new URL(path, base), { method: 'POST', redirect: 'manual', headers: { ...demo, origin: base, 'content-type': type }, body });
+  if (existsSync(join(app, 'app/api/demo-session'))) {
+    check('the demo switch is off', (await send('/api/demo-session', 'application/x-www-form-urlencoded', 'role=admin')).status === 404);
+  }
+  if (template === 'saas') check('the demo sign-in is off', (await send('/api/session', 'application/json', '{"userId":"someone"}')).status === 404);
+}
+
 /** The starter as it comes, before a page with browser code is added to it. */
 async function checkStarter(base) {
   // A 404 page everyone gets: some starters show nothing else without sign-in.
   const res = await fetch(new URL('/no-such-page', base));
   const page = await res.text();
   check('an unknown address answers 404, in the frame of the app', res.status === 404 && page.includes('class="skip-link"'), `status ${res.status}`);
+  await checkProduction(base);
   check('the starter is styled', /\.skip-link\s*\{/.test(await pageCss(base, page)), 'no CSS for .skip-link');
   // The same page, asked for by a page that calls notFound().
   if (['blog', 'default'].includes(template)) {
@@ -183,6 +216,17 @@ async function checkSharing(base) {
   check('the starter security contact is not published', (await get('/.well-known/security.txt')).res.status === 404);
 }
 
+/** A form as a user would write it, sent as a browser without JavaScript does. */
+async function checkForm(base) {
+  const page = await fetch(new URL('/form', base));
+  const token = /name="_csrf" value="([^"]+)"/.exec(await page.text())?.[1] ?? '';
+  const cookie = page.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+  const send = (csrf) => fetch(new URL('/api/form', base), { method: 'POST', redirect: 'manual', headers: { cookie, origin: base }, body: new URLSearchParams({ _csrf: csrf, name: 'Ada' }) });
+  const sent = await send(token);
+  check('a form is received', sent.status === 303 && sent.headers.get('location') === '/check?name=Ada', `status ${sent.status}`);
+  check('a forged form is not', (await send('0'.repeat(64))).status === 403);
+}
+
 async function checkImages(get, shared) {
   const card = await get('/share/hello/opengraph-image');
   const pixels = await sharp(card.body).removeAlpha().raw().toBuffer({ resolveWithObject: true }).catch(() => null);
@@ -198,7 +242,11 @@ try {
   console.log(`New ${template} app in ${work}`);
   for (const dir of ['cli', 'create-pledge-app']) run('pnpm', ['pack', '--pack-destination', work], join(ROOT, 'packages', dir));
   const tarball = (prefix) => `file:${join(work, readdirSync(work).find((f) => f.startsWith(prefix) && f.endsWith('.tgz'))).replace(/\\/g, '/')}`;
-  run('node', [join(ROOT, 'packages/create-pledge-app/bin/create-pledge-app.js'), 'app', '--template', template, '--yes'], work);
+  // The scaffolder as npm unpacks it: a file missing from the package shows here.
+  mkdirSync(join(work, 'scaffolder'));
+  writeFileSync(join(work, 'scaffolder/package.json'), '{"private":true}');
+  run('npm', ['install', '--no-audit', '--no-fund', tarball('create-pledge-app-')], join(work, 'scaffolder'));
+  run('node', [join(work, 'scaffolder/node_modules/create-pledge-app/bin/create-pledge-app.js'), 'app', '--template', template, '--yes'], work);
   const pkg = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'));
   pkg.dependencies.pledgestack = tarball('pledgestack-');
   pkg.overrides = { ...pkg.overrides, 'create-pledge-app': tarball('create-pledge-app-') };
@@ -219,6 +267,10 @@ try {
   check('its own tests pass (npm test)', own === '', own.slice(-1500));
   const bin = join(app, 'node_modules/pledgestack/dist/bin.js');
   run('node', [bin, 'build'], app);
+  // A build that lists no routes would pass every check made per route.
+  const built = JSON.parse(readFileSync(join(app, '.pledge/__pledge_ps_manifest.json'), 'utf8')).routes?.length ?? 0;
+  const pages = readdirSync(join(app, 'app'), { recursive: true }).filter((f) => /(^|[\\/])page\.tsx$/.test(f)).length;
+  check('the build lists every page', built >= pages && pages > 0, `${built} routes for ${pages} pages`);
   await withServer('start', checkStarter, '/no-such-page');
 
   // A page, an icon and an API route a user would add.
@@ -248,6 +300,9 @@ try {
   } else {
     page('alias', `import { Aliased } from '@/components/Aliased';\n${htmlStarter ? '' : "export const hydration = 'full';\n"}export default function Alias() {\n  return <Aliased />;\n}\n`);
   }
+  page('form', `import { csrfToken } from 'pledgestack/server';\n${htmlStarter ? '' : "export const hydration = 'none';\n"}export const metadata = { robots: 'noindex' };\nexport default async function FormPage() {\n  return <form method="post" action="/api/form"><input type="hidden" name="_csrf" value={await csrfToken()} /><label>Name <input name="name" /></label><button>Send</button></form>;\n}\n`);
+  mkdirSync(join(app, 'app/api/form'), { recursive: true });
+  writeFileSync(join(app, 'app/api/form/route.ts'), "import { verifyCsrf } from 'pledgestack/kit';\nexport async function POST(request: Request) {\n  const form = await request.formData();\n  if (!verifyCsrf(request, form.get('_csrf'))) return new Response('forged', { status: 403 });\n  return new Response(null, { status: 303, headers: { location: `/check?name=${form.get('name')}` } });\n}\n");
   page('hidden', "export const metadata = { robots: 'noindex' };\nexport default function Hidden() {\n  return <h1>hidden</h1>;\n}\n");
   const share = `${htmlStarter ? '' : "import { Image } from 'pledgestack/image';\nexport const hydration = 'none';\n"}export const metadata = { title: 'Shared', themeColor: '#123456' };\nexport const generateStaticParams = async () => [{ slug: 'hello' }];\nexport default function Share({ params }: { params: { slug: string } }) {\n  return <div><h1>{params.slug}</h1><${htmlStarter ? 'img' : 'Image'} src="/photo.png" alt="A photo" width={800} height={400} /></div>;\n}\n`;
   page('share/[slug]', share);
@@ -307,6 +362,7 @@ try {
   console.log('\npledge start');
   await withServer('start', async (base) => {
     await checkPage(base, title);
+    await checkForm(base);
     await checkSharing(base);
   });
 

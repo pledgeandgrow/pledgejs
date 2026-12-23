@@ -251,10 +251,11 @@ describe('what the new app holds', () => {
     const starters = TEMPLATES.filter((t) => readmeGuide(t).includes('## Real sign-in'));
     expect(starters).toEqual(expect.arrayContaining(['saas', 'dashboard', 'ecommerce', 'portal', 'admin']));
     for (const template of starters) {
+      const files = plannedFiles({ name: template, template, packageManager: 'npm' });
       await scaffold({ ...base, name: template, template });
       const root = join(cwd, template);
       const roles = /npx pledge add auth (.+)/.exec(readFileSync(join(root, 'README.md'), 'utf8'))![1].split(' ');
-      const before = new Map(plannedFiles({ name: template, template, packageManager: 'npm' }).map((f) => [f, readFileSync(join(root, f), 'utf8')]));
+      const before = new Map(files.map((f) => [f, readFileSync(join(root, f), 'utf8')]));
       expect(addCommand(['auth', ...roles], { cwd: root }), template).toBe(0);
       for (const { path } of generateAuth({ roles }).filter((f) => !f.path.startsWith('migrations/'))) expect(existsSync(join(root, path)), `${template}: ${path}`).toBe(true);
       for (const [file, text] of before) expect(readFileSync(join(root, file), 'utf8'), `${template}: ${file}`).toBe(text);

@@ -44,22 +44,24 @@ step replaces that with real accounts.
 
 <!-- tutorial: run -->
 ```sh
-npx pledge add auth
+npx pledge add auth admin editor viewer
 ```
 
 This writes a password sign-in: `app/login/page.tsx`, the
 `/api/auth/login` and `/api/auth/logout` routes, `app/lib/login.ts` (the
 sign-in action), `app/lib/auth.ts` (auth as configuration),
-`app/lib/session.ts` and a `users` table migration.
+`app/lib/session.ts`, a `users` table migration and
+`tools/create-user.mjs`, which applies the migrations and creates accounts.
 
-PledgeStack does not have a `migrate` command yet, so add a small script
-that applies the migrations and creates a user. Save it as
+An account in `users` proves who someone is. The starter's own `members`
+table says what they are called and what they may do. For this tutorial, a
+small script prepares both at once and writes the secrets too. Save it as
 `tools/setup.mjs`:
 
 <!-- tutorial: write tools/setup.mjs -->
 ```js
 // Prepares the local database and creates one user:
-//   node tools/setup.mjs <email> <admin|editor|viewer>
+//   node tools/setup.mjs <email> <admin|editor|viewer> [name]
 // Writes .env with random secrets (first run only), applies the SQL files
 // in migrations/, and prints a one-time random password.
 import { randomBytes } from 'node:crypto';
@@ -67,15 +69,15 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { loadMigrations, openSqlite, runMigrations, sql } from 'pledgestack/kit';
 import { hashPassword } from 'pledgestack/auth';
 
-const [email, role] = process.argv.slice(2);
+const [email, role, name = email] = process.argv.slice(2);
 if (!/^[^@\s]+@[^@\s]+$/.test(email ?? '') || !['admin', 'editor', 'viewer'].includes(role)) {
-  console.error('usage: node tools/setup.mjs <email> <admin|editor|viewer>');
+  console.error('usage: node tools/setup.mjs <email> <admin|editor|viewer> [name]');
   process.exit(1);
 }
 
 if (!existsSync('.env')) {
   const secret = () => randomBytes(32).toString('hex');
-  writeFileSync('.env', `PLEDGE_SESSION_SECRET=${secret()}\nPLEDGE_SECRET=${secret()}\n`, { mode: 0o600 });
+  writeFileSync('.env', `PLEDGE_SESSION_SECRET=${secret()}\nPLEDGE_SECRET=${secret()}\nSQLITE_PATH=data/app.db\n`, { mode: 0o600 });
   console.log('wrote .env (session and signing secrets)');
 }
 
@@ -83,12 +85,16 @@ mkdirSync('data', { recursive: true });
 const db = await openSqlite('data/app.db');
 await runMigrations(db, loadMigrations('migrations'));
 
-// The same ids as the starter's demo members (u-ada, u-alan), so their names show.
+// Short ids (u-ada, u-alan), easy to find in the audit log.
 const id = `u-${email.split('@')[0].toLowerCase().replace(/[^a-z0-9]/g, '')}`;
 const password = randomBytes(12).toString('base64url');
 await db.execute(sql`DELETE FROM users WHERE email = ${email}`);
 await db.execute(sql`INSERT INTO users (id, email, password_hash, role, tenant_id)
   VALUES (${id}, ${email}, ${await hashPassword(password)}, ${role}, ${'acme'})`);
+// The starter calls its middle role "manager".
+await db.execute(sql`INSERT INTO members (tenant_id, id, name, email, role)
+  VALUES (${'acme'}, ${id}, ${name}, ${email}, ${role === 'editor' ? 'manager' : role})
+  ON CONFLICT (id) DO UPDATE SET role = excluded.role`);
 console.log(`${role} ${email} (id ${id}), password: ${password}`);
 await db.close?.();
 ```
@@ -97,8 +103,8 @@ Create an admin and a read-only viewer. Note the two passwords it prints:
 
 <!-- tutorial: run -->
 ```sh
-node tools/setup.mjs ada@acme.example admin
-node tools/setup.mjs alan@acme.example viewer
+node tools/setup.mjs ada@acme.example admin "Ada Lovelace"
+node tools/setup.mjs alan@acme.example viewer "Alan Turing"
 ```
 
 <!-- tutorial: expect-output -->
@@ -109,20 +115,19 @@ viewer alan@acme.example (id u-alan), password:
 ```
 
 Now make the starter use the session instead of the demo user. In
-`app/lib/app.ts`, add the import and replace `currentUser()`:
+`app/lib/app.ts`, add the import and replace `signedInUser()`:
 
 <!-- tutorial: replace app/lib/app.ts -->
 ```ts
 import { getSessionUser } from './session';
 
-/** The signed-in user, from the session cookie (null when signed out). */
-export async function currentUser(): Promise<CurrentUser | null> {
+/** The signed-in member, from the session cookie (null when signed out). */
+export async function signedInUser(): Promise<SignedInUser | null> {
   const session = await getSessionUser();
   if (!session) return null;
-  // The starter calls its middle role "manager"; `pledge add auth` calls it "editor".
-  const role: Role = session.role === 'admin' ? 'admin' : session.role === 'editor' ? 'manager' : 'viewer';
+  // The role comes from the members table, so a change on /users counts at once.
   const member = await (await users()).get(tenantScope(session.tenantId), session.id);
-  return { id: session.id, name: member?.name ?? session.id, role, tenantId: session.tenantId };
+  return member && { id: member.id, name: member.name, role: member.role, tenantId: session.tenantId };
 }
 ```
 
@@ -149,9 +154,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <a href="/orders">Orders</a>
               <a href="/users">Users</a>
               <a href="/roles">Roles</a>
-              <a href="/tenants">Tenants</a>
               <a href="/audit">Audit log</a>
-              <a href="/jobs">Jobs</a>
               <a href="/settings">Settings</a>
             </nav>
           </aside>
@@ -174,6 +177,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   );
 }
 ```
+
+The starter's Tenants and Jobs pages have no link here: they show every
+customer, so only members of the tenant `operator`, the people who run the
+platform, can open them.
 
 Start the development server and sign in at <http://localhost:3000/login>
 as `ada@acme.example`:

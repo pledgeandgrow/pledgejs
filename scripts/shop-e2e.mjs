@@ -61,7 +61,7 @@ try {
 
     // A forged webhook is refused.
     const forged = await page.request.post(`${base}/api/webhooks/payments`, {
-      data: JSON.stringify({ id: 'evt_forged', type: 'charge.refunded', data: { object: { client_reference_id: orderId } } }),
+      data: JSON.stringify({ id: 'evt_forged', type: 'charge.refunded', data: { object: { object: 'charge', refunded: true, metadata: { order_id: orderId } } } }),
       headers: { 'content-type': 'application/json', 'stripe-signature': `t=${Math.floor(Date.now() / 1000)},v1=${'0'.repeat(64)}` },
     });
     if (forged.status() < 400) fail(`forged webhook accepted (${forged.status()})`);
@@ -90,6 +90,19 @@ try {
     await page.goto(orderUrl);
     if ((await status()) !== 'refunded') fail(`order should be refunded, is ${await status()}`);
     console.log('  ✓ admin refund → provider → refund webhook → order refunded');
+
+    // Staff add a product, and it is for sale.
+    await page.goto(`${base}/admin/products`);
+    await page.getByRole('link', { name: 'Add a product' }).click();
+    await page.getByLabel('Name').fill('Oak Table');
+    await page.getByLabel('Price (USD)').fill('89.5');
+    await page.getByLabel('In stock').fill('4');
+    await page.getByRole('button', { name: 'Add product' }).click();
+    await page.waitForURL(`${base}/admin/products`);
+    if (!(await page.getByText('Oak Table is now for sale.').count())) fail('no message after adding a product');
+    await page.goto(`${base}/products/oak-table`);
+    if (!(await page.getByText('$89.50').count())) fail('the new product is not in the shop');
+    console.log('  ✓ staff added a product');
 
     // A cancelled checkout: the order fails, nothing is charged.
     await context.clearCookies({ name: 'demo_role' });

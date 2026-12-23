@@ -86,7 +86,7 @@ The binary is `pledge`. `pledge --help` lists these commands:
 | `pledge dev` | Starts the development server. `-p, --port`, `-H, --hostname`, `--https` (self-signed certificate made at startup). |
 | `pledge build` | Builds for production with PledgePack and writes an integrity record of the output. |
 | `pledge start` | Starts the production Node server. `--verify` refuses to serve a changed build; `--sandbox` runs it under Landlock (Linux). |
-| `pledge add` | `add list` prints the add-on catalog: every `pledgestack/<subpath>` by category, and the generators. Runs generators: `add resource <name> [field:type...]`, `add auth`, `add payments [stripe\|generic]`. Never overwrites existing files. `--dry-run`, `--force`. |
+| `pledge add` | `add list` prints the add-on catalog: every `pledgestack/<subpath>` by category, and the generators. Runs generators: `add resource <name> [field:type...]`, `add auth [role...]`, `add payments [stripe\|generic]`. Never overwrites existing files. `--dry-run`, `--force`. |
 | `pledge verify` | Rebuilds into a sibling directory and compares the result byte for byte with the build output. |
 | `pledge doctor` | Diagnoses common issues. `--production` adds production checks; `--fix` applies safe fixes. |
 | `pledge upgrade` | Checks for a newer version, updates `package.json`, applies config codemods and installs. `--check`, `--skip-codemods`, `--skip-install`. |

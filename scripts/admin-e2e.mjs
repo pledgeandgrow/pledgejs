@@ -70,16 +70,13 @@ try {
       console.log(`  ✓ ${path} — ${heading}`);
     };
 
-    // Overview: server-rendered chart, then the island hydrates (toggles appear), axe passes.
+    // Overview: server-rendered chart, then the island hydrates (a read-out appears), axe passes.
     await visit('/', 'Overview');
     const figure = page.locator('figure').first();
     if (!(await figure.locator('svg[role="img"]').count())) fail('the chart SVG is not server-rendered');
-    const toggle = figure.getByRole('button', { name: /Globex/ });
-    await toggle.waitFor({ timeout: 10_000 });
-    if ((await toggle.getAttribute('aria-pressed')) !== 'true') fail('series toggle should start pressed');
-    await toggle.click();
-    if ((await toggle.getAttribute('aria-pressed')) !== 'false') fail('series toggle did not toggle');
-    await toggle.click();
+    // The read-out needs the island; the bars and the table do not.
+    await figure.locator('rect').first().hover();
+    await figure.getByText('Members, admin: 1').waitFor({ timeout: 10_000 });
     const chartViolations = await axe(page, 'figure');
     if (chartViolations.length) fail(`axe (chart): ${JSON.stringify(chartViolations, null, 2)}`);
     const pageViolations = await axe(page);
@@ -95,22 +92,26 @@ try {
     console.log('  ✓ role change saved');
 
     await visit('/roles', 'Roles');
-    if (!(await page.getByRole('row', { name: /jobs\.retry/ }).textContent())?.includes('Yes')) fail('roles matrix is missing jobs.retry');
+    if (!(await page.getByRole('row', { name: /settings\.manage/ }).textContent())?.includes('Yes')) fail('roles matrix is missing settings.manage');
 
-    await visit('/tenants', 'Tenants');
-    await page.getByLabel('Name').fill('Initech');
-    await page.getByLabel('Plan').selectOption('enterprise');
-    await page.getByRole('button', { name: 'Create tenant' }).click();
-    await page.waitForURL(`${base}/tenants`);
-    if (!(await page.getByRole('cell', { name: 'Initech' }).count())) fail('new tenant is not listed');
-    console.log('  ✓ tenant created');
+    // Tenants and jobs belong to the platform: the admin of a customer has no link to them, and cannot open them.
+    await visit('/', 'Overview');
+    for (const path of ['/tenants', '/jobs']) {
+      if (await page.locator(`a[href="${path}"]`).count()) fail(`the admin of a customer has a link to ${path}`);
+      const { status } = await fetch(new URL(path, base), { headers: { cookie: 'demo_role=admin' } });
+      if (status !== 403) fail(`the admin of a customer gets ${status} from ${path}, expected 403`);
+    }
+    console.log('  ✓ no tenants and no jobs for the admin of a customer');
+    const demo = async (role) => {
+      await page.getByLabel('Demo role').selectOption(role);
+      await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Switch' }).click()]);
+    };
 
     await visit('/audit', 'Audit log');
     const roleRow = page.locator('tr[data-action="users.role"]').first();
     const roleText = await roleRow.textContent();
     if (!roleText?.includes('users/u-alan') || !roleText.includes('role: viewer → manager') || !roleText.includes('u-ada')) fail(`audit log misses the role change: ${roleText}`);
-    if (!(await page.locator('tr[data-action="tenants.create"]').count())) fail('audit log misses the tenant creation');
-    console.log('  ✓ audit log shows the role change diff and the new tenant');
+    console.log('  ✓ audit log shows the role change diff');
 
     await visit('/settings', 'Settings');
     await page.getByLabel('Support email').fill('help@acme.example');
@@ -120,6 +121,21 @@ try {
     if ((await page.getByLabel('Support email').inputValue()) !== 'help@acme.example') fail('settings did not persist');
     if (!(await page.getByLabel('reports.export').isChecked())) fail('feature flag did not persist');
     console.log('  ✓ settings and a tenant feature flag saved');
+
+    // From here on as the person who runs the platform.
+    await demo('operator');
+    await visit('/tenants', 'Tenants');
+    await page.getByLabel('Name').fill('Initech');
+    await page.getByLabel('Plan').selectOption('enterprise');
+    await page.getByRole('button', { name: 'Create tenant' }).click();
+    await page.waitForURL(`${base}/tenants`);
+    if (!(await page.getByRole('cell', { name: 'Initech' }).count())) fail('new tenant is not listed');
+    console.log('  ✓ tenant created');
+
+    await visit('/audit', 'Audit log');
+    if (!(await page.locator('tr[data-action="tenants.create"]').count())) fail('audit log misses the tenant creation');
+    if (await page.locator('tr[data-action="users.role"]').count()) fail('the operator sees the audit log of a customer');
+    console.log('  ✓ the new tenant is in the audit log of the operator, and nothing of a customer is');
 
     // Jobs: the seeded export is a dead letter; Retry requeues and runs it.
     await visit('/jobs', 'Jobs');

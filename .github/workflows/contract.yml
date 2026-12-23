@@ -98,16 +98,65 @@ jobs:
           node scripts/page-styles-e2e.mjs
           node scripts/dev-ports-e2e.mjs
 
-      # The packed packages in a scaffolded app: titles, Tailwind, favicon, API
-      # routes, and no server code sent by the dev server.
-      - name: New app, as a user gets it (dev, build, start)
+      # From the demo session to real accounts, as the README of each starter says.
+      - name: Real sign-in in the starters
         working-directory: pledgestack
         env:
           PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
-        run: node scripts/new-app-check.mjs
+        run: node scripts/starter-auth-e2e.mjs
+
+      # Built once here, used by the job for each starter. A tar keeps the
+      # executable bit, which artifacts lose.
+      - name: Pack the binary and the built packages
+        run: |
+          tar -czf starters-build.tgz \
+            pledgepack/target/release/pledge \
+            pledgestack/packages/*/dist \
+            pledgestack/packages/create-pledge-app/templates/.integrity.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: starters-build
+          path: starters-build.tgz
+          retention-days: 1
 
       - name: Rust-side contract tests (token consume-remove, manifest signing)
         working-directory: pledgepack
         run: |
           cargo test -p pledgepack-cli dev_token_env_contract
           cargo test -p pledgepack-adapter-pledgestack write_manifest
+
+  # The packed packages in a scaffolded app: every page, titles, Tailwind,
+  # favicon, API routes, a form, and no server code sent by the dev server.
+  new-app:
+    name: New app (${{ matrix.starter }})
+    needs: contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        starter: [admin, api, blog, dashboard, default, ecommerce, portal, portfolio, saas]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: pledgestack
+      - uses: pnpm/action-setup@v5
+        with:
+          package_json_file: pledgestack/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: pledgestack/pnpm-lock.yaml
+      - name: Install dependencies
+        working-directory: pledgestack
+        run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: starters-build
+      - run: tar -xzf starters-build.tgz
+      - name: As a user gets it (dev, build, start)
+        working-directory: pledgestack
+        env:
+          PLEDGEPACK_BINARY: ${{ github.workspace }}/pledgepack/target/release/pledge
+        run: node scripts/new-app-check.mjs --template ${{ matrix.starter }}

@@ -16,7 +16,7 @@ export const Product = defineSchema('products', {
 export const NewProduct = defineSchema('new_product', {
   name: f.string({ min: 2, max: 120 }).label('Name'),
   category: f.enum(['electronics', 'home', 'sports', 'accessories'] as const).label('Category'),
-  price: f.money('USD').label('Price (USD)'),
+  price: f.money('USD').label('Price'),
   stock: f.int({ min: 0, max: 100_000 }).label('In stock'),
 });
 

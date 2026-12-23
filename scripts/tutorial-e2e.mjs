@@ -99,7 +99,7 @@ export function applyReplace(source, block) {
 }
 
 /** A tiny cookie jar + form client for the server under test. */
-function client(base) {
+export function client(base) {
   const jar = new Map();
   const cookie = () => [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
   const remember = (res) => {
@@ -130,7 +130,7 @@ function client(base) {
 }
 
 /** Hidden inputs of the first form posting to `action` in `html`. */
-function hiddenFields(html, action) {
+export function hiddenFields(html, action) {
   const form = new RegExp(`<form[^>]*action="${action.replace(/[/]/g, '\\/')}"[^>]*>([\\s\\S]*?)</form>`).exec(html);
   if (!form) fail(`no form posting to ${action}`);
   const fields = {};
@@ -175,7 +175,7 @@ async function solveGuard(fields) {
   return { ...fields, _pow: payload.d > 0 ? String(nonce) : '' };
 }
 
-async function signIn(c, email, password) {
+export async function signIn(c, email, password) {
   const html = await page(c, '/login', ['Sign in']);
   const fields = hiddenFields(html, '/api/auth/login');
   if (!fields._guard) fail('the sign-in form has no _guard field (pledge add auth generates a hardened form)');

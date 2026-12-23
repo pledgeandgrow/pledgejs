@@ -55,7 +55,7 @@ the command then reads them back from npm and tells you what it uses.
 | Option | Description |
 |---|---|
 | `-t, --template <name>` | Starter to use (see below) |
-| `--use-pnpm` / `--use-npm` / `--use-yarn` / `--use-bun` | Package manager for the install and the printed commands. Default: the one that ran `create`, else pnpm when it is installed, else npm |
+| `--use-pnpm` / `--use-npm` / `--use-yarn` / `--use-bun` | Package manager for the install and the printed commands. Default: pnpm, yarn or bun when that ran `create`. After `npm create` or `npx`: pnpm when it is installed, else npm |
 | `--install` / `--no-install` | Install dependencies without asking, or skip it |
 | `--list` | Print the starters and exit |
 | `--dry-run` | List the files that would be created, and create nothing |
@@ -81,12 +81,13 @@ message says how to go on), and 130 when you stop the install with Ctrl+C.
 - **dashboard**: admin app with an orders table, forms, roles, refunds and an audit log
 - **ecommerce**: catalog, cart, checkout, orders, payment webhooks, stock and admin
 - **portal**: client portal with per-client projects, invites, uploads and signed downloads
-- **admin**: users, roles, tenants, audit log, settings, jobs and notifications
+- **admin**: users, roles, audit log and settings per tenant; tenants and jobs for the people who run the platform
 
 All of them follow the light or dark theme of the system, work with the
 keyboard and on a phone, and have their own error, loading and "not found"
-pages. The four with roles show a switch for the demo user, in development
-only.
+pages. The four with roles show a switch for the demo user, and sample data,
+in development only: in production they start empty, and nobody is signed in.
+Their README says how to go from there to real accounts.
 
 `dashboard`, `ecommerce`, `portal` and `admin` are built on `pledgestack/kit`
 and store data with `node:sqlite`, so they need Node 22.13 or newer.
@@ -107,8 +108,8 @@ and store data with `node:sqlite`, so they need Node 22.13 or newer.
 - `AGENTS.md`: the same for coding assistants, with the commands to run
 - `.env.example`: every environment variable the template reads, documented
   (templates that read none get no file)
-- `.env.development.local`: random development secrets for the starters that
-  need one to run (`saas`, `ecommerce`, `portal`). Only `pledge dev` loads
+- `.env.development.local`: random development secrets, and the upload limit
+  of `portal`, for the starters that need them to run (`saas`, `ecommerce`, `portal`). Only `pledge dev` loads
   this file, and it is git-ignored, so the values never reach production.
 - `pnpm-workspace.yaml` (pnpm only, and not inside another workspace): pre-approves the `pledgepack`/`esbuild` build scripts
   (`allowBuilds` for pnpm 11, `onlyBuiltDependencies` for pnpm 10) so the

@@ -190,7 +190,7 @@ Creates a PledgeStack app. Use "." to scaffold into the current (empty) director
 
 Options:
   -t, --template <name>   Starter to use (see below)
-      --use-pnpm          Install with pnpm (default when pnpm is available)
+      --use-pnpm          Install with pnpm (default when it runs create, or is installed next to npm)
       --use-npm           Install with npm
       --use-yarn          Install with yarn
       --use-bun           Install with bun
@@ -1034,8 +1034,8 @@ export function generateReadme(name: string, template: Template, pm: PackageMana
 }
 
 /**
- * The package manager to install with: the one that ran us (`pnpm create`,
- * `yarn create`, `bun create`), else pnpm when it is installed (faster
+ * The package manager to install with: pnpm, yarn or bun when that ran us
+ * (`pnpm create`, …). After `npm create`: pnpm when it is installed (faster
  * installs), else npm.
  */
 export function detectPackageManager(userAgent = process.env.npm_config_user_agent ?? ''): PackageManager {

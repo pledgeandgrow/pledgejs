@@ -76,11 +76,16 @@ test('an uploaded image opens with its signed link, and with no other', async ()
   const project = /href="(\/projects\/[^"/]+)"/.exec(list)[1];
   const page = await get(project);
   const cookie = page.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
-  const form = new FormData();
-  form.set('_csrf', /name="_csrf" value="([^"]+)"/.exec(await page.text())[1]);
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-  form.set('file', new File([png], 'dot.png', { type: 'image/png' }));
-  const sent = await get(`/api${project}/files`, { method: 'POST', body: form, headers: { cookie, origin: base, accept: 'text/html' }, redirect: 'manual' });
+  const upload = async (file) => {
+    const form = new FormData();
+    form.set('_csrf', csrf);
+    form.set('file', file);
+    return get(`/api${project}/files`, { method: 'POST', body: form, headers: { cookie, origin: base, accept: 'text/html' }, redirect: 'manual' });
+  };
+  const csrf = /name="_csrf" value="([^"]+)"/.exec(await page.text())[1];
+  // 2 MB: more than the server takes without PLEDGE_MAX_BODY_SIZE.
+  const png = Buffer.concat([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), Buffer.alloc(2 * 1024 * 1024)]);
+  const sent = await upload(new File([png], 'dot.png', { type: 'image/png' }));
   assert.equal(sent.status, 303);
 
   const link = /href="(\/files\/[^"]+\.png\?[^"]+)"/.exec(await (await get(project, { headers: { cookie } })).text())[1].replaceAll('&amp;', '&');
@@ -88,4 +93,9 @@ test('an uploaded image opens with its signed link, and with no other', async ()
   assert.equal(image.status, 200);
   assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
   assert.equal((await get(link.split('?')[0])).status, 403);
+
+  const large = await upload(new File([png, Buffer.alloc(8.5 * 1024 * 1024)], 'large.png', { type: 'image/png' }));
+  assert.equal(large.status, 303);
+  const message = large.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+  assert.match(await (await get(project, { headers: { cookie: message } })).text(), /This file is larger than 10 MB/);
 });
