@@ -109,11 +109,29 @@ Request → handler.ts
 | Mode | Description | When |
 |------|-------------|------|
 | **SSR** | Server-side render to HTML via `renderToPipeableStream` | Default |
-| **SSG** | Static generation at build time via `generateStaticPages` | `output: 'export'` |
+| **SSG** | Static generation at build time via `generateStaticPages` | `output: 'export'`, and pages that need no request (see below) |
 | **RSC** | React Server Components via flight protocol | `rsc: true` (default; always off with `render: 'html'`) |
 | **Streaming** | Progressive HTML streaming with Suspense boundaries | Always (SSR uses streaming) |
 | **PPR** | Partial Prerendering — static shell + dynamic holes | `ppr: true` |
 | **ISR** | Incremental Static Regeneration with stale-while-revalidate | Route-level `revalidate` |
+
+`pledge build` also stores the HTML of pages that are the same for everyone.
+It never stores a page that can depend on the visitor, and lists each one as
+`○ Per request: /account (app/layout.tsx is async)`:
+
+- the page or one of its layouts is an `async` component (with React and with
+  `render: 'html'`), or renders one that must be waited for;
+- the page or a layout sets `dynamic = 'force-dynamic'`;
+- the page, a layout or the metadata reads the request (`cookies()`,
+  `headers()`, the session), also when the app catches the error this gives
+  at build time;
+- it is a `definePage()` page with search params or a loader, or a route with
+  params and no `generateStaticParams`.
+
+With `output: 'export'` there is no server to do this later. Async pages and
+layouts are awaited and exported, because no visitor's data exists at build
+time; a page that reads the request fails the build with the names of the page
+and its layouts.
 
 ### Plain TypeScript runtime
 

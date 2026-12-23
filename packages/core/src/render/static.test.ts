@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { createElement } from 'react';
 import { generateStaticPages } from './static';
 import type { ResolvedRoute, PledgeConfig } from 'pledgestack-shared';
 import type { PageModule } from '../router/types';
@@ -125,5 +126,88 @@ describe('generateStaticPages', () => {
     ]);
     const out = await generateStaticPages({ config, routes: [searched, loaded, plain], modules });
     expect([...out.keys()]).toEqual(['/about']);
+  });
+});
+
+describe('pages that must not be stored', () => {
+  const layout = (dir: string) => route(dir, { filePath: `/proj/app${dir === '/' ? '' : dir}/layout.tsx`, isLayout: true });
+  const wrap = ({ children }: { children?: unknown }) => children;
+  const build = async (routes: ResolvedRoute[], mods: Record<string, Record<string, unknown>>, render?: 'html') => {
+    const perRequest: Record<string, string> = {};
+    const out = await generateStaticPages({
+      config: { rootDir: '/proj', ...(render ? { render } : {}) } as PledgeConfig,
+      routes,
+      modules: new Map(Object.entries(mods)) as unknown as Map<string, PageModule>,
+      onPerRequest: ({ path, reason }) => { perRequest[path] = reason; },
+    });
+    return { stored: [...out.keys()].sort(), perRequest, out };
+  };
+  const page = (pattern: string, dir = pattern) => route(pattern, { filePath: `/proj/app${dir}/page.tsx`, dir } as Partial<ResolvedRoute>);
+
+  it('a plain page under an async root layout is rendered per request', async () => {
+    // Regression: "A component suspended while responding to synchronous input" failed the build.
+    const res = await build([layout('/'), page('/plain')], {
+      '/proj/app/layout.tsx': { default: async (p: { children: unknown }) => wrap(p) },
+      '/proj/app/plain/page.tsx': { default: () => 'plain' },
+    });
+    expect(res.stored).toEqual([]);
+    expect(res.perRequest).toEqual({ '/plain': 'app/layout.tsx is async' });
+  });
+
+  it('uses the layouts of the route itself for generateStaticParams addresses', async () => {
+    // The value "new" spells the address of a sibling with another layout.
+    const mods = (shop: unknown, fresh: unknown) => ({
+      '/proj/app/(a)/s/layout.tsx': { default: shop },
+      '/proj/app/(b)/s/layout.tsx': { default: fresh },
+      '/proj/app/(a)/s/[id]/page.tsx': { default: ({ params }: { params: { id: string } }) => `item:${params.id}`, generateStaticParams: async () => [{ id: 'new' }, { id: 'old' }] },
+      '/proj/app/(b)/s/new/page.tsx': { default: () => 'form', dynamic: 'force-dynamic' },
+    });
+    const group = (g: string) => route('/s', { filePath: `/proj/app/(${g})/s/layout.tsx`, isLayout: true, dir: `/(${g})/s` } as Partial<ResolvedRoute>);
+    const routes = [group('a'), group('b'), page('/s/:id', '/(a)/s/[id]'), page('/s/new', '/(b)/s/new')];
+    const asyncLayout = async (p: { children: unknown }) => wrap(p);
+    expect((await build(routes, mods(asyncLayout, wrap))).stored).toEqual([]);
+    const sync = await build(routes, mods((p: { children: unknown }) => ['shop|', p.children], asyncLayout));
+    expect(sync.stored).toEqual(['/s/new', '/s/old']);
+    expect(sync.out.get('/s/new')).toMatch(/shop\|.*item:new/);
+  });
+
+  it('html pages follow the same rule, and an error page in place of the session is not stored', async () => {
+    const readsRequest = () => {
+      const scope = (globalThis as unknown as Record<symbol, { getStore(): { usedRequest: boolean } | undefined }>)[Symbol.for('pledgestack.prerender')];
+      scope.getStore()!.usedRequest = true;
+      throw new Error('Server utilities can only be called during request handling.');
+    };
+    const swallowed = () => { try { return readsRequest(); } catch { return 'signed out'; } };
+    const res = await build([layout('/a'), page('/a'), page('/b'), page('/c'), page('/d')], {
+      '/proj/app/a/layout.tsx': { default: async (p: { children: unknown }) => wrap(p) },
+      '/proj/app/a/page.tsx': { default: () => 'a' },
+      '/proj/app/b/page.tsx': { default: readsRequest },
+      '/proj/app/c/page.tsx': { default: swallowed },
+      '/proj/app/d/page.tsx': { default: () => 'd' },
+    }, 'html');
+    expect(res.stored).toEqual(['/d']);
+    expect(res.perRequest['/a']).toBe('app/a/layout.tsx is async');
+    expect(res.perRequest['/c']).toBe('it reads the request (cookies, headers or session)');
+  });
+
+  it('a component that waits, in a page and layouts that do not, is left to the server', async () => {
+    const Menu = async () => 'menu';
+    const res = await build([layout('/'), page('/x')], {
+      '/proj/app/layout.tsx': { default: (p: { children: unknown }) => [createElement(Menu as never, { key: 1 }), p.children] },
+      '/proj/app/x/page.tsx': { default: () => 'x' },
+    });
+    expect(res.perRequest).toEqual({ '/x': 'it renders an async component' });
+  });
+
+  it('fills in catch-all params, and leaves a catch-all without them to the server', async () => {
+    const res = await build([page('/docs/*slug', '/docs/[...slug]'), page('/w/*path', '/w/[...path]')], {
+      '/proj/app/docs/[...slug]/page.tsx': { default: () => 'doc', generateStaticParams: async () => [{ slug: 'a/b' }] },
+      '/proj/app/w/[...path]/page.tsx': { default: () => 'w' },
+    });
+    expect(res.stored).toEqual(['/docs/a/b']);
+    expect(Object.keys(res.perRequest)).toEqual(['/w/*path']);
+    await expect(build([page('/docs/*slug', '/docs/[...slug]')], {
+      '/proj/app/docs/[...slug]/page.tsx': { default: () => 'doc', generateStaticParams: async () => [{ slug: '../../x' }] },
+    })).rejects.toThrow('Unsafe static param');
   });
 });

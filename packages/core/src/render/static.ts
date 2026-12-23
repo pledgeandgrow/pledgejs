@@ -7,11 +7,15 @@ import type { PageModule, LayoutModule, HeadMetadata } from '../router/types';
 import { renderHeadTags, renderViewportTags, mergeMetadata } from './head-tags';
 import { createRouter } from '../router/router';
 import { initRenderer, isHtmlRenderer, getRenderer } from './renderer-manager';
+import { RequestDataError, withoutRequest } from './prerender-scope';
+import { isSuspended } from './suspended';
 
 export interface SSGContext {
   config: PledgeConfig;
   routes: ResolvedRoute[];
   modules: Map<string, PageModule>;
+  /** Called for each page that is rendered per request instead, with the reason. */
+  onPerRequest?: (page: { path: string; reason: string }) => void;
 }
 
 /**
@@ -58,11 +62,16 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
   if (ctx.config.render === 'html' && !isHtmlRenderer()) await initRenderer(ctx.config);
   const htmlPages = ctx.config.render === 'html';
 
+  // The page being rendered, not what its address matches: a param value can
+  // spell the address of a sibling page, which may have other layouts.
+  const layoutsOf = (route: ResolvedRoute, params: Record<string, string>, pathname: string) =>
+    router.getLayouts({ pathname, route, params });
+  const fileName = (filePath: string) => (ctx.config.rootDir ? relative(ctx.config.rootDir, filePath) : filePath).split('\\').join('/');
+
   const renderHtmlPage = async (route: ResolvedRoute, params: Record<string, string>, pathname: string): Promise<string> => {
-    const match = router.match(pathname) ?? { pathname, route, params };
     try {
       return await getRenderer().renderToString({
-        match: { ...match, params },
+        match: { pathname, route, params },
         tree: router.tree,
         modules: ctx.modules as unknown as Map<string, AnyGenericModule>,
         searchParams: {},
@@ -73,16 +82,32 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
     }
   };
 
+  /**
+   * Why a page cannot be stored, or undefined. An async layout counts like an
+   * async page, for both renderers: it reads the session or the database, and
+   * one stored copy would show the same menu to every visitor.
+   */
+  const perRequestReason = (route: ResolvedRoute, mod: PageModule, params: Record<string, string>, pathname: string): string | undefined => {
+    if (mod.dynamic === 'force-dynamic') return `${fileName(route.filePath)} sets dynamic = 'force-dynamic'`;
+    if (isAsyncComponent(mod.default)) return `${fileName(route.filePath)} is async`;
+    // Typed pages with search params or a loader (definePage) depend on the
+    // request: one prerendered HTML would ignore `?page=2`.
+    if (isRequestTimeTypedPage(mod.default)) return `${fileName(route.filePath)} reads search params or has a loader`;
+    for (const layout of layoutsOf(route, params, pathname)) {
+      const layoutModule = ctx.modules.get(layout.filePath);
+      if (layoutModule?.dynamic === 'force-dynamic') return `${fileName(layout.filePath)} sets dynamic = 'force-dynamic'`;
+      if (isAsyncComponent(layoutModule?.default)) return `${fileName(layout.filePath)} is async`;
+    }
+    return undefined;
+  };
+
   /** Renders page + layout chain; splits document-shaped root layouts. */
-  const renderRoute = (mod: PageModule, params: Record<string, string>, pathname: string) => {
+  const renderRoute = (route: ResolvedRoute, mod: PageModule, params: Record<string, string>, pathname: string) => {
     let element = createElement(mod.default, { params });
-    const match = router.match(pathname);
-    if (match) {
-      for (const layout of router.getLayouts(match)) {
-        const layoutModule = ctx.modules.get(layout.filePath) as LayoutModule | undefined;
-        if (layoutModule?.default) {
-          element = createElement(layoutModule.default, { children: element });
-        }
+    for (const layout of layoutsOf(route, params, pathname)) {
+      const layoutModule = ctx.modules.get(layout.filePath) as LayoutModule | undefined;
+      if (layoutModule?.default) {
+        element = createElement(layoutModule.default, { children: element });
       }
     }
     const rendered = renderToString(createElement(() => element));
@@ -92,8 +117,7 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
 
   /** Metadata and viewport of one page, its layouts included. */
   const headFor = (route: ResolvedRoute, mod: PageModule, params: Record<string, string>, pathname: string) => {
-    const match = router.match(pathname);
-    const layouts = match ? router.getLayouts(match).map((layout) => ctx.modules.get(layout.filePath)) : [];
+    const layouts = layoutsOf(route, params, pathname).map((layout) => ctx.modules.get(layout.filePath));
     return resolveRouteHead(mod, layouts, params, mergeMetadata, { route, siteUrl: ctx.config.siteUrl });
   };
 
@@ -104,10 +128,31 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
    */
   const prerender = (route: ResolvedRoute, mod: PageModule, params: Record<string, string>, pathname: string) => {
     try {
-      return renderRoute(mod, params, pathname);
+      return renderRoute(route, mod, params, pathname);
     } catch (err) {
       throw prerenderError(route, pathname, ctx.config.rootDir, err);
     }
+  };
+
+  /** Stores one page, unless it needs the request of the visitor. */
+  const emit = async (route: ResolvedRoute, mod: PageModule, params: Record<string, string>, path: string) => {
+    let reason: string;
+    try {
+      output.set(path, await withoutRequest(async () => {
+        if (htmlPages) return renderHtmlPage(route, params, path);
+        const { content, headExtra } = prerender(route, mod, params, path);
+        const { metadata, viewport } = await headFor(route, mod, params, path);
+        return wrapStaticHtml(content, route, metadata, viewport, headExtra);
+      }));
+      return;
+    } catch (err) {
+      if (err instanceof RequestDataError) reason = `it ${err.message}`;
+      // An async component further down, or a wrapper around an async page:
+      // only the streaming renderer of the server can wait for it.
+      else if (isSuspended(err)) reason = 'it renders an async component';
+      else throw err;
+    }
+    ctx.onPerRequest?.({ path, reason });
   };
 
   for (const route of ctx.routes) {
@@ -116,20 +161,25 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
     const mod = ctx.modules.get(route.filePath);
     if (!mod) continue;
 
-    // Request-time pages: `export const dynamic = 'force-dynamic'`, and async
-    // server components (they read the session, the database or cookies —
-    // renderToString cannot await them, so prerendering could only fail).
-    if (mod.dynamic === 'force-dynamic' || isAsyncComponent(mod.default)) continue;
-    // Typed pages with search params or a loader (definePage) depend on the
-    // request: one prerendered HTML would ignore `?page=2`.
-    if (isRequestTimeTypedPage(mod.default)) continue;
+    // Request-time pages. The layouts depend on the route's folder, not on
+    // its params, so this holds for every address of the route, and
+    // generateStaticParams need not run for pages that are not stored.
+    const reason = perRequestReason(route, mod, {}, route.pattern);
+    if (reason) {
+      ctx.onPerRequest?.({ path: route.pattern, reason });
+      continue;
+    }
 
     // Dynamic routes without generateStaticParams render per-request (SSR) —
     // there are no params to prerender with, so there is nothing to emit here.
-    if (route.pattern.includes(':') && !mod.generateStaticParams) continue;
+    const hasParams = /[:*]/.test(route.pattern);
+    if (hasParams && !mod.generateStaticParams) {
+      ctx.onPerRequest?.({ path: route.pattern, reason: `${fileName(route.filePath)} has no generateStaticParams` });
+      continue;
+    }
 
     // For dynamic routes, call generateStaticParams
-    if (mod.generateStaticParams && route.pattern.includes(':')) {
+    if (mod.generateStaticParams && hasParams) {
       let paramsList: Awaited<ReturnType<typeof mod.generateStaticParams>>;
       try {
         paramsList = await mod.generateStaticParams();
@@ -143,24 +193,12 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
         );
       }
       for (const params of paramsList) {
-        const path = route.pattern.replace(/:(\w+)/g, (_, name) => params[name] ?? '');
-        if (htmlPages) {
-          output.set(path, await renderHtmlPage(route, params, path));
-          continue;
-        }
-        const { content, headExtra } = prerender(route, mod, params, path);
-        const { metadata, viewport } = await headFor(route, mod, params, path);
-        output.set(path, wrapStaticHtml(content, route, metadata, viewport, headExtra));
+        const path = concretePath(route.pattern, params);
+        await emit(route, mod, params, path);
       }
     } else {
       // Static route
-      if (htmlPages) {
-        output.set(route.pattern, await renderHtmlPage(route, {}, route.pattern));
-        continue;
-      }
-      const { content, headExtra } = prerender(route, mod, {}, route.pattern);
-      const { metadata, viewport } = await headFor(route, mod, {}, route.pattern);
-      output.set(route.pattern, wrapStaticHtml(content, route, metadata, viewport, headExtra));
+      await emit(route, mod, {}, route.pattern);
     }
   }
 
@@ -170,6 +208,18 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
 function isAsyncComponent(component: unknown): boolean {
   return typeof component === 'function' && component.constructor?.name === 'AsyncFunction';
 }
+
+/** The address of a route with its params filled in (`:slug` and `*slug`). */
+function concretePath(pattern: string, params: Record<string, string>): string {
+  return pattern.replace(/[:*](\w+)/g, (_, name: string) => {
+    const value: unknown = params[name] ?? '';
+    const text = Array.isArray(value) ? value.join('/') : String(value);
+    // The address becomes a file path: it must stay in the output folder.
+    if (text.split(/[\\/]/).includes('..') || text.includes('\0')) throw new Error(`Unsafe static param value for "${name}": ${JSON.stringify(value)}`);
+    return text;
+  });
+}
+
 
 /** `definePage()` (pledgestack-client) marks its component with this registered symbol. */
 const TYPED_PAGE = Symbol.for('pledgestack.page');

@@ -42,6 +42,7 @@ interface RequestContext extends PledgeRequest {
  * loads `pledgestack/server` as a separate module) must see the same request,
  * or cookies()/headers() in app code throw outside request handling.
  */
+const PRERENDER_KEY = Symbol.for('pledgestack.prerender');
 const STORAGE_KEY = Symbol.for('pledgestack.requestStorage');
 const requestStorage: AsyncLocalStorage<RequestContext> =
   ((globalThis as Record<symbol, unknown>)[STORAGE_KEY] as AsyncLocalStorage<RequestContext> | undefined)
@@ -101,6 +102,10 @@ export function clearRequestContext(): void {
 function getRequest(): RequestContext {
   const req = requestStorage.getStore();
   if (!req) {
+    // At build time (core's `withoutRequest`): the page is personal, even
+    // when the app catches the error below.
+    const prerender = (globalThis as unknown as Record<symbol, AsyncLocalStorage<{ usedRequest: boolean }> | undefined>)[PRERENDER_KEY]?.getStore();
+    if (prerender) prerender.usedRequest = true;
     throw new Error('Server utilities can only be called during request handling.');
   }
   return req;

@@ -1,6 +1,7 @@
 export * from './server';
 export * from './head-tags';
 export * from './static';
+export * from './prerender-scope';
 export * from './rsc';
 export * from './stream';
 export * from './rsc-stream';

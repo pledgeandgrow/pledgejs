@@ -7,6 +7,7 @@ import type { PageModule, LayoutModule, LoadingModule, ErrorModule, NotFoundModu
 import { getLayoutChain } from '../router/router';
 import type { RouteTree } from '../router/types';
 import { renderHeadTags, renderViewportTags, mergeMetadata } from './head-tags';
+import { isSuspended } from './suspended';
 
 export interface SSRContext {
   config: PledgeConfig;
@@ -202,7 +203,15 @@ export async function renderSSR(ctx: SSRContext): Promise<string> {
   // Resolve head: head.tsx component or generateMetadata
   const headHtml = await resolveHead(match.route, modules, metadata);
 
-  const html = renderToString(createElement(() => element as ReactNode));
+  const root = createElement(() => element as ReactNode);
+  let html: string;
+  try {
+    html = renderToString(root);
+  } catch (err) {
+    // An async page, layout or component: wait for all of it.
+    if (!isSuspended(err)) throw err;
+    html = await renderAllToString(root);
+  }
   return wrapHtml(html, match.route, metadata, headHtml, viewport);
 }
 

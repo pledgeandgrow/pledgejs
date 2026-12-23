@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import type { PledgeConfig } from 'pledgestack-shared';
 import { PluginRunner } from 'pledgestack-shared';
 import { resolveBundlerAdapter } from '../bundler-resolver';
-import { scanAppDir, resolveRoutes, generateStaticPages, generateStaticExport, renderSSR, writeRouteTypes, detectRouteConflicts, formatRouteConflicts } from 'pledgestack-core';
+import { scanAppDir, resolveRoutes, generateStaticPages, generateStaticExport, renderSSR, withoutRequest, RequestDataError, writeRouteTypes, detectRouteConflicts, formatRouteConflicts } from 'pledgestack-core';
 import { createModuleLoader, loadEnv, reportProductionPosture, computeAssetIntegrity, tryServeOgImage, fingerprintPledgeAssets, writeImageVersions } from 'pledgestack-server';
 import { processTailwind, ensureTailwindConfig } from '../tailwind';
 import { precompileStyles } from '../styles';
@@ -227,11 +227,21 @@ export async function buildCommand(): Promise<void> {
       renderPage: async (route, params) => {
         const match = router.match(route.pattern);
         if (!match) throw new Error(`No match for route: ${route.pattern}`);
-        const html = await renderSSR({
+        const html = await withoutRequest(() => renderSSR({
           config,
           match: { ...match, params },
           tree: router.tree,
           modules: modules as Map<string, import('pledgestack-core').PageModule>,
+        })).catch((err: unknown) => {
+          if (!(err instanceof RequestDataError)) throw err;
+          // Nobody's session exists at build time, and the exported file is
+          // the same for every visitor: say which files to change.
+          const name = (file: string) => relative(config.rootDir, file).replaceAll('\\', '/');
+          const layouts = router.getLayouts(match).map((l) => name(l.filePath));
+          throw new Error(
+            `${name(route.filePath)}${layouts.length > 0 ? ` or its layout (${layouts.join(', ')})` : ''} ${err.message}, ` +
+            "which a static export does not have. Load that part in the browser, or remove output: 'export' to render the page per request.",
+          );
         });
         return stampSri(withRouteAssets(html, route.filePath));
       },
@@ -284,6 +294,7 @@ export async function buildCommand(): Promise<void> {
       config,
       routes,
       modules: modules as Map<string, import('pledgestack-core').PageModule>,
+      onPerRequest: ({ path, reason }) => console.log(`  ○ Per request: ${path} (${reason})`),
     });
 
     for (const [path, html] of staticPages) {

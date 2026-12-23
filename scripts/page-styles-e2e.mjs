@@ -6,6 +6,8 @@
  * - Every page links the CSS of its layouts and of what it renders, once,
  *   with the hash of the file that is served: buffered and streamed pages,
  *   islands, whole-page hydration, the 404 page, the failure page.
+ * - A page whose layout is async, or that reads cookies, is rendered per
+ *   request: the build says so and stores no copy; a static export refuses it.
  * - `pledge dev` renders pages of an app with instrumentation.ts, runs routes
  *   whose address ends in an extension, and lets server code (never the
  *   browser) read pledge.config.ts.
@@ -13,7 +15,7 @@
  *   PLEDGEPACK_BINARY=… node scripts/page-styles-e2e.mjs [--keep]
  */
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { buildStarter, cleanup, E2eFailure, fail, pledge, requireBuiltWorkspace, scaffoldStarter, withServer } from './starter-fixture.mjs';
 
@@ -47,6 +49,10 @@ const FILES = {
   'app/slow/load.css': '.in-load { left: 4px }',
   'app/gone/page.tsx': "import { notFound } from 'pledgestack/server';\nexport const dynamic = 'force-dynamic';\nexport default function Page() { notFound(); }",
   'app/boom/page.tsx': "export const dynamic = 'force-dynamic';\nexport default function Page(): never { throw new Error('boom'); }",
+  'app/member/layout.tsx': "import { cookies } from 'pledgestack/server';\nexport default async function Layout({ children }: { children: React.ReactNode }) { const c = await cookies(); return <div><nav>menu of {c.who ?? 'nobody'}</nav>{children}</div>; }",
+  'app/member/page.tsx': 'export default function Page() { return <h1>plain</h1>; }',
+  'app/member/[id]/page.tsx': "export const generateStaticParams = async () => [{ id: 'one' }];\nexport default function Page({ params }: { params: { id: string } }) { return <h1>member {params.id}</h1>; }",
+  'app/quiet/page.tsx': "import { cookies } from 'pledgestack/server';\nfunction who() { try { return (cookies() as unknown as Record<string, string>).who ?? 'nobody'; } catch { return 'signed out'; } }\nexport default function Page() { return <h1>quiet {who()}</h1>; }",
   'app/instrumentation.ts': "export function register() { (globalThis as { registered?: boolean }).registered = true; }",
   'app/api/health/route.ts': 'export function GET() { return Response.json({ ok: true }); }',
   'app/api/openapi.json/route.ts': "import config from '../../../pledge.config';\nexport function GET() { return Response.json({ openapi: '3.1.0', render: config.hydration, registered: (globalThis as { registered?: boolean }).registered === true }); }",
@@ -103,8 +109,19 @@ try {
     return { status: res.status, type: res.headers.get('content-type') ?? '', bytes: Buffer.from(await res.arrayBuffer()) };
   };
 
-  await buildStarter(dir);
+  const buildLog = await buildStarter(dir);
+  for (const line of ['/member (app/member/layout.tsx is async)', '/member/:id (app/member/layout.tsx is async)', '/quiet (it reads the request']) {
+    if (!buildLog.includes(`Per request: ${line}`)) fail(`the build does not list "Per request: ${line}"`);
+  }
+  for (const f of ['member.html', 'member/one.html', 'quiet.html']) if (existsSync(join(dir, '.pledge', f)) || existsSync(join(dir, '.pledge/static', f))) fail(`${f} was stored, for every visitor`);
+  if (!existsSync(join(dir, '.pledge/shop.html'))) fail('/shop, the same for everyone, was not prerendered');
   await withServer(dir, PORT, { NODE_ENV: 'production' }, async (base) => {
+    for (const who of ['ann', 'bob']) {
+      for (const [path, text] of [['/member', `menu of`], ['/member/one', 'menu of'], ['/quiet', 'quiet']]) {
+        const html = await (await fetch(base + path, { headers: { accept: 'text/html', cookie: `who=${who}` } })).text();
+        if (!html.replace(/<!--.*?-->/g, '').includes(`${text} ${who}`)) fail(`GET ${path} as ${who} is not that visitor's page`);
+      }
+    }
     const read = async (url) => { const r = await get(base, url); return r.status === 200 ? r.bytes : null; };
     for (const [path, [status, wanted, unwanted]] of Object.entries(EXPECT)) {
       const res = await get(base, path);
@@ -125,7 +142,16 @@ try {
   writeFileSync(join(dir, 'pledge.config.ts'), CONFIG(", output: 'export'"));
   for (const f of ['app/slow', 'app/gone', 'app/boom', 'app/api', 'app/files']) rmSync(join(dir, f), { recursive: true, force: true });
   rmSync(join(dir, '.pledge'), { recursive: true, force: true });
+  const refused = pledge(dir, ['build'], { NODE_ENV: 'production' });
+  if (refused.status === 0 || !`${refused.stdout}${refused.stderr}`.includes('app/member/page.tsx or its layout (app/layout.tsx, app/member/layout.tsx) reads the request')) {
+    fail(`a static export of pages that read cookies: exit ${refused.status}, without naming the page and its layout`);
+  }
+  // Without a request to read, an async layout is awaited and exported.
+  rmSync(join(dir, 'app/quiet'), { recursive: true, force: true });
+  writeFileSync(join(dir, 'app/member/layout.tsx'), 'export default async function Layout({ children }: { children: React.ReactNode }) { await null; return <div>awaited {children}</div>; }');
+  rmSync(join(dir, '.pledge'), { recursive: true, force: true });
   await buildStarter(dir);
+  if (!readFileSync(join(dir, '.pledge/member/one.html'), 'utf8').includes('awaited')) fail('the export has no page with the async layout');
   for (const [path, file] of [['/', 'index.html'], ['/shop', 'shop.html']]) {
     const candidates = [file, file.replace('.html', '/index.html')].map((f) => join(dir, '.pledge', f));
     const html = candidates.map((f) => { try { return readFileSync(f, 'utf8'); } catch { return null; } }).find(Boolean);
