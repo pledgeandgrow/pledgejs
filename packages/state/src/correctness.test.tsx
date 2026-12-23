@@ -88,6 +88,28 @@ describe('useOptimisticState', () => {
     await act(async () => { second.reject(new Error('no')); await second.promise.catch(() => undefined); });
     expect(h.current[0]).toBe('b');
   });
+
+  it('shows what was confirmed when the first change succeeds after the second has failed', async () => {
+    const h = mount(() => useOptimisticState('a'));
+    const first = deferred<string>();
+    const second = deferred<string>();
+    act(() => { void h.current[1]('b', () => first.promise); void h.current[1]('c', () => second.promise); });
+    await act(async () => { second.reject(new Error('no')); await second.promise.catch(() => undefined); });
+    expect(h.current[0]).toBe('b'); // the first change is still under way
+    await act(async () => { first.resolve('b from the server'); await first.promise; });
+    expect(h.current[0]).toBe('b from the server');
+  });
+
+  it('an earlier change that is confirmed late does not replace a later one', async () => {
+    const h = mount(() => useOptimisticState('a'));
+    const first = deferred<string>();
+    const second = deferred<string>();
+    act(() => { void h.current[1]('b', () => first.promise); void h.current[1]('c', () => second.promise); });
+    await act(async () => { second.resolve('c'); await second.promise; });
+    expect(h.current[0]).toBe('c');
+    await act(async () => { first.resolve('b'); await first.promise; });
+    expect(h.current[0]).toBe('c');
+  });
 });
 
 describe('useFormState', () => {
