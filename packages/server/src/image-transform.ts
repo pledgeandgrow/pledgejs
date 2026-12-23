@@ -48,6 +48,16 @@ interface SharpPipeline {
 }
 type Sharp = (input: Buffer, opts: { limitInputPixels: number }) => SharpPipeline;
 
+/**
+ * Never load `sharp` in the sandbox. It is refused as a native module, and
+ * then tries its WebAssembly build, which npm installs beside it on Linux:
+ * that one starts, needs the worker threads the sandbox refuses as well, and
+ * blocks the whole server on the second image.
+ */
+function sandboxed(): boolean {
+  return process.env[IMAGE_HELPER_ENV] === '1' || (process as { permission?: unknown }).permission !== undefined;
+}
+
 let localSharp: Promise<Sharp | null> | undefined;
 function loadSharp(): Promise<Sharp | null> {
   localSharp ??= (async () => {
@@ -79,7 +89,7 @@ export function validJob(job: ImageJob): boolean {
  */
 export async function transformImage(input: Buffer, job: ImageJob): Promise<Buffer | null> {
   if (!validJob(job) || input.byteLength > MAX_INPUT_BYTES) return null;
-  const sharp = await loadSharp();
+  const sharp = sandboxed() ? null : await loadSharp();
   if (!sharp) return askLauncher(input, job);
   try {
     // rotate() without an angle applies the camera's orientation, which the

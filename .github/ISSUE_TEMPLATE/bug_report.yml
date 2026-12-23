@@ -1,0 +1,41 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Security problem?** Do not report it here: see [SECURITY.md](https://github.com/pledgeandgrow/pledgejs/blob/main/SECURITY.md)."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you expected and what you got. Paste the whole error message.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to see it
+      description: The shortest steps from a new app, or a link to a small repository.
+      placeholder: |
+        1. npm create pledge-app@latest my-app
+        2. Add app/hello/page.tsx with ...
+        3. npx pledge dev, open /hello
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      multiple: true
+      options: [pledge dev, pledge build, pledge start, create-pledge-app, Editor or types, Documentation, Somewhere else]
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: "The output of `npx pledge doctor`, or the versions of pledgestack, pledgepack and Node.js, and your system. Remove anything private."
+      render: text
+    validations:
+      required: true

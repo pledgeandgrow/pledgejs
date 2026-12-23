@@ -807,6 +807,8 @@ export function generateTsConfig(template?: string) {
       isolatedModules: true,
       jsx: 'react-jsx',
       ...(html ? { jsxImportSource: 'pledgestack/html' } : {}),
+      // The framework's default aliases, so editors and `pledge typecheck` know them.
+      paths: Object.fromEntries(['app', 'components', 'lib', 'styles', 'utils'].map((dir) => [`@/${dir}/*`, [`./${dir}/*`]])),
     },
     // The generated route registry makes <Link href> / redirect() typed (goal 125).
     include: ['app', 'pledge.config.ts', '.pledge/__pledge_route_types.d.ts'],

@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, rmdirSync, rmSync, symlinkSync, unlinkSync, wri
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { DEV_SSR_HOOKS_SOURCE, devSsrModuleUrl } from './dev-ssr-loader';
+import { DEV_SSR_HOOKS_SOURCE, devAliases, devSsrModuleUrl } from './dev-ssr-loader';
 
 let root: string;
 
@@ -62,6 +62,32 @@ describe('dev SSR module hooks', () => {
   // macOS: tmpdir() is /var/…, a symlink to /private/var/…, and Node imports
   // a file: URL from its real path. A project reached through a symlink (a
   // junction on Windows) must still count as local.
+  it('finds aliased imports, from the config and from tsconfig paths', () => {
+    mkdirSync(join(root, 'components'), { recursive: true });
+    mkdirSync(join(root, 'my lib'), { recursive: true });
+    writeFileSync(join(root, 'components', 'Card.tsx'), "export const card = (): string => 'card';");
+    writeFileSync(join(root, 'my lib', 'index.ts'), "export const lib = (): string => 'lib';");
+    writeFileSync(join(root, 'my lib', 'a b.ts'), "export const spaced = (): string => 'spaced';");
+    writeFileSync(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { paths: { '~lib': ['./my lib'], '~lib/*': ['./my lib/*'] } } }));
+    writeFileSync(join(root, 'app', 'alias.ts'), [
+      "import { card } from '@/components/Card';",
+      "import { lib } from '~lib';",
+      "import { spaced } from '~lib/a b';",
+      'export const all: string = [card(), lib(), spaced()].join();',
+      "export const missing: Promise<string> = import('@/components/None').then(() => 'found', (e: { code: string }) => e.code);",
+    ].join('\n'));
+    const esbuildUrl = pathToFileURL(createRequire(import.meta.url).resolve('esbuild')).href;
+    const data = { root: pathToFileURL(root + '/').href, esbuildUrl, aliases: devAliases(root, { '@/components/*': 'components/*' }) };
+    const script = `
+      import { register } from 'node:module';
+      register(${JSON.stringify(pathToFileURL(join(root, 'hooks.mjs')).href)}, { data: ${JSON.stringify(data)} });
+      const m = await import(${JSON.stringify(pathToFileURL(join(root, 'app', 'alias.ts')).href)} + '?v=0');
+      console.log(JSON.stringify([m.all, await m.missing]));
+    `;
+    const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], { cwd: root, encoding: 'utf8' });
+    expect(JSON.parse(out.trim().split('\n').pop()!)).toEqual(['card,lib,spaced', 'ERR_MODULE_NOT_FOUND']);
+  });
+
   it('treats a project reached through a symlinked directory as local', () => {
     const esbuildUrl = pathToFileURL(createRequire(import.meta.url).resolve('esbuild')).href;
     const link = `${root}-link`;

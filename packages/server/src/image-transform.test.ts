@@ -1,5 +1,5 @@
 import { fork, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,7 +41,11 @@ describe('transformImage', () => {
 });
 
 describe('image work inside the permission sandbox (goal 204)', () => {
-  it('goes to the launcher: the sandboxed process cannot load sharp itself', async () => {
+  it('goes to the launcher, and never loads the sharp build that works without native code', async () => {
+    // On Linux npm also installs sharp's WebAssembly build. It loads in the
+    // sandbox and then blocks the process for good, as this stand-in does.
+    mkdirSync(join(dir, 'node_modules', 'sharp'), { recursive: true });
+    writeFileSync(join(dir, 'node_modules', 'sharp', 'index.js'), 'module.exports = () => { for (;;); };');
     // What `pledge start` relaunches: a process without native modules.
     const entry = join(dir, 'app.mjs');
     writeFileSync(join(dir, 'main.ts'), `

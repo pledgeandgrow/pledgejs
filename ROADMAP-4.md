@@ -55,12 +55,16 @@ load and soak tests (196, 197), 1.0 review (200).
 
 301. [ ] **The site describes the real product.** pledgejs.org shows the 0.1 product: four UI frameworks, native addons, edge runtime (seen). Publish `site/` from this repository in its place. *Done when:* the live home page is built from `main`, and a scheduled check compares it with the current version. **Owner** (hosting account)
 302. [ ] **No tracking on our own site.** It loads Google Tag Manager and allows inline scripts (seen). *Done when:* a browser test of the live site records no third-party request, and its CSP has no `unsafe-inline` for scripts.
-303. [ ] **Honest dates.** The site promises a stable 1.0 for December 2026 (seen). *Done when:* the date is gone, or replaced by the conditions for 1.0 and their live state.
-304. [ ] **Old bug reports answered.** Five are open here and five in pledgepack, the oldest from July (seen). At least two no longer happen: nested layouts keep the root head, and API routes need no default export (seen). *Done when:* each has a reply and a regression test, or is fixed, and none waits over 7 days for a first answer.
-305. [ ] **A repository people can join.** No contributing guide, code of conduct, issue forms or pull request template (seen). *Done when:* GitHub's community profile shows 100%.
+303. [~] **Honest dates.** The site promises a stable 1.0 for December 2026 (seen). *Done when:* the date is gone, or replaced by the conditions for 1.0 and their live state.
+    *So far:* the README says 1.0 has no date and names its conditions. The live site still shows the date: it is not published from this repository (301). **Owner**
+304. [~] **Old bug reports answered.** Five are open here and five in pledgepack, the oldest from July (seen). At least two no longer happen: nested layouts keep the root head, and API routes need no default export (seen). *Done when:* each has a reply and a regression test, or is fixed, and none waits over 7 days for a first answer.
+    *So far:* all ten were tried on the published version. Path aliases were still broken in `pledge dev` and are fixed, with tests. The replies are written and wait for the maintainer.
+305. [~] **A repository people can join.** No contributing guide, code of conduct, issue forms or pull request template (seen). *Done when:* GitHub's community profile shows 100%.
+    *So far:* all four are in the repository. GitHub counts them once they are on `main`.
 306. [ ] **`main` is protected.** No branch protection (seen). *Done when:* force-pushes are blocked and required checks are listed, while direct pushes by the maintainer still work. **Owner**
 307. [ ] **More than one person can release.** *Done when:* two people hold npm and GitHub rights, a succession note exists, and a release by the second person has been rehearsed. **Owner**
-308. [ ] **A changelog for users.** `docs/changelog.md` stops at 0.2.0 (seen). *Done when:* each release has a page with what changed, what breaks and how to upgrade, generated from changesets.
+308. [x] **A changelog for users.** `docs/changelog.md` stops at 0.2.0 (seen). *Done when:* each release has a page with what changed, what breaks and how to upgrade, generated from changesets.
+    *Done:* `scripts/gen-changelog.mjs` writes `docs/changelog.md` and `docs/releases/<version>.md`. `pnpm version-packages` runs it and CI fails when a page is missing or old.
 309. [ ] **Searchable docs, one version per release.** *Done when:* the docs site has a search that works without a third party, and older versions stay readable.
 310. [ ] **Every public function documented.** *Done when:* the reference is generated from the API reports and CI fails on an undocumented export.
 311. [ ] **A demo to click through.** *Done when:* the admin starter runs publicly with sample data that resets every hour, linked from the README. **Owner** (hosting)

@@ -457,3 +457,19 @@ describe('the default template ships no client JS on its static pages', () => {
     expect(read('scripts', 'e2e-smoke.mjs')).toMatch(/GET \/ ships client JS/);
   });
 });
+
+describe('ROADMAP-4 goal 308: release notes for users', () => {
+  it('lists what breaks, also from versions that never reached npm, and is up to date', async () => {
+    const gen = await import(pathToFileURL(join(repoRoot, 'scripts', 'gen-changelog.mjs')).href) as {
+      changesOf(log: string, version: string): Array<{ section: string; text: string }>;
+      breakingParts(change: { section: string; text: string }): string[];
+    };
+    const log = '# x\n\n## 2.0.0\n\n### Minor Changes\n\n- abcdef1: New thing:\n\n  - **Breaking:** old is gone.\n    Use new.\n  - harmless\n\n- Updated dependencies [abcdef1]\n\n## 1.0.0\n\n- **Breaking:** other\n';
+    const changes = gen.changesOf(log, '2.0.0');
+    expect(changes).toHaveLength(1);
+    expect(changes.flatMap(gen.breakingParts)).toEqual(['**Breaking:** old is gone.\n  Use new.']);
+    expect(read('docs', 'releases', '0.3.2.md')).toMatch(/## What breaks[\s\S]*passkeys-first[\s\S]*## How to upgrade/);
+    const run = spawnSync(process.execPath, [join(repoRoot, 'scripts', 'gen-changelog.mjs'), '--check'], { encoding: 'utf8' });
+    expect(run.stderr).toBe('');
+  });
+});

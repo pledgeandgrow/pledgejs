@@ -24,6 +24,7 @@
 import { createRequire, register } from 'node:module';
 import { sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { projectAliases } from './dev-client-graph';
 
 /**
  * The hooks module, registered from a `data:` URL so it works from bundled
@@ -45,8 +46,10 @@ let esbuildUrl = '';
 let ssrUrl = '';
 let token = '';
 let jsxImportSource;
+let aliases = [];
 export async function initialize(data) {
   roots = [data.root];
+  aliases = data.aliases || [];
   // Node resolves file: URLs to their real path, so a project under a
   // symlinked directory (macOS /var -> /private/var, a Windows junction) is
   // imported from the real location: accept every spelling of the root.
@@ -96,15 +99,26 @@ const isLocal = (u) => roots.some((r) => u.startsWith(r)) && !u.includes('/node_
 async function isFile(u) {
   try { return (await stat(fileURLToPath(u))).isFile(); } catch { return false; }
 }
+// '@/components/Button' -> the file it stands for, as the build resolves it.
+function aliased(specifier) {
+  const out = [];
+  for (const [from, to] of aliases) {
+    if (specifier === from) out.push(to);
+    else if (from.endsWith('/') && specifier.startsWith(from)) {
+      out.push(to.replace(/\/$/, '') + '/' + specifier.slice(from.length).split('/').map(encodeURIComponent).join('/'));
+    }
+  }
+  return out;
+}
 export async function resolve(specifier, context, next) {
   const parent = context.parentURL;
-  const relative = specifier.startsWith('./') || specifier.startsWith('../');
-  if (parent && relative && isLocal(strip(parent))) {
+  if (parent && isLocal(strip(parent))) {
+    const relative = specifier.startsWith('./') || specifier.startsWith('../');
     const v = new URL(parent).searchParams.get('v');
-    const base = strip(new URL(specifier, strip(parent)).href);
-    const candidates = [base, ...EXTS.map((e) => base + e), ...EXTS.map((e) => base + '/index' + e)];
+    const bases = relative ? [strip(new URL(specifier, strip(parent)).href)] : aliased(specifier);
+    const candidates = bases.flatMap((base) => [base, ...EXTS.map((e) => base + e), ...EXTS.map((e) => base + '/index' + e)]);
     for (const c of candidates) {
-      if (await isFile(c)) {
+      if ((relative || isLocal(c)) && await isFile(c)) {
         const u = new URL(c);
         if (v !== null) u.searchParams.set('v', v);
         return { url: u.href, shortCircuit: true };
@@ -153,6 +167,8 @@ let state: { generation: number } | null = null;
 let unavailable = false;
 
 export interface DevSsrLoaderOptions {
+  /** `config.alias`; the app's tsconfig `paths` are added to it. */
+  alias?: Record<string, string>;
   jsxImportSource?: string;
   /** The pledgepack dev server: modules are transformed by its `/__pledge_ssr/` endpoint. */
   transformServer?: { port: number; hostname?: string };
@@ -168,6 +184,14 @@ function findEsbuild(rootDir: string): string {
     }
   }
   return '';
+}
+
+/** Aliases for the hooks, the most specific first: `[prefix, file: URL]`. */
+export function devAliases(rootDir: string, alias?: Record<string, string>): Array<[string, string]> {
+  return projectAliases({ rootDir, alias })
+    .filter(([from]) => from !== '')
+    .sort((a, b) => b[0].length - a[0].length)
+    .map(([from, to]) => [from, pathToFileURL(to).href]);
 }
 
 /**
@@ -189,7 +213,7 @@ export function installDevSsrLoader(rootDir: string, opts: DevSsrLoaderOptions =
     }
     const root = pathToFileURL(rootDir.endsWith(sep) ? rootDir : rootDir + sep).href;
     const token = process.env.PLEDGEPACK_DEV_TOKEN ?? '';
-    register(`data:text/javascript,${encodeURIComponent(DEV_SSR_HOOKS_SOURCE)}`, { data: { root, ssrUrl, token, esbuildUrl, jsxImportSource: opts.jsxImportSource ?? '' } });
+    register(`data:text/javascript,${encodeURIComponent(DEV_SSR_HOOKS_SOURCE)}`, { data: { root, ssrUrl, token, esbuildUrl, jsxImportSource: opts.jsxImportSource ?? '', aliases: devAliases(rootDir, opts.alias) } });
     state = { generation: 0 };
     return true;
   } catch {

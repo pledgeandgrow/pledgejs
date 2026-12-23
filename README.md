@@ -371,11 +371,14 @@ Self-hosting comes first. `pledge build && pledge start` runs the Node server, a
 | **Security** | [Overview](docs/security-overview.md) · [Full docs](docs/security.md) · [Register](docs/SECURITY-100.md) · [Policy](SECURITY.md) · [Network](docs/network.md) · [Verify a build](docs/verify-a-build.md) |
 | **Run it** | [Deploy targets](docs/deploy/targets.md) · [Ops hardening](docs/ops-hardening.md) · [Diagnostics](docs/diagnostics.md) |
 | **Understand it** | [Vision](VISION.md) · [Architecture](docs/architecture.md) · [Sprouts design](docs/design/html-renderer-and-sprouts.md) · [Data-flow guarantees](docs/design/data-flow-guarantees.md) · [Benchmarks](docs/benchmarks.md) |
+| **Take part** | [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Report a security problem](SECURITY.md) |
 | **Follow it** | [Status](docs/status/STATUS.md) · [Roadmap](ROADMAP.md) · [Roadmap 2](ROADMAP-2.md) · [Roadmap 3](ROADMAP-3.md) · [Roadmap 4](ROADMAP-4.md) · [Changelog](docs/changelog.md) |
 
 ## Status and roadmap
 
-PledgeStack is pre-1.0 and its API still changes. On npm, `pledgestack` is at **0.3.x**. 0.3 was a breaking change from 0.2: React only, plain TypeScript, a smaller CLI, and the add-ons moved into `pledgestack` subpaths ([release notes](packages/cli/CHANGELOG.md)).
+PledgeStack is pre-1.0 and its API still changes. On npm, `pledgestack` is at **0.3.x**. 0.3 was a breaking change from 0.2: React only, plain TypeScript, a smaller CLI, and the add-ons moved into `pledgestack` subpaths ([release notes](docs/releases/0.3.0.md)).
+
+**1.0 has no date.** It is released when its conditions are met, and [Roadmap 4](ROADMAP-4.md) lists them with their state: among them an outside security audit, upgrades tested on real apps, and security fixes for older versions.
 
 **Known limits.**
 

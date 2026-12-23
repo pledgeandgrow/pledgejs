@@ -98,6 +98,9 @@ async function checkPage(base, title, more = []) {
   check('app/favicon.ico is served', icon.ok && (await icon.text()) === 'ICON', `status ${icon.status}`);
   // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
   const api = await fetch(`${base}/api/check`);
+  // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
+  const alias = await (await fetch(`${base}/alias`)).text();
+  check('a component imported as @/components/… renders', alias.includes('aliased-component'));
   check('an API route answers', api.ok && (await api.json()).pong === true, `status ${api.status}`);
 }
 
@@ -158,6 +161,9 @@ try {
     mkdirSync(join(app, 'app', dir), { recursive: true });
     writeFileSync(join(app, 'app', dir, 'page.tsx'), code);
   };
+  mkdirSync(join(app, 'components'), { recursive: true });
+  writeFileSync(join(app, 'components/Aliased.tsx'), "import { useState } from 'react';\nexport function Aliased() {\n  const [n] = useState('aliased-component');\n  return <b>{n}</b>;\n}\n");
+  page('alias', "import { Aliased } from '@/components/Aliased';\nexport const hydration = 'full';\nexport default function Alias() {\n  return <Aliased />;\n}\n");
   page('hidden', "export const metadata = { robots: 'noindex' };\nexport default function Hidden() {\n  return <h1>hidden</h1>;\n}\n");
   page('share/[slug]', "import { Image } from 'pledgestack/image';\nexport const hydration = 'none';\nexport const metadata = { title: 'Shared', themeColor: '#123456' };\nexport const generateStaticParams = async () => [{ slug: 'hello' }];\nexport default function Share({ params }: { params: { slug: string } }) {\n  return <div><h1>{params.slug}</h1><Image src=\"/photo.png\" alt=\"A photo\" width={800} height={400} /></div>;\n}\n");
   writeFileSync(join(app, 'app/share/[slug]/opengraph-image.tsx'), "export default function Card({ params }: { params: { slug: string } }) {\n  return <div style={{ display: 'flex', width: 1200, height: 630, background: '#00ff00' }}>Hi {params.slug}</div>;\n}\n");
@@ -173,12 +179,26 @@ try {
     const page = join(app, 'app/check/page.tsx');
     writeFileSync(page, readFileSync(page, 'utf8').replace('p-4', 'p-4 mt-7'));
     await checkPage(base, title, [['a class added later', /\.mt-7\s*\{/]]);
+    // The browser gets the file itself, transformed (needs pledgepack 0.6.0).
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
+    const importer = await (await fetch(`${base}/app/alias/page.tsx`)).text();
+    // eslint-disable-next-line pledge/no-unsafe-fetch -- SAFETY: loopback URL of the server this script just spawned
+    const aliased = await fetch(`${base}/components/Aliased.tsx`);
+    check('the browser finds @/components/… too', importer.includes('"/components/Aliased.tsx"') && /javascript/.test(aliased.headers.get('content-type')), aliased.headers.get('content-type'));
     for (const path of ['/app/api/check/route.ts', '/app/api/check/%72oute.ts', '/__pledge_router']) {
        
       const text = await (await fetch(base + path)).text();
       check(`no API route code at ${path}`, !text.includes('server-code-marker') && !/from '[^']*route\.ts'/.test(text));
     }
   });
+
+  let types = '';
+  try {
+    run('node', [join(app, 'node_modules/pledgestack/dist/bin.js'), 'typecheck'], app);
+  } catch (err) {
+    types = `${err.stdout}${err.stderr}`;
+  }
+  check('pledge typecheck passes', types === '', types.slice(-600));
 
   console.log('\npledge build');
   let out = '';

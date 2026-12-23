@@ -153,9 +153,9 @@ export function startNodeServer(options: NodeServerOptions) {
     if (pledgepackPort && (!adapter || adapter.name === 'pledgepack')) {
       // pledgepack transforms SSR modules (goal 109): warm once it answers.
       const transformServer = { port: pledgepackPort, hostname: config.pledgepack?.devServer?.host };
-      bundlerReady.then(() => prewarmDevSsr(config.rootDir, { jsxImportSource, transformServer }), () => {});
+      bundlerReady.then(() => prewarmDevSsr(config.rootDir, { alias: config.alias, jsxImportSource, transformServer }), () => {});
     } else {
-      void prewarmDevSsr(config.rootDir, { jsxImportSource });
+      void prewarmDevSsr(config.rootDir, { alias: config.alias, jsxImportSource });
     }
   }
   // Dev adds pledgepack's HMR policy (CONTRACT §6).

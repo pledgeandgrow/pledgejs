@@ -62,7 +62,7 @@ function resolveFile(base: string): string | null {
 }
 
 /** `config.alias` plus tsconfig/jsconfig `paths`, as prefix → absolute targets. */
-function aliasesOf(config: GraphConfig): Array<[string, string]> {
+export function projectAliases(config: GraphConfig): Array<[string, string]> {
   const out: Array<[string, string]> = [];
   for (const [from, to] of Object.entries(config.alias ?? {})) out.push([from.replace(/\*$/, ''), resolve(config.rootDir, to.replace(/\*$/, ''))]);
   for (const name of ['tsconfig.json', 'jsconfig.json']) {
@@ -95,7 +95,7 @@ export function devClientFiles(config: GraphConfig): Set<string> | null {
   } catch {
     return null;
   }
-  const aliases = aliasesOf(config);
+  const aliases = projectAliases(config);
   const seen = new Set<string>();
   const queue = [...new Set(scripts)].map((s) => join(root, s));
   while (queue.length > 0) {

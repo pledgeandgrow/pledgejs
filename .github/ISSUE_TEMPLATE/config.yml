@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/pledgeandgrow/pledgejs/blob/main/SECURITY.md
+    about: Please report it privately, never in an issue.
+  - name: Problem in the bundler (pledgepack)
+    url: https://github.com/pledgeandgrow/pledgepack/issues
+    about: Not sure which one it is? Report it here, we will move it.

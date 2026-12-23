@@ -57,6 +57,10 @@ jobs:
       - name: Generated status is current
         run: node scripts/gen-status.mjs --check
 
+      # ROADMAP-4 goal 308: every release has a page made from the changesets.
+      - name: Release notes are current
+        run: node scripts/gen-changelog.mjs --check
+
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

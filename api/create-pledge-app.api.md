@@ -134,6 +134,9 @@ function generateReadme(name: string, template: Template, pm: PackageManager): s
 // generateTsConfig
 function generateTsConfig(template?: string): {
     compilerOptions: {
+        paths: {
+            [k: string]: string[];
+        };
         jsxImportSource?: string | undefined;
         target: string;
         module: string;
