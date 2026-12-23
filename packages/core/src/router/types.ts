@@ -74,32 +74,4 @@ export interface HeadModule {
   default: ComponentType<Record<string, unknown>>;
 }
 
-export interface HeadMetadata {
-  title?: string;
-  description?: string;
-  keywords?: string[];
-  openGraph?: {
-    title?: string;
-    description?: string;
-    images?: string[];
-    url?: string;
-    type?: string;
-    siteName?: string;
-  };
-  twitter?: {
-    card?: string;
-    title?: string;
-    description?: string;
-    images?: string[];
-    site?: string;
-    creator?: string;
-  };
-  robots?: string;
-  themeColor?: string;
-  alternates?: { canonical?: string };
-  icons?: { icon?: string; apple?: string; favicon?: string };
-  structuredData?: Record<string, unknown> | Record<string, unknown>[];
-  other?: Record<string, string>;
-  /** When the page's content last changed (ISO date): the sitemap's `lastmod`. */
-  lastModified?: string;
-}
+export type HeadMetadata = import('pledgestack-shared').HeadMetadata;

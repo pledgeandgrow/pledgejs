@@ -30,9 +30,9 @@ export interface SitemapPluginOptions {
   siteUrl: string;
   /** Paths to exclude from sitemap (glob patterns) */
   exclude?: string[];
-  /** Default changefreq (default: 'weekly') */
+  /** Change frequency of every page. Left out unless set: a made-up one teaches crawlers to ignore it. */
   changefreq?: 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never';
-  /** Default priority 0.0-1.0 (default: 0.7) */
+  /** Priority of every page, 0.0-1.0. Left out unless set. */
   priority?: number;
   /** Custom route metadata for specific paths */
   routes?: Record<string, SitemapEntry>;
@@ -50,6 +50,8 @@ export interface SitemapEntry {
   changefreq?: string;
   priority?: number;
   alternates?: Array<{ hreflang: string; href: string }>;
+  /** Addresses of images on the page. */
+  images?: string[];
 }
 
 export function sitemapPlugin(options: SitemapPluginOptions): PledgePlugin {
@@ -185,15 +187,24 @@ export function generateSitemapXML(entries: SitemapEntry[]): string {
         parts.push(`    <xhtml:link rel="alternate" hreflang="${escapeXml(alt.hreflang)}" href="${escapeXml(alt.href)}"/>`);
       }
     }
+    for (const image of entry.images ?? []) parts.push(`    <image:image><image:loc>${escapeXml(image)}</image:loc></image:image>`);
     parts.push(`  </url>`);
     return parts.join('\n');
   });
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+        xmlns:xhtml="http://www.w3.org/1999/xhtml"${entries.some((e) => e.images?.length) ? '\n        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"' : ''}>
 ${urls.join('\n')}
 </urlset>`;
+}
+
+/** The index of a sitemap split over several files. */
+export function generateSitemapIndexXML(files: string[]): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${files.map((loc) => `  <sitemap><loc>${escapeXml(loc)}</loc></sitemap>`).join('\n')}
+</sitemapindex>`;
 }
 
 /**
@@ -211,8 +222,7 @@ export function routesToSitemapEntries(
   },
 ): SitemapEntry[] {
   const exclude = options?.exclude ?? [];
-  const changefreq = options?.changefreq ?? 'weekly';
-  const priority = options?.priority ?? 0.7;
+  const { changefreq, priority } = options ?? {};
 
   return routes
     .filter((route) => {
@@ -246,38 +256,62 @@ function matchGlob(path: string, pattern: string): boolean {
   return new RegExp(`^${regex}$`).test(path);
 }
 
+export interface RobotsRule {
+  /** Which crawlers; default all (`*`). */
+  userAgent?: string | string[];
+  allow?: string | string[];
+  disallow?: string | string[];
+  crawlDelay?: number;
+}
+
+/**
+ * What crawlers of AI companies may read:
+ * - `allow`: the same as every other crawler (the default);
+ * - `no-training`: not the ones that collect training data; AI search and
+ *   assistants acting for a person still can;
+ * - `block`: none of them.
+ */
+export type AiCrawlerPolicy = 'allow' | 'no-training' | 'block';
+
+/** The names the companies publish for their crawlers. */
+export const AI_CRAWLERS = {
+  training: ['GPTBot', 'ClaudeBot', 'Google-Extended', 'Applebot-Extended', 'meta-externalagent', 'Amazonbot', 'Bytespider', 'CCBot', 'cohere-training-data-crawler'],
+  search: ['OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'DuckAssistBot'],
+  assistants: ['ChatGPT-User', 'Claude-User', 'Perplexity-User', 'meta-externalfetcher', 'MistralAI-User'],
+} as const;
+
 /**
  * Generate robots.txt content.
  */
 export function generateRobotsTxt(options: {
   sitemapUrl?: string;
+  /** More sitemaps than `sitemapUrl`. */
+  sitemaps?: string[];
   allow?: string[];
   disallow?: string[];
   crawlDelay?: number;
+  /** Groups for named crawlers. One for `*` replaces `allow`, `disallow` and `crawlDelay`. */
+  rules?: RobotsRule | RobotsRule[];
+  aiCrawlers?: AiCrawlerPolicy;
 }): string {
-  const lines: string[] = ['User-agent: *'];
+  // A line break in a value would start a rule of its own.
+  const value = (text: string): string => text.replace(/[\r\n].*$/s, '').trim();
+  const group = (rule: RobotsRule): string => [
+    ...[rule.userAgent ?? '*'].flat().map((agent) => `User-agent: ${value(agent)}`),
+    ...(rule.disallow === undefined && rule.allow === undefined ? ['Disallow:'] : [rule.disallow ?? []].flat().map((path) => `Disallow: ${value(path)}`)),
+    ...[rule.allow ?? []].flat().map((path) => `Allow: ${value(path)}`),
+    ...(rule.crawlDelay ? [`Crawl-delay: ${rule.crawlDelay}`] : []),
+  ].join('\n');
 
-  if (options.disallow) {
-    for (const path of options.disallow) {
-      lines.push(`Disallow: ${path}`);
-    }
-  } else {
-    lines.push('Disallow:');
-  }
+  const rules = [options.rules ?? []].flat();
+  const isGeneral = (rule: RobotsRule) => [rule.userAgent ?? '*'].flat().includes('*');
+  const groups = rules.some(isGeneral) ? rules : [{ allow: options.allow, disallow: options.disallow, crawlDelay: options.crawlDelay }, ...rules];
+  const named = new Set(rules.flatMap((rule) => [rule.userAgent ?? '*'].flat().map((agent) => agent.toLowerCase())));
+  const blocked = options.aiCrawlers === 'block' ? Object.values(AI_CRAWLERS).flat() : options.aiCrawlers === 'no-training' ? [...AI_CRAWLERS.training] : [];
+  // A group the app wrote for one of them wins.
+  const refused = blocked.filter((agent) => !named.has(agent.toLowerCase()));
+  if (refused.length > 0) groups.push({ userAgent: refused, disallow: '/' });
 
-  if (options.allow) {
-    for (const path of options.allow) {
-      lines.push(`Allow: ${path}`);
-    }
-  }
-
-  if (options.crawlDelay) {
-    lines.push(`Crawl-delay: ${options.crawlDelay}`);
-  }
-
-  if (options.sitemapUrl) {
-    lines.push('', `Sitemap: ${options.sitemapUrl}`);
-  }
-
-  return lines.join('\n');
+  const sitemaps = [options.sitemapUrl, ...(options.sitemaps ?? [])].filter((url) => url !== undefined);
+  return [groups.map(group).join('\n\n'), ...(sitemaps.length > 0 ? ['', ...sitemaps.map((url) => `Sitemap: ${value(url)}`)] : [])].join('\n');
 }

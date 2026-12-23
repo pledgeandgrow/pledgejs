@@ -60,6 +60,8 @@ it.
 | `www.w3.org` | XML and SVG namespace identifiers |
 | `schemas.openxmlformats.org` | XLSX namespace identifiers (table export) |
 | `www.sitemaps.org` | Sitemap XML namespace |
+| `www.google.com` | Name of the image extension of a sitemap (an XML namespace, never requested) |
+| `purl.org` | Names of the author and full-text elements in RSS (XML namespaces, never requested) |
 | `schema.org` | JSON-LD vocabulary in SEO output |
 | `json.schemastore.org` | The `$schema` identifier of SARIF files (`pledge report --sarif`, `pledge probe --sarif`) |
 | `jsonfeed.org` | JSON Feed version identifier |

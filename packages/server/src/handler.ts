@@ -30,10 +30,11 @@ import type { WsRouteHandler } from './ws-upgrade';
 import { isNoindex } from 'pledgestack-sitemap';
 import { tryServeSeoRoute } from './seo-routes';
 import { tryServeOgImage } from './og-image';
+import { loadAppModule } from './app-module';
 import { CspReportCollector, cspReportFile, parseCspReports } from './csp-reports';
 import { generateETag, isETagMatch } from './etag';
 import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize, validateCsrfToken } from 'pledgestack-auth';
-import { randomBase64, hmacSha256Hex, sha256Hex, timingSafeEqualStr, setImageVersions, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, escapeHtml, isControlFlowError } from 'pledgestack-shared';
+import { randomBase64, hmacSha256Hex, sha256Hex, timingSafeEqualStr, setImageVersions, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, escapeHtml, isControlFlowError, compileRedirects, findRedirect } from 'pledgestack-shared';
 import { corsMiddleware, isPreflightRequest, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
 import { setBruteForceStore } from './safety-net';
 import { requestTimeoutMs } from './env-limits';
@@ -768,26 +769,40 @@ export function createRequestHandler(options: RequestHandlerOptions) {
    * page's address when it answers 200 and may be listed, else null. A page
    * is asked again after ten minutes in production.
    */
+  /** Asks this server for a page as a visitor without cookies would. */
+  async function askAsVisitor(pathname: string, origin: string) {
+    const url = new URL(origin);
+    url.pathname = pathname;
+    const probe: TransportRequest = { url, method: 'GET', headers: {} };
+    probes.add(probe);
+    const hook = egressScopeHook();
+    const run = () => withTimeout((signal) => innerHandler(probe, signal), REQUEST_TIMEOUT_MS);
+    const res = await (hook ? hook.run(run) : run());
+    const header = (name: string) => res.headers[Object.keys(res.headers).find((k) => k.toLowerCase() === name) ?? ''];
+    const listed = (html: string) => res.status === 200 && !/\b(?:noindex|none)\b/i.test(header('x-robots-tag') ?? '') && !isNoindex(html);
+    return { res, header, listed };
+  }
+
+  /** The HTML of a public page, or null when it is not one. */
+  async function publicPageHtml(path: string, origin: string): Promise<string | null> {
+    const { res, header, listed } = await askAsVisitor(path, origin);
+    if (res.status !== 200 || !/^text\/html\b/i.test(header('content-type') ?? '') || res.body === null) return null;
+    const html = typeof res.body === 'string' ? res.body : await new Response(res.body as BodyInit).text();
+    return listed(html) ? html : null;
+  }
+
   function probePublicPage(path: string, origin: string): Promise<string | null> {
     const known = publicPages.get(path);
     if (known && known.until > Date.now()) return known.answer;
     const ask = async (pathname: string, redirects: number): Promise<string | null> => {
-      const url = new URL(origin);
-      url.pathname = pathname;
-      const probe: TransportRequest = { url, method: 'GET', headers: {} };
-      probes.add(probe);
-      const hook = egressScopeHook();
-      const run = () => withTimeout((signal) => innerHandler(probe, signal), REQUEST_TIMEOUT_MS);
-      const res = await (hook ? hook.run(run) : run());
-      const header = (name: string) => res.headers[Object.keys(res.headers).find((k) => k.toLowerCase() === name) ?? ''];
+      const { res, header, listed } = await askAsVisitor(pathname, origin);
       // With locales in the path, `/about` answers with its default one.
       const location = header('location');
       if (config.i18n && redirects === 0 && res.status >= 300 && res.status < 400 && location?.startsWith('/') && !location.startsWith('//')) {
         return ask(location.split('?')[0], 1);
       }
       const head = await documentHead(res.body);
-      if (res.status !== 200 || /\b(?:noindex|none)\b/i.test(header('x-robots-tag') ?? '') || isNoindex(head)) return null;
-      return pathname;
+      return listed(head) ? pathname : null;
     };
     const answer = ask(path, 0).catch(() => null);
     if (!isDev) publicPages.set(path, { until: Date.now() + 10 * 60_000, answer });
@@ -1377,9 +1392,17 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         isDev,
         modules: context.modules,
         probe: (path) => probePublicPage(path, req.url.origin),
+        page: (path) => publicPageHtml(path, req.url.origin),
+        loadModule: (name) => loadAppModule(context.moduleLoader, config, name, isDev),
       });
       if (seoResponse) {
         return seoResponse;
+      }
+
+      // Old addresses (`redirects` in the config).
+      const moved = redirectRules.length > 0 ? findRedirect(req.url.pathname, redirectRules) : null;
+      if (moved) {
+        return { status: moved.status, headers: { Location: moved.to + (moved.to.includes('?') ? req.url.search.replace('?', '&') : req.url.search) }, body: null };
       }
 
       // Serve OG/Twitter images from opengraph-image.tsx / twitter-image.tsx
@@ -1985,6 +2008,8 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       body: renderErrorPage(isDev, 500, 'Internal Server Error', message, devExtra, reference),
     };
   }
+
+  const redirectRules = compileRedirects(config.redirects ?? []);
 
   /** ISR pages being rendered for the first time: others wait instead of rendering the same page again. */
   const isrRenders = new Map<string, Promise<string | null>>();

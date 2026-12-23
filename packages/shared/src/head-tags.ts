@@ -6,84 +6,99 @@
  */
 
 import type { ResolvedRoute, Viewport } from './types';
-import type { HeadMetadata } from './renderer';
+import { mergeStructuredData, robotsContent, titleText, type HeadMetadata, type ResolvedHeadMetadata, type ShareImage } from './metadata';
 import { escapeJsonForScript } from './render-security';
 import { escapeHtml } from './escape';
 import { isControlFlowError } from './control-flow';
 
-export function renderMetadataHeadTags(metadata: HeadMetadata, route: ResolvedRoute): string {
+export function renderMetadataHeadTags(metadata: HeadMetadata, route?: ResolvedRoute): string {
   const tags: string[] = [];
-  const title = metadata.title ?? route.metadata?.title ?? 'PledgeStack App';
+  const add = (attr: 'name' | 'property', key: string, value: string | number | undefined): void => {
+    if (value !== undefined && value !== '') tags.push(`<meta ${attr}="${key}" content="${escapeHtml(String(value))}" />`);
+  };
+  const link = (rel: string, href: string | undefined, extra = ''): void => {
+    if (href) tags.push(`<link rel="${rel}"${extra} href="${escapeHtml(href)}" />`);
+  };
+  const title = titleText(metadata.title) ?? route?.metadata?.title ?? 'PledgeStack App';
   tags.push(`<title>${escapeHtml(title)}</title>`);
 
-  if (metadata.description) {
-    tags.push(`<meta name="description" content="${escapeHtml(metadata.description)}" />`);
-  }
-  if (metadata.keywords && metadata.keywords.length > 0) {
-    tags.push(`<meta name="keywords" content="${escapeHtml(metadata.keywords.join(', '))}" />`);
-  }
-  if (metadata.robots) {
-    tags.push(`<meta name="robots" content="${escapeHtml(metadata.robots)}" />`);
-  }
-  if (metadata.themeColor) {
-    tags.push(`<meta name="theme-color" content="${escapeHtml(metadata.themeColor)}" />`);
-  }
+  add('name', 'description', metadata.description);
+  add('name', 'keywords', metadata.keywords?.join(', '));
+  for (const author of [metadata.authors ?? []].flat()) add('name', 'author', author);
+  add('name', 'robots', robotsContent(metadata.robots));
+  add('name', 'theme-color', metadata.themeColor);
 
   // Open Graph
-  if (metadata.openGraph) {
-    const og = metadata.openGraph;
-    if (og.title) tags.push(`<meta property="og:title" content="${escapeHtml(og.title)}" />`);
-    if (og.description) tags.push(`<meta property="og:description" content="${escapeHtml(og.description)}" />`);
-    if (og.url) tags.push(`<meta property="og:url" content="${escapeHtml(og.url)}" />`);
-    if (og.type) tags.push(`<meta property="og:type" content="${escapeHtml(og.type)}" />`);
-    if (og.siteName) tags.push(`<meta property="og:site_name" content="${escapeHtml(og.siteName)}" />`);
-    if (og.images) {
-      for (const img of og.images) {
-        tags.push(`<meta property="og:image" content="${escapeHtml(img)}" />`);
+  const og = metadata.openGraph;
+  if (og) {
+    add('property', 'og:title', og.title);
+    add('property', 'og:description', og.description);
+    add('property', 'og:url', og.url);
+    add('property', 'og:type', og.type);
+    add('property', 'og:site_name', og.siteName);
+    add('property', 'og:locale', og.locale);
+    for (const locale of og.alternateLocales ?? []) add('property', 'og:locale:alternate', locale);
+    for (const [kind, list] of [['image', og.images], ['video', og.videos], ['audio', og.audio]] as const) {
+      for (const entry of list ?? []) {
+        // The details of an image must follow its address.
+        const media: ShareImage = typeof entry === 'string' ? { url: entry } : entry;
+        add('property', `og:${kind}`, media.url);
+        add('property', `og:${kind}:type`, media.type);
+        add('property', `og:${kind}:width`, media.width);
+        add('property', `og:${kind}:height`, media.height);
+        add('property', `og:${kind}:alt`, media.alt);
       }
+    }
+    if (og.article) {
+      add('property', 'article:published_time', og.article.publishedTime);
+      add('property', 'article:modified_time', og.article.modifiedTime);
+      add('property', 'article:expiration_time', og.article.expirationTime);
+      for (const author of og.article.authors ?? []) add('property', 'article:author', author);
+      add('property', 'article:section', og.article.section);
+      for (const tag of og.article.tags ?? []) add('property', 'article:tag', tag);
     }
   }
 
   // Twitter Card
-  if (metadata.twitter) {
-    const tw = metadata.twitter;
-    if (tw.card) tags.push(`<meta name="twitter:card" content="${escapeHtml(tw.card)}" />`);
-    if (tw.title) tags.push(`<meta name="twitter:title" content="${escapeHtml(tw.title)}" />`);
-    if (tw.description) tags.push(`<meta name="twitter:description" content="${escapeHtml(tw.description)}" />`);
-    if (tw.site) tags.push(`<meta name="twitter:site" content="${escapeHtml(tw.site)}" />`);
-    if (tw.creator) tags.push(`<meta name="twitter:creator" content="${escapeHtml(tw.creator)}" />`);
-    if (tw.images) {
-      for (const img of tw.images) {
-        tags.push(`<meta name="twitter:image" content="${escapeHtml(img)}" />`);
-      }
+  const tw = metadata.twitter;
+  if (tw) {
+    add('name', 'twitter:card', tw.card);
+    add('name', 'twitter:title', tw.title);
+    add('name', 'twitter:description', tw.description);
+    add('name', 'twitter:site', tw.site);
+    add('name', 'twitter:creator', tw.creator);
+    for (const image of tw.images ?? []) {
+      add('name', 'twitter:image', typeof image === 'string' ? image : image.url);
+      if (typeof image !== 'string') add('name', 'twitter:image:alt', image.alt);
     }
   }
 
-  // Canonical URL
-  if (metadata.alternates?.canonical) {
-    tags.push(`<link rel="canonical" href="${escapeHtml(metadata.alternates.canonical)}" />`);
-  }
+  // The same page elsewhere
+  link('canonical', metadata.alternates?.canonical);
+  for (const [lang, href] of Object.entries(metadata.alternates?.languages ?? {})) link('alternate', href, ` hreflang="${escapeHtml(lang)}"`);
+  for (const [type, href] of Object.entries(metadata.alternates?.types ?? {})) link('alternate', href, ` type="${escapeHtml(type)}"`);
 
   // Icons
-  if (metadata.icons) {
-    if (metadata.icons.favicon) tags.push(`<link rel="icon" href="${escapeHtml(metadata.icons.favicon)}" />`);
-    if (metadata.icons.apple) tags.push(`<link rel="apple-touch-icon" href="${escapeHtml(metadata.icons.apple)}" />`);
-    if (metadata.icons.icon) tags.push(`<link rel="icon" href="${escapeHtml(metadata.icons.icon)}" />`);
-  }
+  link('icon', metadata.icons?.favicon);
+  link('apple-touch-icon', metadata.icons?.apple);
+  link('icon', metadata.icons?.icon);
+  link('manifest', metadata.manifest);
+
+  const proof = metadata.verification;
+  add('name', 'google-site-verification', proof?.google);
+  add('name', 'msvalidate.01', proof?.bing);
+  add('name', 'yandex-verification', proof?.yandex);
+  add('name', 'p:domain_verify', proof?.pinterest);
+  add('name', 'facebook-domain-verification', proof?.facebook);
 
   // Structured data (JSON-LD)
-  if (metadata.structuredData) {
-    const items = Array.isArray(metadata.structuredData) ? metadata.structuredData : [metadata.structuredData];
-    for (const item of items) {
-      tags.push(`<script type="application/ld+json">${escapeJsonForScript(JSON.stringify(item))}</script>`);
-    }
+  for (const item of [metadata.structuredData ?? []].flat()) {
+    tags.push(`<script type="application/ld+json">${escapeJsonForScript(JSON.stringify({ '@context': 'https://schema.org', ...item }))}</script>`);
   }
 
   // Other meta tags
-  if (metadata.other) {
-    for (const [name, content] of Object.entries(metadata.other)) {
-      tags.push(`<meta name="${escapeHtml(name)}" content="${escapeHtml(content)}" />`);
-    }
+  for (const [name, content] of Object.entries(metadata.other ?? {})) {
+    tags.push(`<meta name="${escapeHtml(name)}" content="${escapeHtml(content)}" />`);
   }
 
   return tags.join('\n  ');
@@ -104,18 +119,22 @@ export function renderViewportMetaTags(viewport: Viewport | undefined): string {
   return tags.join('\n  ');
 }
 
+/** A layout's metadata with a page's on top. Structured data adds up; everything else, the page's wins. */
 export function mergeHeadMetadata(base: HeadMetadata, override: HeadMetadata): HeadMetadata {
   return {
     title: override.title ?? base.title,
     description: override.description ?? base.description,
     keywords: override.keywords ?? base.keywords,
+    authors: override.authors ?? base.authors,
     openGraph: { ...base.openGraph, ...override.openGraph },
     twitter: { ...base.twitter, ...override.twitter },
     robots: override.robots ?? base.robots,
     themeColor: override.themeColor ?? base.themeColor,
     alternates: { ...base.alternates, ...override.alternates },
     icons: { ...base.icons, ...override.icons },
-    structuredData: override.structuredData ?? base.structuredData,
+    manifest: override.manifest ?? base.manifest,
+    verification: { ...base.verification, ...override.verification },
+    structuredData: mergeStructuredData(base.structuredData, override.structuredData),
     other: { ...base.other, ...override.other },
     lastModified: override.lastModified ?? base.lastModified,
   };
@@ -171,6 +190,8 @@ export function absoluteUrl(path: string, siteUrl: string | undefined): string {
  *   real address and before images inherited from a layout;
  * - `og:` and `twitter:` text from the page's title and description, unless set;
  * - absolute URLs (crawlers ignore relative ones), when `siteUrl` is known;
+ * - no canonical address, `og:url` or language list that a layout set for
+ *   another page: it would tell search engines to drop this one;
  * - one theme colour: the viewport's wins over the metadata's.
  */
 export function finishHeadMetadata(
@@ -178,18 +199,25 @@ export function finishHeadMetadata(
   viewport: Viewport | undefined,
   params: Record<string, string>,
   site: { route?: ResolvedRoute; siteUrl?: string } = {},
-): HeadMetadata {
+): ResolvedHeadMetadata {
   const { route, siteUrl } = site;
   const base = route ? routePath(route.pattern, params).replace(/\/$/, '') : '';
-  const images = (own: string[] | undefined, file: string | undefined, name: string): string[] | undefined => {
-    const all = [...(file ? [`${base}/${name}`] : []), ...(own ?? [])].map((url) => absoluteUrl(url, siteUrl));
-    return all.length > 0 ? [...new Set(all)] : undefined;
+  type Media = string | ShareImage;
+  const urlOf = (media: Media): string => (typeof media === 'string' ? media : media.url);
+  const absolute = <T extends string | { url: string }>(media: T): T =>
+    (typeof media === 'string' ? absoluteUrl(media, siteUrl) : { ...(media as { url: string }), url: absoluteUrl(media.url, siteUrl) }) as T;
+  const images = (own: Media[] | undefined, file: string | undefined, name: string): Media[] | undefined => {
+    const all = [...(file ? [`${base}/${name}`] : []), ...(own ?? [])].map(absolute);
+    return all.length > 0 ? all.filter((m, i) => all.findIndex((n) => urlOf(n) === urlOf(m)) === i) : undefined;
   };
 
+  const title = titleText(metadata.title);
   const og = { ...metadata.openGraph };
-  og.title ??= metadata.title;
+  og.title ??= title;
   og.description ??= metadata.description;
   og.images = images(og.images, route?.opengraphImageFilePath, 'opengraph-image');
+  if (og.videos) og.videos = og.videos.map(absolute);
+  if (og.audio) og.audio = og.audio.map(absolute);
   if (og.url) og.url = absoluteUrl(og.url, siteUrl);
 
   const twitter = { ...metadata.twitter };
@@ -201,14 +229,41 @@ export function finishHeadMetadata(
   // Without a card type X shows a link with an image as plain text.
   if (og.images || twitter.images) twitter.card ??= 'summary_large_image';
 
-  const canonical = metadata.alternates?.canonical;
+  const { canonical, languages, types } = metadata.alternates ?? {};
+  const absoluteAll = (list: Record<string, string>) => Object.fromEntries(Object.entries(list).map(([key, url]) => [key, absoluteUrl(url, siteUrl)]));
   return {
     ...metadata,
+    title,
+    robots: robotsContent(metadata.robots),
     openGraph: og,
     twitter,
-    ...(canonical ? { alternates: { ...metadata.alternates, canonical: absoluteUrl(canonical, siteUrl) } } : {}),
+    ...(metadata.alternates ? {
+      alternates: {
+        ...metadata.alternates,
+        ...(canonical ? { canonical: absoluteUrl(canonical, siteUrl) } : {}),
+        ...(languages ? { languages: absoluteAll(languages) } : {}),
+        ...(types ? { types: absoluteAll(types) } : {}),
+      },
+    } : {}),
     ...(viewport?.themeColor ? { themeColor: undefined } : {}),
   };
+}
+
+/**
+ * Drops what a layout says about the address of one page (often its home
+ * page) when another page inherits it: every page of the site would name the
+ * home page as the original, and search engines would list only that.
+ */
+function dropForeignAddresses(merged: HeadMetadata, own: HeadMetadata | undefined, params: Record<string, string>, site: { route?: ResolvedRoute; siteUrl?: string } | undefined): HeadMetadata {
+  if (!site?.route) return merged;
+  const trim = (url: string) => absoluteUrl(url, site.siteUrl).replace(/\/+$/, '');
+  const here = trim(routePath(site.route.pattern, params));
+  const out = { ...merged };
+  if (merged.openGraph?.url && !own?.openGraph?.url && trim(merged.openGraph.url) !== here) out.openGraph = { ...merged.openGraph, url: undefined };
+  const { canonical, languages } = merged.alternates ?? {};
+  if (canonical && !own?.alternates?.canonical && trim(canonical) !== here) out.alternates = { ...out.alternates, canonical: undefined };
+  if (languages && !own?.alternates?.languages && !Object.values(languages).some((url) => trim(url) === here)) out.alternates = { ...out.alternates, languages: undefined };
+  return out;
 }
 
 /** What a page or layout module may export for the document head. */
@@ -233,8 +288,10 @@ export async function resolveRouteHead(
   merge: (base: HeadMetadata, override: HeadMetadata) => HeadMetadata = mergeHeadMetadata,
   /** The route and site address: with them, social images and absolute URLs are filled in. */
   site?: { route?: ResolvedRoute; siteUrl?: string },
-): Promise<{ metadata: HeadMetadata; viewport: Viewport | undefined }> {
+): Promise<{ metadata: ResolvedHeadMetadata; viewport: Viewport | undefined }> {
   let metadata: HeadMetadata = {};
+  let template: string | undefined;
+  let pageOwn: HeadMetadata | undefined;
   let viewport: Viewport | undefined;
   for (const entry of [...layouts, page]) {
     if (!entry) continue;
@@ -249,7 +306,14 @@ export async function resolveRouteHead(
         console.warn('[pledgestack] generateMetadata() failed, using static metadata:', err);
       }
     }
-    if (own) metadata = dropInheritedSocialText(merge(metadata, own), own);
+    if (own) {
+      const title: string | undefined = titleText(own.title, template);
+      // A template is for the entries below the one that sets it.
+      if (typeof own.title === 'object' && own.title !== null) template = own.title.template;
+      own = { ...(own as HeadMetadata), title };
+      if (entry === page) pageOwn = own;
+      metadata = dropInheritedSocialText(merge(metadata, own), own);
+    }
     let view = mod.viewport;
     if (mod.generateViewport) {
       try {
@@ -260,5 +324,5 @@ export async function resolveRouteHead(
     }
     if (view) viewport = { ...viewport, ...view };
   }
-  return { metadata: finishHeadMetadata(metadata, viewport, params, site), viewport };
+  return { metadata: finishHeadMetadata(dropForeignAddresses(metadata, pageOwn, params, site), viewport, params, site), viewport };
 }

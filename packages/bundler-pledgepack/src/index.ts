@@ -434,12 +434,14 @@ export const pledgepackAdapter: BundlerAdapter = {
  * Basenames that are server build entries: the route conventions
  * (`FILE_CONVENTIONS` — page/layout/route/middleware/…) plus the
  * non-convention modules the server loads directly by path
- * (`instrumentation.ts`, `feed.ts`).
+ * (`instrumentation.ts`, `feed.ts`, `robots.ts`, `sitemap.ts`).
  */
 const SERVER_ENTRY_NAMES = new Set<string>([
   ...Object.keys(FILE_CONVENTIONS),
   'instrumentation',
   'feed',
+  'robots',
+  'sitemap',
 ]);
 
 /** Extensions that can carry a server entry module. */

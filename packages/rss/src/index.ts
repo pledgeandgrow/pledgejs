@@ -9,7 +9,10 @@ import { escapeXml } from 'pledgestack-shared';
 
 export interface FeedItem {
   title: string;
+  /** A short summary, as plain text. */
   description?: string;
+  /** The whole post as HTML, for readers that show it. */
+  content?: string;
   link: string;
   guid?: string;
   pubDate?: string | Date;
@@ -51,14 +54,21 @@ export interface FeedOptions {
   items: FeedItem[];
 }
 
+/** A bad date used to reach readers as "Invalid Date"; now it names itself. */
+function validDate(d: string | Date): Date {
+  const date = new Date(d);
+  if (Number.isNaN(date.getTime())) throw new TypeError(`not a date in the feed: ${String(d)}`);
+  return date;
+}
+
+/** RSS wants an email address in `<author>`; a name goes in `<dc:creator>`. */
+const isEmail = (author: string) => /\S@\S/.test(author);
+
 /**
  * Generate an RSS 2.0 feed XML string.
  */
 export function generateRSSFeed(options: FeedOptions): string {
-  const formatDate = (d: string | Date): string => {
-    const date = typeof d === 'string' ? new Date(d) : d;
-    return date.toUTCString();
-  };
+  const formatDate = (d: string | Date): string => validDate(d).toUTCString();
 
   const items = options.items.map((item) => {
     const parts: string[] = ['    <item>'];
@@ -71,7 +81,8 @@ export function generateRSSFeed(options: FeedOptions): string {
     const guidIsPermaLink = item.guid ? 'false' : 'true';
     parts.push(`      <guid isPermaLink="${guidIsPermaLink}">${escapeXml(item.guid ?? item.link)}</guid>`);
     if (item.pubDate) parts.push(`      <pubDate>${formatDate(item.pubDate)}</pubDate>`);
-    if (item.author) parts.push(`      <author>${escapeXml(item.author)}</author>`);
+    if (item.content) parts.push(`      <content:encoded>${escapeXml(item.content)}</content:encoded>`);
+    if (item.author) parts.push(isEmail(item.author) ? `      <author>${escapeXml(item.author)}</author>` : `      <dc:creator>${escapeXml(item.author)}</dc:creator>`);
     if (item.categories) {
       for (const cat of item.categories) {
         parts.push(`      <category>${escapeXml(cat)}</category>`);
@@ -82,7 +93,8 @@ export function generateRSSFeed(options: FeedOptions): string {
         `url="${escapeXml(item.enclosure.url)}"`,
         `type="${escapeXml(item.enclosure.type)}"`,
       ];
-      if (item.enclosure.length) attrs.push(`length="${item.enclosure.length}"`);
+      // Required by RSS 2.0; 0 is what the format asks for when the size is unknown.
+      attrs.push(`length="${item.enclosure.length ?? 0}"`);
       parts.push(`      <enclosure ${attrs.join(' ')}/>`);
     }
     if (item.custom) {
@@ -133,7 +145,7 @@ export function generateRSSFeed(options: FeedOptions): string {
   }
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/">
 ${channelParts.join('\n')}
 ${items}
   </channel>
@@ -144,10 +156,7 @@ ${items}
  * Generate an Atom 1.0 feed XML string.
  */
 export function generateAtomFeed(options: FeedOptions): string {
-  const formatDate = (d: string | Date): string => {
-    const date = typeof d === 'string' ? new Date(d) : d;
-    return date.toISOString();
-  };
+  const formatDate = (d: string | Date): string => validDate(d).toISOString();
 
   const feedUpdated = formatDate(options.lastBuildDate ?? new Date());
   const entries = options.items.map((item) => {
@@ -159,6 +168,8 @@ export function generateAtomFeed(options: FeedOptions): string {
     // feed's updated timestamp when an item has no pubDate.
     parts.push(`    <updated>${item.pubDate ? formatDate(item.pubDate) : feedUpdated}</updated>`);
     if (item.description) parts.push(`    <summary>${escapeXml(item.description)}</summary>`);
+    if (item.content) parts.push(`    <content type="html">${escapeXml(item.content)}</content>`);
+    if (item.enclosure) parts.push(`    <link rel="enclosure" type="${escapeXml(item.enclosure.type)}"${item.enclosure.length ? ` length="${item.enclosure.length}"` : ''} href="${escapeXml(item.enclosure.url)}"/>`);
     if (item.author) parts.push(`    <author><name>${escapeXml(item.author)}</name></author>`);
     if (item.categories) {
       for (const cat of item.categories) {
@@ -170,7 +181,7 @@ export function generateAtomFeed(options: FeedOptions): string {
   }).join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<feed xmlns="http://www.w3.org/2005/Atom">
+<feed xmlns="http://www.w3.org/2005/Atom"${options.language ? ` xml:lang="${escapeXml(options.language)}"` : ''}>
   <title>${escapeXml(options.title)}</title>
   <subtitle>${escapeXml(options.description)}</subtitle>
   <link href="${escapeXml(options.link)}"/>${options.feedUrl ? `\n  <link rel="self" type="application/atom+xml" href="${escapeXml(options.feedUrl)}"/>` : ''}
@@ -197,10 +208,10 @@ export function generateJSONFeed(options: FeedOptions): string {
       id: item.guid ?? item.link,
       url: item.link,
       title: item.title,
-      content_html: item.description,
-      date_published: item.pubDate
-        ? (typeof item.pubDate === 'string' ? new Date(item.pubDate) : item.pubDate).toISOString()
-        : undefined,
+      // One of the two is required. A summary is text: as HTML, a "<" in it broke the post.
+      ...(item.content ? { content_html: item.content, summary: item.description } : { content_text: item.description ?? item.title }),
+      date_published: item.pubDate ? validDate(item.pubDate).toISOString() : undefined,
+      attachments: item.enclosure ? [{ url: item.enclosure.url, mime_type: item.enclosure.type, size_in_bytes: item.enclosure.length }] : undefined,
       authors: item.author ? [{ name: item.author }] : undefined,
       tags: item.categories,
     })),

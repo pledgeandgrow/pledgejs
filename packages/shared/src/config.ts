@@ -1,5 +1,6 @@
 import type { I18nConfig } from './types';
 import type { Framework } from './renderer';
+import { checkRedirects } from './redirects';
 
 export type Runtime = 'node' | 'edge';
 
@@ -67,6 +68,32 @@ export interface PledgeConfig {
    * `true` picks `/about/`; `'ignore'` answers both, without a redirect.
    */
   trailingSlash?: boolean | 'ignore';
+  /**
+   * Old addresses and where they lead: `[{ from: '/blog/:slug', to: '/news/:slug' }]`.
+   * Permanent (308) unless `status` says otherwise; query strings are kept.
+   * Loops are refused at startup.
+   */
+  redirects?: import('./redirects').RedirectRule[];
+  /**
+   * What crawlers of AI companies may read, in `robots.txt`: `'allow'`
+   * (default), `'no-training'` (AI search and assistants, not the ones that
+   * collect training data) or `'block'`.
+   */
+  aiCrawlers?: 'allow' | 'no-training' | 'block';
+  /**
+   * Serves `/llms.txt`, a list of the public pages for AI tools, and each of
+   * those pages as Markdown at its address plus `.md`. Off by default. The
+   * title and description default to the root layout's; `details` is Markdown
+   * placed before the list.
+   */
+  llms?: boolean | { title?: string; description?: string; details?: string };
+  /**
+   * Whether search engines may list this deployment. `false` sends
+   * `X-Robots-Tag: noindex` with every answer. By default preview deployments
+   * are kept out: Vercel and Netlify previews, and any server started with
+   * `PLEDGE_NOINDEX=1`.
+   */
+  indexable?: boolean;
   /** What `/rss.xml`, `/atom.xml` and `/feed.json` say about themselves. The title and description default to the root layout's. */
   feed?: { title?: string; description?: string; author?: string; language?: string };
   /**
@@ -1001,6 +1028,14 @@ export function validateConfig(config: PledgeConfig): string[] {
         }
       }
     }
+  }
+
+  if (config.redirects !== undefined) errors.push(...checkRedirects(config.redirects));
+  if (config.aiCrawlers !== undefined && !['allow', 'no-training', 'block'].includes(config.aiCrawlers)) {
+    errors.push(`config.aiCrawlers must be 'allow', 'no-training' or 'block' (got: ${JSON.stringify(config.aiCrawlers)})`);
+  }
+  if (config.indexable !== undefined && typeof config.indexable !== 'boolean') {
+    errors.push('config.indexable must be a boolean if provided');
   }
 
   // Site URL must be a valid URL if provided

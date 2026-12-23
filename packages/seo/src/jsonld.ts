@@ -91,10 +91,10 @@ export function articleSchema(article: Article): JsonLdSchema {
   return {
     '@type': 'Article',
     headline: article.headline,
-    author: typeof article.author === 'string' ? { '@type': 'Person', name: article.author } : article.author,
+    author: { '@type': 'Person', ...(typeof article.author === 'string' ? { name: article.author } : article.author) },
     datePublished: article.datePublished,
     dateModified: article.dateModified ?? article.datePublished,
-    publisher: { '@type': 'Organization', name: article.publisher.name, url: article.publisher.url },
+    publisher: organizationSchema(article.publisher),
     ...(article.image && { image: article.image }),
     ...(article.description && { description: article.description }),
     ...(article.mainEntityOfPage && { mainEntityOfPage: { '@type': 'WebPage', '@id': article.mainEntityOfPage } }),

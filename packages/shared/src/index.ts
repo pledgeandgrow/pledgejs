@@ -23,6 +23,8 @@ export * from './pii';
 export * from './trace-hooks';
 export * from './sprout';
 export * from './head-tags';
+export * from './metadata';
+export * from './redirects';
 export * from './og-element';
 export * from './security-txt';
 export * from './request-scope';

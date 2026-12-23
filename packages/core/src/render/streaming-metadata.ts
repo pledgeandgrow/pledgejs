@@ -15,7 +15,7 @@
  */
 
 import type { HeadMetadata } from '../router/types';
-import type { ResolvedRoute } from 'pledgestack-shared';
+import { titleText, type ResolvedRoute } from 'pledgestack-shared';
 import { renderHeadTags } from './head-tags';
 import { scriptSafeStringLiteral } from './security';
 
@@ -114,8 +114,9 @@ export function createMetadataInjectorScript(metadata: HeadMetadata, cspNonce?: 
 
   // scriptSafeStringLiteral <-escapes so metadata like
   // "</script><script>alert(1)</script>" can never terminate the inline script.
-  if (metadata.title) {
-    updates.push(`document.getElementById('${PLACEHOLDER_ID}-title').textContent = ${scriptSafeStringLiteral(metadata.title)};`);
+  const title = titleText(metadata.title);
+  if (title) {
+    updates.push(`document.getElementById('${PLACEHOLDER_ID}-title').textContent = ${scriptSafeStringLiteral(title)};`);
   }
 
   if (metadata.description) {
@@ -125,61 +126,8 @@ export function createMetadataInjectorScript(metadata: HeadMetadata, cspNonce?: 
 }`);
   }
 
-  // Inject additional meta tags that weren't in the placeholder
-  const extraTags: string[] = [];
-
-  if (metadata.keywords && metadata.keywords.length > 0) {
-    extraTags.push(`<meta name="keywords" content="${escapeHtml(metadata.keywords.join(', '))}" />`);
-  }
-
-  if (metadata.robots) {
-    extraTags.push(`<meta name="robots" content="${escapeHtml(metadata.robots)}" />`);
-  }
-
-  if (metadata.openGraph) {
-    const og = metadata.openGraph;
-    if (og.title) extraTags.push(`<meta property="og:title" content="${escapeHtml(og.title)}" />`);
-    if (og.description) extraTags.push(`<meta property="og:description" content="${escapeHtml(og.description)}" />`);
-    if (og.url) extraTags.push(`<meta property="og:url" content="${escapeHtml(og.url)}" />`);
-    if (og.type) extraTags.push(`<meta property="og:type" content="${escapeHtml(og.type)}" />`);
-    if (og.images) {
-      for (const img of og.images) {
-        extraTags.push(`<meta property="og:image" content="${escapeHtml(img)}" />`);
-      }
-    }
-  }
-
-  if (metadata.twitter) {
-    const tw = metadata.twitter;
-    if (tw.card) extraTags.push(`<meta name="twitter:card" content="${escapeHtml(tw.card)}" />`);
-    if (tw.title) extraTags.push(`<meta name="twitter:title" content="${escapeHtml(tw.title)}" />`);
-    if (tw.description) extraTags.push(`<meta name="twitter:description" content="${escapeHtml(tw.description)}" />`);
-    if (tw.images) {
-      for (const img of tw.images) {
-        extraTags.push(`<meta name="twitter:image" content="${escapeHtml(img)}" />`);
-      }
-    }
-  }
-
-  if (metadata.alternates?.canonical) {
-    extraTags.push(`<link rel="canonical" href="${escapeHtml(metadata.alternates.canonical)}" />`);
-  }
-
-  if (metadata.icons?.icon) {
-    extraTags.push(`<link rel="icon" href="${escapeHtml(metadata.icons.icon)}" />`);
-  }
-  if (metadata.icons?.apple) {
-    extraTags.push(`<link rel="apple-touch-icon" href="${escapeHtml(metadata.icons.apple)}" />`);
-  }
-  if (metadata.icons?.favicon) {
-    extraTags.push(`<link rel="shortcut icon" href="${escapeHtml(metadata.icons.favicon)}" />`);
-  }
-
-  if (metadata.other) {
-    for (const [name, content] of Object.entries(metadata.other)) {
-      extraTags.push(`<meta name="${escapeHtml(name)}" content="${escapeHtml(content)}" />`);
-    }
-  }
+  // Everything the placeholder did not have, from the one place that knows all tags.
+  const [, ...extraTags] = renderHeadTags({ ...metadata, title: undefined, description: undefined }).split('\n  ');
 
   // Build the injector script
   const scriptLines: string[] = [];

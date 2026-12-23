@@ -7,6 +7,7 @@
  * using the route tree and config.
  */
 
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,7 +15,8 @@ import type { PledgeConfig, PledgeResponse } from 'pledgestack-shared';
 import { trySafePath } from 'pledgestack-shared';
 import { absoluteUrl, resolveRouteHead, routePath, type ResolvedRoute } from 'pledgestack-shared';
 import { getLayoutChain, mergeMetadata, type RouteTree, type RouteTreeNode } from 'pledgestack-core';
-import { generateRobotsTxt, generateSitemapXML } from 'pledgestack-sitemap';
+import { htmlToMarkdown } from './html-markdown';
+import { generateRobotsTxt, generateSitemapIndexXML, generateSitemapXML, type AiCrawlerPolicy, type RobotsRule, type SitemapEntry } from 'pledgestack-sitemap';
 import { generateRSSFeed, generateAtomFeed, generateJSONFeed, type FeedItem } from 'pledgestack-rss';
 
 /**
@@ -48,6 +50,48 @@ export interface SeoContext {
    * `path`, or null when the page refuses them, fails, or is `noindex`.
    */
   probe?: (path: string) => Promise<string | null>;
+  /** The HTML of a page as a visitor who is not signed in gets it; null when they get none. */
+  page?: (path: string) => Promise<string | null>;
+  /** Loads `app/robots.ts`, `app/sitemap.ts` and `app/feed.ts`; null when there is none. */
+  loadModule?: (name: 'robots' | 'sitemap' | 'feed') => Promise<Record<string, unknown> | null>;
+}
+
+/** What `app/robots.ts` returns. A string is sent as it is. */
+export interface RobotsFile {
+  rules?: RobotsRule | RobotsRule[];
+  /** Extra sitemaps; the site's own is always named. */
+  sitemaps?: string[];
+  /** What AI crawlers may do, in place of `aiCrawlers` in the config. */
+  aiCrawlers?: AiCrawlerPolicy;
+}
+
+/** One page in `app/sitemap.ts`. */
+export interface SitemapFileEntry {
+  /** A path of this site, or an absolute address. */
+  url: string;
+  lastModified?: string | Date;
+  changeFrequency?: string;
+  priority?: number;
+  /** The page in other languages: `{ fr: '/fr/a' }`. */
+  languages?: Record<string, string>;
+  images?: string[];
+}
+
+/** The default export of an app module, called when it is a function. */
+async function moduleValue(ctx: SeoContext, config: PledgeConfig, name: 'robots' | 'sitemap' | 'feed'): Promise<{ value: unknown; module: Record<string, unknown> } | null> {
+  const load = ctx.loadModule ?? (async () => {
+    const file = join(config.rootDir, config.appDir, `${name}.ts`);
+    return existsSync(file) ? ((await import(pathToFileURL(file).href)) as Record<string, unknown>) : null;
+  });
+  const module = await load(name);
+  if (!module || module.default === undefined) return null;
+  return { module, value: typeof module.default === 'function' ? await (module.default as () => unknown)() : module.default };
+}
+
+/** The answer when an app module fails: crawlers keep what they know and come back. */
+function moduleFailed(name: string, err: unknown): PledgeResponse {
+  console.error(`[pledgestack] app/${name}.ts failed:`, err);
+  return { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '300' }, body: 'Temporarily unavailable' };
 }
 
 /** Crawlers come back often; an hour keeps them from being work each time. */
@@ -99,13 +143,15 @@ async function inBatches<T, R>(items: readonly T[], run: (item: T) => Promise<R>
  * dynamic route, is asked for as a visitor who is not signed in would, so
  * pages behind a login never appear; `noindex` pages are left out.
  */
-async function sitemapPages(tree: RouteTree | null, ctx: SeoContext): Promise<Array<{ path: string; lastmod?: string }>> {
-  const head = async (route: ResolvedRoute, params: Record<string, string>) => {
+async function sitemapPages(tree: RouteTree | null, ctx: SeoContext): Promise<Array<{ path: string; lastmod?: string; title?: string; description?: string }>> {
+  type Known = { robots?: string; lastModified?: string; title?: string; description?: string };
+  const head = async (route: ResolvedRoute, params: Record<string, string>): Promise<Known> => {
     if (!tree || !ctx.modules) return {};
     const layouts = getLayoutChain({ pathname: route.pattern, params, route }, tree).map((l) => ctx.modules?.get(l.filePath));
-    return (await resolveRouteHead(ctx.modules.get(route.filePath), layouts, params, mergeMetadata).catch(() => ({ metadata: {} as { robots?: string; lastModified?: string } }))).metadata;
+    return (await resolveRouteHead(ctx.modules.get(route.filePath), layouts, params, mergeMetadata).catch(() => ({ metadata: {} as Known }))).metadata;
   };
   const probe = ctx.probe ?? (async (path: string) => path);
+  const about = (m: Awaited<ReturnType<typeof head>>) => ({ lastmod: m.lastModified, title: m.title, description: m.description });
   const listed = (robots: string | undefined) => !/\b(?:noindex|none)\b/i.test(robots ?? '');
 
   const pages = await inBatches(collectPages(tree), async (route) => {
@@ -113,7 +159,7 @@ async function sitemapPages(tree: RouteTree | null, ctx: SeoContext): Promise<Ar
       const path = await probe(route.pattern).catch(() => null);
       if (path === null) return [];
       const metadata = await head(route, {});
-      return listed(metadata.robots) ? [{ path, lastmod: metadata.lastModified }] : [];
+      return listed(metadata.robots) ? [{ path, ...about(metadata) }] : [];
     }
     const generate = (ctx.modules?.get(route.filePath) as { generateStaticParams?: () => Promise<Array<Record<string, string>>> } | undefined)?.generateStaticParams;
     if (!generate) return [];
@@ -125,13 +171,42 @@ async function sitemapPages(tree: RouteTree | null, ctx: SeoContext): Promise<Ar
     // One page may be refused for its own reasons (`noindex`); two mean the route is.
     const tried = await Promise.all(all.slice(0, 2).map((p) => probe(routePath(route.pattern, p)).catch(() => null)));
     if (tried.every((path) => path === null)) return [];
-    const params = all.slice(0, MAX_SITEMAP_URLS);
-    return (await inBatches(params, async (p) => {
+    return (await inBatches(all, async (p) => {
       const metadata = await head(route, p);
-      return listed(metadata.robots) ? [{ path: routePath(route.pattern, p), lastmod: metadata.lastModified }] : [];
+      return listed(metadata.robots) ? [{ path: routePath(route.pattern, p), ...about(metadata) }] : [];
     })).flat();
   });
-  return pages.flat().slice(0, MAX_SITEMAP_URLS);
+  return pages.flat();
+}
+
+/**
+ * The pages found in the route tree, with those of `app/sitemap.ts` on top:
+ * the same address there replaces the found one. `export const only = true`
+ * in that file lists its entries alone.
+ */
+async function sitemapEntries(config: PledgeConfig, tree: RouteTree | null, ctx: SeoContext, baseUrl: string): Promise<SitemapEntry[]> {
+  const own = await moduleValue(ctx, config, 'sitemap');
+  if (own && !Array.isArray(own.value)) throw new TypeError('the default export of app/sitemap.ts must return an array of { url, lastModified? }');
+  const byAddress = new Map<string, SitemapEntry>();
+  const add = (entry: SitemapEntry) => byAddress.set(entry.loc, { ...byAddress.get(entry.loc), ...entry });
+  if (own?.module.only !== true) {
+    const slash = (path: string) => (config.trailingSlash === true && path !== '/' ? `${path}/` : path);
+    for (const { path, lastmod } of await sitemapPages(tree, ctx)) add({ loc: `${baseUrl}${path === '/' ? '' : slash(path)}`, ...(lastmod ? { lastmod } : {}) });
+  }
+  for (const item of (own?.value ?? []) as SitemapFileEntry[]) {
+    if (typeof item?.url !== 'string') throw new TypeError('an entry of app/sitemap.ts has no url');
+    const date = item.lastModified === undefined ? undefined : new Date(item.lastModified);
+    if (date && Number.isNaN(date.getTime())) throw new TypeError(`app/sitemap.ts: lastModified of ${item.url} is not a date: ${String(item.lastModified)}`);
+    add({
+      loc: item.url === '/' ? baseUrl : absoluteUrl(item.url, baseUrl),
+      ...(date ? { lastmod: typeof item.lastModified === 'string' ? item.lastModified : date.toISOString() } : {}),
+      ...(item.changeFrequency ? { changefreq: item.changeFrequency } : {}),
+      ...(item.priority !== undefined ? { priority: item.priority } : {}),
+      ...(item.languages ? { alternates: Object.entries(item.languages).map(([hreflang, href]) => ({ hreflang, href: absoluteUrl(href, baseUrl) })) } : {}),
+      ...(item.images ? { images: item.images.map((url) => absoluteUrl(url, baseUrl)) } : {}),
+    });
+  }
+  return [...byAddress.values()];
 }
 
 /** Title and description of the root layout, for feeds without their own. */
@@ -175,50 +250,46 @@ async function seoRoute(
       };
     }
 
-    // Generate dynamically
+    // Generate from app/robots.ts, or with the defaults
     const baseUrl = siteBase(config, ctx.isDev);
-    const robotsContent = generateRobotsTxt({
+    let own: string | RobotsFile | undefined;
+    try {
+      own = (await moduleValue(ctx, config, 'robots'))?.value as string | RobotsFile | undefined;
+    } catch (err) {
+      return moduleFailed('robots', err);
+    }
+    const body = typeof own === 'string' ? own : generateRobotsTxt({
       ...(baseUrl ? { sitemapUrl: `${baseUrl}/sitemap.xml` } : {}),
+      sitemaps: own?.sitemaps?.map((url) => absoluteUrl(url, baseUrl ?? undefined)),
+      rules: own?.rules,
       disallow: ['/api/'],
+      aiCrawlers: own?.aiCrawlers ?? config.aiCrawlers,
     });
-
-    return {
-      status: 200,
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-      body: robotsContent,
-    };
+    return { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body };
   }
 
-  // sitemap.xml
-  if (pathname === '/sitemap.xml') {
-    // Check public/sitemap.xml first
-    const staticContent = await tryReadPublicFile(config, 'sitemap.xml');
-    if (staticContent !== null) {
-      return {
-        status: 200,
-        headers: { 'Content-Type': 'application/xml; charset=utf-8' },
-        body: staticContent,
-      };
-    }
+  // sitemap.xml, and its parts (sitemap-1.xml, …) on a site with more pages than one file may list
+  const part = /^\/sitemap(?:-([1-9]\d{0,4}))?\.xml$/.exec(pathname);
+  if (part) {
+    const xml = (body: string): PledgeResponse => ({ status: 200, headers: { 'Content-Type': 'application/xml; charset=utf-8' }, body });
+    const staticContent = await tryReadPublicFile(config, pathname.slice(1));
+    if (staticContent !== null) return xml(staticContent);
 
-    // Generate dynamically from route tree
     const baseUrl = siteBase(config, ctx.isDev);
-    if (!baseUrl) return noSiteUrl();
-    const pages = await sitemapPages(tree, ctx);
-    const slash = (path: string) => (config.trailingSlash === true && path !== '/' ? `${path}/` : path);
-    const entries = pages.map(({ path, lastmod }) => ({
-      loc: `${baseUrl}${path === '/' ? '' : slash(path)}`,
-      changefreq: 'weekly',
-      priority: 0.7,
-      ...(lastmod ? { lastmod } : {}),
-    }));
-    const sitemapContent = generateSitemapXML(entries);
-
-    return {
-      status: 200,
-      headers: { 'Content-Type': 'application/xml; charset=utf-8' },
-      body: sitemapContent,
-    };
+    if (!baseUrl) return part[1] ? null : noSiteUrl();
+    let entries: SitemapEntry[];
+    try {
+      entries = await sitemapEntries(config, tree, ctx, baseUrl);
+    } catch (err) {
+      return moduleFailed('sitemap', err);
+    }
+    const parts = Math.ceil(entries.length / MAX_SITEMAP_URLS);
+    if (!part[1]) {
+      return xml(parts <= 1 ? generateSitemapXML(entries) : generateSitemapIndexXML(Array.from({ length: parts }, (_, i) => `${baseUrl}/sitemap-${i + 1}.xml`)));
+    }
+    const n = Number(part[1]);
+    if (parts <= 1 || n > parts) return null;
+    return xml(generateSitemapXML(entries.slice((n - 1) * MAX_SITEMAP_URLS, n * MAX_SITEMAP_URLS)));
   }
 
   // RSS feed (rss.xml) — generated from feed.ts or feed/ directory if present
@@ -229,7 +300,7 @@ async function seoRoute(
     if (staticContent !== null) {
       const contentType = pathname.endsWith('.json')
         ? 'application/json; charset=utf-8'
-        : 'application/rss+xml; charset=utf-8';
+        : pathname === '/atom.xml' ? 'application/atom+xml; charset=utf-8' : 'application/rss+xml; charset=utf-8';
       return { status: 200, headers: { 'Content-Type': contentType }, body: staticContent };
     }
 
@@ -238,16 +309,11 @@ async function seoRoute(
     if (!baseUrl) return noSiteUrl();
     let items: FeedItem[] = [];
     try {
-      const feedPath = join(config.rootDir, config.appDir, 'feed.ts');
-      const { existsSync } = await import('node:fs');
-      if (existsSync(feedPath)) {
-        const mod = await import(pathToFileURL(feedPath).href);
-        if (mod?.default) {
-          items = await mod.default();
-        }
-      }
+      items = ((await moduleValue(ctx, config, 'feed'))?.value ?? []) as FeedItem[];
+      if (!Array.isArray(items)) throw new TypeError('the default export of app/feed.ts must return an array of items');
     } catch (err) {
-      console.error('[pledgestack] app/feed.ts failed; the feed is empty:', err);
+      // An empty feed would make readers forget the items they know.
+      return moduleFailed('feed', err);
     }
 
     const site = await siteHead(tree, ctx);
@@ -262,29 +328,53 @@ async function seoRoute(
       link: baseUrl,
       feedUrl: `${baseUrl}${pathname}`,
       ...(Number.isFinite(newest) ? { lastBuildDate: new Date(newest) } : {}),
-      items: items.map((item) => ({ ...item, link: absoluteUrl(item.link, baseUrl) })),
+      items: items.map((item) => ({
+        ...item,
+        link: absoluteUrl(item.link, baseUrl),
+        ...(item.enclosure ? { enclosure: { ...item.enclosure, url: absoluteUrl(item.enclosure.url, baseUrl) } } : {}),
+      })),
     };
 
-    if (pathname === '/feed.json') {
-      return {
-        status: 200,
-        headers: { 'Content-Type': 'application/json; charset=utf-8' },
-        body: generateJSONFeed(feedOpts),
-      };
+    const [type, generate] = pathname === '/feed.json'
+      ? ['application/json', generateJSONFeed] as const
+      : pathname === '/atom.xml' ? ['application/atom+xml', generateAtomFeed] as const : ['application/rss+xml', generateRSSFeed] as const;
+    try {
+      return { status: 200, headers: { 'Content-Type': `${type}; charset=utf-8` }, body: generate(feedOpts) };
+    } catch (err) {
+      return moduleFailed('feed', err);
     }
-    if (pathname === '/atom.xml') {
-      return {
-        status: 200,
-        headers: { 'Content-Type': 'application/atom+xml; charset=utf-8' },
-        body: generateAtomFeed(feedOpts),
-      };
-    }
-    return {
-      status: 200,
-      headers: { 'Content-Type': 'application/rss+xml; charset=utf-8' },
-      body: generateRSSFeed(feedOpts),
-    };
   }
 
+  if (config.llms) return llmsRoute(pathname, config, tree, ctx);
+
   return null;
+}
+
+/** Longest list in `llms.txt`: it is meant to fit in one reading. */
+const MAX_LLMS_PAGES = 1000;
+
+/** `/llms.txt`, and every public page as Markdown at its address plus `.md` (`llms` in the config). */
+async function llmsRoute(pathname: string, config: PledgeConfig, tree: RouteTree | null, ctx: SeoContext): Promise<PledgeResponse | null> {
+  const markdown = (type: string, body: string): PledgeResponse => ({ status: 200, headers: { 'Content-Type': `${type}; charset=utf-8` }, body });
+  if (pathname === '/llms.txt') {
+    const staticContent = await tryReadPublicFile(config, 'llms.txt');
+    if (staticContent !== null) return markdown('text/plain', staticContent);
+    const baseUrl = siteBase(config, ctx.isDev);
+    if (!baseUrl) return noSiteUrl();
+    const site = await siteHead(tree, ctx);
+    const own = typeof config.llms === 'object' ? config.llms : {};
+    const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+    const pages = (await sitemapPages(tree, ctx)).slice(0, MAX_LLMS_PAGES);
+    return markdown('text/plain', [
+      `# ${oneLine(own.title ?? site.title ?? new URL(baseUrl).host)}`,
+      ...(own.description ?? site.description ? [`> ${oneLine(own.description ?? site.description ?? '')}`] : []),
+      ...(own.details ? [own.details.trim()] : []),
+      ['## Pages', '', ...pages.map(({ path, title, description }) =>
+        `- [${oneLine(title ?? path).replace(/[[\]]/g, '\\$&')}](${baseUrl}${path === '/' ? '/index' : path}.md)${description ? `: ${oneLine(description)}` : ''}`)].join('\n'),
+    ].join('\n\n') + '\n');
+  }
+  if (!pathname.endsWith('.md') || !ctx.page) return null;
+  const path = pathname === '/index.md' ? '/' : pathname.slice(0, -'.md'.length);
+  const html = await ctx.page(path).catch(() => null);
+  return html === null ? null : markdown('text/markdown', htmlToMarkdown(html, siteBase(config, ctx.isDev) ?? undefined));
 }

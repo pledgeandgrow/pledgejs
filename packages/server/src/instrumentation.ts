@@ -49,29 +49,22 @@ export function getRegisteredInstrumentations(): string[] {
 }
 
 /**
- * Loads and executes the `register()` function from the app's `instrumentation.ts`.
- * Called by the server during startup.
+ * Loads and executes the `register()` function from the app's `instrumentation.ts`:
+ * from source in dev, from the build in production. Called by the server
+ * during startup. An app without the file is fine; one whose file does not
+ * load, or whose `register()` fails, rejects with the reason.
  */
 export async function loadInstrumentation(
   config: import('pledgestack-shared').PledgeConfig,
   server: unknown,
   isDev: boolean,
+  pledgepackPort?: number,
+  adapter?: import('pledgestack-shared').BundlerAdapter,
 ): Promise<void> {
-  const { join } = await import('node:path');
-  const { pathToFileURL } = await import('node:url');
-  const { existsSync } = await import('node:fs');
-
-  // In production, the file is compiled to .js; in dev, it's .ts
-  const tsPath = join(config.rootDir, config.appDir, 'instrumentation.ts');
-  const jsPath = join(config.rootDir, config.appDir, 'instrumentation.js');
-  const instrumentationPath = isDev ? tsPath : (existsSync(jsPath) ? jsPath : tsPath);
-
-  try {
-    const mod = await import(pathToFileURL(instrumentationPath).href);
-    if (typeof mod.register === 'function') {
-      await mod.register({ config, server, isDev } as InstrumentationContext);
-    }
-  } catch {
-    // instrumentation.ts is optional — silently skip if not found
+  const { loadAppModule } = await import('./app-module');
+  const { createModuleLoader } = await import('./module-loader');
+  const mod = await loadAppModule(createModuleLoader(config, isDev, pledgepackPort, adapter), config, 'instrumentation', isDev);
+  if (typeof mod?.register === 'function') {
+    await mod.register({ config, server, isDev } as InstrumentationContext);
   }
 }

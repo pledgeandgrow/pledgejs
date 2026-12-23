@@ -246,6 +246,8 @@ const ENTRY_CONVENTIONS = new Set<string>([
   ...Object.keys(FILE_CONVENTIONS),
   'instrumentation',
   'feed',
+  'robots',
+  'sitemap',
 ]);
 
 async function collectRouteEntries(appDir: string): Promise<Record<string, string>> {

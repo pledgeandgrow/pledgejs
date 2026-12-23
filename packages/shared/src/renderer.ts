@@ -6,6 +6,7 @@
  * (pledgestack-renderer-react); it is not a multi-framework plugin point.
  */
 
+import type { HeadMetadata } from './metadata';
 import type { ResolvedRoute, Viewport, RouteMatch, MiddlewareResult } from './types';
 
 // Intentionally using the global (DOM lib) `ReadableStream`, not the one from
@@ -89,35 +90,6 @@ export type AnyGenericModule =
   | GenericRouteHandlerModule
   | GenericMiddlewareModule;
 
-export interface HeadMetadata {
-  title?: string;
-  description?: string;
-  keywords?: string[];
-  openGraph?: {
-    title?: string;
-    description?: string;
-    images?: string[];
-    url?: string;
-    type?: string;
-    siteName?: string;
-  };
-  twitter?: {
-    card?: string;
-    title?: string;
-    description?: string;
-    images?: string[];
-    site?: string;
-    creator?: string;
-  };
-  robots?: string;
-  themeColor?: string;
-  alternates?: { canonical?: string };
-  icons?: { icon?: string; apple?: string; favicon?: string };
-  structuredData?: Record<string, unknown> | Record<string, unknown>[];
-  other?: Record<string, string>;
-  /** When the page's content last changed (ISO date): the sitemap's `lastmod`. */
-  lastModified?: string;
-}
 
 // MiddlewareResult is defined in ./types and re-exported via index.ts
 
@@ -155,7 +127,7 @@ export interface RenderResult {
   /** The rendered HTML body content (without shell) */
   html: string;
   /** Resolved metadata */
-  metadata: HeadMetadata;
+  metadata: import('./metadata').HeadMetadata;
   /** Resolved viewport */
   viewport?: Viewport;
   /** Head HTML (from head.tsx or generated) */

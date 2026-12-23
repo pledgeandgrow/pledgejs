@@ -189,6 +189,12 @@ export interface SecurityHeaderOptions {
  * Applies security headers to a response headers object.
  * Does not override headers that are already set (user/middleware takes precedence).
  */
+/** Whether search engines must not list this deployment (`indexable` in the config). */
+export function isKeptOutOfSearch(config: Pick<PledgeConfig, 'indexable'>, env: Record<string, string | undefined> = typeof process === 'undefined' ? {} : process.env): boolean {
+  if (config.indexable !== undefined) return !config.indexable;
+  return env.PLEDGE_NOINDEX === '1' || env.VERCEL_ENV === 'preview' || (env.NETLIFY === 'true' && (env.CONTEXT === 'deploy-preview' || env.CONTEXT === 'branch-deploy'));
+}
+
 export function applySecurityHeaders(
   headers: Record<string, string>,
   config: PledgeConfig,
@@ -197,6 +203,9 @@ export function applySecurityHeaders(
 ): Record<string, string> {
   // Identifying headers go regardless of the securityHeaders switch.
   const result = stripIdentifyingHeaders(headers);
+
+  // A preview is a copy of the site: listed, it competes with the real one.
+  if (isKeptOutOfSearch(config)) result['X-Robots-Tag'] = 'noindex';
 
   // Skip if security headers are disabled in config
   if (config.securityHeaders === false) {

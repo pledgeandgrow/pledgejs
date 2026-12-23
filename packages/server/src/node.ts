@@ -209,6 +209,7 @@ export function startNodeServer(options: NodeServerOptions) {
     }
   }
 
+  let startup: 'running' | 'done' | 'failed' = 'running';
   const proxyTarget = pledgepackPort ? `http://${hostname}:${pledgepackPort}` : null;
 
   // Set up health check endpoint
@@ -300,6 +301,8 @@ export function startNodeServer(options: NodeServerOptions) {
       // sending new traffic while in-flight requests finish.
       if (url.pathname === '/ready') {
         const failed = shutdown.isShuttingDown() ? [] : await failedReadinessChecks();
+        // Until `register()` is through, what it prepares is not there.
+        if (!isDev && startup !== 'done') failed.push('instrumentation');
         const status = shutdown.isShuttingDown() ? 'shutting-down' : failed.length ? 'not-ready' : 'ready';
         res.writeHead(status === 'ready' ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify({ status, ...(failed.length ? { failed } : {}) }));
@@ -731,9 +734,13 @@ export function startNodeServer(options: NodeServerOptions) {
     process.exit(1);
   });
 
-  loadInstrumentation(config, server, isDev).catch((err) => {
-    console.error('[pledgestack] Instrumentation failed:', err);
-  });
+  loadInstrumentation(config, server, isDev, pledgepackPort, adapter).then(
+    () => { startup = 'done'; },
+    (err) => {
+      startup = 'failed';
+      console.error(`[pledgestack] ${config.appDir}/instrumentation.ts failed${isDev ? '' : ', so /ready answers 503'}:`, err);
+    },
+  );
 
   // Register server with graceful shutdown (push to array captured by closure)
   shutdownServers.push(server);

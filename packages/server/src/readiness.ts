@@ -33,7 +33,7 @@ export function createReadinessProbe(now: () => number = Date.now): () => Promis
   let last: { at: number; failed: Promise<string[]> } | undefined;
   return () => {
     if (registry().size === 0) return Promise.resolve([]);
-    if (last && now() - last.at < REUSE_MS) return last.failed;
+    if (last && now() - last.at < REUSE_MS) return last.failed.then((names) => [...names]);
     const failed = Promise.all([...registry()].map(async ([name, check]) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
@@ -46,6 +46,6 @@ export function createReadinessProbe(now: () => number = Date.now): () => Promis
       }
     })).then((names) => names.filter((n): n is string => n !== null));
     last = { at: now(), failed };
-    return failed;
+    return failed.then((names) => [...names]);
   };
 }
