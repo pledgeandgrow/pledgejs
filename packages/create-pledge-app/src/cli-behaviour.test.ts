@@ -225,6 +225,14 @@ describe('when something goes wrong', () => {
   });
 });
 
+describe('the strict build check', () => {
+  it('fails when a build lists no routes', async () => {
+    const { budgetProblems } = await import('../../../scripts/starters-build.mjs' as string) as { budgetProblems(m: unknown): { problems: string[] } };
+    for (const manifest of [{}, { routes: [] }]) expect(budgetProblems(manifest).problems).toEqual(['the manifest lists no routes']);
+    expect(budgetProblems({ routes: [{ path: '/', js_bytes: 0 }] }).problems).toEqual([]);
+  });
+});
+
 describe('what the new app holds', () => {
   it('scripts to check types and to test, and a test to run', async () => {
     for (const template of TEMPLATES) {

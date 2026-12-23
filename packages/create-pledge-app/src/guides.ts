@@ -172,7 +172,7 @@ const GUIDES: Record<Template, Guide> = {
       first: 'staff acme',
       code: CURRENT_USER,
       notes: [
-        'An account belongs to one organisation, and its last word above is that organisation. Staff who look after several clients need an account with another address for each.',
+        'An account belongs to one organisation: the last word of the command. Staff who look after several clients need an account with another address for each.',
         'An accepted invite is recorded, but does not make an account. Create it with the address, role and organisation of the invite.',
       ],
     },
