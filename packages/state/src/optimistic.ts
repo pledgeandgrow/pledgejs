@@ -13,33 +13,38 @@ export function useOptimisticState<T>(
 ): [T, (optimistic: T, mutation: () => Promise<T>) => Promise<void>] {
   const { onConfirm, onRollback } = options;
   const [optimisticState, setOptimisticState] = useState<T>(serverState);
-  const previousRef = useRef<T>(serverState);
   const serverRef = useRef<T>(serverState);
-  const pendingRef = useRef(false);
+  /** Mutations under way, and the number of the latest one: only that one decides what is shown. */
+  const pendingRef = useRef(0);
+  const latestRef = useRef(0);
 
   // Propagate later server refreshes into the state — but not while a mutation
   // is in flight (that would clobber the optimistic value). Previously the hook
   // captured only the initial serverState, so subsequent prop changes were lost.
   useEffect(() => {
     serverRef.current = serverState;
-    if (!pendingRef.current) setOptimisticState(serverState);
+    if (pendingRef.current === 0) setOptimisticState(serverState);
   }, [serverState]);
 
   const applyOptimistic = useCallback(
     async (optimistic: T, mutation: () => Promise<T>) => {
-      previousRef.current = serverRef.current; // roll back to the latest server value
-      pendingRef.current = true;
+      const mine = ++latestRef.current;
+      pendingRef.current++;
       setOptimisticState(optimistic);
+      let confirmed: T;
       try {
-        const confirmed = await mutation();
-        setOptimisticState(confirmed);
-        onConfirm?.(confirmed);
+        confirmed = await mutation();
       } catch (err) {
-        setOptimisticState(previousRef.current);
-        onRollback?.(err instanceof Error ? err : new Error(String(err)), previousRef.current);
-      } finally {
-        pendingRef.current = false;
+        pendingRef.current--;
+        // Back to what the server last said, unless a later change is showing.
+        if (mine === latestRef.current) setOptimisticState(serverRef.current);
+        onRollback?.(err instanceof Error ? err : new Error(String(err)), serverRef.current);
+        return;
       }
+      pendingRef.current--;
+      serverRef.current = confirmed;
+      if (mine === latestRef.current) setOptimisticState(confirmed);
+      onConfirm?.(confirmed);
     },
     [onConfirm, onRollback],
   );

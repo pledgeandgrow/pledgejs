@@ -31,6 +31,8 @@ export function useCrossTabState<T>(
   const [state, setState] = useState<T>(defaultValue);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const defaultRef = useRef(defaultValue);
+  defaultRef.current = defaultValue;
   const readValueRef = useRef(readValue);
   readValueRef.current = readValue;
 
@@ -47,13 +49,15 @@ export function useCrossTabState<T>(
       channelRef.current = new BroadcastChannel(channelName);
       channelRef.current.onmessage = (e: MessageEvent) => {
         if (e.data?.key === key) {
-          setState(e.data.value as T);
+          setState(e.data.cleared ? defaultRef.current : (e.data.value as T));
         }
       };
     }
 
     const onStorage = (e: StorageEvent) => {
-      if (e.key === fullKey && e.newValue !== null) {
+      // Null: this key was removed, or (without a key) all of storage was.
+      if (e.key === null || (e.key === fullKey && e.newValue === null)) setState(defaultRef.current);
+      else if (e.key === fullKey && e.newValue !== null) {
         try {
           setState(JSON.parse(e.newValue) as T);
         } catch {
@@ -95,9 +99,11 @@ export function useCrossTabState<T>(
       } catch {
         /* ignore */
       }
+      channelRef.current?.postMessage({ key, cleared: true });
     }
+    stateRef.current = defaultValue;
     setState(defaultValue);
-  }, [fullKey, defaultValue]);
+  }, [fullKey, key, defaultValue]);
 
   return [state, setValue, clear];
 }

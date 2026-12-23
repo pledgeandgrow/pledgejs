@@ -1,4 +1,4 @@
-import { useState, useCallback, type FormEvent } from 'react';
+import { useState, useCallback, useRef, type FormEvent } from 'react';
 
 export interface FormStateOptions<T> {
   initialValues: T;
@@ -14,6 +14,8 @@ export function useFormState<T extends Record<string, unknown>>(
   const [errors, setErrors] = useState<Partial<Record<keyof T, string>>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  // State would still say "no" to a second click before the next render.
+  const busyRef = useRef(false);
 
   const handleChange = useCallback(
     (field: keyof T) => (value: unknown) => {
@@ -32,19 +34,21 @@ export function useFormState<T extends Record<string, unknown>>(
   const handleSubmit = useCallback(
     async (e?: FormEvent) => {
       e?.preventDefault();
+      if (busyRef.current) return;
       if (validate) {
-        const validationErrors = validate(values);
-        if (validationErrors) {
-          setErrors(validationErrors);
-          return;
-        }
+        // `{}`, or a field set to undefined, is no error.
+        const validationErrors = validate(values) ?? {};
+        setErrors(validationErrors);
+        if (Object.values(validationErrors).some(Boolean)) return;
       }
       if (onSubmit) {
+        busyRef.current = true;
         setIsSubmitting(true);
         try {
           await onSubmit(values);
           setIsSubmitted(true);
         } finally {
+          busyRef.current = false;
           setIsSubmitting(false);
         }
       }

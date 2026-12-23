@@ -23,8 +23,9 @@ export function createStore<T>(options: StoreOptions<T>): Store<T> {
     for (const l of [...listeners]) {
       try {
         l();
-      } catch {
-        // A listener throwing should not break other listeners.
+      } catch (err) {
+        // Not in the way of the other listeners, but not silent either.
+        console.error('[pledgestack] a store listener failed:', err);
       }
     }
   };
@@ -87,6 +88,13 @@ function detectSelectorKey<T, S>(selector: (state: T) => S, state: T): string | 
   return typeof key === 'string' ? key : null;
 }
 
+/** `{}` and class-less objects: arrays, dates and maps have no fields to merge. */
+function isPlainObject(value: unknown): value is object {
+  if (typeof value !== 'object' || value === null) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
 // Pure, React-free core of useStore's setter. Exported so it can be exercised
 // directly in tests (the hook itself needs a React renderer). For the identity
 // selector the slice IS the whole state, so `next` is merged onto `prev`. For
@@ -103,7 +111,7 @@ export function applySelectorUpdate<T, S>(
   const current = selector(prev);
   const next = typeof updater === 'function' ? (updater as (p: S) => S)(current) : updater;
   if (isIdentity) {
-    if (next && typeof next === 'object') return { ...(prev as object), ...(next as object) } as T;
+    if (isPlainObject(next) && isPlainObject(prev)) return { ...prev, ...next } as T;
     return next as unknown as T;
   }
   const key = detectSelectorKey(selector, prev);
@@ -113,7 +121,7 @@ export function applySelectorUpdate<T, S>(
         'When using a custom selector, update state via store.setState() instead.',
     );
   }
-  const slice = next && typeof next === 'object' ? { ...(current as object), ...(next as object) } : next;
+  const slice = isPlainObject(next) && isPlainObject(current) ? { ...current, ...next } : next;
   return { ...(prev as object), [key]: slice } as T;
 }
 

@@ -21,7 +21,9 @@ export function useUrlState<T>(
     const raw = params.get(key);
     if (raw === null) return defaultValue;
     try {
-      return JSON.parse(raw) as T;
+      const value = JSON.parse(raw) as unknown;
+      // `?q=2026`, typed or linked by hand, is the text "2026" where text is expected.
+      return (typeof defaultValue === 'string' && typeof value !== 'string' ? raw : value) as T;
     } catch {
       return raw as unknown as T;
     }
