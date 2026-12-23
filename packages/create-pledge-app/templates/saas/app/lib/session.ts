@@ -3,8 +3,7 @@ import type { PledgeConfig } from 'pledgestack/config';
 /**
  * Revocable, encrypted sessions. Read twice: by app/api/session/route.ts,
  * which issues them, and by pledge.config.ts, so that `pledge doctor` can
- * check them. (App code cannot import pledge.config.ts itself: the
- * development server never serves that file.)
+ * check them.
  *
  * `store: 'memory'` is per process: switch to 'redis' (or
  * `{ url: process.env.REDIS_URL }` + `npm i ioredis`) for several

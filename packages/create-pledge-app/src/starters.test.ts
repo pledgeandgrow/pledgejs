@@ -68,6 +68,7 @@ async function typecheck(template: string): Promise<string[]> {
       'pledgestack/secret': [join(REPO, 'packages/secret/src/index.ts')],
       'pledgestack/auth': [join(REPO, 'packages/auth/src/index.ts')],
       'pledgestack/server': [stub],
+      'pledgestack/config': [pledgestack],
       pledgestack: [pledgestack],
       'pledgestack-shared': [join(REPO, 'packages/shared/src/index.ts')],
       react: [join(types, 'react/index.d.ts')],

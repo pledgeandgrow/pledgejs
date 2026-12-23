@@ -278,7 +278,7 @@ try {
   // The blog's pages never run in the browser.
   if (!htmlStarter) {
     console.log('\nserver code in a page that runs in the browser');
-    page('mixed', "import { cookies } from 'pledgestack/server';\nexport default function Mixed() {\n  return <h1>{typeof cookies}</h1>;\n}\n");
+    page('mixed', "import { cookies } from 'pledgestack/server';\nexport const hydration = 'full';\nexport default function Mixed() {\n  return <h1>{typeof cookies}</h1>;\n}\n");
     let refused = '';
     try {
       run('node', [join(app, 'node_modules/pledgestack/dist/bin.js'), 'build'], app);

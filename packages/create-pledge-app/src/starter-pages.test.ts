@@ -84,6 +84,11 @@ describe.each([...TEMPLATES])('%s', (template) => {
     expect(titles.length).toBeGreaterThan(0);
   });
 
+  it("has a config that the app's own server code may import", () => {
+    // The main entry brings the whole framework along; a production build refuses that.
+    expect(read(template, 'pledge.config.ts')).toMatch(/^import \{ defineConfig \} from 'pledgestack\/config';$/m);
+  });
+
   it('invents no praise and no numbers of customers', () => {
     const text = sources(join(ROOT, template, 'app')).map((f) => readFileSync(f, 'utf8')).join('\n');
     expect(text).not.toMatch(/testimonial|loved by|trusted by|join (thousands|hundreds)|lorem ipsum/i);

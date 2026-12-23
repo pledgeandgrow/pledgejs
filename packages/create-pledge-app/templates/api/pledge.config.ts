@@ -1,4 +1,4 @@
-import { defineConfig } from 'pledgestack';
+import { defineConfig } from 'pledgestack/config';
 
 export default defineConfig({
   // Your public address: the sitemap, feeds, canonical links and social
