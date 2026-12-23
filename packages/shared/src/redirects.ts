@@ -1,4 +1,5 @@
 /** `redirects` in the config: old addresses that lead to new ones. */
+import { canonicalPath } from './canonical-path';
 
 export interface RedirectRule {
   /** The old path: `/old`, `/blog/:slug` or `/docs/*rest`. */
@@ -22,7 +23,7 @@ export function compileRedirects(rules: readonly RedirectRule[]): CompiledRedire
     const source = rule.from.split('/').filter(Boolean).map((segment) => {
       if (segment[0] === ':') return names.push(segment.slice(1)), '/([^/]+)';
       if (segment[0] === '*') return names.push(segment.slice(1)), '(?:/(.*?))?';
-      return `/${segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`;
+      return `/${canonicalPath(segment).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`;
     }).join('');
     return { ...rule, names, regex: new RegExp(`^${source}/?$`) };
   });
@@ -36,7 +37,8 @@ function decode(value: string): string {
   }
 }
 
-function oneStep(path: string, rules: readonly CompiledRedirect[]): { to: string; status: number } | null {
+function oneStep(address: string, rules: readonly CompiledRedirect[]): { to: string; status: number } | null {
+  const path = canonicalPath(address);
   for (const rule of rules) {
     const match = rule.regex.exec(path);
     if (!match) continue;
@@ -52,6 +54,14 @@ function oneStep(path: string, rules: readonly CompiledRedirect[]): { to: string
   return null;
 }
 
+/** `to` with the query `search` ("?a=1" or "") added: before its fragment, after its own query. */
+export function withSearch(to: string, search: string): string {
+  if (search.length < 2) return to;
+  const at = to.indexOf('#');
+  const [address, fragment] = at < 0 ? [to, ''] : [to.slice(0, at), to.slice(at)];
+  return address + (address.includes('?') ? `&${search.slice(1)}` : search) + fragment;
+}
+
 /**
  * Where `path` leads, following rules that lead to each other so the visitor
  * makes one step. Temporary as soon as one of the steps is.
@@ -61,7 +71,9 @@ export function findRedirect(path: string, rules: readonly CompiledRedirect[]): 
   for (let i = 0; found && i <= rules.length; i++) {
     const next = found.to.startsWith('/') ? oneStep(found.to.split(/[?#]/)[0], rules) : null;
     if (!next) return found;
-    found = { to: next.to, status: found.status === 302 || found.status === 307 ? found.status : next.status };
+    const [, query = '', fragment = ''] = /^[^?#]*(\?[^#]*)?(#.*)?$/s.exec(found.to) ?? [];
+    const to = withSearch(next.to, query);
+    found = { to: to.includes('#') ? to : to + fragment, status: found.status === 302 || found.status === 307 ? found.status : next.status };
   }
   return null;
 }

@@ -24,6 +24,7 @@ export * from './trace-hooks';
 export * from './sprout';
 export * from './head-tags';
 export * from './metadata';
+export * from './canonical-path';
 export * from './redirects';
 export * from './og-element';
 export * from './security-txt';

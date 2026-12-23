@@ -1,5 +1,6 @@
 import type { ResolvedRoute, RouteMatch } from 'pledgestack-shared';
 import {
+  canonicalPath,
   DYNAMIC_SEGMENT_PATTERN,
   CATCH_ALL_PATTERN,
   OPTIONAL_CATCH_ALL_PATTERN,
@@ -87,7 +88,8 @@ export function isParallelSlot(segment: string): boolean {
 }
 
 /**
- * Compiles a URL pattern into a RegExp and param names.
+ * Compiles a URL pattern into a RegExp and param names. The RegExp is for a
+ * path that went through `canonicalPath`.
  *
  * Compiled patterns are memoized per `pattern` string, since route matching
  * runs the same patterns against every request. Without memoization each
@@ -123,11 +125,8 @@ export function compilePattern(pattern: string): { regex: RegExp; paramNames: st
       regexParts.push('([^/]+)');
       continue;
     }
-    // Static. A folder named `über` is asked for as `/%C3%BCber`: a URL's
-    // path is always percent-encoded, so that form matches too.
-    const plain = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const encoded = encodeStaticSegment(segment);
-    regexParts.push(encoded === segment ? plain(segment) : `(?:${plain(segment)}|${plain(encoded)})`);
+    // Static
+    regexParts.push(canonicalPath(segment).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   }
 
   // Build regex: join parts with /, but catch-all parts already include optional /
@@ -160,15 +159,6 @@ export function compilePattern(pattern: string): { regex: RegExp; paramNames: st
   return result;
 }
 
-/** The segment as `URL.pathname` spells it (unchanged when it is already encoded). */
-function encodeStaticSegment(segment: string): string {
-  try {
-    return new URL(`http://x/${segment}`).pathname.slice(1);
-  } catch {
-    return segment;
-  }
-}
-
 /**
  * Safely decodes a URI component, returning the original string on malformed
  * input instead of throwing. A malformed `%ZZ` sequence would otherwise crash
@@ -189,15 +179,16 @@ function safeDecodeURIComponent(value: string): string {
 export function matchRoute(pathname: string, routes: ResolvedRoute[]): RouteMatch | null {
   let bestMatch: RouteMatch | null = null;
   let bestScore: number[] | null = null;
+  const path = canonicalPath(pathname);
 
   for (const route of routes) {
     // Layouts are not independently routable — they wrap pages. Without this
     // filter a request to a directory that has only a layout.tsx could match
     // the layout as if it were a page and render broken output instead of 404.
-    if (route.isLayout) continue;
+    if (route.isLayout || route.isNotFound) continue;
 
     const { regex, paramNames } = compilePattern(route.pattern);
-    const match = regex.exec(pathname);
+    const match = regex.exec(path);
     if (!match) continue;
 
     const params: Record<string, string> = {};

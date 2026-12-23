@@ -20,6 +20,8 @@ beforeAll(() => {
   mkdirSync(join(root, 'app', 'components', 'ui'), { recursive: true });
   writeFileSync(join(root, 'app', 'page.tsx'), [
     "import './globals.css';",
+    "import 'look/css';",
+    "import 'look/more.css';",
     "import styles from './page.module.css';",
     "import logo from './logo.svg';",
     "import { label } from './components/label';",
@@ -28,6 +30,9 @@ beforeAll(() => {
     'export function render(p: Props): string { return `${label()}|${Button()}|${styles.hero}|${logo}|${p.n}`; }',
   ].join('\n'));
   writeFileSync(join(root, 'app', 'globals.css'), 'body { color: red }');
+  mkdirSync(join(root, 'node_modules', 'look'), { recursive: true });
+  writeFileSync(join(root, 'node_modules', 'look', 'package.json'), '{"name":"look","exports":{"./css":"./look.css","./more.css":"./look.css"}}');
+  writeFileSync(join(root, 'node_modules', 'look', 'look.css'), 'b { color: red }');
   writeFileSync(join(root, 'app', 'page.module.css'), '.hero { color: red }');
   writeFileSync(join(root, 'app', 'logo.svg'), '<svg/>');
   writeFileSync(join(root, 'app', 'components', 'label.ts'), "export const label = (): string => 'v1';");

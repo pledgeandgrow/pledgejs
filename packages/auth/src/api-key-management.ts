@@ -9,6 +9,7 @@
  * - Key validation and lookup
  */
 
+import { canonicalPath } from 'pledgestack-shared';
 import { randomBytes } from 'node:crypto';
 import { generateApiKey, hashApiKey, verifyApiKey } from './api-key';
 
@@ -275,7 +276,9 @@ export class ApiKeyManager {
  * everything below it; any other `*` matches within one path segment (it
  * never crosses a `/`). All other characters, `?` included, are literal.
  */
-function matchRoute(pattern: string, route: string): boolean {
+function matchRoute(allowed: string, asked: string): boolean {
+  const pattern = canonicalPath(allowed);
+  const route = canonicalPath(asked);
   if (pattern === route) return true;
   if (pattern === '*') return true;
   if (pattern.endsWith('/*')) {

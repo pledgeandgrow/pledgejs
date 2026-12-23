@@ -144,15 +144,15 @@ describe('Node WebSocket upgrade (real ws client, real http server)', () => {
     expect(WS_MISSING_MESSAGE).toMatch(/optional peer dependency 'ws'.*npm install ws/);
   });
 
-  it('broadcast reaches other clients in the same route', async () => {
+  it.each(['/ws/room', '/ws/%72oom'])('broadcast reaches other clients in the same route (%s)', async (other) => {
     const port = await start({
       routes: { '/ws/room': { onMessage: (ws, m) => ws.broadcast(m.data as string, true) } },
     });
-    const open = (): Promise<WebSocket> => new Promise((res, rej) => {
-      const c = new WebSocket(`ws://127.0.0.1:${port}/ws/room`);
+    const open = (path: string): Promise<WebSocket> => new Promise((res, rej) => {
+      const c = new WebSocket(`ws://127.0.0.1:${port}${path}`);
       c.on('open', () => res(c)); c.on('error', rej);
     });
-    const [a, b] = await Promise.all([open(), open()]);
+    const [a, b] = await Promise.all([open('/ws/room'), open(other)]);
     const got = new Promise<string>((r) => b.on('message', (d) => r(d.toString())));
     a.send('yo');
     expect(await got).toBe('yo');

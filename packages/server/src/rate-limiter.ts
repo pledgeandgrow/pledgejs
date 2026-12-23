@@ -13,7 +13,7 @@
  */
 
 import { checkRateLimit } from 'pledgestack-core';
-import type { PledgePlugin, PluginRouteContext, RateLimitStoreLike } from 'pledgestack-shared';
+import { canonicalPath, type PledgePlugin, type PluginRouteContext, type RateLimitStoreLike } from 'pledgestack-shared';
 
 export interface RateLimitOptions {
   /** Maximum tokens (burst capacity). Default: 100 */
@@ -45,7 +45,7 @@ export interface RateLimitOptions {
 export function rateLimitMiddleware(options: RateLimitOptions = {}): PledgePlugin {
   const maxTokens = options.maxTokens ?? 100;
   const refillRate = options.refillRate ?? 10;
-  const excludePaths = options.excludePaths ?? ['/api/health'];
+  const excludePaths = (options.excludePaths ?? ['/api/health']).map(canonicalPath);
   const keyFn = options.keyFn ?? ((req) => {
     // ctx.ip is resolved by the handler through the trusted-proxy model —
     // X-Forwarded-For is only honored when the peer is a configured trusted
@@ -62,7 +62,8 @@ export function rateLimitMiddleware(options: RateLimitOptions = {}): PledgePlugi
 
     routeMatch(ctx) {
       // Skip excluded paths
-      if (excludePaths.some((p) => ctx.pathname.startsWith(p))) {
+      const path = canonicalPath(ctx.pathname);
+      if (excludePaths.some((p) => path.startsWith(p))) {
         return;
       }
 

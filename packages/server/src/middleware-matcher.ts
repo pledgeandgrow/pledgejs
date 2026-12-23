@@ -8,6 +8,8 @@
  * - Glob patterns: '/api/*'
  * - Regex-like: '/((?!api|_next).*)'  (negative lookahead)
  */
+import { extractLocale } from 'pledgestack-core';
+import { canonicalPath, encodedPath, type I18nConfig } from 'pledgestack-shared';
 
 export type MatcherPattern = string | { regex: string };
 
@@ -94,6 +96,7 @@ function compilePattern(pattern: MatcherPattern): RegExp {
 
   // Convert path pattern to regex (glob-like syntax)
   let regex = pattern
+    .replace(/[^/:*?]+/g, canonicalPath) // `/%C3%BCber` is `/über`
     .replace(/:[a-zA-Z0-9_]+/g, '\x00PARAM\x00')  // :param → placeholder
     .replace(/\*/g, '\x00STAR\x00')                  // * → placeholder
     .replace(/\?/g, '\x00OPT\x00');                   // ? → placeholder
@@ -115,13 +118,34 @@ function compilePattern(pattern: MatcherPattern): RegExp {
 /**
  * Creates a matcher function from a matcher config.
  * Returns a function that tests whether a path should trigger middleware.
+ *
+ * It answers yes for every spelling of an address the router takes for the
+ * same page: percent-encoded or not, with a trailing slash, and (given
+ * `i18n`) behind a locale. Middleware that guards a page must not be skipped
+ * because of how its address was typed.
  */
-export function createMatcher(matcher: MatcherPattern[]): (pathname: string) => boolean {
+export function createMatcher(matcher: MatcherPattern[], i18n?: I18nConfig): (pathname: string) => boolean {
   const regexes = matcher.map(compilePattern);
+  const test = (path: string) => regexes.some((regex) => {
+    regex.lastIndex = 0; // `/x/g` starts at the beginning each time
+    return regex.test(path);
+  });
+  /** What a path must start with for each pattern to match. */
+  const starts = regexes.map((regex) => /^\^((?:[^\\.*+?()[\]{}|$^]|\\[^a-zA-Z0-9])*)(\$?)/.exec(regex.source));
 
   return function shouldRunMiddleware(pathname: string): boolean {
-    const bounded = pathname.length > MAX_MATCH_PATHNAME ? pathname.slice(0, MAX_MATCH_PATHNAME) : pathname;
-    return regexes.some((regex) => regex.test(bounded));
+    const canonical = canonicalPath(pathname);
+    const paths = new Set([canonical, pathname]);
+    const inner = i18n ? extractLocale(canonical, i18n)?.pathWithoutLocale : undefined;
+    if (inner) paths.add(inner);
+    for (const path of [...paths]) paths.add(encodedPath(path)).add(path.replace(/\/+$/, '') || '/');
+    if (pathname.length <= MAX_MATCH_PATHNAME) return [...paths].some(test);
+    // Too long for the expressions: run it wherever the fixed start fits,
+    // rather than judge a page by the first part of its address.
+    return starts.some((start) => {
+      const literal = (start?.[1] ?? '').replace(/\\(.)/g, '$1');
+      return [...paths].some((path) => (start?.[2] ? path === literal : path.startsWith(literal)));
+    });
   };
 }
 

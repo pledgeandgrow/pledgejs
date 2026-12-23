@@ -131,13 +131,14 @@ export async function resolve(specifier, context, next) {
 }
 export async function load(url, context, next) {
   const clean = strip(url);
+  // The stylesheets and images of packages too: Node cannot load them.
+  if (clean.startsWith('file:') && ASSET.test(clean)) {
+    const source = /\.module\.(css|scss|sass|less)$/.test(clean)
+      ? 'export default new Proxy({}, { get: (_t, k) => (typeof k === "string" ? k : undefined) });'
+      : 'export default "";';
+    return { format: 'module', source, shortCircuit: true };
+  }
   if (clean.startsWith('file:') && isLocal(clean)) {
-    if (ASSET.test(clean)) {
-      const source = /\.module\.(css|scss|sass|less)$/.test(clean)
-        ? 'export default new Proxy({}, { get: (_t, k) => (typeof k === "string" ? k : undefined) });'
-        : 'export default "";';
-      return { format: 'module', source, shortCircuit: true };
-    }
     // pledgepack hands out no config file, so that no browser gets one. This
     // is the server loading its own settings: Node strips the types itself.
     if (CONFIG.test(clean) && roots.some((r) => clean.startsWith(r) && !clean.slice(r.length).includes('/'))) {

@@ -12,7 +12,7 @@
  */
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { escapeHtml } from 'pledgestack-shared';
+import { canonicalPath, escapeHtml } from 'pledgestack-shared';
 
 export interface MaintenanceState {
   /** Shown on the 503 page (plain text, escaped). */
@@ -84,7 +84,8 @@ export function createMaintenanceGate(rootDir: string, opts: { env?: Record<stri
 
 /** Paths that keep answering during maintenance (probes). */
 export function isMaintenanceExempt(pathname: string): boolean {
-  return pathname === '/health' || pathname === '/ready';
+  const path = canonicalPath(pathname);
+  return path === '/health' || path === '/ready';
 }
 
 export function maintenanceResponse(state: MaintenanceState): { status: number; headers: Record<string, string>; body: string } {

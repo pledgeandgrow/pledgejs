@@ -51,6 +51,40 @@ describe('refusals', () => {
   });
 });
 
+describe('maskForbidden', () => {
+  const HTTP_ERROR = "class HttpError extends Error { constructor(s, m) { super(m); this.status = s; this.name = 'HttpError'; } toResponse() { return new Response(this.message, { status: this.status, headers: { 'X-Why': 'role' } }); } }\n";
+  const style = (name: string) => ({ url: `/__pledge__/client/${name}.css`, integrity: `sha384-${name}` });
+  const page = (...names: string[]) => ({ path: '/', hydration: 'none', scripts: [], preload: [], styles: names.map(style), js: { raw: 0, gzip: 0, brotli: 0 } });
+  const mw = "export default () => ({ next: true, responseHeaders: { 'X-Site': 'a' } });";
+  const files = {
+    'app/layout.tsx': `${EL}export default ({ children }) => children;`, 'app/page.tsx': PAGE,
+    'app/thrown/route.ts': `${HTTP_ERROR}export const GET = () => { throw new HttpError(403, 'Forbidden: admins only'); };`,
+    'app/answered/route.ts': "export const GET = () => new Response('Forbidden', { status: 403, headers: { 'X-Why': 'role', 'Set-Cookie': 'seen=1' } });",
+    'app/page-thrown/page.tsx': `${HTTP_ERROR}export const dynamic = 'force-dynamic'; export default () => { throw new HttpError(403, 'Forbidden: admins only'); };`,
+    'app/not-found.tsx': `${EL}export default () => el('p', { children: 'lost' });`,
+    'app/middleware.ts': mw, 'middleware.ts': mw, '.pledge/server/middleware.js': mw,
+    '.pledge/__pledge__/route-assets.json': JSON.stringify({
+      version: 1, pages: { 'app/page.tsx': page('layout'), 'app/page-thrown/page.tsx': page('layout', 'admin') },
+      documents: { 'app/not-found.tsx': page('layout', 'nf') }, integrity: Object.fromEntries(['layout', 'admin', 'nf'].map((n) => [style(n).url, style(n).integrity])),
+    }),
+  };
+
+  it.each(['/thrown', '/answered', '/page-thrown'])('%s: status, body, headers and styles are those of an unknown address', async (path) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const handler = handlerFor(make(files, { maskForbidden: true }));
+    for (const headers of [html, {}, { accept: 'application/json' }]) {
+      const shape = (r: Awaited<ReturnType<typeof handler>>) => ({
+        status: r.status, body: String(r.body).replaceAll(r.cspNonce ?? '-', 'NONCE'),
+        headers: { ...r.headers, 'X-Request-Id': '' }, cookies: (r.cookies ?? []).map((c) => c.split('=')[0]),
+      });
+      const [hidden, unknown] = [await handler(get(path, headers)), await handler(get('/unknown', headers))].map(shape);
+      expect(hidden).toEqual(unknown);
+      if (headers === html) expect(hidden.body).toContain('nf.css');
+      expect((hidden.headers as Record<string, string>)['X-Site']).toBe('a');
+    }
+  });
+});
+
 describe('errors', () => {
   it('the error page, the X-Request-Id header and the log carry the same reference', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -90,12 +124,37 @@ describe('errors', () => {
 });
 
 describe('middleware answers', () => {
-  it('headers it returns with `next` reach the browser; a redirect keeps its status', async () => {
-    const mw = "export default (req) => { const p = new URL(req.url).pathname; return p === '/old' ? { redirect: { destination: '/', status: 303 } } : { next: true, headers: { 'X-From-Middleware': 'yes' } }; };";
-    const app = make({ 'app/page.tsx': PAGE, 'app/middleware.ts': mw, 'middleware.ts': mw, '.pledge/server/middleware.js': mw });
-    const handler = handlerFor(app);
-    expect((await handler(get('/'))).headers['X-From-Middleware']).toBe('yes');
+  const app = (body: string) => {
+    const mw = `export default (req) => { const path = new URL(req.url).pathname; ${body} };`;
+    return handlerFor(make({
+      'app/page.tsx': PAGE, 'app/api/me/route.ts': "export const GET = (req) => new Response(req.headers.get('x-user-id'), { headers: { 'X-Own': 'route' } });",
+      'app/middleware.ts': mw, 'middleware.ts': mw, '.pledge/server/middleware.js': mw,
+    }));
+  };
+  const secret = { ...html, cookie: 'session=SECRET', authorization: 'Bearer SECRET', 'proxy-authorization': 'SECRET', host: 'SECRET', forwarded: 'for=SECRET', 'x-forwarded-for': 'SECRET', 'x-real-ip': 'SECRET', 'keep-alive': 'SECRET', connection: 'SECRET' };
+  const text = (res: { body: unknown }) => new Response(res.body as BodyInit).text();
+  const sent = (res: { headers: Record<string, string> }) => Object.fromEntries(Object.entries(res.headers).map(([k, v]) => [k.toLowerCase(), v]));
+
+  it('`headers` go to the route and never to the browser', async () => {
+    const handler = app("return path === '/old' ? { redirect: { destination: '/', status: 303 }, headers: { 'x-user-id': '42' } } : { next: true, headers: { ...Object.fromEntries(req.headers), 'x-user-id': '42' } };");
+    const api = await handler(get('/api/me', secret));
+    expect(await text(api)).toBe('42');
+    for (const res of [api, await handler(get('/', secret)), await handler(get('/none', secret)), await handler(get('/old', secret))]) {
+      expect(sent(res)).not.toHaveProperty('x-user-id');
+      expect(JSON.stringify(res.headers)).not.toContain('SECRET');
+    }
     expect((await handler(get('/old'))).status).toBe(303);
+  });
+
+  it('`responseHeaders` go to the browser and not to the route, without the ones of a request', async () => {
+    const handler = app("const responseHeaders = { ...Object.fromEntries(req.headers), 'X-From-Middleware': 'yes', 'X-Own': 'middleware', 'x-user-id': '42' }; return path === '/old' ? { redirect: { destination: '/' }, responseHeaders } : { next: true, responseHeaders };");
+    for (const path of ['/', '/none', '/old', '/api/me']) {
+      const res = await handler(get(path, secret));
+      expect(sent(res)['x-from-middleware'], path).toBe('yes');
+      expect(JSON.stringify(res.headers), path).not.toContain('SECRET');
+    }
+    const api = await handler(get('/api/me'));
+    expect([await text(api), sent(api)['x-own']]).toEqual(['', 'route']);
   });
 });
 

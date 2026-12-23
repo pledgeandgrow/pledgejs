@@ -8,7 +8,12 @@
  * `config.siteUrl` is used when set; otherwise the configured bind address.
  * Behind a proxy or on `0.0.0.0`, set `siteUrl` so the checks compare
  * against the public origin.
+ *
+ * `pledge dev` runs on the bind address whatever `siteUrl` says (it is given
+ * no `siteUrl` here); see `trustedOrigins`.
  */
+import type { PledgeConfig } from 'pledgestack-shared';
+
 export interface RequestOriginInput {
   /** `https` when the server itself terminates TLS. */
   scheme: 'http' | 'https';
@@ -49,4 +54,22 @@ export function requestUrl(rawUrl: string | undefined, origin: string): URL {
     }
   }
   return new URL(`${origin}${target}`);
+}
+
+/**
+ * The origins a form post or a WebSocket may come from: the request's own.
+ * In dev also `siteUrl`'s, for a tunnel that leads to this machine. A request
+ * through the onion service keeps to the onion address.
+ */
+export function trustedOrigins(own: string, config: Pick<PledgeConfig, 'siteUrl' | 'onion'>, isDev: boolean): string[] {
+  const origin = (url: string | undefined): string | null => {
+    try {
+      return url ? new URL(url).origin : null;
+    } catch {
+      return null;
+    }
+  };
+  const mine = origin(own) ?? own;
+  const site = isDev && mine !== origin(config.onion?.address) ? origin(config.siteUrl) : null;
+  return site && site !== mine ? [mine, site] : [mine];
 }

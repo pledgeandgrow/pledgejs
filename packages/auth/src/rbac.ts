@@ -8,6 +8,8 @@
  * - Role hierarchy support
  */
 
+import { canonicalPath } from 'pledgestack-shared';
+
 export interface RoleDefinition {
   /** Role name */
   name: string;
@@ -42,6 +44,8 @@ export interface RBACManagerOptions {
    * routes are allowed, as before). Turn on for allow-list style configs.
    */
   defaultDeny?: boolean;
+  /** The app's `i18n.locales`: `/de/admin` is then judged as `/admin`. */
+  locales?: readonly string[];
 }
 
 interface RouteEntry {
@@ -54,18 +58,13 @@ interface RouteEntry {
 }
 
 /**
- * Normalise a request path for matching: drop query/hash, decode once,
- * collapse repeated slashes, resolve `.`/`..` and strip a trailing slash, so
- * `/admin/`, `//admin` and `/x/../admin` all hit the `/admin` rule.
+ * Normalise a request path for matching: drop query/hash, decode it like the
+ * router does (`%2F` stays part of its segment), collapse repeated slashes,
+ * resolve `.`/`..` and strip a trailing slash, so `/admin/`, `//admin`,
+ * `/%61dmin` and `/x/../admin` all hit the `/admin` rule.
  */
 function normalizeRoutePath(route: string): string {
-  let path = route.split(/[?#]/, 1)[0] ?? '';
-  try {
-    path = decodeURIComponent(path);
-  } catch {
-    // Malformed escapes: match on the raw text.
-  }
-  path = path.replace(/\\/g, '/');
+  const path = canonicalPath((route.split(/[?#]/, 1)[0] ?? '').replace(/\\/g, '/'));
   const out: string[] = [];
   for (const seg of path.split('/')) {
     if (seg === '' || seg === '.') continue;
@@ -85,8 +84,7 @@ function routeEntry(pattern: string, config: RouteRoleConfig): RouteEntry {
 }
 
 function normalizePattern(pattern: string): string {
-  const segs = pattern.split('/').filter(Boolean);
-  return `/${segs.join('/')}`;
+  return `/${canonicalPath(pattern).split('/').filter(Boolean).join('/')}`;
 }
 
 function entryMatches(entry: RouteEntry, path: string[]): boolean {
@@ -101,9 +99,11 @@ export class RBACManager {
   private roles: Map<string, RoleDefinition> = new Map();
   private routeConfig = new Map<string, RouteEntry>();
   private defaultDeny: boolean;
+  private locales: readonly string[];
 
   constructor(options: RBACManagerOptions = {}) {
     this.defaultDeny = options.defaultDeny ?? false;
+    this.locales = options.locales ?? [];
   }
 
   /**
@@ -135,6 +135,7 @@ export class RBACManager {
   private matchRoute(route: string): RouteRoleConfig | undefined {
     const path = normalizeRoutePath(route);
     const segs = path.split('/').filter(Boolean);
+    if (this.locales.includes(segs[0])) segs.shift();
     let best: RouteEntry | undefined;
     for (const entry of this.routeConfig.values()) {
       if (!entryMatches(entry, segs)) continue;

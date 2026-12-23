@@ -142,20 +142,18 @@ function replaceClientTags(html: string, scripts: string): string {
  * (or the RSC path's `rsc-client.js` tag) becomes the page's own module
  * scripts, and styles + modulepreloads go into the head. Without: every
  * framework script (client bundle, RSC client, route data, pledge manifest)
- * is removed — zero JS.
+ * is removed — zero JS. The styles go into the head either way.
  */
 export function injectRouteAssets(html: string, page: PageAssets, o?: InjectOptions): string {
   if (dropsClientCss(page)) html = html.replace(CLIENT_CSS_RE, '');
-  if (page.scripts.length === 0) {
-    const stripped = stripFrameworkScripts(html);
-    // A page can pass here twice (once rendered, once as the answer).
-    const missing = page.styles.filter((s) => !stripped.includes(`href="${esc(s.url)}"`));
-    return missing.length ? addToHead(stripped, routeHeadTags({ ...page, styles: missing, preload: [] }, o)) : stripped;
-  }
-  if (!CLIENT_TAG_RE.test(html) && !RSC_CLIENT_TAG_RE.test(html)) return html;
-  const withScripts = replaceClientTags(html, routeScriptTags(page, o));
-  const head = routeHeadTags(page, o);
-  return head ? addToHead(withScripts, head) : withScripts;
+  // Without a client tag the page needs no script: an error page of a page
+  // with islands, say. It needs its styles all the same.
+  const runs = page.scripts.length > 0 && (CLIENT_TAG_RE.test(html) || RSC_CLIENT_TAG_RE.test(html));
+  const out = runs ? replaceClientTags(html, routeScriptTags(page, o)) : page.scripts.length === 0 ? stripFrameworkScripts(html) : html;
+  // A page can pass here twice (once rendered, once as the answer).
+  const styles = page.styles.filter((s) => !out.includes(`href="${esc(s.url)}"`));
+  const head = routeHeadTags({ ...page, styles, preload: runs ? page.preload : [] }, o);
+  return head ? addToHead(out, head) : out;
 }
 
 function stripFrameworkScripts(html: string): string {

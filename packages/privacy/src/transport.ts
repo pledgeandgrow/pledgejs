@@ -71,7 +71,7 @@ export function createTransportSecurityMiddleware(config: TransportSecurityConfi
       headers['Strict-Transport-Security'] = hstsValue;
     }
 
-    return { next: true, headers };
+    return { next: true, responseHeaders: headers };
   };
 }
 

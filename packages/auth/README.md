@@ -92,6 +92,8 @@ rbac.defineRoles([
 rbac.hasPermission({ roles: ['admin'], permissions: [] }, 'read'); // true
 ```
 
+`canAccessRoute` judges an address as the router does: percent-encoded or not. With languages in the path, pass `new RBACManager({ locales: ['de', 'fr'] })`, so that `/de/admin` follows the rules of `/admin`.
+
 **Request security**
 
 - CSRF: `generateCsrfToken`, `csrfCookie`, `validateCsrfToken(cookieToken, headerToken)`, `validateOrigin`, `isSameSiteRequest`, `csrfProtection(req, options)`, `createCsrfMiddleware(options)`

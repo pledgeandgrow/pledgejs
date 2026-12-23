@@ -165,7 +165,7 @@ describe('SECURITY-100 #35: x-forwarded-host / Host discipline', () => {
     expect(src).toContain('const url = requestUrl(req.url, origin);');
     expect([...src.matchAll(/makeListener\(([^,)]+),/g)].map((m) => m[1]).sort()).toEqual(['onion.address', 'siteOrigin', 'siteOrigin', 'siteOrigin']);
     expect([...src.matchAll(/onUpgrade\(([^,)]+),/g)].map((m) => m[1]).sort()).toEqual(['onion.address', 'siteOrigin']);
-    expect(src).toContain('requestOrigin({ scheme, siteUrl: config.siteUrl, bindHostname: hostname, port })');
+    expect(src).toContain('requestOrigin({ scheme, siteUrl: isDev && !isOnionOnly(config) ? undefined : config.siteUrl, bindHostname: hostname, port })');
     const originSrc = readFileSync(join(packagesDir, 'server', 'src', 'request-origin.ts'), 'utf-8');
     expect(originSrc).not.toMatch(/\bheaders\b/);
     // The scheme comes from the server's own TLS option (`pledge dev --https`), never from the request.

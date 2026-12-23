@@ -2,9 +2,9 @@ import { ONION_PEER_PREFIX, onionClientIdentifier } from './onion';
 import { resolveTripwires } from './tripwire';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { closestNotFoundOwner } from './not-found-owner';
+import { notFoundOwners } from './not-found-owner';
 import type { PledgeConfig, PledgeResponse, MiddlewareResult, ResolvedRoute, PledgeRequest, PluginRenderContext, BundlerAdapter, RenderSecurity } from 'pledgestack-shared';
-import { scanAppDir, resolveRoutes, createRouter, renderSSR, renderNotFound } from 'pledgestack-core';
+import { extractLocale, scanAppDir, resolveRoutes, createRouter, renderSSR, renderNotFound } from 'pledgestack-core';
 import { getIsr, setIsr, invalidateIsr, isRevalidating, markRevalidating } from 'pledgestack-core';
 import { maybeRenderOgResponse } from './og-response';
 import { renderRSCToHTML } from 'pledgestack-core';
@@ -22,6 +22,7 @@ import type { RouteTree } from 'pledgestack-core';
 import { createModuleLoader, type ModuleLoader } from './module-loader';
 import { setRequestContext, clearRequestContext, getSigningSecret, hasConfiguredSecret, runWithRequestContext, usedRequestData } from './server-utils';
 import { createMatcher } from './middleware-matcher';
+import { trustedOrigins } from './request-origin';
 import { getServerAction } from './actions';
 import { dispatchServerFn, hasServerFn } from './server-fn';
 import { ACTION_ENDPOINT, FORM_ACTION_FIELD, FORM_REDIRECT_FIELD, FORM_CSRF_FIELD, FORM_DECOY_FIELD, CSRF_HEADER, CSRF_HEADER_COOKIE, ACCESS_CHECKS_SLOT, maskCsrfToken, readCsrfCookie, type AccessCheck } from 'pledgestack-shared';
@@ -35,7 +36,7 @@ import { CspReportCollector, cspReportFile, parseCspReports } from './csp-report
 import { generateETag, isETagMatch } from './etag';
 import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize, validateCsrfToken } from 'pledgestack-auth';
 import { errorPage } from './error-page';
-import { randomBase64, hmacSha256Hex, sha256Hex, timingSafeEqualStr, setImageVersions, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, isControlFlowError, compileRedirects, findRedirect } from 'pledgestack-shared';
+import { randomBase64, hmacSha256Hex, sha256Hex, timingSafeEqualStr, setImageVersions, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, isControlFlowError, compileRedirects, findRedirect, withSearch, canonicalPath } from 'pledgestack-shared';
 import { corsMiddleware, isPreflightRequest, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
 import { setBruteForceStore } from './safety-net';
 import { requestTimeoutMs } from './env-limits';
@@ -71,12 +72,12 @@ function logRequestError(label: string, err: unknown, req: { method: string; url
     .catch(() => undefined);
 }
 
-function passesCsrf(headers: Record<string, string>, siteOrigin: string, cookies: Record<string, string> = {}): boolean {
+function passesCsrf(headers: Record<string, string>, siteOrigins: string[], cookies: Record<string, string> = {}): boolean {
   const hasCookies = !!(headers['cookie'] ?? headers['Cookie']);
   if (!hasCookies) return true;
   if (isSameSiteRequest(headers)) return true;
   const origin = headers['origin'] ?? headers['Origin'];
-  if (origin) return validateOrigin(origin, [siteOrigin]);
+  if (origin) return validateOrigin(origin, siteOrigins);
   // Neither Origin nor Sec-Fetch-Site: an old client, a proxy or a privacy
   // extension stripped them. A cross-site page can neither read our cookie
   // nor send a custom header without a CORS preflight, so a header token
@@ -138,8 +139,27 @@ const DEFAULT_AUTH_PATHS = [
 ];
 
 function isAuthPath(pathname: string, config: PledgeConfig): boolean {
-  const paths = [...DEFAULT_AUTH_PATHS, ...(config.authPaths ?? [])];
-  return paths.some((base) => pathname === base || pathname.startsWith(`${base}/`));
+  const bases = [...DEFAULT_AUTH_PATHS, ...(config.authPaths ?? []).map(canonicalPath)];
+  const path = canonicalPath(pathname);
+  // `/de/login` is the login page too.
+  const inner = config.i18n ? extractLocale(path, config.i18n)?.pathWithoutLocale ?? path : path;
+  return bases.some((base) => [path, inner].some((p) => p === base || p.startsWith(`${base}/`)));
+}
+
+/** What a request carries for its answer. */
+type RequestState = PledgeRequest & {
+  _responseHeaders?: Record<string, string>;
+  _responseCookies?: Record<string, string>;
+  /** Those of `_responseHeaders` the middleware set. */
+  _middlewareHeaders?: Record<string, string>;
+};
+
+/** Headers that belong to a request or to one connection: credentials, the client's address, framing. */
+const REQUEST_ONLY_HEADERS = /^(?:cookie|authorization|proxy-.*|host|forwarded|x-forwarded-.*|x-real-ip|.*-connecting-ip|true-client-ip|x-client-ip|connection|keep-alive|te|trailer|transfer-encoding|upgrade|content-length)$/i;
+
+/** Middleware's `responseHeaders`, without request headers: `{ ...req.headers }` must not show a visitor's cookie. */
+function responseHeadersOf(result: MiddlewareResult): Record<string, string> {
+  return Object.fromEntries(Object.entries(result.responseHeaders ?? {}).filter(([name]) => !REQUEST_ONLY_HEADERS.test(name)));
 }
 
 /** Standard RateLimit-* headers (draft spec) alongside Retry-After. */
@@ -886,7 +906,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       if (!middleware) return null;
       let shouldRun = true;
       if (middleware.matcher) {
-        const matches = createMatcher(middleware.matcher);
+        const matches = createMatcher(middleware.matcher, config.i18n);
         shouldRun = matches(req.url.pathname);
         if (!shouldRun && isAction) {
           // Fail closed: skip only when a same-origin referring page is
@@ -933,7 +953,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         const chosen = mwResult.redirect.status;
         return {
           status: chosen !== undefined && [301, 302, 303, 307, 308].includes(chosen) ? chosen : mwResult.redirect.permanent ? 308 : 307,
-          headers: { ...mwResult.headers, Location: safeDestination },
+          headers: { ...responseHeadersOf(mwResult), Location: safeDestination },
           body: null,
         };
       }
@@ -951,7 +971,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       if (mwResult.next === false) {
         return {
           status: 200,
-          headers: mwResult.headers ?? {},
+          headers: { ...mwResult.headers, ...responseHeadersOf(mwResult) },
           body: '',
         };
       }
@@ -960,10 +980,13 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       if (mwResult.headers) {
         req.headers = { ...req.headers, ...mwResult.headers };
         pledgeReq.headers = { ...pledgeReq.headers, ...mwResult.headers };
-        // They are response headers (MiddlewareResult.headers): the route's own win.
-        const state = pledgeReq as PledgeRequest & { _responseHeaders?: Record<string, string> };
-        state._responseHeaders = { ...state._responseHeaders, ...mwResult.headers };
         setRequestContext(pledgeReq);
+      }
+      if (mwResult.responseHeaders) {
+        // The route's own win.
+        const state = pledgeReq as RequestState;
+        state._middlewareHeaders = responseHeadersOf(mwResult);
+        state._responseHeaders = { ...state._responseHeaders, ...state._middlewareHeaders };
       }
       return null;
     };
@@ -1110,7 +1133,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         // caller can't enumerate valid ids through 404-vs-403 probes.
         // CSRF is decoupled from securityHeaders — disabling headers should
         // not silently disable CSRF protection.
-        if (config.csrf !== false && !passesCsrf(req.headers, req.url.origin, pledgeReq.cookies)) {
+        if (config.csrf !== false && !passesCsrf(req.headers, trustedOrigins(req.url.origin, config, isDev), pledgeReq.cookies)) {
           return {
             status: 403,
             headers: { 'Content-Type': 'application/json' },
@@ -1382,7 +1405,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       const isStateChanging = ['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method);
       const isServerAction = req.url.pathname === ACTION_ENDPOINT;
       if (isStateChanging && !isServerAction && config.csrf !== false) {
-        if (!passesCsrf(req.headers, req.url.origin, pledgeReq.cookies)) {
+        if (!passesCsrf(req.headers, trustedOrigins(req.url.origin, config, isDev), pledgeReq.cookies)) {
           return refusal(req, 403, {}, { error: 'CSRF check failed: origin mismatch' }, 'This form was sent from another site or an old page. Go back, reload the page and send it again.');
         }
       }
@@ -1402,7 +1425,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       // Old addresses (`redirects` in the config).
       const moved = redirectRules.length > 0 ? findRedirect(req.url.pathname, redirectRules) : null;
       if (moved) {
-        return { status: moved.status, headers: { Location: moved.to + (moved.to.includes('?') ? req.url.search.replace('?', '&') : req.url.search) }, body: null };
+        return { status: moved.status, headers: { Location: withSearch(moved.to, req.url.search) }, body: null };
       }
 
       // Serve OG/Twitter images from opengraph-image.tsx / twitter-image.tsx
@@ -1415,8 +1438,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       let matchPathname = req.url.pathname;
       let requestLocale: string | undefined;
       if (config.i18n) {
-        const { extractLocale } = await import('pledgestack-core');
-        const extracted = extractLocale(req.url.pathname, config.i18n);
+        const extracted = extractLocale(canonicalPath(req.url.pathname), config.i18n);
         if (extracted) {
           matchPathname = extracted.pathWithoutLocale;
           requestLocale = extracted.locale;
@@ -1451,7 +1473,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       }
 
       egressScopeHook()?.enter(match.route.filePath);
-      (req as TransportRequest & { _pledgeRouteFile?: string })._pledgeRouteFile = match.route.filePath;
+      (req as DocumentRequest)._pledgeRouteFile = match.route.filePath;
 
       // Update params in request context
       pledgeReq.params = match.params;
@@ -1786,7 +1808,8 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         const revalidate = getRevalidateSeconds(pageMod);
         // Include locale in the ISR cache key so different locales sharing the
         // same pathname don't get each other's cached HTML (#28).
-        const isrKey = requestLocale ? `${requestLocale}::${req.url.pathname}` : req.url.pathname;
+        const isrPath = canonicalPath(req.url.pathname);
+        const isrKey = requestLocale ? `${requestLocale}::${isrPath}` : isrPath;
         const isrEligible = !isDev
           && revalidate > 0
           && Object.keys(pledgeReq.query).length === 0
@@ -1921,6 +1944,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         const httpStatus = clientErrorStatus(err) ?? httpErrorStatus(err);
         if (httpStatus === 404) return await renderNotFoundResponse(context, req, security, cspNonce);
         if (httpStatus !== null) {
+          (req as DocumentRequest)._pledgeOwnDocument = true;
           return {
             status: httpStatus,
             headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
@@ -1944,32 +1968,27 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     if (wantedFormat(req) === 'json') {
       return { status: 404, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: JSON.stringify({ error: 'Not Found' }) };
     }
-    // A standalone not-found.tsx gets its own route; one that sits next to a
-    // page or layout (the usual app/ root) is attached to them instead.
-    const notFoundRoute = context.routes.find((r) => r.isNotFound) ?? closestNotFoundOwner(context.routes, pathname);
-    if (notFoundRoute) {
-      const notFoundModule = context.modules.get(notFoundRoute.notFoundFilePath ?? notFoundRoute.filePath) as NotFoundModule | undefined;
-      if (notFoundModule) {
-        try {
-          const html = await renderNotFound({
-            config: context.config,
-            match: { pathname, params: {}, route: notFoundRoute },
-            tree: context.tree!,
-            modules: context.modules as Map<string, PageModule | LayoutModule | LoadingModule | ErrorModule | NotFoundModule | HeadModule>,
-          });
-          // An address without a page: the not-found file's own styles. A
-          // page that called notFound() gets that page's (withRouteAssets).
-          const ownFile = notFoundRoute.notFoundFilePath ?? notFoundRoute.filePath;
-          const routed = (req as TransportRequest & { _pledgeRouteFile?: string })._pledgeRouteFile;
-          return {
-            status: 404,
-            headers: { 'Content-Type': 'text/html; charset=utf-8' },
-            body: applyScriptSecurity(routed ? html : withDocumentStyles(html, ownFile, cspNonce), security),
-            cspNonce,
-          };
-        } catch (err) {
-          console.error('[pledgestack] Not-found render error:', err);
-        }
+    (req as DocumentRequest)._pledgeOwnDocument = true;
+    // The nearest one that renders: when a layout calls notFound(), the page
+    // inside that layout cannot be shown, and the one above it is.
+    for (const route of notFoundOwners(context.routes, pathname)) {
+      const file = route.notFoundFilePath!;
+      if (!context.modules.get(file)) continue;
+      try {
+        const html = await renderNotFound({
+          config: context.config,
+          match: { pathname, params: {}, route },
+          tree: context.tree!,
+          modules: context.modules as Map<string, PageModule | LayoutModule | LoadingModule | ErrorModule | NotFoundModule | HeadModule>,
+        });
+        return {
+          status: 404,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          body: applyScriptSecurity(withDocumentAssets(html, file, cspNonce, (req as DocumentRequest)._pledgeRouteFile), security),
+          cspNonce,
+        };
+      } catch (err) {
+        if (!isControlFlowError(err)) console.error('[pledgestack] Not-found render error:', err);
       }
     }
 
@@ -1987,10 +2006,19 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     };
   }
 
-  /** The stylesheets of a not-found or global-error page, which no route in the table stands for. */
-  function withDocumentStyles(html: string, file: string, nonce: string): string {
-    const page = localCtx?.routeAssets ? pageAssetsFor(localCtx.routeAssets, config.rootDir, file) : null;
-    return page && !page.dev ? injectRouteAssets(html, page, { nonce }) : html;
+  /**
+   * The stylesheets of a not-found or global-error page: those of its own file
+   * and the layouts around it. After notFound() in a page (`routeFile`), that
+   * page's scripts keep the islands of the layouts alive.
+   */
+  function withDocumentAssets(html: string, file: string, nonce: string, routeFile?: string): string {
+    const table = localCtx?.routeAssets;
+    if (!table) return html;
+    const own = pageAssetsFor(table, config.rootDir, file);
+    const page = routeFile ? pageAssetsFor(table, config.rootDir, routeFile) : null;
+    // A page that hydrates whole has the CSS of everything around it in one file.
+    if (page) return injectRouteAssets(html, own && !own.dev && page.hydration !== 'full' ? { ...page, styles: own.styles } : page, { nonce });
+    return own && !own.dev ? injectRouteAssets(html, own, { nonce }) : html;
   }
 
   /**
@@ -1999,6 +2027,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
    * carries too, so a visitor's report can be matched to its error.
    */
   async function serverErrorResponse(req: TransportRequest, message: string, devExtra: string): Promise<PledgeResponse> {
+    (req as DocumentRequest)._pledgeOwnDocument = true;
     const reference = req._pledgeReq?.headers['x-request-id'];
     const own = !isDev ? localCtx?.routes.find((r) => r.globalErrorFilePath)?.globalErrorFilePath : undefined;
     const mod = own ? (localCtx?.modules.get(own) as { default?: unknown } | undefined) : undefined;
@@ -2008,7 +2037,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         const cspNonce = generateCspNonce();
         const digest = reference ?? '';
         const html = await renderGlobalError(mod.default, { error: Object.assign(new Error('Something went wrong.'), { digest, stack: undefined }), digest, reset: () => {} });
-        return { status: 500, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, body: applyScriptSecurity(withDocumentStyles(html, own!, cspNonce), { cspNonce, assetIntegrity: localCtx?.assetIntegrity ?? {} }), cspNonce };
+        return { status: 500, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, body: applyScriptSecurity(withDocumentAssets(html, own!, cspNonce), { cspNonce, assetIntegrity: localCtx?.assetIntegrity ?? {} }), cspNonce };
       } catch (renderErr) {
         console.error('[pledgestack] global-error.tsx failed to render, using the built-in page:', renderErr);
       }
@@ -2058,7 +2087,8 @@ export function createRequestHandler(options: RequestHandlerOptions) {
    * no script at all on a zero-JS page.
    */
   function withRouteAssets(response: PledgeResponse, req: TransportRequest): PledgeResponse {
-    const file = (req as TransportRequest & { _pledgeRouteFile?: string })._pledgeRouteFile;
+    const { _pledgeRouteFile: file, _pledgeOwnDocument: own } = req as DocumentRequest;
+    if (own) return response; // not the page: it has its own styles, or needs none
     const assets = localCtx?.routeAssets;
     if (!file || !assets || response.status === 304) return response;
     const type = String(response.headers?.['Content-Type'] ?? response.headers?.['content-type'] ?? '');
@@ -2074,6 +2104,26 @@ export function createRequestHandler(options: RequestHandlerOptions) {
   // Runtime access evidence (dev, or PLEDGE_ACCESS_EVIDENCE=1 in tests).
   const evidence = accessEvidenceEnabled(isDev) ? createAccessEvidenceRecorder(config.rootDir) : null;
 
+  /**
+   * A masked 403 must be the very answer an unknown address gets: its own
+   * text ("CSRF check failed", "Forbidden"), a header the route had set or
+   * the route's stylesheets told what the 404 hides.
+   */
+  async function maskedResponse(req: TransportRequest): Promise<PledgeResponse> {
+    const context = await ensureContext();
+    const cspNonce = generateCspNonce();
+    delete (req as DocumentRequest)._pledgeRouteFile;
+    const state = req._pledgeReq as RequestState | undefined;
+    if (state) {
+      state._responseHeaders = state._middlewareHeaders;
+      delete state._responseCookies;
+      state.params = {};
+    }
+    const render = () => renderNotFoundResponse(context, req, { cspNonce, assetIntegrity: context.assetIntegrity, strict: config.security === 'strict' }, cspNonce);
+    // In the request's context: a not-found page may read cookies.
+    return finalizeResponse(state ? await runWithRequestContext(state, render) : await render(), req, config, context.devImportMap);
+  }
+
   async function handler(req: TransportRequest): Promise<PledgeResponse> {
     try {
       // ROADMAP-2 goal 146: each request runs in its own egress scope,
@@ -2084,18 +2134,11 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         : await withTimeout((signal) => innerHandler(req, signal), REQUEST_TIMEOUT_MS, req.signal);
       await trackFailedAuth(req, response);
       if (evidence) {
-        const routeFile = (req as TransportRequest & { _pledgeRouteFile?: string })._pledgeRouteFile;
+        const routeFile = (req as DocumentRequest)._pledgeRouteFile;
         const checks = req._pledgeReq ? ((req._pledgeReq as { _scoped?: Map<string, unknown> })._scoped?.get(ACCESS_CHECKS_SLOT) as AccessCheck[] | undefined) : undefined;
         if (routeFile) evidence.record(routeFile, req.method, response.status, checks ?? []);
       }
-      // A masked 403 must be the very page an unknown address gets: its own
-      // text ("CSRF check failed", "Forbidden") told what the 404 hides.
-      if (config.maskForbidden === true && response.status === 403) {
-        const context = await ensureContext();
-        const cspNonce = generateCspNonce();
-        const masked = await renderNotFoundResponse(context, req, { cspNonce, assetIntegrity: context.assetIntegrity, strict: config.security === 'strict' }, cspNonce);
-        return finalizeResponse(masked, req, config, localCtx?.devImportMap);
-      }
+      if (config.maskForbidden === true && response.status === 403) return await maskedResponse(req);
       return finalizeResponse(withRouteAssets(response, req), req, config, localCtx?.devImportMap);
     } catch (err) {
       // The client left and the work stopped because of it: not a failure of the app.
@@ -2140,6 +2183,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       // that 4xx, like a page does — not a 500.
       const httpStatus = clientErrorStatus(err) ?? httpErrorStatus(err);
       if (httpStatus !== null) {
+        if (config.maskForbidden === true && httpStatus === 403) return await maskedResponse(req);
         return finalizeResponse(httpErrorResponse(err as Error, httpStatus, req, isDev), req, config, localCtx?.devImportMap);
       }
       logRequestError('Unhandled request error', err, req, config);
@@ -2190,8 +2234,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     if (pathname === '/feed.json') return true;
     if (context.router.match(pathname)) return true;
     if (!config.i18n) return false;
-    const { extractLocale } = await import('pledgestack-core');
-    const extracted = extractLocale(pathname, config.i18n);
+    const extracted = extractLocale(canonicalPath(pathname), config.i18n);
     return extracted ? context.router.match(extracted.pathWithoutLocale) !== null : false;
   }
 
@@ -2217,7 +2260,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
 
     const { middleware } = await ensureContext();
     if (!middleware) return null;
-    if (middleware.matcher && !createMatcher(middleware.matcher)(req.url.pathname)) return null;
+    if (middleware.matcher && !createMatcher(middleware.matcher, config.i18n)(req.url.pathname)) return null;
     const pledgeReq: PledgeRequest = {
       url: req.url,
       method: 'GET',
@@ -2347,6 +2390,9 @@ export function stripInternalResponseHeaders(headers: Record<string, string>): R
   for (const key of internalKeys) delete out[key];
   return out;
 }
+
+/** The matched route's file, and whether something else answers: a not-found, error or built-in page. */
+type DocumentRequest = TransportRequest & { _pledgeRouteFile?: string; _pledgeOwnDocument?: boolean };
 
 /** Set on a request once a page (not a route handler) renders for it. */
 type PageRequest = TransportRequest & { _pledgePage?: boolean };

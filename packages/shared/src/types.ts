@@ -74,8 +74,18 @@ export interface RouteMetadata {
 }
 
 export interface MiddlewareResult {
-  /** Headers to set on the response */
+  /**
+   * Headers added to the request, for the page or route that answers it
+   * (`x-user-id`…). The browser does not get them. Only with `next: false`,
+   * when the middleware itself answers, are they the answer's headers.
+   */
   headers?: Record<string, string>;
+  /**
+   * Headers for the browser, on whatever answers (a redirect too); the
+   * route's own win. Request headers (cookie, authorization, host,
+   * forwarded…) are left out.
+   */
+  responseHeaders?: Record<string, string>;
   /** Rewrite the request to a different path */
   rewrite?: string;
   /** Redirect the request */

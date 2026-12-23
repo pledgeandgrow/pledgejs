@@ -3,7 +3,7 @@ import { createServer as createHttpsServer } from 'node:https';
 import { join, extname } from 'node:path';
 import { readFile, stat } from 'node:fs/promises';
 import { existsSync, statSync } from 'node:fs';
-import { timingSafeEqualStr, inlineScriptHashes, isPlaceholderSecurityTxt, trySafePath } from 'pledgestack-shared';
+import { canonicalPath, timingSafeEqualStr, inlineScriptHashes, isPlaceholderSecurityTxt, trySafePath } from 'pledgestack-shared';
 import type { PledgeConfig, BundlerAdapter, SafePath } from 'pledgestack-shared';
 import { createRequestHandler } from './handler';
 import { showErrorDetails } from './error-details';
@@ -22,7 +22,7 @@ import { createHealthCheck } from './health';
 import { createMetricsCollector, createMetricsMiddleware } from './metrics';
 import { validateHost } from './dns-rebinding';
 import { isRemoteTrusted } from './trusted-proxy';
-import { requestOrigin, requestUrl } from './request-origin';
+import { requestOrigin, requestUrl, trustedOrigins } from './request-origin';
 import { setupGracefulShutdown } from './graceful-shutdown';
 import { createMaintenanceGate, isMaintenanceExempt, maintenanceResponse } from './maintenance';
 import { createWsUpgradeHandler, type WsRouteHandler, type WsUpgradeOptions } from './ws-upgrade';
@@ -170,7 +170,8 @@ export function shutdownNodeServer(server: Server, reason = 'shutdownNodeServer'
 export function startNodeServer(options: NodeServerOptions) {
   const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, pledgepackHostname = hostname, adapter, wsRoutes = {}, wsAuthenticate, wsLoader, runtimeCsp = {}, bundlerReady, https: tls, onShutdown = [] } = options;
   const scheme = tls ? 'https' : 'http';
-  const siteOrigin = requestOrigin({ scheme, siteUrl: config.siteUrl, bindHostname: hostname, port });
+  // Dev is opened at its own address, not at the site's.
+  const siteOrigin = requestOrigin({ scheme, siteUrl: isDev && !isOnionOnly(config) ? undefined : config.siteUrl, bindHostname: hostname, port });
   // The caller reports a failed bundler start; here it only gates requests.
   bundlerReady?.catch(() => {});
   if (isDev && bundlerReady) {
@@ -291,8 +292,9 @@ export function startNodeServer(options: NodeServerOptions) {
         }
       }
 
+      const path = canonicalPath(url.pathname);
       // Liveness: the process is up (ROADMAP-2 goal 182).
-      if (url.pathname === '/health') {
+      if (path === '/health') {
         const result = await healthCheck.handler();
         res.writeHead(result.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(result.body);
@@ -301,7 +303,7 @@ export function startNodeServer(options: NodeServerOptions) {
 
       // Readiness: 503 once shutdown has started, so load balancers stop
       // sending new traffic while in-flight requests finish.
-      if (url.pathname === '/ready') {
+      if (path === '/ready') {
         const failed = shutdown.isShuttingDown() ? [] : await failedReadinessChecks();
         // Until `register()` is through, what it prepares is not there.
         if (!isDev && startup !== 'done') failed.push('instrumentation');
@@ -323,7 +325,7 @@ export function startNodeServer(options: NodeServerOptions) {
 
       // Metrics endpoint — require authentication via bearer token to prevent
       // information disclosure of route structure and traffic patterns.
-      if (url.pathname === '/metrics') {
+      if (path === '/metrics') {
         const metricsToken = process.env.PLEDGE_METRICS_TOKEN;
         // In production the endpoint exists only with a token: open, it showed
         // traffic and route structure to anyone.
@@ -691,7 +693,7 @@ export function startNodeServer(options: NodeServerOptions) {
             socket.end(`HTTP/1.1 ${refused.status} ${refused.text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
             return;
           }
-          await wsUpgrade(req, socket, head, origin);
+          await wsUpgrade(req, socket, head, trustedOrigins(origin, config, isDev));
         } catch (err) {
           console.error('[pledgestack] WebSocket upgrade failed:', err);
           socket.destroy();

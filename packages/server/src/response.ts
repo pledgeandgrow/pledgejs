@@ -48,9 +48,12 @@ export class PledgeResponse {
     return { rewrite: destination };
   }
 
-  /** Continue to the next handler (middleware only) */
-  static next(headers?: Record<string, string>): MiddlewareResult {
-    return { next: true, headers };
+  /**
+   * Continue to the next handler (middleware only). `headers` are added to
+   * the request, `responseHeaders` to the answer.
+   */
+  static next(headers?: Record<string, string>, responseHeaders?: Record<string, string>): MiddlewareResult {
+    return { next: true, headers, ...(responseHeaders ? { responseHeaders } : {}) };
   }
 
   /** Create a streaming response */

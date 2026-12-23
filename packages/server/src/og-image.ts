@@ -14,7 +14,7 @@
 import type { PledgeConfig, PledgeResponse, ResolvedRoute } from 'pledgestack-shared';
 import type { PageModule } from 'pledgestack-core';
 import { compilePattern } from 'pledgestack-core';
-import { serializeOgElement, sha256Hex } from 'pledgestack-shared';
+import { canonicalPath, serializeOgElement, sha256Hex } from 'pledgestack-shared';
 import { IMAGE_BUSY, imageCache } from './image-cache';
 import { maybeRenderOgResponse, ogElementToSvg, rasterizeSvgToPng } from './og-response';
 import type { ModuleLoader } from './module-loader';
@@ -37,7 +37,7 @@ export async function tryServeOgImage(
 
   // Derive the parent route path by stripping the image suffix
   const suffix = isOgImage ? '/opengraph-image' : '/twitter-image';
-  const parentPath = pathname.slice(0, -suffix.length) || '/';
+  const parentPath = canonicalPath(pathname.slice(0, -suffix.length)) || '/';
 
   // Match the parent path against route patterns, honoring dynamic segments.
   // Exact string equality (the previous approach) never matched a dynamic

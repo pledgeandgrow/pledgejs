@@ -1,3 +1,4 @@
+import { canonicalPath } from 'pledgestack-shared';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { randomUUID } from 'node:crypto';
@@ -100,12 +101,12 @@ function flattenHeaders(req: IncomingMessage): Record<string, string> {
  * The Host header is never consulted — it is client-chosen, and behind a
  * proxy it names the upstream, not the public site.
  */
-function checkOrigin(req: IncomingMessage, socket: Duplex, allowed: string[], siteOrigin: string | undefined): boolean {
+function checkOrigin(req: IncomingMessage, socket: Duplex, allowed: string[], own: readonly string[]): boolean {
   const origin = req.headers['origin'];
   if (!origin) return true; // non-browser client
   try {
     const originUrl = new URL(origin);
-    const sameOrigin = siteOrigin !== undefined && originUrl.origin === new URL(siteOrigin).origin;
+    const sameOrigin = own.some((o) => originUrl.origin === new URL(o).origin);
     // '*' admits any origin only for a request that carries no cookie: a
     // browser sends the visitor's cookies on a cross-site WebSocket, so a
     // wildcard would let any site open an authenticated socket (CSWSH).
@@ -149,14 +150,13 @@ export function createWsUpgradeHandler(options: WsUpgradeOptions) {
     return serverPromise;
   };
 
-  return async function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, siteOrigin = options.siteOrigin): Promise<void> {
+  return async function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, siteOrigin: string | readonly string[] | undefined = options.siteOrigin): Promise<void> {
     try {
-      if (!checkOrigin(req, socket, allowedOrigins, siteOrigin)) return;
+      if (!checkOrigin(req, socket, allowedOrigins, siteOrigin === undefined ? [] : [siteOrigin].flat())) return;
 
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
-      let route: WsRouteHandler | undefined = Object.prototype.hasOwnProperty.call(routes, url.pathname)
-        ? routes[url.pathname]
-        : undefined;
+      const asked = canonicalPath(url.pathname);
+      let route: WsRouteHandler | undefined = Object.entries(routes).find(([path]) => canonicalPath(path) === asked)?.[1];
       if (!route && options.resolveRoute) {
         try {
           route = await options.resolveRoute(url.pathname);
@@ -192,7 +192,7 @@ export function createWsUpgradeHandler(options: WsUpgradeOptions) {
         }
       }
 
-      const path = url.pathname;
+      const path = asked; // one room, however the address is spelled
       wss.handleUpgrade(req, socket, head, (raw) => {
         const id = `ws_${randomUUID()}`;
         let room = rooms.get(path);
