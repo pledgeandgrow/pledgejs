@@ -63,6 +63,19 @@ describe('planStyleEntries', () => {
   });
 });
 
+it('finds stylesheets of packages whose address has no .css ending', () => {
+  const pkg = (name: string, body: object) => ({ [`node_modules/${name}/package.json`]: JSON.stringify({ name, ...body }) });
+  const root = app({
+    'app/page.tsx': "import 'swiper/css';\nimport 'swiper/css/navigation';\nimport '@x/kit/theme';\nimport 'only-css';\nimport 'swiper';\nimport 'both';\nimport 'swiper/none';\nimport 'not-installed/css';\nexport const hydration = 'none';\nexport default () => null;",
+    ...pkg('swiper', { exports: { '.': './swiper.mjs', './css': './swiper.css', './css/*': { types: './types/*.d.ts', default: './modules/*.css' } } }),
+    ...pkg('@x/kit', { exports: { './*': { style: './dist/*.css', default: './dist/*.css' } } }),
+    ...pkg('only-css', { main: 'index.css' }),
+    ...pkg('both', { exports: { '.': { style: './index.css', import: './index.js' } } }),
+  });
+  const p = planStyleEntries(root, 'app', planClientEntries(root, 'app'));
+  expect([...Object.values(p.files).join('').matchAll(/^import "(.*)";$/gm)].map((m) => m[1])).toEqual(['swiper/css', 'swiper/css/navigation', '@x/kit/theme', 'only-css']);
+});
+
 it('importSpecifiers reads imports, re-exports and import(), not comments or types', () => {
   expect(importSpecifiers("import a from './a';\nimport './b.css'\nexport * from './c';\nconst d = import('./d');\n/* import './e' */\nimport type { F } from './f';\nconst url = 'https://x.test'; import './g';"))
     .toEqual(['./a', './b.css', './c', './d', './g']);

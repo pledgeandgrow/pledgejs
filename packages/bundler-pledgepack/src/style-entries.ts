@@ -46,6 +46,41 @@ function asFile(base: string): string | null {
   return null;
 }
 
+/** Whether what `exports` gives for a subpath is a stylesheet, under every condition. */
+function exportsStyle(exports: unknown, subpath: string): boolean {
+  const targets = (value: unknown): string[] => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(targets) : []);
+  const isStyle = (value: unknown) => {
+    const files = targets(value).filter((t) => !/\.d\.[cm]?ts$/.test(t));
+    return files.length > 0 && files.every((t) => t.endsWith('.css'));
+  };
+  const map = exports && typeof exports === 'object' && !Array.isArray(exports) && Object.keys(exports).some((k) => k.startsWith('.')) ? (exports as Record<string, unknown>) : { '.': exports };
+  if (subpath in map) return isStyle(map[subpath]);
+  // The longest pattern wins, like in Node.
+  const key = Object.keys(map).sort((a, b) => b.indexOf('*') - a.indexOf('*')).find((k) => {
+    const [before, after] = k.split('*');
+    return after !== undefined && subpath.length >= k.length && subpath.startsWith(before) && subpath.endsWith(after);
+  });
+  return key !== undefined && isStyle(map[key]);
+}
+
+/** Whether a package specifier without a .css ending stands for a stylesheet (`swiper/css`). */
+function isPackageStyle(spec: string, from: string): boolean {
+  const [, name, rest] = /^((?:@[^/]+\/)?[^/@:.][^/:]*)(\/.*)?$/.exec(spec) ?? [];
+  if (!name) return false;
+  for (let dir = dirname(from); ; dir = dirname(dir)) {
+    const file = join(dir, 'node_modules', name, 'package.json');
+    if (existsSync(file)) {
+      try {
+        const pkg = JSON.parse(readFileSync(file, 'utf-8')) as { exports?: unknown; main?: unknown };
+        return pkg.exports != null ? exportsStyle(pkg.exports, `.${rest ?? ''}`) : !rest && typeof pkg.main === 'string' && pkg.main.endsWith('.css');
+      } catch {
+        return false;
+      }
+    }
+    if (dirname(dir) === dir) return false;
+  }
+}
+
 /** Every stylesheet a module reaches: absolute paths, or package specifiers as written. */
 function stylesOf(file: string, alias: Array<[string, string]>, seen: Set<string>, out: Set<string>): void {
   if (seen.has(file)) return;
@@ -53,7 +88,7 @@ function stylesOf(file: string, alias: Array<[string, string]>, seen: Set<string
   for (const spec of importSpecifiers(readFileSync(file, 'utf-8'))) {
     const hit = alias.find(([name]) => spec === name || spec.startsWith(`${name}/`));
     const base = spec.startsWith('.') ? resolve(dirname(file), spec) : hit ? join(hit[1], spec.slice(hit[0].length)) : null;
-    if (/\.css$/.test(spec)) out.add(base ?? spec);
+    if (/\.css$/.test(spec) || (!base && isPackageStyle(spec, file))) out.add(base ?? spec);
     else if (base) {
       const next = asFile(base);
       // Packages are not followed: Node could not render one that imports CSS.
