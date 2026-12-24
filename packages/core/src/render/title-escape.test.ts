@@ -59,6 +59,6 @@ describe('metadata.title escaping (PJ-1)', () => {
       tree: makeTree(match.route),
       modules,
     });
-    expect(html).toContain('<title>PledgeStack App</title>');
+    expect(html).toContain('<title>PledgeJS App</title>');
   });
 });

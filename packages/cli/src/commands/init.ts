@@ -202,7 +202,7 @@ export async function migrateNextJsRoutes(rootDir: string): Promise<string[]> {
         }
         // _document.tsx → skip (PledgeStack handles HTML shell)
         else if (baseName === '_document') {
-          migrated.push(`pages/_document.tsx → skipped (PledgeStack handles HTML shell)`);
+          migrated.push(`pages/_document.tsx → skipped (PledgeJS handles HTML shell)`);
         }
         // Other files: about.tsx → about/page.tsx
         else {
@@ -400,7 +400,7 @@ async function updateGitignore(rootDir: string): Promise<void> {
   const missing = entries.filter((e) => !content.includes(e));
 
   if (missing.length > 0) {
-    content += `\n# PledgeStack\n${missing.join('\n')}\n`;
+    content += `\n# PledgeJS\n${missing.join('\n')}\n`;
     await writeFile(gitignorePath, content, 'utf-8');
   }
 }
@@ -418,11 +418,11 @@ function relativePath(root: string, abs: string): string {
 export async function initCommand(opts: InitOptions = {}): Promise<void> {
   const rootDir = opts.rootDir ?? process.cwd();
 
-  console.log('\n  PledgeStack — Initializing in existing project...\n');
+  console.log('\n  PledgeJS — Initializing in existing project...\n');
 
   // Check if already initialized
   if (!opts.force && await isAlreadyInitialized(rootDir)) {
-    console.error('  Error: PledgeStack is already initialized in this project.');
+    console.error('  Error: PledgeJS is already initialized in this project.');
     console.error('  Use --force to reinitialize.\n');
     process.exit(1);
   }
@@ -449,7 +449,7 @@ export async function initCommand(opts: InitOptions = {}): Promise<void> {
       await writeFile(join(rootDir, 'app', 'page.tsx'), `export default function HomePage() {
   return (
     <main>
-      <h1>Welcome to PledgeStack</h1>
+      <h1>Welcome to PledgeJS</h1>
       <p>Get started by editing <code>app/page.tsx</code></p>
     </main>
   );
@@ -487,7 +487,7 @@ export async function initCommand(opts: InitOptions = {}): Promise<void> {
   // Update .gitignore
   console.log('  → Updating .gitignore...');
   await updateGitignore(rootDir);
-  console.log('    ✓ PledgeStack entries added');
+  console.log('    ✓ PledgeJS entries added');
 
   // Sync tsconfig aliases (#231)
   console.log('  → Syncing tsconfig.json path aliases...');
@@ -512,7 +512,7 @@ export async function initCommand(opts: InitOptions = {}): Promise<void> {
     console.log('    · skipped (no routes found yet)');
   }
 
-  console.log('\n  ✓ PledgeStack initialized successfully!\n');
+  console.log('\n  ✓ PledgeJS initialized successfully!\n');
 
   const pm = await detectPackageManager(rootDir);
   if (opts.skipInstall) {

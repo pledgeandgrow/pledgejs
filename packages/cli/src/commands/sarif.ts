@@ -41,7 +41,7 @@ function sarifLog(tool: string, version: string, rules: Map<string, string>, res
           },
         },
         // File paths are relative to the project root; code scanning in a monorepo maps them with `srcRoot`.
-        originalUriBaseIds: { PROJECTROOT: { description: { text: 'The PledgeStack project root (where pledge.config.ts is).' } } },
+        originalUriBaseIds: { PROJECTROOT: { description: { text: 'The PledgeJS project root (where pledge.config.ts is).' } } },
         results,
       },
     ],

@@ -1,6 +1,6 @@
 export const metadata = {
-  title: 'Features — My PledgeStack app',
-  description: 'What a new PledgeStack app does for you from the first build.',
+  title: 'Features — My PledgeJS app',
+  description: 'What a new PledgeJS app does for you from the first build.',
 };
 
 const features = [

@@ -52,7 +52,7 @@ export function DevTools({ routes, cacheEntries = [], theme = 'dark', defaultTab
         fontFamily: 'monospace', fontSize: '12px', fontWeight: 'bold',
         boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
       },
-    }, 'PledgeStack DevTools');
+    }, 'PledgeJS DevTools');
   }
 
   return createElement('div', {
@@ -66,7 +66,7 @@ export function DevTools({ routes, cacheEntries = [], theme = 'dark', defaultTab
     createElement('div', {
       style: { display: 'flex', alignItems: 'center', padding: '6px 12px', borderBottom: `1px solid ${borderColor}` },
     },
-      createElement('span', { style: { fontWeight: 'bold', marginRight: '16px', color: accentColor } }, 'PledgeStack DevTools'),
+      createElement('span', { style: { fontWeight: 'bold', marginRight: '16px', color: accentColor } }, 'PledgeJS DevTools'),
       createElement('button', { onClick: () => setTab('routes'), style: tabBtnStyle(tab === 'routes', accentColor, textColor) }, 'Routes'),
       createElement('button', { onClick: () => setTab('cache'), style: tabBtnStyle(tab === 'cache', accentColor, textColor) }, 'Cache'),
       createElement('button', { onClick: () => setTab('build'), style: tabBtnStyle(tab === 'build', accentColor, textColor) }, 'Build'),

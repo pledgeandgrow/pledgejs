@@ -202,6 +202,33 @@ describe('pledge add auth / payments (ROADMAP goal 82)', () => {
     for (const bad of [['Admin'], ["a'b"], ['admin', 'admin']]) expect(() => generateAuth({ roles: bad })).toThrow(/role/);
   });
 
+  it('auth: replaces the placeholder for the names of accounts', () => {
+    const root = tempProject();
+    mkdirSync(join(root, 'app/lib'), { recursive: true });
+    const file = join(root, 'app/lib/accounts.ts');
+    writeFileSync(file, readFileSync(new URL('../../../create-pledge-app/templates/dashboard/app/lib/accounts.ts', import.meta.url)));
+    expect(addCommand(['auth'], { cwd: root })).toBe(0);
+    const made = readFileSync(file, 'utf8');
+    expect(made).not.toContain('pledge:stub');
+    // Only accounts of the tenant that asks.
+    expect(made).toContain('WHERE tenant_id = ${tenantId} AND id IN');
+  });
+
+  it('resource: pages have a title, one <main>, and the list leads to each row', () => {
+    const page = (path: string, opts = {}, fields = ['number:string', 'total:money']) => generateResource('invoice', fields, opts).find((f) => f.path === `app/invoice/${path}page.tsx`)!.contents;
+    for (const [path, title] of [['', 'Invoice'], ['new/', 'New invoice'], ['[id]/', 'Invoice'], ['[id]/edit/', 'Edit invoice']]) {
+      expect(page(path)).toContain(`export const metadata = { title: '${title}' };`);
+      expect(page(path).match(/<main[\s>]/g)).toHaveLength(1);
+      expect(page(path, { mainInLayout: true })).not.toContain('<main');
+    }
+    expect(page('')).toContain("c.key === 'number' ? { ...c, render:");
+    expect(page('')).toContain('<a href={`/invoice/${String(row.id)}`}>{String(row.number || \'Open\')}</a>');
+    // The day that was stored, whatever the time zone of the server.
+    expect(page('[id]/', {}, ['due:date'])).toContain('<dd>{row.due?.toISOString().slice(0, 10)}</dd>');
+    // An amount or a day says too little for a link.
+    expect(page('', {}, ['total:money', 'due:date'])).toContain("[...columns, { key: 'id', label: 'Details'");
+  });
+
   /** What the command prints. */
   const printed = (args: string[], root: string) => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -227,6 +254,15 @@ describe('pledge add auth / payments (ROADMAP goal 82)', () => {
       }
     }
     expect(printed(['auth'], tempProject())).toContain('Node 22.13 or later');
+  });
+
+  it('resource: says how to add the pages to the menu, and that they need a sign-in', () => {
+    const root = tempProject();
+    const before = printed(['resource', 'invoice', 'number:string'], root);
+    expect(before).toContain('<a href="/invoice">Invoice</a>');
+    expect(before).toContain('pledge add auth');
+    printed(['auth'], root);
+    expect(printed(['resource', 'orders', 'name:string'], root)).not.toContain('until people can sign in');
   });
 
   it('the generated getDb() tries again after a failure', async () => {

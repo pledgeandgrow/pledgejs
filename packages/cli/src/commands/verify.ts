@@ -113,7 +113,7 @@ export async function verifyCommand(opts: { dist?: string; keep?: boolean } = {}
     process.exit(2);
   }
 
-  console.log(`\n  PledgeStack — verifying ${existing} against a fresh build\n`);
+  console.log(`\n  PledgeJS — verifying ${existing} against a fresh build\n`);
   let freshBackup: string | null = null;
   if (plan.parkedOutDir) {
     rmSync(plan.parkedOutDir, { recursive: true, force: true });

@@ -12,7 +12,7 @@ import type { PledgeConfig } from 'pledgestack-shared';
 export type DoctorFixId = 'app-dir' | 'root-page' | 'root-layout' | 'tsconfig-jsx' | 'gitignore-env';
 
 const PAGE = `export default function Home() {
-  return <h1>Hello from PledgeStack</h1>;
+  return <h1>Hello from PledgeJS</h1>;
 }
 `;
 

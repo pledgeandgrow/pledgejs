@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import './globals.css';
 import { DemoBar } from './DemoBar';
+import { accountNames } from './lib/accounts';
 import { currentUser } from './lib/app';
 import { permissions } from './lib/permissions';
 
@@ -14,6 +15,7 @@ export const viewport = { width: 'device-width', initialScale: 1 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const user = await currentUser();
+  const name = user && ((await accountNames(user.tenantId, [user.id])).get(user.id) ?? user.id);
   return (
     <html lang="en">
       <body>
@@ -30,7 +32,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           </aside>
           <div className="main">
             <header className="topbar">
-              <span className="who">{user ? <>Signed in as {user.id}</> : 'Signed out'}</span>
+              <span className="who">{user ? <>Signed in as {name}</> : 'Signed out'}</span>
               {user && <DemoBar role={user.role} />}
             </header>
             <main id="main" tabIndex={-1} className="content">{children}</main>

@@ -96,7 +96,7 @@ export function createStreamingMetadata(
 export function renderPlaceholderHead(route: ResolvedRoute): string {
   const tags: string[] = [];
 
-  const title = route.metadata?.title ?? 'PledgeStack App';
+  const title = route.metadata?.title ?? 'PledgeJS App';
   tags.push(`<title id="${PLACEHOLDER_ID}-title">${escapeHtml(title)}</title>`);
 
   // Placeholder meta tags with data attributes for replacement

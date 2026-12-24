@@ -337,7 +337,7 @@ export function formatReportSummary(report: ComplianceReport, options: { color?:
     return `\x1b[${code}m${text}\x1b[0m`;
   };
   const commit = report.commit ? ` (commit ${report.commit.sha.slice(0, 7)}${report.commit.dirty ? ', uncommitted changes' : ''})` : '';
-  const out = [`  PledgeStack compliance report: ${report.app}${report.version ? ` ${report.version}` : ''}${commit}`, ''];
+  const out = [`  PledgeJS compliance report: ${report.app}${report.version ? ` ${report.version}` : ''}${commit}`, ''];
   const titleWidth = Math.max(...SECTION_ORDER.map((id) => report.sections[id].title.length)) + 2;
   const summaryWidth = Math.min(52, Math.max(...SECTION_ORDER.map((id) => report.sections[id].summary.length)) + 2);
   for (const id of SECTION_ORDER) {

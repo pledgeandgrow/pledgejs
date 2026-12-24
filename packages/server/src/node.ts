@@ -708,8 +708,8 @@ export function startNodeServer(options: NodeServerOptions) {
   if (onionServer && onion) onionServer.on('upgrade', onUpgrade(onion.address, true));
 
   const onListening = async () => {
-    if (onionOnly) console.log(`\n  PledgeStack ${isDev ? 'dev' : 'production'} onion service for ${siteOrigin}, Tor forwards to ${describeOnionListen(onion!.listen!)}\n`);
-    else console.log(`\n  PledgeStack ${isDev ? 'dev' : 'production'} server running at ${scheme}://${hostname}:${port}\n`);
+    if (onionOnly) console.log(`\n  PledgeJS ${isDev ? 'dev' : 'production'} onion service for ${siteOrigin}, Tor forwards to ${describeOnionListen(onion!.listen!)}\n`);
+    else console.log(`\n  PledgeJS ${isDev ? 'dev' : 'production'} server running at ${scheme}://${hostname}:${port}\n`);
 
     // Restore fetch cache from KV store on startup (production only)
     if (!isDev) {

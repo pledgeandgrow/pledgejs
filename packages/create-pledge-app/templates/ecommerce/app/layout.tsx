@@ -35,7 +35,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <main id="main" tabIndex={-1}>{children}</main>
         <footer className="footer">
           <DemoBar role={user.role} />
-          <p>© {new Date().getFullYear()} ShopWave · Built with <a href="https://github.com/pledgeandgrow/pledgejs">PledgeStack</a></p>
+          <p>© {new Date().getFullYear()} ShopWave · Built with <a href="https://github.com/pledgeandgrow/pledgejs">PledgeJS</a></p>
         </footer>
       </body>
     </html>

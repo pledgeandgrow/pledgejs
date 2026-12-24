@@ -83,7 +83,7 @@ export async function buildCommand(): Promise<void> {
     }
   }
 
-  console.log('\n  PledgeStack — Building for production...\n');
+  console.log('\n  PledgeJS — Building for production...\n');
 
   // Bundler policy (1.0 contract): PledgePack is the production bundler.
   // Enforced before plugin hooks so a rejected build never runs user code.
@@ -527,7 +527,7 @@ export function assertProductionBundler(
     process.exit(1);
   }
   console.error('\n  ✖ bundler: "vite" is not a supported production bundler.');
-  console.error('    PledgePack is the production bundler for PledgeStack — the route');
+  console.error('    PledgePack is the production bundler for PledgeJS — the route');
   console.error('    manifest, server-module layout, and asset pipeline depend on it.');
   console.error('    Options:');
   console.error('      • Remove bundler: "vite" from pledge.config.ts (pledgepack is the default)');

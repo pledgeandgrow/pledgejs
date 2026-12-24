@@ -1,7 +1,7 @@
 import { formatDate, posts } from '../posts';
 
 export const metadata = {
-  title: 'Blog — My PledgeStack app',
+  title: 'Blog — My PledgeJS app',
   description: 'All posts, newest first.',
 };
 

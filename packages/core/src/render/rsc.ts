@@ -107,7 +107,7 @@ export async function renderRSCToHTMLStream(ctx: RSCContext): Promise<ReadableSt
   }
 
   const encoder = new TextEncoder();
-  const shellBefore = `<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="UTF-8" />\n  <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n  <title>${escapeHtmlShared(match.route.metadata?.title ?? 'PledgeStack App')}</title>\n  <link rel="stylesheet" href="${pledgeAssetUrl('/__pledge__/client.css')}" />\n</head>\n<body>\n  <div id="__pledge_root__">`;
+  const shellBefore = `<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="UTF-8" />\n  <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n  <title>${escapeHtmlShared(match.route.metadata?.title ?? 'PledgeJS App')}</title>\n  <link rel="stylesheet" href="${pledgeAssetUrl('/__pledge__/client.css')}" />\n</head>\n<body>\n  <div id="__pledge_root__">`;
 
   const clientRefs = escapeJsonForScript(JSON.stringify(extractClientReferences(ctx)));
   const serializedManifest = escapeJsonForScript(JSON.stringify(ctx.clientManifest ?? {}));

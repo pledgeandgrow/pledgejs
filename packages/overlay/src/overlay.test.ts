@@ -55,7 +55,7 @@ describe('ErrorOverlay', () => {
     const host = await render(createElement(ErrorOverlay, {
       errors: [err('a', 'Boom happened', { stack: 'at foo (x.ts:1:1)' }), err('b', 'Second failure')],
     }));
-    expect(host.textContent).toContain('PledgeStack Errors (2)');
+    expect(host.textContent).toContain('PledgeJS Errors (2)');
     expect(host.textContent).toContain('Boom happened');
     expect(host.textContent).toContain('Second failure');
   });
@@ -65,7 +65,7 @@ describe('ErrorOverlay', () => {
     await click(button(host, 'Minimize'));
     expect(host.textContent).toBe('1 error(s)');
     await click(host.firstElementChild);
-    expect(host.textContent).toContain('PledgeStack Errors (1)');
+    expect(host.textContent).toContain('PledgeJS Errors (1)');
   });
 
   it('calls onClear from the Clear button', async () => {
@@ -90,7 +90,7 @@ describe('DevTools', () => {
 
   it('starts collapsed and opens on click, showing the routes table', async () => {
     const host = await render(createElement(DevTools, { routes }));
-    expect(host.textContent).toBe('PledgeStack DevTools');
+    expect(host.textContent).toBe('PledgeJS DevTools');
     await click(host.querySelector('button'));
     expect(host.textContent).toContain('/api/x');
     expect(host.textContent).toContain('page.tsx');

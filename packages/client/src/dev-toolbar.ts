@@ -133,7 +133,7 @@ function createToolbar(data: DevToolbarData): void {
   // Version
   sections.push(`
     <div style="color: #6b7280; font-size: 11px;">
-      PledgeStack v${escapeHtml(data.version)} — Press Ctrl+Shift+P to toggle
+      PledgeJS v${escapeHtml(data.version)} — Press Ctrl+Shift+P to toggle
     </div>
   `);
 
@@ -157,7 +157,7 @@ function createToolbar(data: DevToolbarData): void {
     cursor: pointer;
     font-family: monospace;
   `;
-  toggleBtn.textContent = 'PledgeStack';
+  toggleBtn.textContent = 'PledgeJS';
   toggleBtn.onclick = (e) => {
     e.preventDefault();
     toggleToolbar();

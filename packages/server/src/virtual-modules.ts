@@ -429,7 +429,7 @@ export function tryServeRouterModule(
     }
   }
 
-  const code = `// PledgeStack router (auto-generated)
+  const code = `// PledgeJS router (auto-generated)
 // Re-export the client runtime so the generated client script can import
 // everything it needs from '/__pledge_router' (previously RouterProvider/Link
 // were imported from here but never exported, breaking client hydration).
@@ -524,7 +524,7 @@ async function serveClientCss(
     'Content-Type': 'text/css; charset=utf-8',
     ...(immutable ? { 'Cache-Control': IMMUTABLE_CACHE_CONTROL } : {}),
   });
-  res.end(content ?? '/* PledgeStack — no client CSS */');
+  res.end(content ?? '/* PledgeJS — no client CSS */');
   return true;
 }
 
@@ -619,7 +619,7 @@ export function generateRscClientScriptCode(config: PledgeConfig, isDev: boolean
   if (adapter?.generateRSCClientScript) {
     return adapter.generateRSCClientScript(options);
   }
-  return `// PledgeStack RSC client — RSC is not supported for framework "${config.framework ?? 'react'}"\n`;
+  return `// PledgeJS RSC client — RSC is not supported for framework "${config.framework ?? 'react'}"\n`;
 }
 
 /** Reads an installed dependency's version from the app's node_modules. */
@@ -834,7 +834,7 @@ function generateFallbackClientScript(_options: ClientScriptOptions): string {
   const reactImport = 'react';
   const reactDomClientImport = 'react-dom/client';
 
-  return `// PledgeStack client hydration (fallback — no renderer adapter registered)
+  return `// PledgeJS client hydration (fallback — no renderer adapter registered)
 import { hydrateRoot } from '${reactDomClientImport}';
 import { createElement } from '${reactImport}';
 

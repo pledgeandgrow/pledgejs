@@ -230,7 +230,7 @@ export async function defineAuth(config: AuthPresetConfig, env: NodeJS.ProcessEn
     for (const p of oauthProviders) oauth.registerProvider(oauthConfig(p));
   }
 
-  const appName = config.appName ?? 'PledgeStack app';
+  const appName = config.appName ?? 'PledgeJS app';
   let mfa: ResolvedAuth['mfa'] = null;
   if (config.mfa) {
     const opts = config.mfa === true ? {} : config.mfa;

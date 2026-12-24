@@ -266,7 +266,10 @@ describe('what the new app holds', () => {
       const before = new Map(files.map((f) => [f, readFileSync(join(root, f), 'utf8')]));
       expect(addCommand(['auth', ...roles], { cwd: root }), template).toBe(0);
       for (const { path } of generateAuth({ roles }).filter((f) => !f.path.startsWith('migrations/'))) expect(existsSync(join(root, path)), `${template}: ${path}`).toBe(true);
-      for (const [file, text] of before) expect(readFileSync(join(root, file), 'utf8'), `${template}: ${file}`).toBe(text);
+      // Only a placeholder made for it changes, and the README names that file.
+      const changed = [...before].filter(([file, text]) => readFileSync(join(root, file), 'utf8') !== text).map(([file]) => file);
+      expect(changed, template).toEqual([...before].filter(([, text]) => text.startsWith('// pledge:stub')).map(([file]) => file));
+      for (const file of changed) expect(before.get('README.md'), template).toContain(`it replaces only \`${file}\``);
       // Each table is made once, and every migration has a number of its own.
       const migrations = readdirSync(join(root, 'migrations'));
       expect(new Set(migrations.map((f) => f.slice(0, 4))).size).toBe(migrations.length);

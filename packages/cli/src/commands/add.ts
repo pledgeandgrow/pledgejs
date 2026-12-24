@@ -136,6 +136,8 @@ export function nextMigrationId(existing: readonly string[], slug: string): stri
 }
 
 export interface GenerateOptions {
+  /** The root layout already draws `<main>`, so a page must not nest another. */
+  mainInLayout?: boolean;
   /** App directory (default `app`). */
   appDir?: string;
   /** Existing project files (relative, `/`-separated) — used to number migrations. */
@@ -242,6 +244,13 @@ export function generateResource(name: string, fieldSpecs: readonly string[] = [
   const migration = nextMigrationId(opts.existing ?? [], `create_${name}`);
   const label = humanize(singular(name)).toLowerCase();
   const first = fields[0];
+  const [open, close] = opts.mainInLayout ? ['<>', '</>'] : ['<main id="main" tabIndex={-1}>', '</main>'];
+  // The column that leads to the page of a row: one that reads well as a link, else a column of its own.
+  const link = fields.find((f) => ['string', 'email', 'url', 'int', 'number', 'enum'].includes(f.type));
+  const linkCell = `render: (row: Record<string, unknown>) => <a href={\`/${name}/\${String(row.id)}\`}>${link ? `{String(row.${link.name} || 'Open')}` : 'Open'}</a>`;
+  const linkedColumns = link
+    ? `columns.map((c) => (c.key === '${link.name}' ? { ...c, ${linkCell} } : c))`
+    : `[...columns, { key: 'id', label: 'Details', ${linkCell} }]`;
   const sample = fields.filter((f) => !f.optional).map((f) => `${f.name}: ${sampleValue(f)}`).join(', ');
   const idPattern = `^\\/api\\/${name}\\/([A-Za-z0-9-]{1,64})\\/?$`;
 
@@ -373,17 +382,26 @@ import { columns, searchFields, ${table} } from './table';
 // Server-rendered: the table, links and forms work without client JS.
 export const hydration = 'none';
 
+export const metadata = { title: '${humanize(name)}' };
+
+/** The first column that names a row leads to its page. */
+const linked = ${linkedColumns};
+
 export default async function ${pascal(name)}Page({ searchParams }: { searchParams: Record<string, string> }) {
   const ctx = await requireContext();
   ${perms}.assert(ctx.user, '${p('read')}');
   const state = ${table}.parse(searchParams);
   const { rows, total } = await loadTable(createRepository(await getDb(), ${Model}), ctx.tenant, state, { searchFields });
   return (
-    <main>
-      <h1>${humanize(name)}</h1>
-      {${perms}.can(ctx.user, '${p('create')}') && <a href="/${name}/new">New ${humanize(singular(name)).toLowerCase()}</a>}
-      <DataTable columns={columns} rows={rows} total={total} state={state} params={${table}} basePath="/${name}" exportPath="/api/${name}" rowKey="id" />
-    </main>
+    ${open}
+      <div className="page-head">
+        <h1>${humanize(name)}</h1>
+        {${perms}.can(ctx.user, '${p('create')}') && <a className="button primary" href="/${name}/new">New ${label}</a>}
+      </div>
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="${humanize(name)} table">
+        <DataTable columns={linked} rows={rows} total={total} state={state} params={${table}} basePath="/${name}" exportPath="/api/${name}" rowKey="id" />
+      </div>
+    ${close}
   );
 }
 `,
@@ -398,14 +416,19 @@ import { ${perms} } from '../permissions';
 // Server-rendered: the table, links and forms work without client JS.
 export const hydration = 'none';
 
+export const metadata = { title: 'New ${label}' };
+
 export default async function New${Model}Page() {
   const ctx = await requireContext();
   ${perms}.assert(ctx.user, '${p('create')}');
   return (
-    <main>
-      <h1>New ${humanize(singular(name)).toLowerCase()}</h1>
-      <Form action="/api/${name}" schema={${Model}} csrfToken={await csrfToken()} redirectTo="/${name}" submitLabel="Create" />
-    </main>
+    ${open}
+      <p><a href="/${name}">Back to ${humanize(name).toLowerCase()}</a></p>
+      <h1>New ${label}</h1>
+      <div className="panel">
+        <Form action="/api/${name}" schema={${Model}} csrfToken={await csrfToken()} redirectTo="/${name}" submitLabel="Create" />
+      </div>
+    ${close}
   );
 }
 `,
@@ -420,6 +443,8 @@ import { ${perms} } from '../permissions';
 // Server-rendered: the table, links and forms work without client JS.
 export const hydration = 'none';
 
+export const metadata = { title: '${humanize(singular(name))}' };
+
 export default async function ${Model}Page({ params }: { params: { id: string } }) {
   const ctx = await requireContext();
   ${perms}.assert(ctx.user, '${p('read')}');
@@ -427,21 +452,25 @@ export default async function ${Model}Page({ params }: { params: { id: string } 
   const row = await createRepository(await getDb(), ${Model}).get(ctx.tenant, params.id);
   if (!row) throw new HttpError(404, '${Model} not found');
   return (
-    <main>
-      <h1>${humanize(singular(name))}</h1>
-      <dl>
-${fields.map((f) => `        <dt>${humanize(f.name)}</dt>\n        <dd>{String(row.${f.name} ?? '')}</dd>`).join('\n')}
-      </dl>
-      {${perms}.can(ctx.user, '${p('update')}') && <a href={\`/${name}/\${row.id}/edit\`}>Edit</a>}
+    ${open}
+      <p><a href="/${name}">Back to ${humanize(name).toLowerCase()}</a></p>
+      <div className="page-head">
+        <h1>${humanize(singular(name))}</h1>
+        {${perms}.can(ctx.user, '${p('update')}') && <a className="button" href={\`/${name}/\${row.id}/edit\`}>Edit</a>}
+      </div>
+      <div className="panel">
+        <dl className="details">
+${fields.map((f) => `          <dt>${humanize(f.name)}</dt>\n          <dd>{${f.type === 'date' ? `row.${f.name}?.toISOString().slice(0, 10)` : `String(row.${f.name} ?? '')`}}</dd>`).join('\n')}
+        </dl>
+      </div>
       {${perms}.can(ctx.user, '${p('delete')}') && (
         <form method="post" action={\`/api/${name}/\${row.id}\`}>
           <input type="hidden" name="_csrf" value={await csrfToken()} />
           <input type="hidden" name="_intent" value="delete" />
-          <button type="submit">Delete</button>
+          <button type="submit" className="button danger">Delete</button>
         </form>
       )}
-      <a href="/${name}">Back to ${humanize(name).toLowerCase()}</a>
-    </main>
+    ${close}
   );
 }
 `,
@@ -457,16 +486,21 @@ import { ${perms} } from '../../permissions';
 // Server-rendered: the table, links and forms work without client JS.
 export const hydration = 'none';
 
+export const metadata = { title: 'Edit ${label}' };
+
 export default async function Edit${Model}Page({ params }: { params: { id: string } }) {
   const ctx = await requireContext();
   ${perms}.assert(ctx.user, '${p('update')}');
   const row = await createRepository(await getDb(), ${Model}).get(ctx.tenant, params.id);
   if (!row) throw new HttpError(404, '${Model} not found');
   return (
-    <main>
+    ${open}
+      <p><a href={\`/${name}/\${row.id}\`}>Back to the ${label}</a></p>
       <h1>Edit ${label}</h1>
-      <Form action={\`/api/${name}/\${row.id}\`} schema={${Model}} values={row} csrfToken={await csrfToken()} redirectTo={\`/${name}/\${row.id}\`} submitLabel="Save" />
-    </main>
+      <div className="panel">
+        <Form action={\`/api/${name}/\${row.id}\`} schema={${Model}} values={row} csrfToken={await csrfToken()} redirectTo={\`/${name}/\${row.id}\`} submitLabel="Save" />
+      </div>
+    ${close}
   );
 }
 `,
@@ -595,8 +629,6 @@ export const DEFAULT_ROLES: readonly string[] = ['admin', 'editor', 'viewer'];
 export interface AuthOptions extends GenerateOptions {
   /** Role names, the least powerful last: it is what an account without a role gets. */
   roles?: readonly string[];
-  /** The root layout already draws `<main>`, so the sign-in page must not nest another. */
-  mainInLayout?: boolean;
   /** The app keeps a role and tenant per person in a table `members` too (the admin starter does). */
   membersTable?: boolean;
 }
@@ -629,7 +661,7 @@ let resolved: Promise<ResolvedAuth> | undefined;
  */
 export function getAuth(): Promise<ResolvedAuth> {
   resolved ??= defineAuth({
-    appName: process.env.APP_NAME ?? 'PledgeStack app',
+    appName: process.env.APP_NAME ?? 'PledgeJS app',
     origin: process.env.APP_ORIGIN ?? 'http://localhost:3000',
     session: { store: 'memory' },
     providers: ['password'],
@@ -674,6 +706,26 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   const session = await (await getAuth()).sessions.verifySessionAsync(token);
   if (!session?.userId || typeof session.tenantId !== 'string') return null;
   return { id: session.userId, role: String(session.role ?? '${roles.at(-1)}'), tenantId: session.tenantId };
+}
+`,
+    },
+    {
+      path: `${appDir}/lib/accounts.ts`,
+      contents: `import { sql } from 'pledgestack/kit';
+import { getDb } from './app-context';
+
+/**
+ * What to call these accounts on screen: id → email, for accounts of this
+ * tenant. The session and the audit log hold only ids, so that no personal
+ * data is copied into them; the name is looked up when a page shows it.
+ */
+export async function accountNames(tenantId: string, ids: Iterable<string>): Promise<Map<string, string>> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Map();
+  const rows = await (await getDb()).query<{ id: string; email: string }>(
+    sql\`SELECT id, email FROM users WHERE tenant_id = \${tenantId} AND id IN (\${sql.join(unique.map((id) => sql\`\${id}\`))})\`,
+  );
+  return new Map(rows.map((r) => [r.id, r.email]));
 }
 `,
     },
@@ -1082,6 +1134,8 @@ export function addCommand(args: readonly string[], opts: { cwd?: string; force?
   const root = opts.cwd ?? process.cwd();
   const [what, ...rest] = args;
   const existing = listMigrations(root);
+  const layout = ['app/layout.tsx', 'app/layout.jsx'].map((f) => join(root, f)).find((f) => existsSync(f));
+  const mainInLayout = layout !== undefined && /<main[\s>]/.test(readFileSync(layout, 'utf8'));
   let files: GeneratedFile[];
   if (what === 'list' || what === undefined) {
     console.log(formatAddonCatalog());
@@ -1091,10 +1145,9 @@ export function addCommand(args: readonly string[], opts: { cwd?: string; force?
     if (what === 'resource') {
       const [name, ...fields] = rest;
       if (!name) throw new Error(`missing resource name — ${ADD_USAGE}`);
-      files = generateResource(name, fields, { existing });
+      files = generateResource(name, fields, { existing, mainInLayout });
     } else if (what === 'auth') {
-      const layout = ['app/layout.tsx', 'app/layout.jsx'].map((f) => join(root, f)).find((f) => existsSync(f));
-      files = generateAuth({ existing, roles: rest, mainInLayout: layout !== undefined && /<main[\s>]/.test(readFileSync(layout, 'utf8')), membersTable: hasMembersTable(root) });
+      files = generateAuth({ existing, roles: rest, mainInLayout, membersTable: hasMembersTable(root) });
     } else if (what === 'payments') {
       const provider = rest[0] === 'generic' ? 'generic' : 'stripe';
       files = generatePayments({ existing, provider });
@@ -1127,6 +1180,12 @@ export function addCommand(args: readonly string[], opts: { cwd?: string; force?
     console.log('  1. Set PLEDGE_SESSION_SECRET to 32 or more random characters (in development: in .env).');
     console.log(`  2. node tools/create-user.mjs you@example.com ${role} main   applies migrations/ and makes the first account.`);
     console.log('  3. Sign in at /login. getSessionUser() in app/lib/session.ts tells your pages who is signed in.');
+  }
+  if (what === 'resource' && !opts.dryRun) {
+    const name = rest[0];
+    console.log(`\n  Your pages are at /${name}. Add them to your menu, for example in app/layout.tsx:`);
+    console.log(`    <a href="/${name}">${humanize(name)}</a>`);
+    if (readFileSync(join(root, 'app/lib/session.ts'), 'utf8').includes(STUB_MARKER)) console.log('  They answer 401 until people can sign in: pledge add auth');
   }
   if (what === 'resource' && !existsSync(join(root, 'node_modules', 'vitest'))) {
     console.log('  The generated tests use Vitest — pnpm add -D vitest, then npx vitest run tests');

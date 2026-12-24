@@ -1,4 +1,4 @@
-import { auditDays, auditEvents, flags, requireContext } from '../lib/app';
+import { auditDays, auditEvents, flags, memberNames, requireContext } from '../lib/app';
 import { permissions } from '../lib/permissions';
 
 export const hydration = 'none';
@@ -12,6 +12,7 @@ export default async function AuditPage() {
   const ctx = await requireContext();
   permissions.assert(ctx.user, 'audit.read');
   const events = await auditEvents(ctx);
+  const names = await memberNames(ctx, events.slice(0, 200).flatMap((e) => e.actor ?? []));
   return (
     <main id="main" tabIndex={-1} data-section="audit">
       <h1>Audit log</h1>
@@ -28,7 +29,7 @@ export default async function AuditPage() {
             {events.slice(0, 200).map((e) => (
               <tr key={e.seq} data-action={e.action}>
                 <td><time dateTime={e.at}>{time(e.at)}</time></td>
-                <td>{e.actor ?? 'anonymous'}</td>
+                <td>{names.get(e.actor ?? '') ?? e.actor ?? 'anonymous'}</td>
                 <td>{e.action}</td>
                 <td>{e.target ?? ''}</td>
                 <td><span className={`badge ${e.outcome === 'success' ? 'green' : e.outcome === 'denied' ? 'red' : 'yellow'}`}>{e.outcome}</span></td>

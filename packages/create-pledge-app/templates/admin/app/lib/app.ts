@@ -77,6 +77,16 @@ export async function auditEvents(ctx: Context) {
   return auditSink().events.filter((e) => e.tenant === ctx.tenant.tenantId && e.at >= since).reverse();
 }
 
+/** id → name of these members of the tenant. The log holds only ids: the name is looked up when a page shows it. */
+export async function memberNames(ctx: Context, ids: Iterable<string>): Promise<Map<string, string>> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Map();
+  const rows = await (await getDb()).query<{ id: string; name: string }>(
+    sql`SELECT id, name FROM members WHERE tenant_id = ${ctx.tenant.tenantId} AND id IN (${sql.join(unique.map((id) => sql`${id}`))})`,
+  );
+  return new Map(rows.map((r) => [r.id, r.name]));
+}
+
 export const notifications = createNotifications({
   store: memoryNotificationStore(),
   permissions,

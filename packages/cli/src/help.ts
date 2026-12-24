@@ -9,7 +9,7 @@ import { COMMAND_OPTIONS, OPTIONS, type CliOption } from './options';
 
 /** Supported CLI commands, in help order: [name, one-line description]. */
 export const COMMANDS: ReadonlyArray<readonly [string, string]> = [
-  ['init', 'Add PledgeStack to an existing project (detects Next.js, Vite, CRA)'],
+  ['init', 'Add PledgeJS to an existing project (detects Next.js, Vite, CRA)'],
   ['dev', 'Start the development server'],
   ['build', 'Build for production'],
   ['start', 'Start the production server'],
@@ -21,7 +21,7 @@ export const COMMANDS: ReadonlyArray<readonly [string, string]> = [
   ['seo', 'Check a running copy of the site as a search engine would'],
   ['doctor', 'Find common problems (--production, --fix, --json)'],
   ['support', 'Write a file about this project to attach to a bug report'],
-  ['upgrade', 'Update PledgeStack; --security installs fixes for known advisories'],
+  ['upgrade', 'Update PledgeJS; --security installs fixes for known advisories'],
   ['deploy', 'Deploy to an optional managed platform; `deploy init` writes self-hosting files'],
   ['docker', 'Write a Dockerfile, .dockerignore or docker-compose.yml'],
   ['auth', 'Rotate the session secret'],
@@ -42,7 +42,7 @@ export const COMMANDS: ReadonlyArray<readonly [string, string]> = [
 /** What `pledge <command> --help` says beyond the options. */
 const COMMAND_HELP: Record<string, { args?: string; about: string; examples?: readonly string[] }> = {
   init: {
-    about: 'Add PledgeStack to an existing project (detects Next.js, Vite, CRA)',
+    about: 'Add PledgeJS to an existing project (detects Next.js, Vite, CRA)',
   },
   dev: {
     about: 'Start the development server',
@@ -148,7 +148,7 @@ export function helpText(): string {
   const width = Math.max(...COMMANDS.map(([name]) => name.length)) + 2;
   const commands = COMMANDS.map(([name, desc]) => `    ${name.padEnd(width)}${desc}`).join('\n');
   return `
-  PledgeStack — the hardened full-stack framework for dashboards, portals and shops
+  PledgeJS — the hardened full-stack framework for dashboards, portals and shops
 
   Usage:
     pledge <command> [options]

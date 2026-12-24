@@ -235,8 +235,8 @@ async function checkProduction(base, passwords) {
   // Step 5: the audit log shows the creation and the rejected submission, with the actor.
   const audit = await page(ada, '/audit', ['<h1>Audit log</h1>']);
   const rows = audit.match(/<tr data-action="orders\.create">[\s\S]*?<\/tr>/g) ?? [];
-  const has = (outcome) => rows.some((r) => r.includes('u-ada') && r.includes(`>${outcome}<`));
-  console.log(`    ${has('success') && has('invalid') ? '✓' : '✗'} /audit lists orders.create by u-ada: success and invalid (${rows.length} row(s))`);
+  const has = (outcome) => rows.some((r) => r.includes('Ada Lovelace') && r.includes(`>${outcome}<`));
+  console.log(`    ${has('success') && has('invalid') ? '✓' : '✗'} /audit lists orders.create by Ada Lovelace: success and invalid (${rows.length} row(s))`);
   if (!has('success') || !has('invalid')) fail(`audit rows for orders.create:\n${rows.join('\n')}`);
   await signOut(ada);
   await expectStatus(ada.get('/orders'), 401, 'after sign-out: GET /orders');

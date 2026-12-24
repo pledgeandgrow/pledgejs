@@ -19,7 +19,7 @@ export function renderMetadataHeadTags(metadata: HeadMetadata, route?: ResolvedR
   const link = (rel: string, href: string | undefined, extra = ''): void => {
     if (href) tags.push(`<link rel="${rel}"${extra} href="${escapeHtml(href)}" />`);
   };
-  const title = titleText(metadata.title) ?? route?.metadata?.title ?? 'PledgeStack App';
+  const title = titleText(metadata.title) ?? route?.metadata?.title ?? 'PledgeJS App';
   tags.push(`<title>${escapeHtml(title)}</title>`);
 
   add('name', 'description', metadata.description);

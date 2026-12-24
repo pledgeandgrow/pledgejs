@@ -848,15 +848,15 @@ export function defineConfig(config: UserConfig): UserConfig {
  */
 export function frameworkMigrationMessage(framework: string): string {
   if (framework === 'pledge') {
-    return 'config.framework "pledge" (React + Rust backend via .psx/.ps) was removed in PledgeStack 0.3. ' +
+    return 'config.framework "pledge" (React + Rust backend via .psx/.ps) was removed in PledgeJS 0.3. ' +
       'Set framework: \'react\' (or delete the key) and move Rust code behind an HTTP service or WASM — ' +
-      'PledgeStack has no replacement for PSX. Apps that need it can stay on 0.2.x.';
+      'PledgeJS has no replacement for PSX. Apps that need it can stay on 0.2.x.';
   }
   if (framework === 'vue' || framework === 'solid' || framework === 'svelte') {
-    return `config.framework "${framework}" is no longer supported: PledgeStack 0.3 renders with React only. ` +
+    return `config.framework "${framework}" is no longer supported: PledgeJS 0.3 renders with React only. ` +
       'Stay on pledgestack 0.2.x, or port the app to React and set framework: \'react\' (or delete the key).';
   }
-  return `config.framework must be 'react' (got: "${framework}"). PledgeStack renders with React only.`;
+  return `config.framework must be 'react' (got: "${framework}"). PledgeJS renders with React only.`;
 }
 
 /** Every setting. Typed as complete: a setting added to PledgeConfig must be added here. */
@@ -921,7 +921,7 @@ export function validateConfig(config: PledgeConfig): string[] {
   }
   if ((config as unknown as Record<string, unknown>).cargo !== undefined) {
     errors.push(
-      'config.cargo was removed in PledgeStack 0.3 together with PSX (.psx/.ps) and the Rust backend mode. ' +
+      'config.cargo was removed in PledgeJS 0.3 together with PSX (.psx/.ps) and the Rust backend mode. ' +
       'Delete the `cargo` key; move Rust code behind an HTTP service or compile it to WASM.',
     );
   }

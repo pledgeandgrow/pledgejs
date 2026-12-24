@@ -111,8 +111,8 @@ export function createSelfSignedCertificate(hosts: string[], { days = 30, now = 
   const notBefore = new Date(now.getTime() - 60_000);
   const notAfter = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
   const name = seq(
-    set(seq(oid(OID.organization), utf8('PledgeStack dev'))),
-    set(seq(oid(OID.commonName), utf8(`PledgeStack dev (${hosts[0]})`))),
+    set(seq(oid(OID.organization), utf8('PledgeJS dev'))),
+    set(seq(oid(OID.commonName), utf8(`PledgeJS dev (${hosts[0]})`))),
   );
   const altNames = seq(...hosts.map((h) => (isIP(h) ? tlv(0x87, ipBytes(h)) : tlv(0x82, Buffer.from(h, 'ascii')))));
   const extensions = seq(

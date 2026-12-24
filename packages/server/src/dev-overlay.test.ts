@@ -70,7 +70,7 @@ describe('dev overlay (installDevOverlay)', () => {
       expect(s.querySelector('a[data-pledge-docs]')?.getAttribute('href')).toBe(devOverlayDocsUrl(code));
       expect(s.querySelector('a[data-pledge-docs]')?.getAttribute('rel')).toBe('noopener noreferrer');
     });
-    expect(document.querySelector('#__pledge_dev_overlay__ strong')?.textContent).toBe('PledgeStack: 9 error(s), 1 warning(s)');
+    expect(document.querySelector('#__pledge_dev_overlay__ strong')?.textContent).toBe('PledgeJS: 9 error(s), 1 warning(s)');
     expect(overlay.items()).toHaveLength(FAMILIES.length);
     // An empty document (violation fixed) removes the overlay.
     emit('pledge:diagnostics', { diagnostics: [] });

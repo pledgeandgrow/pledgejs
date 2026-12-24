@@ -1,4 +1,4 @@
-// Built with PledgeStack.
+// Built with PledgeJS.
 import { defineConfig } from 'pledgestack';
 import { useRouter } from 'pledgestack/router';
 

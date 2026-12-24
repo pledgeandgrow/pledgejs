@@ -162,7 +162,7 @@ describe('eslint-plugin-pledge', () => {
 });
 
 describe('client directive handling', () => {
-  it('no-use-client-in-server recognises the PledgeStack directive and leading comments', () => {
+  it('no-use-client-in-server recognises the PledgeJS directive and leading comments', () => {
     expect(ids(lint('no-use-client-in-server', '"use pledge:client";\nexport default function E() { return null; }', 'app/error.tsx'))).toEqual(['noUseClient']);
     expect(ids(lint('no-use-client-in-server', '// header\n/* license */\n"use client";\nexport default function E() { return null; }', 'app/loading.tsx'))).toEqual(['noUseClient']);
     expect(lint('no-use-client-in-server', 'const s = "use client";\nexport default function E() { return null; }', 'app/error.tsx')).toEqual([]);

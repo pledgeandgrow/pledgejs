@@ -1,6 +1,7 @@
 import { CSRF_FIELD, HttpError } from 'pledgestack/kit';
 import { definePage, href } from 'pledgestack/client';
 import { FlashMessage } from '../../FlashMessage';
+import { accountNames } from '../../lib/accounts';
 import { auditEvents, csrfToken, getDb, orders, requireContext } from '../../lib/app';
 import { takeFlash } from '../../lib/flash';
 import { formatDay, formatDiff, formatTime, STATUS_COLOR } from '../../lib/format';
@@ -18,15 +19,17 @@ export default definePage('/orders/:id', {
     // Tenant-scoped: another organisation's order is simply not found.
     const order = await orders(await getDb()).get(ctx.tenant, params.id);
     if (!order) throw new HttpError(404, 'Order not found');
+    const events = permissions.can(ctx.user, 'audit.read') ? auditEvents(ctx.tenant).filter((e) => e.target === `orders/${order.id}`) : [];
     return {
       order,
       canRefund: order.status === 'paid' && permissions.can(ctx.user, 'orders.refund'),
-      events: permissions.can(ctx.user, 'audit.read') ? auditEvents(ctx.tenant).filter((e) => e.target === `orders/${order.id}`) : [],
+      events,
+      names: await accountNames(ctx.tenant.tenantId, events.flatMap((e) => e.actor ?? [])),
       csrf: await csrfToken(),
       flash: await takeFlash(),
     };
   },
-  component: ({ data: { order, canRefund, events, csrf, flash } }) => (
+  component: ({ data: { order, canRefund, events, names, csrf, flash } }) => (
     <>
       <p><a href={href('/orders')}>All orders</a></p>
       <h1 data-section="orders">Order of {order.customer}</h1>
@@ -55,7 +58,7 @@ export default definePage('/orders/:id', {
         <div className="panel">
           <h2>History</h2>
           <ul>
-            {events.map((e) => <li key={e.seq}>{formatTime(e.at)}: {e.action} by {e.actor ?? 'anonymous'} ({e.outcome}) {formatDiff(e.diff)}</li>)}
+            {events.map((e) => <li key={e.seq}>{formatTime(e.at)}: {e.action} by {names.get(e.actor ?? '') ?? e.actor ?? 'anonymous'} ({e.outcome}) {formatDiff(e.diff)}</li>)}
           </ul>
         </div>
       )}

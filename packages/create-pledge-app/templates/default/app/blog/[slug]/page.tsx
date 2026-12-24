@@ -12,9 +12,9 @@ export function generateStaticParams() {
 // generateMetadata receives the route params directly (unlike the page component's props).
 export function generateMetadata(params: { slug: string }) {
   const post = findPost(params.slug);
-  if (!post) return { title: 'Post not found — My PledgeStack app' };
+  if (!post) return { title: 'Post not found — My PledgeJS app' };
   return {
-    title: `${post.title} — My PledgeStack app`,
+    title: `${post.title} — My PledgeJS app`,
     description: post.excerpt,
     openGraph: { title: post.title, description: post.excerpt, type: 'article', article: { publishedTime: post.date } },
   };

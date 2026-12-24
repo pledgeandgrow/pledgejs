@@ -52,7 +52,7 @@ describe('goal 90: CI builds the docs site and runs the tutorial', () => {
   });
 });
 
-describe('goal 90: the site is a static, script-free PledgeStack build', () => {
+describe('goal 90: the site is a static, script-free PledgeJS build', () => {
   it('is a static export under the strict security profile', () => {
     const config = read('site', 'pledge.config.ts');
     expect(config).toMatch(/output:\s*'export'/);

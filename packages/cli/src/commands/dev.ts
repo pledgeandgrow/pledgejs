@@ -113,7 +113,7 @@ export async function devCommand(options: { port?: number; hostname?: string; ht
     console.log('    Your browser will warn once: the certificate is not in any trust store.');
   }
 
-  console.log('\n  PledgeStack — Starting dev server...\n');
+  console.log('\n  PledgeJS — Starting dev server...\n');
 
   // Before the bundler starts: it reads the compiled stylesheets.
   const devStyles = createDevStyles(config);

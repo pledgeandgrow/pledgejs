@@ -18,7 +18,7 @@ const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 
 export async function listRoutes(config: PledgeConfig): Promise<{ routes: RouteRow[]; conflicts: string[] }> {
   const appDir = join(config.rootDir, config.appDir);
-  if (!existsSync(appDir)) throw new Error(`There is no ${config.appDir}/ folder here. Run this in the root of a PledgeStack project.`);
+  if (!existsSync(appDir)) throw new Error(`There is no ${config.appDir}/ folder here. Run this in the root of a PledgeJS project.`);
   const resolved = resolveRoutes(await scanAppDir(appDir), config).filter((r) => !r.isNotFound);
   const routes = resolved.map((r): RouteRow => {
     const kind = r.isLayout ? 'layout' : r.mode === 'api' ? 'api' : 'page';

@@ -29,7 +29,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </nav>
         <main id="main" tabIndex={-1}>{children}</main>
         <footer className="footer">
-          © {new Date().getFullYear()} {product.name} · <a href={`mailto:${product.email}`}>Contact</a> · Built with <a href="https://github.com/pledgeandgrow/pledgejs">PledgeStack</a>
+          © {new Date().getFullYear()} {product.name} · <a href={`mailto:${product.email}`}>Contact</a> · Built with <a href="https://github.com/pledgeandgrow/pledgejs">PledgeJS</a>
         </footer>
       </body>
     </html>

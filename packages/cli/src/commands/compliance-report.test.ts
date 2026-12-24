@@ -102,7 +102,7 @@ describe('pledge report (pledge-report/v1)', () => {
     expect(reportExitCode(r)).toBe(1);
 
     const summary = formatReportSummary(r).join('\n');
-    expect(summary).toContain('  PledgeStack compliance report: shop 1.4.0');
+    expect(summary).toContain('  PledgeJS compliance report: shop 1.4.0');
     expect(summary).toMatch(/Access control +0 actions, 2 route methods, 1 page +✖ 1 write without a guard/);
     expect(summary).toMatch(/Dependencies +1 package or module +⚠ 1 capability change since the lock/);
     expect(summary).toContain('✖ EXCEPTION_UNJUSTIFIED: unsafeHtml() trusts raw markup without a // SAFETY: <reason> comment (app/page.tsx:2)');

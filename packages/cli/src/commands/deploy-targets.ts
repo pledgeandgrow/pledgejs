@@ -50,7 +50,7 @@ export function renderDeployTarget(target: DeployTargetName, opts: DeployTargetO
 # 'fs:write:/var/lib/${name}' to capabilities.defaultApp in pledge.config.ts before you build.
 # Put a TLS-terminating reverse proxy (Caddy, nginx) in front of 127.0.0.1:${port}.
 [Unit]
-Description=${name} (PledgeStack)
+Description=${name} (PledgeJS)
 After=network-online.target
 Wants=network-online.target
 
@@ -156,7 +156,7 @@ kill_timeout = "30s"
       return {
         [`${base}/Chart.yaml`]: `apiVersion: v2
 name: ${name}
-description: PledgeStack app (pledge deploy init --target helm, ROADMAP-2 goal 188)
+description: PledgeJS app (pledge deploy init --target helm, ROADMAP-2 goal 188)
 type: application
 version: 0.1.0
 appVersion: "1.0.0"

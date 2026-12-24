@@ -12,10 +12,10 @@ export interface Post {
 export const posts: Post[] = [
   {
     slug: 'hello-pledgestack',
-    title: 'Hello PledgeStack',
+    title: 'Hello PledgeJS',
     date: '2026-07-17',
     excerpt: 'Why we built a React framework where the safe way is the default way.',
-    body: 'Most security bugs in web apps come from the same few mistakes: a raw string reaching HTML, a redirect to a user-supplied URL, a query built by concatenation, a form without a CSRF token. PledgeStack makes the safe version the one that compiles, and turns on CSP, Trusted Types, CSRF checks and revocable sessions from the first build. You write the business logic; the framework handles the plumbing.',
+    body: 'Most security bugs in web apps come from the same few mistakes: a raw string reaching HTML, a redirect to a user-supplied URL, a query built by concatenation, a form without a CSRF token. PledgeJS makes the safe version the one that compiles, and turns on CSP, Trusted Types, CSRF checks and revocable sessions from the first build. You write the business logic; the framework handles the plumbing.',
   },
   {
     slug: 'safe-by-type',

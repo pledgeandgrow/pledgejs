@@ -73,7 +73,9 @@ const CHECKS = {
     await open(anon, '/orders', 401);
     await open(first, '/orders', 200, ['There are no orders yet']);
     await submit(first, '/orders/new', '/api/orders', { customer: 'Grace Hopper', email: 'grace@example.com', total: '12.50' });
-    await open(first, '/orders', 200, ['Grace Hopper'], ['Anna Liu']);
+    await open(first, '/orders', 200, ['Grace Hopper', '>you@example.com<'], ['Anna Liu']);
+    // The log holds the id of the account; the page shows whose it is.
+    await open(first, '/audit', 200, ['<td>you@example.com</td>', 'orders.create']);
     const viewer = await account('viewer@example.com', 'viewer', 'main');
     await open(viewer, '/orders', 200, ['Grace Hopper']);
     await open(viewer, '/orders/new', 403);

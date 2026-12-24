@@ -1,0 +1,8 @@
+---
+"pledgestack": patch
+"create-pledge-app": patch
+---
+
+- **People have a name on screen.** With real sign-in, the dashboard starter shows the account's email in the header, the audit log and an order's history, and the admin starter shows the member's name in its audit log. Sessions and the log itself still hold only ids. `pledge add auth` writes `app/lib/accounts.ts` for this.
+- **`pledge add resource` makes finished pages.** They have a title, use the starters' own styles, have one `<main>`, and the list leads to each row. Dates are shown as the day that was stored. The command prints the link for your menu, and says when the pages still need a sign-in.
+- **The product is called PledgeJS** on the command line, in the starters, in the development tools and as the default page title. The npm package is still `pledgestack`. The codemod `pledgejs-to-pledgestack` renames only the package.

@@ -152,7 +152,7 @@ export async function runSeoCheck(target: URL, maxPages = 500): Promise<SeoResul
         else seen[field].set(value, path);
       }
     }
-    if (page.title === 'PledgeStack App') add('error', 'title', path, 'still has the default title');
+    if (page.title === 'PledgeJS App') add('error', 'title', path, 'still has the default title');
     if (page.h1 !== 1) add('warning', 'heading', path, page.h1 === 0 ? 'has no h1' : `has ${page.h1} h1 headings`);
     if (!page.lang) add('warning', 'language', path, 'does not say its language (<html lang>)');
     for (const src of new Set(page.imagesWithoutAlt)) add('error', 'images', path, `image ${src} has no alt text (alt="" for decoration)`);

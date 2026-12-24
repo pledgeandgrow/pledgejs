@@ -65,7 +65,7 @@ describe('social tags and absolute addresses (goals 201, 202, 205, 206, 211)', (
   it('one theme colour when both the metadata and the viewport set it', async () => {
     const { metadata, viewport } = await resolveRouteHead({ metadata: { themeColor: '#111' }, viewport: { themeColor: '#222' } }, [], {});
     expect(renderMetadataHeadTags(metadata, {} as never) + renderViewportMetaTags(viewport)).toBe(
-      '<title>PledgeStack App</title><meta name="theme-color" content="#222" />',
+      '<title>PledgeJS App</title><meta name="theme-color" content="#222" />',
     );
   });
 

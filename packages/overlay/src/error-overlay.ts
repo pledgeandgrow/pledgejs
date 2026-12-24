@@ -64,7 +64,7 @@ export function ErrorOverlay({ errors, onClose, onClear, theme = 'dark' }: Error
     createElement('div', {
       style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', borderBottom: `1px solid ${borderColor}` },
     },
-      createElement('span', { style: { fontWeight: 'bold' } , children: `PledgeStack Errors (${errors.length})` }),
+      createElement('span', { style: { fontWeight: 'bold' } , children: `PledgeJS Errors (${errors.length})` }),
       createElement('div', null,
         createElement('button', { onClick: () => setCollapsed(true), style: { background: 'none', border: 'none', color: textColor, cursor: 'pointer', marginLeft: '8px' } }, 'Minimize'),
         createElement('button', { onClick: onClear, style: { background: 'none', border: 'none', color: textColor, cursor: 'pointer', marginLeft: '8px' } }, 'Clear'),

@@ -42,7 +42,7 @@ export const projects: Project[] = [
   {
     title: 'Ticket desk',
     summary: 'A shared inbox for a small support team, with a full history of every request.',
-    tags: ['PledgeStack', 'PostgreSQL'],
+    tags: ['PledgeJS', 'PostgreSQL'],
     links: [{ label: 'Case study', href: 'https://example.com/ticket-desk' }],
   },
   {

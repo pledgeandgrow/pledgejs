@@ -106,13 +106,13 @@ export function installDevOverlay(win: Window & typeof globalThis): { items: () 
       root = el('div', 'position:fixed;inset:0;z-index:2147483647;background:rgba(10,10,10,0.94);color:#e6e6e6;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:auto;padding:24px;');
       root.id = '__pledge_dev_overlay__';
       root.setAttribute('role', 'dialog');
-      root.setAttribute('aria-label', 'PledgeStack dev overlay');
+      root.setAttribute('aria-label', 'PledgeJS dev overlay');
       (doc.body ?? doc.documentElement).appendChild(root);
     }
     root.replaceChildren();
     const head = el('div', 'display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;');
     const errors = list.filter((i) => i.severity !== 'warning').length;
-    head.appendChild(el('strong', 'color:#ff6b6b;font-size:16px;', `PledgeStack: ${errors} error(s), ${list.length - errors} warning(s)`));
+    head.appendChild(el('strong', 'color:#ff6b6b;font-size:16px;', `PledgeJS: ${errors} error(s), ${list.length - errors} warning(s)`));
     const close = el('button', 'background:#333;color:#fff;border:1px solid #555;border-radius:4px;padding:4px 10px;cursor:pointer;', 'Close');
     close.addEventListener('click', () => {
       dismissed = true;
@@ -323,7 +323,7 @@ export function installDevOverlay(win: Window & typeof globalThis): { items: () 
     const panel = el('aside', 'position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);z-index:2147483646;background:#111;color:#e6e6e6;border-left:1px solid #333;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:auto;padding:16px;box-shadow:-8px 0 24px rgba(0,0,0,0.5);');
     panel.id = PANEL_ID;
     panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-label', 'PledgeStack security panel');
+    panel.setAttribute('aria-label', 'PledgeJS security panel');
     const routes = Array.isArray(data.routes) ? (data.routes as Array<Record<string, unknown>>) : [];
     const head = el('div', 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;');
     const title = el('strong', 'font-size:15px;', `Security · ${routes.length} route(s) · policy ${str(data.mode) ?? 'unknown'}`);
@@ -394,7 +394,7 @@ export function installDevOverlay(win: Window & typeof globalThis): { items: () 
     const toggle = el('button', 'position:fixed;right:12px;bottom:12px;z-index:2147483645;background:#1b1b1b;color:#e6e6e6;border:1px solid #444;border-radius:999px;padding:6px 12px;font:12px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;cursor:pointer;opacity:0.85;', 'Security');
     toggle.id = '__pledge_devtools_toggle__';
     toggle.setAttribute('type', 'button');
-    toggle.setAttribute('aria-label', 'Open the PledgeStack security panel (Alt+Shift+S)');
+    toggle.setAttribute('aria-label', 'Open the PledgeJS security panel (Alt+Shift+S)');
     toggle.setAttribute('aria-expanded', 'false');
     toggle.addEventListener('click', () => {
       if (panelOpen) closeSecurityPanel();
@@ -416,7 +416,7 @@ export function installDevOverlay(win: Window & typeof globalThis): { items: () 
 
 /** The ES module served at `/__pledge__/dev-overlay.js`. */
 export function devOverlayModuleSource(): string {
-  return `// PledgeStack dev overlay (generated; dev only).\n(${installDevOverlay.toString()})(window);\n`;
+  return `// PledgeJS dev overlay (generated; dev only).\n(${installDevOverlay.toString()})(window);\n`;
 }
 
 /** Element id of the server-error payload embedded in dev 500 pages. */

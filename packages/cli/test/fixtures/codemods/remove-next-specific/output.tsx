@@ -1,5 +1,5 @@
-// Head is handled by app/head.tsx in PledgeStack;
-// Use native <script> tags in PledgeStack;
+// Head is handled by app/head.tsx in PledgeJS;
+// Use native <script> tags in PledgeJS;
 
 export default function Page({ stars }) {
   return (

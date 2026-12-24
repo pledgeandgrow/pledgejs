@@ -13,6 +13,8 @@ interface Guide {
 }
 
 interface SignIn {
+  /** The placeholder that `pledge add auth` replaces, when the starter has one. */
+  replaces?: string;
   /** The starter's own roles, the least powerful last. */
   roles: string;
   /** Role and tenant of the first account. */
@@ -106,7 +108,7 @@ const GUIDES: Record<Template, Guide> = {
       'Refund a paid order, then look at its history and at the audit log.',
     ],
     live: [SIGN_IN, DATABASE, AUDIT, REMOVE_DEMO],
-    signIn: { roles: 'admin support viewer', first: 'admin main', code: CURRENT_USER },
+    signIn: { roles: 'admin support viewer', first: 'admin main', code: CURRENT_USER, replaces: 'app/lib/accounts.ts' },
   },
   ecommerce: {
     files: [
@@ -246,7 +248,7 @@ function signInGuide(signIn: SignIn | undefined): string[] {
     `npx pledge add auth ${signIn.roles}`,
     '```',
     '',
-    'It adds files and a migration, and changes none of yours.',
+    signIn.replaces ? `It adds files and a migration. Of yours it replaces only \`${signIn.replaces}\`, a placeholder.` : 'It adds files and a migration, and changes none of yours.',
     '',
     ...(signIn.needsDataFolder
       ? ['In production the app may not write files yet. Allow the folder of the database, in `pledge.config.ts`:', '', '```js', "capabilities: { defaultApp: ['db', 'env', 'fs:write:./data'] },", '```', '']
@@ -340,7 +342,7 @@ export function generateAgentsMd(template: Template, script: (name: string) => s
   return [
     '# Working on this app',
     '',
-    'A PledgeStack app: TypeScript, file-based routes in `app/`, rendered on the server.',
+    'A PledgeJS app: TypeScript, file-based routes in `app/`, rendered on the server.',
     '',
     '## Commands',
     '',

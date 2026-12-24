@@ -154,10 +154,10 @@ const REMOVED_FRAMEWORKS = new Set(['vue', 'solid', 'svelte']);
 
 export function removedOptionMessage(kind: 'framework' | 'template', value: string): string {
   if (kind === 'template') {
-    return `The "pledge" template (React + Rust backend via .psx) was removed in PledgeStack 0.3. ` +
+    return `The "pledge" template (React + Rust backend via .psx) was removed in PledgeJS 0.3. ` +
       'Pick another template; move Rust code behind an HTTP service or WASM.';
   }
-  return `--framework ${value} is no longer supported: PledgeStack 0.3 scaffolds React apps only. ` +
+  return `--framework ${value} is no longer supported: PledgeJS 0.3 scaffolds React apps only. ` +
     'Use create-pledge-app@0.1 (pledgestack 0.2.x) for a ' + value + ' starter, or port the app to React.';
 }
 
@@ -186,7 +186,7 @@ export interface CliOptions extends Partial<CreateOptions> {
 
 export const HELP_TEXT = `Usage: create-pledge-app [project-directory] [options]
 
-Creates a PledgeStack app. Use "." to scaffold into the current (empty) directory.
+Creates a PledgeJS app. Use "." to scaffold into the current (empty) directory.
 
 Options:
   -t, --template <name>   Starter to use (see below)
@@ -307,7 +307,7 @@ export function parseArgs(argv: string[]): CliOptions {
       i = next;
       if (val && REMOVED_FRAMEWORKS.has(val)) throw new CreateAppError(removedOptionMessage('framework', val));
       if (!val || !FRAMEWORKS.includes(val as Framework)) {
-        throw new CreateAppError(`Unknown framework "${sanitizeTerminal(val ?? '')}". PledgeStack scaffolds React apps only.`);
+        throw new CreateAppError(`Unknown framework "${sanitizeTerminal(val ?? '')}". PledgeJS scaffolds React apps only.`);
       }
       opts.framework = val as Framework;
     } else if (arg === '--install' || arg === '--no-install') {
@@ -669,7 +669,7 @@ export async function scaffold(options: CreateOptions): Promise<ScaffoldResult> 
   }
   const projectName = basename(targetDir);
 
-  console.log(`\nCreating a new PledgeStack app in ${sanitizeTerminal(targetDir)}\n`);
+  console.log(`\nCreating a new PledgeJS app in ${sanitizeTerminal(targetDir)}\n`);
   console.log(`  Template: ${template}\n`);
 
   if (TOOLKIT_STARTERS.has(template) && !nodeSupportsSqlite()) {
@@ -775,7 +775,7 @@ export function mergeGitignore(existing: string, ours: string): string {
   const has = new Set(existing.split(/\r?\n/).map((l) => l.trim()));
   const missing = ours.split('\n').filter((l) => l !== '' && !l.startsWith('#') && !has.has(l));
   if (missing.length === 0) return existing;
-  return `${existing.trimEnd()}\n\n# PledgeStack\n${missing.join('\n')}\n`;
+  return `${existing.trimEnd()}\n\n# PledgeJS\n${missing.join('\n')}\n`;
 }
 
 /** One year from now, in the `Expires:` format of RFC 9116. */
@@ -997,7 +997,7 @@ export function generateReadme(name: string, template: Template, pm: PackageMana
   const lines = [
     `# ${name}`,
     '',
-    `A [PledgeStack](https://github.com/pledgeandgrow/pledgejs) app, created with \`create-pledge-app\` from the **${template}** template: ${TEMPLATE_INFO[template].description.toLowerCase()}.`,
+    `A [PledgeJS](https://github.com/pledgeandgrow/pledgejs) app, created with \`create-pledge-app\` from the **${template}** template: ${TEMPLATE_INFO[template].description.toLowerCase()}.`,
     '',
     '## Getting started',
     '',

@@ -3,7 +3,7 @@ import './globals.css';
 import { site } from './site';
 
 export const metadata = {
-  title: 'PledgeBlog — A PledgeStack Blog',
+  title: 'PledgeBlog — A PledgeJS Blog',
   description: site.description,
   openGraph: { type: 'website' },
   // Feed readers and browsers find the feed here. It needs `siteUrl` in pledge.config.ts.
@@ -31,7 +31,7 @@ export default function RootLayout({ children }: { children: Child }) {
         </nav>
         <main id="main" tabIndex={-1}>{children}</main>
         <footer className="footer">
-          Built with <a href="https://github.com/pledgeandgrow/pledgejs">PledgeStack</a>
+          Built with <a href="https://github.com/pledgeandgrow/pledgejs">PledgeJS</a>
         </footer>
       </body>
     </html>

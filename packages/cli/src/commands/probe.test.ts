@@ -113,7 +113,7 @@ describe('pledge probe', () => {
     expect(() => assertProbeTarget('file:///etc/passwd', true)).toThrow(/http/);
   });
 
-  it('finds no errors on a PledgeStack app', async () => {
+  it('finds no errors on a PledgeJS app', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const root = mkdtempSync(join(tmpdir(), 'pledge-probe-app-'));

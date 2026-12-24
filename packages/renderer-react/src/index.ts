@@ -784,7 +784,7 @@ export class ReactRendererAdapter implements RendererAdapter {
     const reactImport = 'react';
     const reactDomClientImport = 'react-dom/client';
 
-    return `// PledgeStack React client hydration (auto-generated)
+    return `// PledgeJS React client hydration (auto-generated)
 import { hydrateRoot } from '${reactDomClientImport}';
 import { createElement } from '${reactImport}';
 import { RouterProvider, Link, routes, resolveRouteElement, initPledgeHydration } from '/__pledge_router';
@@ -833,7 +833,7 @@ export { Link };
     const reactImport = 'react';
     const reactDomClientImport = 'react-dom/client';
 
-    return `// PledgeStack RSC client (auto-generated)
+    return `// PledgeJS RSC client (auto-generated)
 import { hydrateRoot } from '${reactDomClientImport}';
 import { createElement } from '${reactImport}';
 

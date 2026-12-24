@@ -45,7 +45,7 @@ export const ADDONS: readonly Addon[] = [
   { subpath: 'secret', category: 'Security and privacy', summary: 'Secret<T>: never stringified, serialized or logged; importing it from client code fails the build.' },
   { subpath: 'adapters', category: 'Deploy', summary: 'Edge and serverless entry points: Cloudflare Workers, Vercel Edge, Deno Deploy, AWS Lambda, Netlify.' },
   { subpath: 'overlay', category: 'Developer tools', summary: 'Error overlay and devtools: structured errors, route inspector, cache viewer.' },
-  { subpath: 'eslint-plugin', category: 'Developer tools', summary: 'ESLint rules for PledgeStack conventions.' },
+  { subpath: 'eslint-plugin', category: 'Developer tools', summary: 'ESLint rules for PledgeJS conventions.' },
 ];
 
 /** `exports` keys that are not add-ons (the package root, markers, runtimes, assets). */

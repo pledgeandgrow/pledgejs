@@ -1,6 +1,6 @@
 // The API's documentation page: server-rendered HTML with no client
 // JavaScript (see `hydration` in pledge.config.ts).
-export const metadata = { title: 'Documentation — PledgeStack API' };
+export const metadata = { title: 'Documentation — PledgeJS API' };
 
 const endpoints = [
   { method: 'GET', path: '/api/items', desc: 'List items, oldest first' },

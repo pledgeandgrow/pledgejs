@@ -1,4 +1,5 @@
 import { definePage } from 'pledgestack/client';
+import { accountNames } from '../lib/accounts';
 import { auditEvents, requireContext } from '../lib/app';
 import { formatDiff, formatTime } from '../lib/format';
 import { permissions } from '../lib/permissions';
@@ -16,14 +17,15 @@ export default definePage('/audit', {
   async loader() {
     const ctx = await requireContext();
     permissions.assert(ctx.user, 'audit.read');
-    return { events: auditEvents(ctx.tenant).slice(0, 100) };
+    const events = auditEvents(ctx.tenant).slice(0, 100);
+    return { events, names: await accountNames(ctx.tenant.tenantId, events.flatMap((e) => e.actor ?? [])) };
   },
-  component: ({ data: { events } }) => (
+  component: ({ data: { events, names } }) => (
     <>
       <h1 data-section="audit">Audit log</h1>
       <div className="table-scroll" tabIndex={0} role="region" aria-label="Audit log table">
         <table>
-          <caption>The latest 100 events of your organisation, newest first. Personal data is left out.</caption>
+          <caption>The latest 100 events of your organisation, newest first. Personal data in the changes is left out.</caption>
           <thead>
             <tr><th scope="col">When</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Target</th><th scope="col">Outcome</th><th scope="col">Changes</th></tr>
           </thead>
@@ -32,7 +34,7 @@ export default definePage('/audit', {
             {events.map((e) => (
               <tr key={e.seq}>
                 <td><time dateTime={e.at}>{formatTime(e.at)}</time></td>
-                <td>{e.actor ?? 'anonymous'}</td>
+                <td>{names.get(e.actor ?? '') ?? e.actor ?? 'anonymous'}</td>
                 <td>{e.action}</td>
                 <td>{e.target?.startsWith('orders/') ? <a href={`/${e.target}`}>{e.target.slice(0, 15)}…</a> : e.target ?? ''}</td>
                 <td><span className={`badge ${OUTCOME_COLOR[e.outcome] ?? 'yellow'}`}>{e.outcome}</span></td>

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import './globals.css';
 
 export const metadata = {
-  title: 'PledgeStack API',
+  title: 'PledgeJS API',
   description: 'A REST API with validated input, paging, filters and an OpenAPI description.',
   openGraph: { type: 'website' },
 };
@@ -28,7 +28,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </nav>
         <main id="main" tabIndex={-1}>{children}</main>
         <footer className="footer">
-          Built with <a href="https://github.com/pledgeandgrow/pledgejs">PledgeStack</a>
+          Built with <a href="https://github.com/pledgeandgrow/pledgejs">PledgeJS</a>
         </footer>
       </body>
     </html>

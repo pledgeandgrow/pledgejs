@@ -6,7 +6,7 @@
 
 | Command | What it does |
 |---|---|
-| [`init`](#pledge-init) | Add PledgeStack to an existing project (detects Next.js, Vite, CRA) |
+| [`init`](#pledge-init) | Add PledgeJS to an existing project (detects Next.js, Vite, CRA) |
 | [`dev`](#pledge-dev) | Start the development server |
 | [`build`](#pledge-build) | Build for production |
 | [`start`](#pledge-start) | Start the production server |
@@ -18,7 +18,7 @@
 | [`seo`](#pledge-seo) | Check a running copy of the site as a search engine would |
 | [`doctor`](#pledge-doctor) | Find common problems (--production, --fix, --json) |
 | [`support`](#pledge-support) | Write a file about this project to attach to a bug report |
-| [`upgrade`](#pledge-upgrade) | Update PledgeStack; --security installs fixes for known advisories |
+| [`upgrade`](#pledge-upgrade) | Update PledgeJS; --security installs fixes for known advisories |
 | [`deploy`](#pledge-deploy) | Deploy to an optional managed platform; `deploy init` writes self-hosting files |
 | [`docker`](#pledge-docker) | Write a Dockerfile, .dockerignore or docker-compose.yml |
 | [`auth`](#pledge-auth) | Rotate the session secret |
@@ -40,7 +40,7 @@
 ```text
 Usage: pledge init [options]
 
-Add PledgeStack to an existing project (detects Next.js, Vite, CRA)
+Add PledgeJS to an existing project (detects Next.js, Vite, CRA)
 
 Options:
   --force         Replace files that exist

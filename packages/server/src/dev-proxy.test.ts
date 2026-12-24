@@ -149,7 +149,7 @@ describe('dev server proxy contract (CONNECTION.md)', () => {
     }
   });
 
-  it('does NOT proxy SSR page requests — PledgeStack handles HTML itself', async () => {
+  it('does NOT proxy SSR page requests — PledgeJS handles HTML itself', async () => {
     const before = bundlerHits.length;
     const res = await get(port, '/', { accept: 'text/html' });
     // Empty app dir → PledgeStack answers (404/500) without touching the bundler.

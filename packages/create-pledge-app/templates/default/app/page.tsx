@@ -1,6 +1,6 @@
 export const metadata = {
-  title: 'Home — My PledgeStack app',
-  description: 'A new app built with PledgeStack.',
+  title: 'Home — My PledgeJS app',
+  description: 'A new app built with PledgeJS.',
 };
 
 const steps = [

@@ -44,18 +44,17 @@ function scanValueEnd(code: string, start: number): number {
 export const REGISTERED_CODEMODS: CodemodTransform[] = [
   {
     name: 'pledgejs-to-pledgestack',
-    description: 'Rename PledgeJS references to PledgeStack',
+    description: 'Rename the old package pledgejs to pledgestack',
     transform: (source) => {
       let changes = 0;
       let code = source;
-      code = code.replace(/PledgeJS/g, () => { changes++; return 'PledgeStack'; });
       code = code.replace(/pledgejs/g, () => { changes++; return 'pledgestack'; });
       return { code, changes };
     },
   },
   {
     name: 'next-to-pledge',
-    description: 'Migrate Next.js imports to the matching PledgeStack entry points',
+    description: 'Migrate Next.js imports to the matching PledgeJS entry points',
     transform: (source) => {
       let changes = 0;
       let code = source;
@@ -78,7 +77,7 @@ export const REGISTERED_CODEMODS: CodemodTransform[] = [
   },
   {
     name: 'api-routes-to-route-handlers',
-    description: 'Convert Next.js API routes to PledgeStack route handlers',
+    description: 'Convert Next.js API routes to PledgeJS route handlers',
     transform: (source) => {
       let changes = 0;
       let code = source;
@@ -242,7 +241,7 @@ ${converted}
   },
   {
     name: 'metadata-api-to-pledge',
-    description: 'Convert Next.js metadata export to PledgeStack generateMetadata',
+    description: 'Convert Next.js metadata export to PledgeJS generateMetadata',
     transform: (source) => {
       let changes = 0;
       let code = source;
@@ -316,7 +315,7 @@ ${converted}
       // Remove next/head usage (replaced by head.tsx in PledgeStack)
       code = code.replace(/import\s+Head\s+from\s+['"]next\/head['"]/g, () => {
         changes++;
-        return '// Head is handled by app/head.tsx in PledgeStack';
+        return '// Head is handled by app/head.tsx in PledgeJS';
       });
       code = code.replace(/<Head>/g, () => { changes++; return '<>'; });
       code = code.replace(/<\/Head>/g, () => { changes++; return '</>'; });
@@ -324,7 +323,7 @@ ${converted}
       // Remove next/script
       code = code.replace(/import\s+Script\s+from\s+['"]next\/script['"]/g, () => {
         changes++;
-        return '// Use native <script> tags in PledgeStack';
+        return '// Use native <script> tags in PledgeJS';
       });
       code = code.replace(/<Script\s+/g, () => { changes++; return '<script '; });
       code = code.replace(/<\/Script>/g, () => { changes++; return '</script>'; });

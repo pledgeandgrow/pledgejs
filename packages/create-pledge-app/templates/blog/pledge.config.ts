@@ -4,12 +4,12 @@ export default defineConfig({
   // Your public address: the sitemap, feeds, canonical links and social
   // images need it.
   // siteUrl: 'https://www.your-domain.com',
-  // Pages render with PledgeStack's own HTML renderer: they ship no
+  // Pages render with PledgeJS's own HTML renderer: they ship no
   // JavaScript and run no React on the server. Interactive parts are
   // sprouts (*.sprout.tsx), the only place React runs: in the browser.
   render: 'html',
   // The feed at /rss.xml, /atom.xml and /feed.json; app/feed.ts lists its items.
-  feed: { title: 'PledgeBlog', description: 'Notes on building with PledgeStack.', language: 'en' },
+  feed: { title: 'PledgeBlog', description: 'Notes on building with PledgeJS.', language: 'en' },
   tailwind: true,
   // App code may use the database and env. Outbound fetch is off until you
   // grant hosts, e.g. defaultApp: ['db', 'env', 'net:api.example.com'] —

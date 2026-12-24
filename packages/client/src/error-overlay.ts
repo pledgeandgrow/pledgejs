@@ -55,7 +55,7 @@ function renderError(info: ErrorInfo): void {
 
   const title = document.createElement('h2');
   title.style.cssText = 'color: #ff5555; margin: 0; font-size: 16px;';
-  title.textContent = 'PledgeStack — Runtime Error';
+  title.textContent = 'PledgeJS — Runtime Error';
   header.appendChild(title);
 
   const closeBtn = document.createElement('button');

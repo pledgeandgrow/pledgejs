@@ -164,7 +164,7 @@ export async function upgradeCommand(opts: UpgradeOptions = {}): Promise<void> {
   const config = await loadConfig();
   const rootDir = config.rootDir;
 
-  console.log('\n  PledgeStack — Checking for updates...\n');
+  console.log('\n  PledgeJS — Checking for updates...\n');
 
   // Get version info
   const current = await getCurrentVersion(rootDir);

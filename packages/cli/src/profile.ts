@@ -134,7 +134,7 @@ export function flameGraphHtml({ root, busy, steps }: ProfileSummary): string {
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>PledgeStack profile</title>
+<title>PledgeJS profile</title>
 <style>
 body { font: 14px/1.5 system-ui, sans-serif; margin: 24px; color: #1c1c1c; background: #fff }
 #graph { position: relative; height: ${(depthMax + 1) * 20}px; overflow: hidden }
@@ -146,7 +146,7 @@ table { border-collapse: collapse; margin-top: 24px } td, th { padding: 2px 16px
 </style>
 <h1>Where the server spent its time</h1>
 <p>${(busy / 1000).toFixed(0)} ms of work recorded; waiting is left out. Wider means more time, and each box sits under its caller. Click a box to zoom in, the top box to zoom out.</p>
-<p class="key"><span class="a">PledgeStack and your app</span><span class="l">other packages</span><span class="n">Node.js</span><span class="v">V8</span></p>
+<p class="key"><span class="a">PledgeJS and your app</span><span class="l">other packages</span><span class="n">Node.js</span><span class="v">V8</span></p>
 <div id="graph">
 ${boxes.join('\n')}
 </div>

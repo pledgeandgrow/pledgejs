@@ -466,7 +466,7 @@ function checkDependencies(config: PledgeConfig, diags: Diagnostic[]): void {
         diags.push({
           level: 'warning',
           category: 'Conflicts',
-          message: `Found "${conflict}" in dependencies — may conflict with PledgeStack`,
+          message: `Found "${conflict}" in dependencies — may conflict with PledgeJS`,
           fix: `Remove ${conflict} from package.json`,
         });
       }

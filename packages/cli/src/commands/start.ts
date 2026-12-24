@@ -283,7 +283,7 @@ export async function startCommand(options: { port?: number; hostname?: string; 
     }
   }
 
-  if (process.env.PLEDGE_SANDBOXED !== '1') console.log('\n  PledgeStack — Starting production server...\n');
+  if (process.env.PLEDGE_SANDBOXED !== '1') console.log('\n  PledgeJS — Starting production server...\n');
 
   // ROADMAP-2 goal 153: `--verify` (and strict mode, when the build wrote a
   // record) re-hashes the build output before anything is served. A plain
