@@ -53,13 +53,16 @@ function genJson(rng: Rng, depth = 0): unknown {
 
 /** A mostly-plausible manifest so `ok: true` is actually reached. */
 function genManifest(rng: Rng): unknown {
-  const entries = () => rng.array(0, 4, () => ({ path: '/' + rng.string('abc/', 0, 8), file: genFile(rng) }));
+  // One hostile path rejects the whole manifest, so some have none: 200 runs must reach `ok` whatever the seed.
+  const plain = rng.bool(0.2);
+  const file = () => (plain ? `${rng.string('abc', 1, 8)}/${rng.string('xyz019', 1, 8)}.js` : genFile(rng));
+  const entries = () => rng.array(0, 4, () => ({ path: '/' + rng.string('abc/', 0, 8), file: file() }));
   const m: Record<string, unknown> = {};
   if (rng.bool(0.9)) m.frontend = entries();
   if (rng.bool(0.9)) m.api = entries();
   if (rng.bool(0.9)) m.backend = entries();
   if (rng.bool(0.3)) m.middleware = entries();
-  for (const k of ['server_entry', 'root_layout', 'not_found', 'global_error']) if (rng.bool(0.3)) m[k] = genFile(rng);
+  for (const k of ['server_entry', 'root_layout', 'not_found', 'global_error']) if (rng.bool(0.3)) m[k] = file();
   if (rng.bool(0.1)) m.schema_version = rng.pick([-1, 1, 2, 3, '2', 2.5]);
   return rng.bool(0.1) ? genJson(rng) : m;
 }
