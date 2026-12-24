@@ -164,8 +164,9 @@ export function runPledgepack(
   });
 
   return new Promise((resolve, reject) => {
-    child.on('close', (code) => {
+    child.on('close', (code, signal) => {
       if (code === 0) resolve(undefined);
+      else if (signal) reject(new Error(`pledgepack was stopped by ${signal}${SIGNAL_HINT[signal] ?? ''}`));
       else if (code === DIAGNOSTICS_EXIT_CODE) {
         // CONTRACT §4: exit 3 = policy violations, listed in the diagnostics file.
         const diagnostics = readDiagnostics(opts?.cwd ?? process.cwd()) ?? { schema_version: 1 as const, diagnostics: [] };
@@ -175,6 +176,12 @@ export function runPledgepack(
     child.on('error', reject);
   });
 }
+
+/** What usually is behind a signal that ends the bundler. */
+const SIGNAL_HINT: Partial<Record<NodeJS.Signals, string>> = {
+  SIGILL: ': this binary uses instructions the processor does not have. Use the one of the npm package, or build pledgepack on this machine.',
+  SIGKILL: ': the system probably ran out of memory.',
+};
 
 /** First pledgepack version that speaks CONTRACT-V3 (policy v2 → manifest v3). */
 export const CONTRACT_V3_PLEDGEPACK_VERSION = '0.5.0';

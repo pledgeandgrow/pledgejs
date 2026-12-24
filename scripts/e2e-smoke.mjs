@@ -328,7 +328,7 @@ async function main() {
     await killTree(start.child);
     if (browserProblems.length) throw new Error(`Browser errors on the built app:\n  ${browserProblems.join('\n  ')}`);
     if (v3Problems.length) throw new Error(`CONTRACT-V3 page assets:\n  ${v3Problems.join('\n  ')}`);
-    assertContains(homeHtml, 'The secure React framework for apps with a login', 'GET / (start)');
+    assertContains(homeHtml, 'Your app is running', 'GET / (start)');
     console.log('  ✓ GET / → 200 HTML');
     if (!health?.ok) {
       throw new Error(`/api/health returned ${health?.status ?? 'no response'}`);
@@ -350,7 +350,7 @@ async function main() {
     const devHtml = await dev.res.text();
     let devResults = [];
     try {
-      assertContains(devHtml, 'The secure React framework for apps with a login', 'GET / (dev)');
+      assertContains(devHtml, 'Your app is running', 'GET / (dev)');
       console.log('  ✓ GET / → 200 HTML (dev server)');
       // Dev/prod parity (goal 116), before the dev checks edit the fixture.
       const parityProblems = [];

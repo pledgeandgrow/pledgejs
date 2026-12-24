@@ -4,7 +4,7 @@
  * `nodePermissionArgs` makes of `fs:write:./data`.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +20,8 @@ const nodeHasSqlite = (() => {
 
 let work = '';
 beforeAll(async () => {
-  work = mkdtempSync(join(tmpdir(), 'pledge-write-access-'));
+  // The real path, as process.cwd() gives it to `pledge start`: on macOS the temp folder is a link.
+  work = realpathSync(mkdtempSync(join(tmpdir(), 'pledge-write-access-')));
   const src = (file: string) => JSON.stringify(fileURLToPath(new URL(file, import.meta.url)));
   await build({
     stdin: { contents: ['db', 'uploads', 'email', 'audit', 'write-access'].map((f) => `export * from ${src(`./${f}.ts`)};`).join('\n'), resolveDir: work },

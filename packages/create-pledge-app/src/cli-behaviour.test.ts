@@ -307,8 +307,8 @@ describe('what the new app holds', () => {
     for (const [k, v] of Object.entries({ GIT_CONFIG_GLOBAL: join(cwd, 'none'), GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'A', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_NAME: 'A', GIT_COMMITTER_EMAIL: 'a@example.com' })) vi.stubEnv(k, v);
     await scaffold({ ...base, name: 'yes', initGit: true });
     expect(printed()).toContain('with a first commit');
-    vi.stubEnv('GIT_AUTHOR_EMAIL', '');
-    vi.stubEnv('GIT_COMMITTER_EMAIL', '');
+    // Unset, not empty: outside Windows git takes an empty address for an address.
+    for (const k of ['GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_EMAIL', 'EMAIL']) vi.stubEnv(k, undefined);
     writeFileSync(join(cwd, 'none'), '[user]\n\tuseConfigOnly = true\n');
     await scaffold({ ...base, name: 'no', initGit: true });
     expect(printed()).toContain('git could not commit');

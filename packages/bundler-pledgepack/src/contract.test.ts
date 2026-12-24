@@ -184,6 +184,13 @@ describe('CONTRACT §4: diagnostics', () => {
       expect(err).not.toBeInstanceOf(PledgepackDiagnosticsError);
       expect(String(err)).toContain('exited with code 1');
     });
+
+    // Windows has no signals: the process ends with a code there.
+    it.skipIf(process.platform === 'win32')('names the signal that stopped the bundler', async () => {
+      process.env.PLEDGEPACK_BINARY = process.execPath;
+      const err = await runPledgepack(['-e', "process.kill(process.pid, 'SIGKILL'); setTimeout(() => {}, 5000)"]).catch((e: unknown) => e);
+      expect(String(err)).toContain('stopped by SIGKILL: the system probably ran out of memory');
+    });
   });
 });
 

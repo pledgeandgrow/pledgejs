@@ -40,4 +40,6 @@ runs:
     - name: Build native library (Zig)
       shell: bash
       working-directory: ${{ inputs.path }}
-      run: zig build -Doptimize=ReleaseFast
+      # baseline: jobs build once and run the binary on other runners, whose
+      # processors may lack what this one has (it would die with SIGILL).
+      run: zig build -Doptimize=ReleaseFast -Dcpu=baseline
