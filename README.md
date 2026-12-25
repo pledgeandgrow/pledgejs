@@ -2,15 +2,15 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
-  <img src="docs/assets/logo-light.svg" alt="PledgeStack" width="96" height="96">
+  <img src="docs/assets/logo-light.svg" alt="PledgeJS" width="96" height="96">
 </picture>
 
-# PledgeStack
+# PledgeJS
 
 **The full-stack TypeScript framework, hardened by default.**
 
 For apps with a login: admin dashboards, client portals and shops.<br>
-You write the business logic. PledgeStack handles security, auth, forms, permissions and the backend plumbing.
+You write the business logic. PledgeJS handles security, auth, forms, permissions and the backend plumbing.
 
 [![CI](https://github.com/pledgeandgrow/pledgejs/actions/workflows/ci.yml/badge.svg)](https://github.com/pledgeandgrow/pledgejs/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/pledgestack?color=111&label=npm)](https://www.npmjs.com/package/pledgestack)
@@ -22,7 +22,7 @@ You write the business logic. PledgeStack handles security, auth, forms, permiss
 
 <br>
 
-> *Astro for content. PledgeStack for anything with a login.*
+> *Astro for content. PledgeJS for anything with a login.*
 
 </div>
 
@@ -55,13 +55,15 @@ A secret in client code, a dependency opening a socket it wasn't granted, or a p
 </table>
 
 > [!NOTE]
-> PledgeStack is pre-1.0 and its API still changes. This README describes the `main` branch, which can be ahead of npm: see [status](#status-and-roadmap).
+> The npm package is called `pledgestack`, because `pledgejs` was taken; the framework is PledgeJS.
+>
+> PledgeJS is pre-1.0 and its API still changes. This README describes the `main` branch, which can be ahead of npm: see [status](#status-and-roadmap).
 
-## Why PledgeStack
+## Why PledgeJS
 
 Most frameworks leave the dangerous parts to you: escaping, CSRF, permission checks, secrets, audit trails. In an app that holds other people's money or data, forgetting one of them is an incident.
 
-PledgeStack takes the opposite default:
+PledgeJS takes the opposite default:
 
 - **Exploit classes are removed by the types.** HTML, SQL, redirects and file paths accept only checked values. A raw string doesn't compile.
 - **The boring backend work is built in.** Sessions, roles, forms, tables, uploads, webhooks, jobs, email, multi-tenancy and the audit log come from one toolkit.
@@ -180,7 +182,7 @@ Proof: [`privacy-defaults.test.ts`](packages/server/src/privacy-defaults.test.ts
 
 Set `security: 'strict'` for regulated or high-risk deployments. It refuses every opt-out and tightens supply-chain, rate-limit and isolation defaults.
 
-**What isn't finished.** No framework removes every attack, and this one doesn't claim to. The [checked exploit-class table](docs/security.md#8-exploit-class-table) still marks CSRF, unvalidated input, DNS rebinding, brute force and tenant isolation as *partial*: the mechanism exists but doesn't reach every sink yet. [What is missing for each](docs/security-overview.md) is written down. An independent security review hasn't happened yet.
+**What isn't finished.** No framework removes every attack, and this one doesn't claim to. The [checked exploit-class table](docs/security.md#8-exploit-class-table) still marks CSRF, unvalidated input, DNS rebinding, brute force and tenant isolation as *partial* or *open*: the mechanism exists but doesn't reach every sink yet. [What is missing for each](docs/security-overview.md) is written down. An independent security review hasn't happened yet.
 
 More: [security overview](docs/security-overview.md) · [full security docs](docs/security.md) · [security register](docs/SECURITY-100.md) · [reporting a vulnerability](SECURITY.md)
 
@@ -224,9 +226,9 @@ Guides: [dashboards](docs/guides/dashboards.md) · [portals](docs/guides/portals
 
 ## JavaScript only where you need it: sprouts
 
-> **Preview.** This works in `pledge dev` and the `blog` starter uses it. Production builds wait on a pledgepack change. `render: 'react'` stays the default until 1.0.
+> **Preview.** This works in `pledge dev`, `pledge build` and `pledge start`, and the `blog` starter uses it, but its API can still change. `render: 'react'` stays the default until 1.0.
 
-With `render: 'html'`, pages and layouts are rendered by PledgeStack's own TSX-to-HTML renderer. No React runs on the server for them, and the page ships no JavaScript.
+With `render: 'html'`, pages and layouts are rendered by PledgeJS's own TSX-to-HTML renderer. No React runs on the server for them, and the page ships no JavaScript.
 
 The parts that need to be interactive are **sprouts**: the server plants them as HTML and they grow in the browser, as React components or as plain DOM code with no framework at all.
 
@@ -266,7 +268,7 @@ Design and rules: [docs/design/html-renderer-and-sprouts.md](docs/design/html-re
 | Command | What it does |
 |---|---|
 | `pledge dev` · `build` · `start` | Develop, build and serve. `build` exits with code 3 on a security diagnostic |
-| `pledge init` | Add PledgeStack to an existing Next.js, Vite or CRA project |
+| `pledge init` | Add PledgeJS to an existing Next.js, Vite or CRA project |
 | `pledge add resource <name>` · `add auth` · `add payments` | Generate schema, pages, form, API route, permissions and migration |
 | `pledge audit` | List every escape hatch; fails on any without a `// SAFETY:` reason. `--diff <ref>` shows what a pull request changed |
 | `pledge qualify` | JSON evidence: each security rule, its test and its result |
@@ -300,9 +302,9 @@ flowchart LR
   B(("browser")) <--> run
 ```
 
-- **[pledgepack](https://github.com/pledgeandgrow/pledgepack)** is the build engine. pledgejs hands it a policy: client entries, secret markers, capability grants, JS budgets and CSP. pledgepack enforces the policy on the module graph and fails the build when it's broken. It writes a route manifest that `pledge start` validates before serving, signed with Ed25519 when you set a signing key.
+- **[pledgepack](https://github.com/pledgeandgrow/pledgepack)** is the build engine. PledgeJS hands it a policy: client entries, secret markers, capability grants, JS budgets and CSP. pledgepack enforces the policy on the module graph and fails the build when it's broken. It writes a route manifest that `pledge start` validates before serving, signed with Ed25519 when you set a signing key.
 - **Pages ship as little JS as possible.** Hydration can be `full`, `islands` (only `*.island.tsx` / `*.sprout.tsx` components) or `none` (zero JS), per app or per page.
-- **Two page renderers.** `render: 'react'` (the default) renders pages with React on the server, optionally with Server Components. `render: 'html'` renders pages with PledgeStack's own TSX-to-HTML renderer (`pledgestack/html`) and ships no page JavaScript. The only JavaScript is in *sprouts* (`*.sprout.tsx`, made with `sprout()` from `pledgestack/client` for React or `vanillaSprout()` from `pledgestack/sprout` for plain DOM code): interactive parts whose props are checked JSON, rendered to HTML on the server and made live in the browser when their `grow` condition (`load`, `visible`, `idle`, `interaction`, `media`) is met. Zero-JS components for these pages are in [`pledgestack/ui`](packages/ui). Design: [docs/design/html-renderer-and-sprouts.md](docs/design/html-renderer-and-sprouts.md).
+- **Two page renderers.** `render: 'react'` (the default) renders pages with React on the server, optionally with Server Components. `render: 'html'` renders pages with PledgeJS's own TSX-to-HTML renderer (`pledgestack/html`) and ships no page JavaScript. The only JavaScript is in *sprouts* (`*.sprout.tsx`, made with `sprout()` from `pledgestack/client` for React or `vanillaSprout()` from `pledgestack/sprout` for plain DOM code): interactive parts whose props are checked JSON, rendered to HTML on the server and made live in the browser when their `grow` condition (`load`, `visible`, `idle`, `interaction`, `media`) is met. Zero-JS components for these pages are in [`pledgestack/ui`](packages/ui). Design: [docs/design/html-renderer-and-sprouts.md](docs/design/html-renderer-and-sprouts.md).
 - **The runtime is plain TypeScript on Node.** No native code runs in the server process. On Linux, `sandbox: 'landlock'` runs it in an OS sandbox built from the declared capabilities.
 - **Problems have codes.** A broken policy shows up in the dev overlay as you type and in `pledge build`, with file, line and a fix hint: [docs/diagnostics.md](docs/diagnostics.md).
 
@@ -360,7 +362,7 @@ Self-hosting comes first. `pledge build && pledge start` runs the Node server, a
 
 - **Node.js ≥ 20.** `pledge start` uses Node's permission model on 22.13 and later, and the tutorial needs 22.13 for `node:sqlite`.
 - **React 19.**
-- **pledgepack ≥ 0.5.0** for production builds (contract v3). It's a dependency of `pledgestack`, so installing one installs the other. `PLEDGEPACK_BINARY` points at a local build instead.
+- **pledgepack 0.6** for production builds (contract v3). It's a dependency of `pledgestack`, so installing one installs the other. `PLEDGEPACK_BINARY` points at a local build instead.
 - Vite works as a dev-only fallback (`bundler: 'vite'`) until 2027-06-30. `pledge build` refuses it. The CLI does not ship Vite or esbuild: install `vite` in the app to use it.
 
 ## Documentation
@@ -376,7 +378,7 @@ Self-hosting comes first. `pledge build && pledge start` runs the Node server, a
 
 ## Status and roadmap
 
-PledgeStack is pre-1.0 and its API still changes. The current line is **0.4.x** ([what changed](docs/releases/0.4.0.md)). 0.3 was a breaking change from 0.2: React only, plain TypeScript, a smaller CLI, and the add-ons moved into `pledgestack` subpaths ([release notes](docs/releases/0.3.0.md)).
+PledgeJS is pre-1.0 and its API still changes. The current line is **0.4.x** ([what changed](docs/releases/0.4.0.md)). 0.3 was a breaking change from 0.2: React only, plain TypeScript, a smaller CLI, and the add-ons moved into `pledgestack` subpaths ([release notes](docs/releases/0.3.0.md)).
 
 **1.0 has no date.** It is released when its conditions are met, and [Roadmap 4](ROADMAP-4.md) lists them with their state: among them an outside security audit, upgrades tested on real apps, and security fixes for older versions.
 
@@ -384,14 +386,13 @@ PledgeStack is pre-1.0 and its API still changes. The current line is **0.4.x** 
 
 - Build speed: on the published benchmark, pledgepack is slower than esbuild and its output is larger. [docs/benchmarks.md](docs/benchmarks.md) has the numbers and the plan.
 - `render: 'html'` and sprouts are a preview.
-- Windows: the pledgepack 0.5.0 install can fail to unpack its binary under PowerShell 7. The fix is on pledgepack's `main` and ships with its next release; until then, build pledgepack from source and set `PLEDGEPACK_BINARY`.
 - The security items marked partial or open [above](#secure-by-default).
 
 **Where to look.**
 
 - **Live numbers:** tests, coverage per package and goal progress, generated from the repo, are in [docs/status/STATUS.md](docs/status/STATUS.md).
 - **Goals:** [ROADMAP.md](ROADMAP.md) · [ROADMAP-2.md](ROADMAP-2.md) · [ROADMAP-3.md](ROADMAP-3.md) · [ROADMAP-4.md](ROADMAP-4.md) · [ROADMAP-5.md](ROADMAP-5.md). A goal is ticked only when a named test proves it.
-- **Next:** native route handlers. `route.rs` (and later `route.zig`) would sit next to `route.ts`, be compiled by pledgepack into one executable, and run in a separate process behind PledgeStack's auth and permission checks. This is a proposal, not shipped code.
+- **Next:** native route handlers. `route.rs` (and later `route.zig`) would sit next to `route.ts`, be compiled by pledgepack into one executable, and run in a separate process behind PledgeJS's auth and permission checks. This is a proposal, not shipped code.
 
 ## Contributing
 
@@ -403,7 +404,7 @@ pnpm typecheck && pnpm lint && pnpm test
 
 You need Node ≥ 20 and pnpm 11 (`corepack enable`). Build before you typecheck: packages resolve each other through their built declarations.
 
-Production builds use the pledgepack 0.5.0 binary that `pnpm install` downloads. To test against a local build, build [pledgepack](https://github.com/pledgeandgrow/pledgepack#building-from-source) and point `PLEDGEPACK_BINARY` at the result.
+Production builds use the pledgepack 0.6 binary that `pnpm install` downloads. To test against a local build, build [pledgepack](https://github.com/pledgeandgrow/pledgepack#building-from-source) and point `PLEDGEPACK_BINARY` at the result.
 
 Repo layout, release flow and agent notes: [AGENTS.md](AGENTS.md). Releasing: [docs/releasing.md](docs/releasing.md). Changes need a changeset (`pnpm changeset`).
 

@@ -1,4 +1,4 @@
-# PledgeStack Roadmap 5: goals 401–517
+# PledgeStack Roadmap 5: goals 401–531
 
 What 0.4 gained after its version was set. Continues [ROADMAP.md](./ROADMAP.md)
 (1–100), [ROADMAP-2.md](./ROADMAP-2.md) (101–200), [ROADMAP-3.md](./ROADMAP-3.md)
@@ -156,3 +156,39 @@ goal can ask for more than was done here; its own line says what is left.
 515. [ ] **The lint rule the starters stumbled over is right for them.** *Done when:* the starters pass `eslint-plugin-pledge` without exceptions.
 516. [ ] **The admin tutorial runs without React's key warning.** *Done when:* a test renders its pages and sees no warning.
 517. [ ] **React's 404 page has a title.** *Done when:* a test finds it in the built-in 404 page and in one from `not-found.tsx`.
+
+## J. Closing the partial protections (518–531)
+
+The five rows of the [exploit-class table](docs/security.md#8-exploit-class-table)
+that are not `covered`, read against the code on 2026-12-25. A row changes to
+`covered` only with the goal named for it. Tenants separated by the database
+itself is goal 339, and it stays there.
+
+**Brute force**
+
+518. [ ] **Guesses sent at the same time all count.** `recordFailedAttempt()` reads the counter, then writes it, with nothing in between: 50 wrong guesses at once were counted as one and locked nobody out, 50 one after another did (run, 2026-12-25). Account lockouts already take turns (`KeyedLock`). *Done when:* a test sends 50 at once and the address is locked.
+519. [ ] **Several servers share one count.** The lockout per address and the one per account read and write; on a shared store two servers lose each other's failures (read). *Done when:* the store interface has an atomic increment, both lockouts use it, and a test with two servers on one store loses none.
+520. [ ] **A sign-in is guarded wherever it lives.** The guard knows nine paths such as `/login` and `/auth`; a sign-in at `/sign-in` or `/api/session` has none unless `authPaths` names it (read). *Done when:* `pledge doctor` names every action and route that checks a password and is outside the guard, `/sign-in` and `/signin` are in the list, and the `brute-force` row is `covered`.
+
+**Cross-site requests**
+
+521. [ ] **Every way in is tested against a cross-site request.** The check covers actions, forms and API routes (read), but no test posts to a `route.ts` from another site. *Done when:* one table-driven test sends each writing method from another site and from a sibling subdomain to a route, an action, a form and a WebSocket, all are refused, and a new kind of entrance without a row fails it.
+522. [ ] **Turning the check off is for one route, with a reason.** `csrf: false` turns it off for the whole app. *Done when:* a route can opt out with a `// SAFETY:` reason that `pledge audit` lists, `security: 'strict'` refuses the switch for the whole app, and the `csrf` row is `covered`.
+
+**Host names**
+
+523. [ ] **`pledge start` answers only to its own names.** The `Host` header is checked in dev and not in production (read). *Done when:* the host of `siteUrl` and those in a new `allowedHosts` get answers, others get a 421, health probes still work, and an app without either gets a warning.
+524. [ ] **Dev can have another name.** The list of allowed names is fixed; the option for more exists and nothing passes it (read). *Done when:* `allowedHosts` also counts for pages and WebSockets in `pledge dev`, a test covers both, and the `dns-rebinding` row is `covered`.
+
+**Input nobody checked**
+
+525. [ ] **Under `strict`, raw input is not there.** `req.params`, `req.query`, `req.cookies` and the helpers still give plain values, for compatibility. *Done when:* with `security: 'strict'` reading them throws and names `validate(schema, req.input.x)`, and the default prints a deprecation in dev.
+526. [ ] **The lint rule sees web requests too, and apps have it.** `pledge/no-unvalidated-input` covers handlers typed `PledgeRequest`; no starter turns it on, and about ten starter routes read `request.formData()` or `searchParams` themselves (read). *Done when:* the plugin has a `recommended` set with the rule, it reports those reads, and the starters use it without exceptions.
+527. [ ] **Pages get checked input.** *Done when:* a page can export a schema for `params` and `searchParams`, its component gets the checked values, a bad value is a 404 or 400, and the `unvalidated-input` row is `covered`.
+
+**One customer's data for another**
+
+528. [ ] **A raw query names its tenant.** The repository adds the tenant to its queries; a `sql` query written by hand can leave it out and nothing says so (read). *Done when:* a query on a table with a `tenantColumn` that does not filter by it is refused, unless it is wrapped in `acrossTenants(reason, …)`, which `pledge audit` lists.
+529. [ ] **A cache entry belongs to a tenant.** `cachedFetch()` and `unstable_cache()` know nothing of tenants (read). *Done when:* inside a request with a tenant its id is part of the key, sharing an entry has to be asked for, and a test with two tenants gets two answers.
+530. [ ] **Everything beside the tables is separated too.** *Done when:* a test with two tenants finds nothing of the other in uploads, signed links, jobs, exports, notifications, search and realtime channels.
+531. [ ] **Two customers in every starter.** *Done when:* a test signs in as a member of one tenant, asks every page and API route of `dashboard`, `admin`, `portal` and `ecommerce` for the ids of another, and gets a 404 or 403 each time; with 339 and 528–530 the `tenant-leak` row is `covered`.
