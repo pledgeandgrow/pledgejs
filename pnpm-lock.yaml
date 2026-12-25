@@ -73,8 +73,8 @@ importers:
         specifier: ^27.4.0
         version: 27.4.0
       pledgepack:
-        specifier: ^0.6.0
-        version: 0.6.0
+        specifier: ^0.6.1
+        version: 0.6.1
       prettier:
         specifier: ^3.4.0
         version: 3.9.5
@@ -185,8 +185,8 @@ importers:
   packages/bundler-pledgepack:
     dependencies:
       pledgepack:
-        specifier: ^0.6.0
-        version: 0.6.0
+        specifier: ^0.6.1
+        version: 0.6.1
       pledgestack-core:
         specifier: workspace:*
         version: link:../core
@@ -253,8 +253,8 @@ importers:
         specifier: ^2.4.0
         version: 2.7.0
       pledgepack:
-        specifier: ^0.6.0
-        version: 0.6.0
+        specifier: ^0.6.1
+        version: 0.6.1
       postcss:
         specifier: '>=8.5.23 <9'
         version: 8.5.28
@@ -780,8 +780,8 @@ importers:
   packages/server:
     dependencies:
       pledgepack:
-        specifier: ^0.6.0
-        version: 0.6.0
+        specifier: ^0.6.1
+        version: 0.6.1
       pledgestack-auth:
         specifier: workspace:*
         version: link:../auth
@@ -2744,8 +2744,8 @@ packages:
     engines: {node: '>=20'}
     hasBin: true
 
-  pledgepack@0.6.0:
-    resolution: {integrity: sha512-IFH0t3F3edpvRZKjqauIuOhyWqhC3KX40xVSeKecxDdUHR2Wc8LdxkO0+ltoBOkFtEOj88tjYsK+LhQtfO0LcQ==}
+  pledgepack@0.6.1:
+    resolution: {integrity: sha512-8oxhqFTPukFpO6/6oXbRcYlDvAywGRM9TZ2yOrDyYKXyRpgk1q3AMDQ97xG7dn8AkLGuwB9uSQoP4we8GOZP5g==}
     engines: {node: '>=18'}
     hasBin: true
 
@@ -4873,7 +4873,7 @@ snapshots:
     dependencies:
       playwright-core: 1.66.0
 
-  pledgepack@0.6.0: {}
+  pledgepack@0.6.1: {}
 
   postcss-value-parser@4.2.0: {}
 

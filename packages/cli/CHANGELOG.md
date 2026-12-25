@@ -8,6 +8,7 @@
 - **One route can turn the check off, with a reason.** `export const csrf = false` in a `route.ts` accepts writes from other sites for that route only. `pledge audit` asks for a `// SAFETY:` reason, and `pledge report` names the route when it checks no signature.
 - **`pledge start` answers only to its own host names.** With `siteUrl` set, a request for another name gets a 421, so a foreign page cannot point its own name at your server and read the answers (DNS rebinding). `www.` and the name without it both work, and so do `localhost`, IP addresses, and proxy names without a dot such as `app:3000`. **Breaking** if your app is reached under more names; list them before you update: `allowedHosts: ['shop.example.com', '*.example.org']`. Refused names are in the log. `/health`, `/ready` and `/metrics` answer under any name. Without `siteUrl` and `allowedHosts` nothing is checked, and `pledge start` warns.
 - **`pledge dev` can be opened under another name.** `allowedHosts` counts for pages, forms and WebSockets, the name given to `--hostname` works, and so does the computer's address in your network.
+- **Needs pledgepack 0.6.1.** `pledge dev` starts at once in a large git repository, where it could wait 12 seconds and give up, and a rare crash at start on Windows is fixed.
 
 ## 0.4.1
 

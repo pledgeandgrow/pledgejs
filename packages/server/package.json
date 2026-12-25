@@ -63,7 +63,7 @@
     "prepublishOnly": "pnpm run build"
   },
   "dependencies": {
-    "pledgepack": "^0.6.0",
+    "pledgepack": "^0.6.1",
     "pledgestack-auth": "workspace:*",
     "pledgestack-core": "workspace:*",
     "pledgestack-rss": "workspace:*",
