@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/pledgeandgrow/pledgejs/main/docs/assets/logo-dark.svg">
-  <img src="https://raw.githubusercontent.com/pledgeandgrow/pledgejs/main/docs/assets/logo-light.svg" alt="PledgeStack" width="80" height="80">
+  <img src="https://raw.githubusercontent.com/pledgeandgrow/pledgejs/main/docs/assets/logo-light.svg" alt="PledgeJS" width="80" height="80">
 </picture>
 
 # pledgestack
@@ -20,7 +20,7 @@ Auth, permissions, CSRF, bot-proof forms, encrypted personal data and an audit l
 
 </div>
 
-This is the main package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs): the whole framework and the `pledge` command. Pre-1.0: the API still changes.
+This is the main package of [PledgeJS](https://github.com/pledgeandgrow/pledgejs): the whole framework and the `pledge` command. Pre-1.0: the API still changes.
 
 - **Exploit classes are removed by the types.** HTML, SQL, redirects and file paths accept only checked values.
 - **The build says no.** A secret in client code, a dependency using a capability it wasn't granted, or a page over its JavaScript budget fails `pledge build`.
@@ -82,7 +82,7 @@ The binary is `pledge`. `pledge --help` lists these commands:
 
 | Command | What it does |
 |---------|--------------|
-| `pledge init` | Adds PledgeStack to an existing project (detects Next.js, Vite, CRA). `--force`, `--skip-install`. |
+| `pledge init` | Adds PledgeJS to an existing project (detects Next.js, Vite, CRA). `--force`, `--skip-install`. |
 | `pledge dev` | Starts the development server. `-p, --port`, `-H, --hostname`, `--https` (self-signed certificate made at startup). |
 | `pledge build` | Builds for production with PledgePack and writes an integrity record of the output. |
 | `pledge start` | Starts the production Node server. `--verify` refuses to serve a changed build; `--sandbox` runs it under Landlock (Linux). |
@@ -140,11 +140,11 @@ Codemods include `next-to-pledge` and the other Next.js migrations, `react-only-
 | `pledgestack/ui` | Server-rendered components for the HTML renderer (styles: `pledgestack/ui.css`) |
 | `pledgestack/mdx` | MDX plugin (experimental) |
 | `pledgestack/content` | Typed Markdown/MDX content collections (experimental) |
-| `pledgestack/eslint-plugin` | ESLint 9 rules for PledgeStack apps (needs `eslint`) |
+| `pledgestack/eslint-plugin` | ESLint 9 rules for PledgeJS apps (needs `eslint`) |
 
 ## Notes
 
-- `render` selects how pages render on the server: `'react'` (default; React SSR, optionally with Server Components via `rsc`) or `'html'` (PledgeStack's own renderer, `pledgestack-html`: pages ship no JavaScript of their own and only sprouts, React or plain DOM code, run in the browser; implies `rsc: false`). `framework` accepts only `'react'`.
+- `render` selects how pages render on the server: `'react'` (default; React SSR, optionally with Server Components via `rsc`) or `'html'` (PledgeJS's own renderer, `pledgestack-html`: pages ship no JavaScript of their own and only sprouts, React or plain DOM code, run in the browser; implies `rsc: false`). `framework` accepts only `'react'`.
 - `bundler` accepts `'pledgepack'` or `'vite'`. PledgePack is the only production bundler. Vite is a dev-only fallback until 2027-06-30: `pledge build` refuses it. Run `pledge codemod retire-vite` to move off it ([guide](https://github.com/pledgeandgrow/pledgejs/blob/main/docs/guides/retire-vite.md)).
 - Node (`pledge start`) and Docker (`pledge docker`) are the first-class deploy targets. Cloudflare, Vercel and Netlify are optional `pledge deploy` targets.
 - `pledgestack` is the only framework package on npm (with `create-pledge-app` and the `pledgepack` bundler): everything above ships inside it, so there is nothing else to install.

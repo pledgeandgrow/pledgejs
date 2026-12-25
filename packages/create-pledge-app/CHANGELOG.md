@@ -1,5 +1,13 @@
 # create-pledge-app
 
+## 0.3.1
+
+### Patch Changes
+
+- **People have a name on screen.** With real sign-in, the dashboard starter shows the account's email in the header, the audit log and an order's history, and the admin starter shows the member's name in its audit log. Sessions and the log itself still hold only ids.
+- **The SaaS starter guards its session endpoint.** `/api/session`, where your sign-in goes, is behind the lockout for wrong passwords.
+- **The product is called PledgeJS** in the starters. The npm package is still `pledgestack`.
+
 ## 0.3.0
 
 ### Minor Changes

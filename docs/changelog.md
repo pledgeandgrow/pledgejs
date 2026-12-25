@@ -6,6 +6,7 @@ Each release has a page: what breaks, how to upgrade and what changed.
 
 | pledgestack | Released | create-pledge-app | In short |
 | --- | --- | --- | --- |
+| [0.4.1](./releases/0.4.1.md) | 2026-12-25 | 0.3.1 | Security fix: many wrong passwords sent at once could avoid the lockout. Update if your app has a sign-in. |
 | [0.4.0](./releases/0.4.0.md) | 2026-12-23 | 0.3.0 | A server ready for production traffic, complete SEO, safer sign-in and roles, new components, and starters you can take live. Pages are served about six times faster. Needs pledgepack 0.6.0. |
 | [0.3.2](./releases/0.3.2.md) | 2026-12-22 | 0.2.1 | Security and correctness fixes. Contains everything in 0.3.1. |
 | [0.3.1](./releases/0.3.1.md) | not on npm | 0.2.1 | Hardened forms, compliance reports, passkeys-first sign-in and releases without dropped requests. It went out as part of 0.3.2. |

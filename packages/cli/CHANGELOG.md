@@ -1,5 +1,16 @@
 # pledgestack
 
+## 0.4.1
+
+### Patch Changes
+
+- **Security fix: password guesses sent at the same time all count.** Many wrong passwords sent at once were counted as one, so the lockout per address could be avoided. Now a burst is stopped at the limit (five by default). Refusals thrown as an error count too, and servers that share a store share one count; a store of your own needs the new `increment` for that. Counts started before the update begin again.
+- **The sign-in guard covers more addresses:** `/sign-in`, `/signin`, `/log-in`, `/sign-up`, `/2fa` and `/mfa`, and all its paths under `/api`, such as `/api/login` and `/api/auth`. Five `401` answers to a `POST` there now lock that visitor's address out for 15 minutes. `pledge doctor` names sign-ins the guard does not reach.
+- **`pledge add auth` shows people by name.** It writes `app/lib/accounts.ts`, which the starters use to show an email or a name instead of an id. Sessions and the audit log itself still hold only ids.
+- **`pledge add resource` makes finished pages.** They have a title, use the starters' own styles, have one `<main>`, and the list leads to each row. Dates are shown as the day that was stored. The command prints the link for your menu, and says when the pages still need a sign-in.
+- **The product is called PledgeJS** on the command line, in the starters, in the development tools and as the default page title. The npm package is still `pledgestack`. The codemod `pledgejs-to-pledgestack` renames only the package.
+- **A bundler that is stopped by the system says why**, such as too little memory or a binary made for another processor, instead of "exited with code null".
+
 ## 0.4.0
 
 ### Minor Changes

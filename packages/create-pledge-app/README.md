@@ -2,12 +2,12 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/pledgeandgrow/pledgejs/main/docs/assets/logo-dark.svg">
-  <img src="https://raw.githubusercontent.com/pledgeandgrow/pledgejs/main/docs/assets/logo-light.svg" alt="PledgeStack" width="80" height="80">
+  <img src="https://raw.githubusercontent.com/pledgeandgrow/pledgejs/main/docs/assets/logo-light.svg" alt="PledgeJS" width="80" height="80">
 </picture>
 
 # create-pledge-app
 
-**The fastest way to start a PledgeStack app.**
+**The fastest way to start a PledgeJS app.**
 
 Pick a starter and get a working, hardened app: file-based routing,<br>
 server rendering, API routes and security defaults, ready for `pledge dev`.
@@ -20,7 +20,7 @@ server rendering, API routes and security defaults, ready for `pledge dev`.
 
 </div>
 
-[PledgeStack](https://github.com/pledgeandgrow/pledgejs) is the full-stack TypeScript framework, hardened by default, for apps with a login.
+[PledgeJS](https://github.com/pledgeandgrow/pledgejs) is the full-stack TypeScript framework, hardened by default, for apps with a login.
 
 ## Usage
 
@@ -122,7 +122,7 @@ before they are copied; a modified template aborts scaffolding.
 
 ## React only
 
-React is PledgeStack's only UI framework: pages render with React by default,
+React is PledgeJS's only UI framework: pages render with React by default,
 or as plain HTML through `pledgestack-html` (`render: 'html'`, used by the
 `blog` template) with React only in sprouts. The Vue, Solid and Svelte starters and the
 `pledge` template (React + Rust backend via `.psx`) were removed in 0.3;

@@ -50,4 +50,4 @@ export const DEFAULT_PROD_PORT = 3000;
 export const PRECOMPILED_CSS_DIR = '.pledge-cache/css';
 
 /** Framework version — keep in sync with package.json (enforced by scripts/check-release.mjs) */
-export const PLEDGE_VERSION = '0.4.0';
+export const PLEDGE_VERSION = '0.4.1';

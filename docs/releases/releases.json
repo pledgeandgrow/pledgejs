@@ -1,4 +1,5 @@
 [
+  { "version": "0.4.1", "date": "2026-12-25", "starter": "0.3.1", "summary": "Security fix: many wrong passwords sent at once could avoid the lockout. Update if your app has a sign-in." },
   { "version": "0.4.0", "date": "2026-12-23", "starter": "0.3.0", "summary": "A server ready for production traffic, complete SEO, safer sign-in and roles, new components, and starters you can take live. Pages are served about six times faster. Needs pledgepack 0.6.0." },
   { "version": "0.3.2", "date": "2026-12-22", "starter": "0.2.1", "summary": "Security and correctness fixes. Contains everything in 0.3.1." },
   { "version": "0.3.1", "date": null, "starter": "0.2.1", "summary": "Hardened forms, compliance reports, passkeys-first sign-in and releases without dropped requests. It went out as part of 0.3.2." },
