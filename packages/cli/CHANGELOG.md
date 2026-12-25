@@ -1,5 +1,14 @@
 # pledgestack
 
+## 0.5.0
+
+### Minor Changes
+
+- **Security: a write from another site is refused without cookies too.** Until now a cross-site request was only checked when it carried cookies, so another site could sign a visitor in to the attacker's account. Webhooks, scripts and API clients are not affected: they are not browsers and send no `Origin`. **Breaking** if a page of another site posts to one of your routes on purpose (SAML or `form_post` sign-in, a payment page that returns by POST, an embedded form); allow it before you update: list the origin in `cors.origins`, or put `export const csrf = false` in that `route.ts`.
+- **One route can turn the check off, with a reason.** `export const csrf = false` in a `route.ts` accepts writes from other sites for that route only. `pledge audit` asks for a `// SAFETY:` reason, and `pledge report` names the route when it checks no signature.
+- **`pledge start` answers only to its own host names.** With `siteUrl` set, a request for another name gets a 421, so a foreign page cannot point its own name at your server and read the answers (DNS rebinding). `www.` and the name without it both work, and so do `localhost`, IP addresses, and proxy names without a dot such as `app:3000`. **Breaking** if your app is reached under more names; list them before you update: `allowedHosts: ['shop.example.com', '*.example.org']`. Refused names are in the log. `/health`, `/ready` and `/metrics` answer under any name. Without `siteUrl` and `allowedHosts` nothing is checked, and `pledge start` warns.
+- **`pledge dev` can be opened under another name.** `allowedHosts` counts for pages, forms and WebSockets, the name given to `--hostname` works, and so does the computer's address in your network.
+
 ## 0.4.1
 
 ### Patch Changes

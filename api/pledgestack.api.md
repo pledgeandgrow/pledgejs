@@ -775,7 +775,7 @@ const PLEDGE_STRATEGY = "data-pledge-strategy";
 const PLEDGE_THRESHOLD = "data-pledge-threshold";
 
 // PLEDGE_VERSION
-const PLEDGE_VERSION = "0.4.1";
+const PLEDGE_VERSION = "0.5.0";
 
 // PPRContext
 interface PPRContext {
