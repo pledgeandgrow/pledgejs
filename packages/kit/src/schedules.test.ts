@@ -22,6 +22,9 @@ async function instance(file: string, clock: () => number, runs: Array<{ instanc
   const db = await openSqlite(file);
   dbs.push(db);
   await db.exec('PRAGMA busy_timeout = 5000');
+  // Do not wait for the disk after each write: that only matters when the power
+  // fails, and took over 15 s on a slow machine. Claims and locks are the same.
+  await db.exec('PRAGMA synchronous = OFF');
   const queue = createQueue({ backend: sqlJobBackend(db, { now: clock }), now: clock });
   const report = queue.job<{ slot: number }>('reports.nightly', (p) => { runs.push({ instance: label, slot: p.slot }); });
   const scheduler = createScheduler({ queue, store: sqlScheduleStore(db), now: clock });
