@@ -208,7 +208,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 84,
-      "testFiles": 125
+      "testFiles": 126
     },
     {
       "dir": "shared",
@@ -688,69 +688,69 @@
       "functions": 91.18
     },
     "adapters": {
-      "lines": 56.08,
-      "branches": 39.53,
-      "statements": 54.62,
-      "functions": 49.3
+      "lines": 58.71,
+      "branches": 40.51,
+      "statements": 57.36,
+      "functions": 51.35
     },
     "api": {
-      "lines": 77.58,
-      "branches": 68.44,
-      "statements": 75.54,
-      "functions": 67.63
+      "lines": 79.98,
+      "branches": 71.41,
+      "statements": 77.99,
+      "functions": 69.93
     },
     "auth": {
-      "lines": 88.85,
-      "branches": 79.78,
-      "statements": 86,
-      "functions": 88.1
+      "lines": 90.34,
+      "branches": 81.56,
+      "statements": 87.47,
+      "functions": 90.45
     },
     "bundler-pledgepack": {
-      "lines": 87.33,
-      "branches": 77.88,
-      "statements": 82.75,
-      "functions": 84.85
+      "lines": 86.85,
+      "branches": 80.2,
+      "statements": 83.01,
+      "functions": 87.45
     },
     "bundler-vite": {
-      "lines": 93.98,
-      "branches": 74.55,
-      "statements": 93.26,
+      "lines": 91.01,
+      "branches": 76.92,
+      "statements": 90.53,
       "functions": 100
     },
     "cli": {
-      "lines": 60.15,
-      "branches": 59.9,
-      "statements": 61.74,
-      "functions": 81.57
+      "lines": 75.75,
+      "branches": 69.27,
+      "statements": 75.47,
+      "functions": 86.63
     },
     "client": {
-      "lines": 94.7,
-      "branches": 81.98,
-      "statements": 91.78,
-      "functions": 88.61
+      "lines": 94.59,
+      "branches": 82.11,
+      "statements": 91.55,
+      "functions": 89.16
     },
     "content": {
-      "lines": 97.47,
-      "branches": 87.1,
-      "statements": 95.03,
-      "functions": 97.87
+      "lines": 96.74,
+      "branches": 84.3,
+      "statements": 94.12,
+      "functions": 98.18
     },
     "core": {
-      "lines": 41.69,
-      "branches": 31.23,
-      "statements": 40.49,
-      "functions": 36.16
+      "lines": 51.88,
+      "branches": 43.66,
+      "statements": 51.03,
+      "functions": 44.11
     },
     "create-pledge-app": {
-      "lines": 87.45,
-      "branches": 77.87,
-      "statements": 87.2,
-      "functions": 93.62
+      "lines": 95.56,
+      "branches": 90.19,
+      "statements": 95.02,
+      "functions": 95.56
     },
     "deploy": {
-      "lines": 82.73,
-      "branches": 54.9,
-      "statements": 82.2,
+      "lines": 82.91,
+      "branches": 56.25,
+      "statements": 82.4,
       "functions": 100
     },
     "eslint-plugin-pledge": {
@@ -760,39 +760,39 @@
       "functions": 97.92
     },
     "font": {
-      "lines": 74.24,
-      "branches": 76.56,
-      "statements": 74.29,
-      "functions": 63.64
+      "lines": 97.18,
+      "branches": 87.69,
+      "statements": 97.37,
+      "functions": 91.67
     },
     "html": {
-      "lines": 93.59,
-      "branches": 81.36,
-      "statements": 88.21,
-      "functions": 92.86
+      "lines": 95.65,
+      "branches": 84.74,
+      "statements": 90.49,
+      "functions": 90.91
     },
     "image": {
       "lines": 100,
-      "branches": 97.78,
+      "branches": 97.87,
       "statements": 100,
       "functions": 100
     },
     "kit": {
-      "lines": 94.38,
-      "branches": 83.76,
-      "statements": 90.84,
-      "functions": 92.64
+      "lines": 94.72,
+      "branches": 85.54,
+      "statements": 91.57,
+      "functions": 92.83
     },
     "mdx": {
-      "lines": 68.97,
-      "branches": 46.67,
-      "statements": 60.53,
-      "functions": 28.57
+      "lines": 84.78,
+      "branches": 70.21,
+      "statements": 76.79,
+      "functions": 55.56
     },
     "og": {
-      "lines": 98.08,
-      "branches": 92.31,
-      "statements": 98.15,
+      "lines": 100,
+      "branches": 96.3,
+      "statements": 100,
       "functions": 100
     },
     "overlay": {
@@ -802,76 +802,76 @@
       "functions": 41.58
     },
     "privacy": {
-      "lines": 70.21,
-      "branches": 62.19,
-      "statements": 68.7,
-      "functions": 64.97
+      "lines": 73.72,
+      "branches": 65.45,
+      "statements": 72.14,
+      "functions": 67.77
     },
     "renderer-react": {
-      "lines": 50.98,
-      "branches": 36.36,
-      "statements": 47.52,
-      "functions": 54.55
+      "lines": 66.78,
+      "branches": 55.72,
+      "statements": 64.58,
+      "functions": 71.23
     },
     "rss": {
-      "lines": 70.59,
-      "branches": 59.72,
-      "statements": 60.71,
+      "lines": 76.06,
+      "branches": 76.84,
+      "statements": 72.04,
       "functions": 100
     },
     "secret": {
       "lines": 100,
-      "branches": 90.63,
+      "branches": 91.95,
       "statements": 100,
       "functions": 100
     },
     "seo": {
-      "lines": 25,
-      "branches": 20,
-      "statements": 16.9,
-      "functions": 76.92
+      "lines": 57.14,
+      "branches": 43.45,
+      "statements": 48.74,
+      "functions": 91.67
     },
     "server": {
-      "lines": 86.98,
-      "branches": 77.92,
-      "statements": 84.57,
-      "functions": 89.46
+      "lines": 90.97,
+      "branches": 81.88,
+      "statements": 88.36,
+      "functions": 90.5
     },
     "shared": {
-      "lines": 86.87,
-      "branches": 77.61,
-      "statements": 83.58,
-      "functions": 90.3
+      "lines": 90.84,
+      "branches": 83.43,
+      "statements": 88.32,
+      "functions": 91.72
     },
     "sitemap": {
-      "lines": 68.52,
-      "branches": 79.25,
-      "statements": 70.97,
-      "functions": 57.14
+      "lines": 96.77,
+      "branches": 94.96,
+      "statements": 96.06,
+      "functions": 92.86
     },
     "state": {
-      "lines": 42.46,
-      "branches": 39.31,
-      "statements": 40.71,
-      "functions": 29.33
+      "lines": 62.42,
+      "branches": 52.91,
+      "statements": 60.17,
+      "functions": 43.75
     },
     "ui": {
-      "lines": 87.5,
-      "branches": 76.8,
-      "statements": 88.68,
-      "functions": 87.1
+      "lines": 93.51,
+      "branches": 82.22,
+      "statements": 94.19,
+      "functions": 92.73
     },
     "ws": {
-      "lines": 45,
-      "branches": 36.49,
-      "statements": 43.65,
-      "functions": 32.14
+      "lines": 50,
+      "branches": 42.11,
+      "statements": 48.85,
+      "functions": 39.29
     },
     "total": {
-      "lines": 78.55,
-      "branches": 71.14,
-      "statements": 76.69,
-      "functions": 79.74
+      "lines": 83.73,
+      "branches": 76.15,
+      "statements": 81.86,
+      "functions": 84.04
     }
   },
   "commands": [

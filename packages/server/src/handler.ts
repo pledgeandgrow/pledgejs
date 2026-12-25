@@ -44,20 +44,6 @@ import { requestTimeoutMs } from './env-limits';
 import { showErrorDetails } from './error-details';
 
 /**
- * Decide whether a state-changing request passes CSRF checks.
- *
- * CSRF is only exploitable against requests that carry ambient credentials
- * (cookies); a request with no Cookie header cannot be a cross-site forgery of
- * an authenticated action, so it is allowed through (this keeps tokenless
- * server-to-server / API-key clients working). For cookie-bearing requests we
- * require a positive same-origin signal:
- *   - an explicit same-origin/same-site `Sec-Fetch-Site` header, or
- *   - an `Origin` header that matches the site origin.
- * If neither is present the request cannot be confirmed same-origin and is
- * rejected (fail-closed) — previously a simply-omitted `Origin` header skipped
- * the check entirely.
- */
-/**
  * ROADMAP-2 goals 163/166: a request's server error is logged with emails,
  * tokens and IP addresses scrubbed, and reported to the configured error
  * tracker (if any) without request bodies, cookies or credentials.
@@ -73,12 +59,31 @@ function logRequestError(label: string, err: unknown, req: { method: string; url
     .catch(() => undefined);
 }
 
-function passesCsrf(headers: Record<string, string>, siteOrigins: string[], cookies: Record<string, string> = {}): boolean {
-  const hasCookies = !!(headers['cookie'] ?? headers['Cookie']);
-  if (!hasCookies) return true;
+/**
+ * Decide whether a state-changing request passes the CSRF check. It does with
+ * a same-origin signal: `Sec-Fetch-Site: same-origin` (or `none`), or an
+ * `Origin` of this site.
+ *
+ * Without cookies:
+ *   - a client that sends neither header is not a browser on another site
+ *     (a webhook, a script with an API key): allowed;
+ *   - a browser on another site is refused all the same. It could sign the
+ *     visitor in to the attacker's account, or use the visitor's network. An
+ *     origin in `cors.origins` may (`corsOrigins`, API routes only).
+ *
+ * With cookies and neither header the request cannot be confirmed and needs
+ * the header token (fail-closed).
+ */
+function passesCsrf(headers: Record<string, string>, siteOrigins: string[], cookies: Record<string, string> = {}, corsOrigins: string[] = []): boolean {
   if (isSameSiteRequest(headers)) return true;
   const origin = headers['origin'] ?? headers['Origin'];
-  if (origin) return validateOrigin(origin, siteOrigins);
+  if (origin && validateOrigin(origin, siteOrigins)) return true;
+  const hasCookies = !!(headers['cookie'] ?? headers['Cookie']);
+  if (!hasCookies) {
+    if (!origin && !headers['sec-fetch-site']) return true;
+    return !!origin && (corsOrigins.includes('*') || validateOrigin(origin, corsOrigins));
+  }
+  if (origin) return false;
   // Neither Origin nor Sec-Fetch-Site: an old client, a proxy or a privacy
   // extension stripped them. A cross-site page can neither read our cookie
   // nor send a custom header without a CORS preflight, so a header token
@@ -1381,13 +1386,21 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         }
       }
 
+      // `export const csrf = false` in the route.ts this path leads to.
+      const takesCrossSiteWrites = (pathname: string): boolean => {
+        const path = (config.i18n && extractLocale(canonicalPath(pathname), config.i18n)?.pathWithoutLocale) || pathname;
+        const route = router.match(path)?.route;
+        return route?.mode === 'api' && (context.modules.get(route.filePath) as RouteHandlerModule | undefined)?.csrf === false;
+      };
+
       // CSRF protection for state-changing requests (server actions are handled
       // by the same check in their own branch above). CSRF is decoupled from
       // securityHeaders — disabling headers should not silently disable CSRF.
       const isStateChanging = ['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method);
       const isServerAction = req.url.pathname === ACTION_ENDPOINT;
       if (isStateChanging && !isServerAction && config.csrf !== false) {
-        if (!passesCsrf(req.headers, trustedOrigins(req.url.origin, config, isDev), pledgeReq.cookies)) {
+        if (!passesCsrf(req.headers, trustedOrigins(req.url.origin, config, isDev), pledgeReq.cookies, config.cors?.origins)
+          && !takesCrossSiteWrites(req.url.pathname)) {
           return refusal(req, 403, {}, { error: 'CSRF check failed: origin mismatch' }, 'This form was sent from another site or an old page. Go back, reload the page and send it again.');
         }
       }

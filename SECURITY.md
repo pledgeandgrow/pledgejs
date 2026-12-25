@@ -145,6 +145,7 @@ test file is listed at least once. Add an entry with the fix.
 - **SR-043** `unvalidated-input` — Duplicate cookies were last-wins, so a cookie planted by a sibling subdomain could shadow the real one. Test: `packages/server/src/runtime-hardening.test.ts` › "first occurrence wins and the record has no prototype"
 - **SR-044** `brute-force` — The per-action rate-limit bucket was keyed by the unvalidated action id, so random ids minted a fresh bucket per request. Test: `packages/server/src/runtime-hardening.test.ts` › "unknown action ids never get their own rate-limit bucket (PJR-18)"
 - **SR-045** `brute-force` — Failed sign-ins were read and then written back, so 50 wrong passwords sent at once counted as one and the lockout per address was avoided (0.4.0 and older). Test: `packages/server/src/auth-bruteforce-wiring.test.ts` › "50 guesses sent at once: five are tried, the address is locked"
+- **SR-046** `csrf` — A write from a page of another site was let through when the browser sent no cookies, so it could sign a visitor in to the attacker's account (0.4.1 and older). Test: `packages/server/src/cross-site.test.ts` › "refuses one from another site and does not run"
 
 ## Threat model and cryptographic policy
 

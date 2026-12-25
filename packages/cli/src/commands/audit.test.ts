@@ -18,12 +18,13 @@ describe('findEscapeHatches', () => {
       "const u = unsafeUrl(x, 'why');",
       'el.innerHTML = x;',
       "const csp = \"default-src 'self'; script-src 'unsafe-eval'\";",
+      'export const csrf = false;',
       "export const capabilities = ['db', 'net:api.example.com'];",
     ].join('\n');
     const kinds = findEscapeHatches(src).map((h) => h.kind);
     expect(kinds).toEqual([
       'dangerously-set-inner-html', 'unsafe-html', 'unsafe-sql', 'raw-sql', 'raw-sql',
-      'unsafe-typed-value', 'dom-html-sink', 'relaxed-csp', 'capabilities',
+      'unsafe-typed-value', 'dom-html-sink', 'relaxed-csp', 'csrf-off', 'capabilities',
     ]);
     expect(findEscapeHatches(src).at(-1)?.description).toBe('granted capabilities: db, net:api.example.com');
     expect(findEscapeHatches(src).every((h) => h.justification === null)).toBe(true);
@@ -37,6 +38,13 @@ describe('findEscapeHatches', () => {
   it('ignores the typed alternatives, reads and comments', () => {
     const src = 'const q = sql`select 1`;\nconst h = html`<p>${x}</p>`;\nconst s = el.innerHTML;\nif (el.innerHTML === "") {}\n// unsafeHtml( in prose\nrouter.get("/select");';
     expect(findEscapeHatches(src)).toEqual([]);
+  });
+
+  it('a route without the CSRF check, however it is written (goal 522)', () => {
+    const hit = (src: string) => findEscapeHatches(src).map((h) => [h.kind, h.justification]);
+    expect(hit('// SAFETY: the bank posts back, signed\nexport const csrf = false;')).toEqual([['csrf-off', 'the bank posts back, signed']]);
+    for (const src of ['export let csrf: false = false', 'const csrf = false;\nexport { POST, csrf };']) expect(hit(src)).toEqual([['csrf-off', null]]);
+    for (const src of ['export const csrf = createCsrf();', 'const csrf = false;', "import { csrfToken } from 'x';"]) expect(hit(src)).toEqual([]);
   });
 
   it('matches the ESLint rule pattern list exactly', () => {

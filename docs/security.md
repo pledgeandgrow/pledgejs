@@ -278,7 +278,7 @@ the IDs must match the "Exploit classes" list in `SECURITY.md`.
 | `sql-injection` | SQL injection | `sql` tagged template; `DatabaseAdapter.query()` takes only `SqlQuery` | `packages/shared/src/sql.test.ts`, `packages/server/src/typed-sinks.test.ts`, `typetests/safe-types.typetest.ts` | covered |
 | `open-redirect` | Open redirect | `SafeUrl` for `redirect()`, `Location` headers and guards; `validateRedirect` + `allowedRedirects` | `packages/shared/src/safe-url.test.ts`, `packages/auth/src/open-redirect.test.ts`, `packages/server/src/typed-sinks.test.ts` | covered |
 | `path-traversal` | Path traversal | `SafePath` for static serving, image sources, SEO file reads and uploads; dotfile block | `packages/shared/src/safe-path.test.ts`, `packages/server/src/static-security.test.ts`, `packages/server/src/typed-sinks.test.ts` | covered |
-| `csrf` | Cross-site request forgery | Same-origin checks on state-changing requests and the action endpoint; `pledgestack-auth/csrf` tokens | `packages/auth/src/csrf.test.ts`, `packages/server/src/action-security.test.ts` | partial |
+| `csrf` | Cross-site request forgery | Same-origin checks on every write to a route, action or form and on WebSockets, with or without cookies; form tokens. One route can opt out, with a reason | `packages/server/src/cross-site.test.ts`, `packages/server/src/action-security.test.ts`, `packages/auth/src/csrf.test.ts` | covered |
 | `secret-leak` | Secret leak to the client | `Secret<T>` (throws on serialization, redacted in logs); client-bundle secret/server-only detection in the pledgepack module graph | `packages/secret/src/secret.test.ts`, `packages/bundler-pledgepack/src/contract.test.ts` | covered |
 | `unvalidated-input` | Unvalidated input | `Untrusted<T>` request inputs (`req.input`, `untrustedInput()`) read through `validate(schema, input)` | `packages/shared/src/untrusted.test.ts`, `packages/server/src/typed-sinks.test.ts` | partial |
 | `supply-chain` | Supply-chain module abuse | Capability manifests (`export const capabilities`), build-time enforcement in pledgepack, runtime egress allowlist, Node permission model in `pledge start` | `packages/bundler-pledgepack/src/contract-fixtures.test.ts`, `packages/server/src/runtime-security.test.ts` | covered |
@@ -455,6 +455,21 @@ protection and remove the cost.
   `x-pledge-csrf` on every write. A cross-site page can neither read the
   cookie nor send a custom header without a CORS preflight. A request the
   browser marks cross-site is still refused, token or not.
+- **A page of another site posts to one of your routes on purpose** (a sign-in
+  provider with SAML or `form_post`, a payment page, an embedded form). Such a
+  write is refused, also without cookies. Two ways to allow it:
+  - the origin is known and sends no cookies: list it in `cors.origins`;
+  - anything else: turn the check off in that `route.ts` only, and prove who
+    sent the request, e.g. with a signature:
+
+    ```ts
+    // SAFETY: the bank posts the result back; verifyBankSignature checks it
+    export const csrf = false;
+    ```
+
+    `pledge audit` fails without the `// SAFETY:` reason, and `pledge report`
+    names such a route when it finds no signature check. Webhooks sent by a
+    server need none of this: they carry neither cookies nor an `Origin`.
 - **Production cookie names in plain `pledge dev`.** Chrome and Firefox keep
   Secure cookies on `http://localhost`, so the framework's own cookies use
   their `__Host-` names there too. Safari and iOS browsers do not; they keep the

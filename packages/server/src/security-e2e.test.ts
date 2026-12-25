@@ -132,7 +132,7 @@ describe('J-96 e2e: CSRF cross-origin POST is denied', () => {
     expect(res.status).toBe(403);
   });
 
-  it('the same POST passes same-origin and cookie-free variants', async () => {
+  it('the same POST passes same-origin, and cookie-free from a client that is not a browser', async () => {
     const { config } = makeApp({ csrf: true });
     const { handler } = createRequestHandler({ config, isDev: false });
     const sameOrigin = await handler(
@@ -147,15 +147,17 @@ describe('J-96 e2e: CSRF cross-origin POST is denied', () => {
       }),
     );
     expect(sameOrigin.status).not.toBe(403);
-    const noCookies = await handler(
+    const noCookies = (headers: Record<string, string>) => handler(
       req('/hello', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', origin: 'https://api-client.example' },
+        headers: { 'content-type': 'application/json', ...headers },
         body: '{}',
       }),
     );
     // No ambient authority without cookies — non-browser clients may POST.
-    expect(noCookies.status).not.toBe(403);
+    expect((await noCookies({})).status).not.toBe(403);
+    // An Origin is what a browser sends: this is a page of another site (SR-046).
+    expect((await noCookies({ origin: 'https://api-client.example' })).status).toBe(403);
   });
 });
 

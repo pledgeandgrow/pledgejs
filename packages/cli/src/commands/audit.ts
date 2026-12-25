@@ -6,7 +6,8 @@
  * `unsafeUrl(`/`unsafePath(`/`unsafeUnwrap(`, raw SQL string queries,
  * DOM HTML sinks (`innerHTML =`, `insertAdjacentHTML`, `document.write`),
  * relaxed CSP sources (`'unsafe-inline'`/`'unsafe-eval'`), granted
- * capabilities (`export const capabilities`) and security opt-outs in
+ * capabilities (`export const capabilities`), routes without the CSRF check
+ * (`export const csrf = false`) and security opt-outs in
  * `pledge.config.*` (`listSecurityOptOuts`).
  *
  * A finding is justified by a `// SAFETY: <reason>` (or `/* SAFETY: ... *\/`)
@@ -30,6 +31,7 @@ export type EscapeHatchKind =
   | 'dom-html-sink'
   | 'relaxed-csp'
   | 'capabilities'
+  | 'csrf-off'
   | 'config-opt-out';
 
 export interface EscapeHatchPattern {
@@ -56,6 +58,7 @@ export const ESCAPE_HATCH_PATTERNS: readonly EscapeHatchPattern[] = [
   },
   { kind: 'relaxed-csp', re: /['"`]unsafe-(?:inline|eval|hashes)['"`]/, description: "relaxed CSP source ('unsafe-inline'/'unsafe-eval')" },
   { kind: 'capabilities', re: /\bexport\s+const\s+capabilities\b/, description: 'granted capabilities' },
+  { kind: 'csrf-off', re: /\bexport\s+(?:(?:const|let|var)\s+csrf\s*(?::[^=]+)?=\s*false\b|\{[^}]*\bcsrf\b)/, description: 'csrf = false: the route accepts writes from other sites' },
 ];
 
 const SAFETY = /(?:\/\/|\/\*)\s*SAFETY:\s*([^*\n]*[^*\s])/;
@@ -313,6 +316,7 @@ const KIND_TITLE: Record<EscapeHatchKind, string> = {
   'dom-html-sink': 'Unsafe sink',
   'relaxed-csp': 'Relaxed CSP',
   capabilities: 'Capability',
+  'csrf-off': 'Security opt-out',
   'config-opt-out': 'Security opt-out',
 };
 

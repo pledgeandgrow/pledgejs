@@ -182,7 +182,7 @@ Proof: [`privacy-defaults.test.ts`](packages/server/src/privacy-defaults.test.ts
 
 Set `security: 'strict'` for regulated or high-risk deployments. It refuses every opt-out and tightens supply-chain, rate-limit and isolation defaults.
 
-**What isn't finished.** No framework removes every attack, and this one doesn't claim to. The [checked exploit-class table](docs/security.md#8-exploit-class-table) still marks CSRF, unvalidated input and tenant isolation as *partial* or *open*: the mechanism exists but doesn't reach every sink yet. [What is missing for each](docs/security-overview.md) is written down. An independent security review hasn't happened yet.
+**What isn't finished.** No framework removes every attack, and this one doesn't claim to. The [checked exploit-class table](docs/security.md#8-exploit-class-table) still marks unvalidated input as *partial* and tenant isolation as *open*: the mechanism exists but doesn't reach every sink yet. [What is missing for each](docs/security-overview.md) is written down. An independent security review hasn't happened yet.
 
 More: [security overview](docs/security-overview.md) · [full security docs](docs/security.md) · [security register](docs/SECURITY-100.md) · [reporting a vulnerability](SECURITY.md)
 

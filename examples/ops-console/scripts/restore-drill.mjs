@@ -16,13 +16,16 @@
  *
  * Exit 0 only if every step passes. Port 4311.
  */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join, relative } from 'node:path';
 import { verifyAuditChain, GENESIS_HASH } from 'pledgestack/kit';
 import { backupKey, createBackup, restoreBackup } from './backup.mjs';
 import { APP_ROOT, loadAppEnv } from './env.mjs';
+
+// Windows holds the files of a stopped server for a moment: try again for a few seconds.
+const removal = { recursive: true, force: true, maxRetries: 20, retryDelay: 200 };
 
 const PORT = Number(process.env.OPS_DRILL_PORT ?? 4311);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -68,7 +71,9 @@ async function stop() {
   const s = server;
   server = null;
   const exited = new Promise((r) => s.once('exit', r));
-  s.kill('SIGTERM');
+  // Windows has no signals: killing serve.mjs can leave `pledge start` below it, with the database open.
+  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(s.pid), '/T', '/F'], { stdio: 'ignore' });
+  else s.kill('SIGTERM');
   await Promise.race([exited, new Promise((r) => setTimeout(r, 10_000))]);
   if (s.exitCode === null) s.kill('SIGKILL');
 }
@@ -117,7 +122,7 @@ try {
 
   await signIn('grace@ops.example'); // a write after the backup: must not survive the restore
   await stop();
-  for (const s of ['', '-wal', '-shm']) rmSync(`${dbPath}${s}`, { force: true });
+  for (const s of ['', '-wal', '-shm']) rmSync(`${dbPath}${s}`, removal);
   step('database lost', true);
 
   const tampered = join(work, 'tampered.plb');
@@ -160,6 +165,6 @@ try {
   console.error(`\n  ${e instanceof Error ? e.message : String(e)}\n`);
 } finally {
   await stop();
-  rmSync(work, { recursive: true, force: true });
+  rmSync(work, removal);
 }
 process.exit(failed ? 1 : 0);

@@ -103,6 +103,12 @@ describe('pledge probe', () => {
     expect(csrf.locations![0].physicalLocation.artifactLocation.uri).toBe('apps/shop/app/api/transfer/route.ts');
   });
 
+  it('does not report a route that turned the CSRF check off itself', async () => {
+    const target = await listen(vulnerableApp());
+    const entries = VULNERABLE_ENTRIES.map((e) => (e.name === 'POST /api/transfer' ? { ...e, crossSite: true as const } : e));
+    expect((await runProbe(target, entries, { only: ['csrf'] })).findings).toEqual([]);
+  });
+
   it('only some checks with --only, and nothing but this machine without --remote', async () => {
     const target = await listen(vulnerableApp());
     const r = await runProbe(target, VULNERABLE_ENTRIES, { only: ['redirect'] });

@@ -72,6 +72,8 @@ export interface GenericRouteHandlerModule {
   DELETE?: (req: Request) => Promise<Response> | Response;
   PATCH?: (req: Request) => Promise<Response> | Response;
   runtime?: 'node' | 'edge';
+  /** `false`: accepts writes sent by pages of other sites (with a `// SAFETY:` reason). */
+  csrf?: false;
 }
 
 export interface GenericMiddlewareModule {

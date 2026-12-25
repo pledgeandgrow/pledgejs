@@ -66,8 +66,11 @@ What is not done yet, without softening:
   ([`tenancy.test.ts`](../packages/kit/src/tenancy.test.ts),
   [`tenancy.property.test.ts`](../packages/kit/src/tenancy.property.test.ts)),
   but nothing yet proves that every query path in an app goes through it.
-- **Two classes are `partial`:** CSRF and unvalidated input. The mechanism
-  exists but does not yet reach every sink or input.
+- **Unvalidated input is `partial`.** The mechanism exists but does not yet
+  reach every input.
+- **CSRF is `covered` for writes.** A `GET` handler that changes something is
+  not checked: use another method. `middleware.ts` runs before the check, so
+  it must not change anything either.
 - **DNS rebinding is `covered` once the app names itself.** Without `siteUrl`
   or `allowedHosts`, `pledge start` cannot tell its own names from others: it
   answers to all of them and warns. The hosted targets (Vercel, Cloudflare

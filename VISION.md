@@ -95,7 +95,7 @@ is a summary; the checked table, with the test for each row, is in
 | XSS | Typed HTML sinks + Trusted Types CSP | covered |
 | SQL injection | `sql` tagged template; DB adapters take no raw strings | covered |
 | Open redirect | `SafeUrl` for redirects | covered |
-| CSRF | Automatic on every action and form | partial |
+| CSRF | Automatic on every action, form and route | covered (`cross-site.test.ts`) |
 | Secret leak to client | `Secret<T>` + bundle graph check | covered |
 | Unvalidated input | `Untrusted<T>` until schema-validated | partial |
 | Supply-chain module abuse | Capability grants in the module graph | covered |

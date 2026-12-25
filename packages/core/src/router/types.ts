@@ -46,6 +46,13 @@ export interface RouteHandlerModule {
   PATCH?: (req: Request) => Promise<Response> | Response;
   /** Per-route runtime override: 'node' or 'edge' */
   runtime?: 'node' | 'edge';
+  /**
+   * `false` accepts writes sent by pages of other sites, for this route only
+   * (a sign-in provider or a payment page that posts back). The route must
+   * then prove who sent the request, e.g. with a signature. `pledge audit`
+   * asks for the reason in a `// SAFETY:` comment.
+   */
+  csrf?: false;
 }
 
 export interface MiddlewareModule {

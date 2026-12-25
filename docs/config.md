@@ -135,8 +135,8 @@ off. Any other `Host` gets a 421, so that a foreign page cannot point its
 own name at this server (DNS rebinding). `/health`, `/ready` and
 `/metrics` answer under any name. Without `siteUrl` and `allowedHosts`,
 `pledge start` checks nothing and says so. In `pledge dev`, set it to open
-the app under another name. In production, forms are still taken from
-`siteUrl` only.
+the app under another name. In production, WebSockets are still taken from
+pages of `siteUrl` only.
 
 ## `trailingSlash`
 
@@ -255,7 +255,11 @@ or turned off (`false`) here — the documented opt-out.
 
 Type: `boolean`
 
-CSRF protection — when true, enforces same-origin checks on state-changing requests (default: true). Decoupled from securityHeaders.
+CSRF protection (default: true): a write sent by a page of another site is
+refused, with or without cookies. Decoupled from `securityHeaders`.
+`false` turns it off for the whole app; for one route use
+`export const csrf = false` in its `route.ts`. Origins in `cors.origins`
+may write to API routes without cookies.
 
 ## `ppr`
 

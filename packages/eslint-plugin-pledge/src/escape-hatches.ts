@@ -30,6 +30,7 @@ export const ESCAPE_HATCH_PATTERNS: readonly EscapeHatchPattern[] = [
   },
   { kind: 'relaxed-csp', re: /['"`]unsafe-(?:inline|eval|hashes)['"`]/, description: "relaxed CSP source ('unsafe-inline'/'unsafe-eval')" },
   { kind: 'capabilities', re: /\bexport\s+const\s+capabilities\b/, description: 'granted capabilities' },
+  { kind: 'csrf-off', re: /\bexport\s+(?:(?:const|let|var)\s+csrf\s*(?::[^=]+)?=\s*false\b|\{[^}]*\bcsrf\b)/, description: 'csrf = false: the route accepts writes from other sites' },
 ];
 
 const SAFETY = /(?:\/\/|\/\*)\s*SAFETY:\s*([^*\n]*[^*\s])/;

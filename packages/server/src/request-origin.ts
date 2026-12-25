@@ -60,8 +60,8 @@ export function requestUrl(rawUrl: string | undefined, origin: string): URL {
  * The origins a form post or a WebSocket may come from: the request's own.
  * In dev also those of `siteUrl` and `allowedHosts`, for a tunnel or another
  * name that leads to this machine. In production `allowedHosts` answers under
- * a name but does not trust forms from it. A request through the onion
- * service keeps to the onion address.
+ * a name but does not add an origin. A request through the onion service keeps
+ * to the onion address.
  */
 export function trustedOrigins(own: string, config: Pick<PledgeConfig, 'siteUrl' | 'onion' | 'allowedHosts'>, isDev: boolean): string[] {
   const origin = (url: string | undefined): string | null => {

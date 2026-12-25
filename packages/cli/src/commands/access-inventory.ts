@@ -61,6 +61,8 @@ export interface AccessEntry {
   evidence: string[];
   /** Reason from a `// PUBLIC: <reason>` comment: open to everyone on purpose. */
   publicReason?: string;
+  /** Route with `export const csrf = false`: accepts writes from other sites. */
+  crossSite?: true;
   /**
    * What ran at run time (`pledge dev`, or tests with PLEDGE_ACCESS_EVIDENCE=1):
    * requests seen, and each check with how often it passed or failed.
@@ -690,8 +692,9 @@ export function buildAccessInventory(
     const sf = an.source(route.filePath);
     if (!sf || route.kind === 'layout') continue;
     if (route.kind === 'route') {
+      const crossSite = /^\s*export\s+(?:(?:const|let|var)\s+csrf\s*(?::[^=]+)?=\s*false\b|\{[^}]*\bcsrf\b)/m.test(sf.text) || undefined;
       for (const h of an.routeHandlers(sf)) {
-        entries.push(entry('route', `${h.method} ${route.pattern}`, sf.fileName, an.lineOf(h.node), !['GET', 'HEAD', 'OPTIONS'].includes(h.method), an.analyze(h.node), { publicReason: an.publicReason(h.node) }, route.pattern));
+        entries.push(entry('route', `${h.method} ${route.pattern}`, sf.fileName, an.lineOf(h.node), !['GET', 'HEAD', 'OPTIONS'].includes(h.method), an.analyze(h.node), { publicReason: an.publicReason(h.node), ...(crossSite && !['GET', 'HEAD', 'OPTIONS'].includes(h.method) ? { crossSite } : {}) }, route.pattern));
       }
     } else {
       const facts = emptyFacts();
@@ -767,6 +770,7 @@ export function buildAccessInventory(
     if (guarded && e.runtime && !Object.keys(e.runtime.checks).length && Object.entries(e.runtime.statuses).some(([s, n]) => s.startsWith('2') && n > 0)) {
       findings.push({ level: 'info', code: 'ACCESS_GUARD_NOT_OBSERVED', message: `${e.kind} ${e.name} has a check in code, but no framework guard ran in ${e.runtime.requests} request(s) at run time (one answered 2xx). Check that the guard is on every path, or that it is a custom check the framework cannot see.`, ...at });
     }
+    if (e.crossSite && !e.signature) findings.push({ level: 'warning', code: 'ACCESS_CSRF_ROUTE_OFF', message: `${e.kind} ${e.name} has csrf = false and no signature check was found: a page on another site can make a visitor's browser do this.`, ...at });
     if (e.audited === false) findings.push({ level: 'warning', code: 'ACCESS_AUDIT_OFF', message: `action ${e.name} has audit: false: its runs are not in the audit log.`, ...at });
   }
   if (an.permissionsDefs.length) {

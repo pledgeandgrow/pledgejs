@@ -110,6 +110,24 @@ export default async function AdminLayout({ children }) { await requireUser(); r
     expect(inv.findings.find((f) => f.code === 'ACCESS_PUBLIC')?.message).toBe('page / is public: no sign-in or permission check was found.');
   });
 
+  it('names routes without the CSRF check, unless a signature is checked (goal 522)', async () => {
+    const root = app({
+      'app/api/pay/route.ts': `// SAFETY: signed by the bank
+export const csrf = false;
+export async function GET() { return new Response('x'); }
+export async function POST(request: Request) { const e = stripe.webhooks.constructEvent(await request.text(), 's', secret); return Response.json(e); }
+`,
+      'app/api/open/route.ts': `export const csrf = false;
+export async function PUT() { return new Response(null); }
+`,
+      'app/api/other/route.ts': `export async function PUT() { return new Response(null); }
+`,
+    });
+    const inv = await inventory(root);
+    expect(inv.entries.filter((e) => e.crossSite).map((e) => e.name).sort()).toEqual(['POST /api/pay', 'PUT /api/open']);
+    expect(inv.findings.filter((f) => f.code === 'ACCESS_CSRF_ROUTE_OFF').map((f) => f.file)).toEqual(['app/api/open/route.ts']);
+  });
+
   it('flags unguarded writes, missing grants, audit off, computed permissions and disabled CSRF', async () => {
     const root = app({
       'app/lib/permissions.ts': PERMISSIONS,

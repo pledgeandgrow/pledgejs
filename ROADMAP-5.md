@@ -172,8 +172,8 @@ itself is goal 339, and it stays there.
 
 **Cross-site requests**
 
-521. [ ] **Every way in is tested against a cross-site request.** The check covers actions, forms and API routes (read), but no test posts to a `route.ts` from another site. *Done when:* one table-driven test sends each writing method from another site and from a sibling subdomain to a route, an action, a form and a WebSocket, all are refused, and a new kind of entrance without a row fails it.
-522. [ ] **Turning the check off is for one route, with a reason.** `csrf: false` turns it off for the whole app. *Done when:* a route can opt out with a `// SAFETY:` reason that `pledge audit` lists, `security: 'strict'` refuses the switch for the whole app, and the `csrf` row is `covered`.
+521. [x] **Every way in is tested against a cross-site request.** One table sends each writing method from another site and from a sibling subdomain, with and without cookies, to a route, an action, a form and a WebSocket: all refused, nothing runs. A new kind of route, a new method or a new framework address without a row fails it. It found that a cross-site write without cookies was let through (SR-046). Test: `packages/server/src/cross-site.test.ts`.
+522. [x] **Turning the check off is for one route, with a reason.** `export const csrf = false` in a `route.ts` opens that route only; `pledge audit` and the ESLint rule want a `// SAFETY:` reason, `pledge report` names the route when it checks no signature, and `security: 'strict'` refuses the switch for the whole app. The `csrf` row is `covered`. Tests: `packages/server/src/cross-site.test.ts`, `packages/cli/src/commands/audit.test.ts`.
 
 **Host names**
 

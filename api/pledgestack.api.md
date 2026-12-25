@@ -426,6 +426,7 @@ interface GenericRouteHandlerModule {
     DELETE?: (req: Request) => Promise<Response> | Response;
     PATCH?: (req: Request) => Promise<Response> | Response;
     runtime?: 'node' | 'edge';
+    csrf?: false;
 }
 
 // GenericTemplateModule
@@ -1514,6 +1515,7 @@ interface RouteHandlerModule {
     DELETE?: (req: Request) => Promise<Response> | Response;
     PATCH?: (req: Request) => Promise<Response> | Response;
     runtime?: 'node' | 'edge';
+    csrf?: false;
 }
 
 // RouteHref

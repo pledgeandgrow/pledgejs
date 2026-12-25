@@ -141,9 +141,10 @@ export async function runProbe(target: URL, entries: AccessEntry[], options: { o
     }
   }
 
-  // Cross-site writes with a cookie must be refused.
+  // Cross-site writes with a cookie must be refused, except by a route that
+  // turned the check off (`csrf = false`; the audit asks for the reason).
   if (enabled('csrf')) {
-    for (const t of targets.filter((x) => isWrite(x.method))) {
+    for (const t of targets.filter((x) => isWrite(x.method) && !x.entry?.crossSite)) {
       const r = await client.send(t.method, t.path, {
         headers: { origin: `https://${EVIL}`, 'sec-fetch-site': 'cross-site', cookie: 'pledge_probe=1', 'content-type': 'application/x-www-form-urlencoded' },
         body: 'probe=1',
