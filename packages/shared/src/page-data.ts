@@ -66,3 +66,31 @@ export function extractRouteData(html: string): unknown {
   const legacy = /<script[^>]*>window\.__PLEDGE_ROUTE__\s*=\s*([^<]*?);?<\/script>/.exec(html);
   return legacy ? parsePageData(legacy[1]) : null;
 }
+
+/** Values JSON has no form for, so the browser gets what the server rendered with. */
+export function encodePageValue(value: unknown): unknown {
+  if (value instanceof Date) return { $date: value.toJSON() };
+  if (typeof value === 'bigint') return { $bigint: String(value) };
+  if (Array.isArray(value)) return value.map(encodePageValue);
+  if (typeof value === 'object' && value !== null) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, encodePageValue(v)]));
+  return value;
+}
+
+function decodeValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(decodeValue);
+  if (typeof value !== 'object' || value === null) return value;
+  const { $date, $bigint } = value as { $date?: unknown; $bigint?: unknown };
+  const only = Object.keys(value).length === 1;
+  if (only && typeof $date === 'string') return new Date($date);
+  if (only && typeof $bigint === 'string') return BigInt($bigint);
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, decodeValue(v)]));
+}
+
+/** The page's props in the browser, from the route data block. */
+export function pagePropsFromData(data: { params: Record<string, string>; searchParams: Record<string, string>; input?: unknown }): { params: Record<string, string>; searchParams: Record<string, string> } {
+  const input = data.input ? decodeValue(data.input) as { params?: unknown; searchParams?: unknown } : undefined;
+  return {
+    params: (input?.params ?? data.params) as Record<string, string>,
+    searchParams: (input?.searchParams ?? data.searchParams) as Record<string, string>,
+  };
+}

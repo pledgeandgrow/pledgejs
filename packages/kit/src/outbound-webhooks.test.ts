@@ -80,7 +80,7 @@ describe('outbound webhooks (ROADMAP-2 goal 173)', () => {
     const good = await t.sender.addEndpoint({ tenantId: 'acme', url: 'https://good.example.com/', events: ['order.paid'] });
     const bad = await t.sender.addEndpoint({ tenantId: 'acme', url: 'https://bad.example.com/', events: ['order.paid', 'order.refunded'] });
     const other = await t.sender.addEndpoint({ tenantId: 'globex', url: 'https://good.example.com/', events: ['*'] });
-    await t.sender.send('acme', 'order.paid', { secretish: 'card 4242' });
+    await t.sender.send('acme', 'order.paid', { secretish: 'card-of-the-customer' });
     await t.sender.send('acme', 'order.refunded', {});
     await t.queue.drain();
     const goodLog = await t.sender.deliveries(good.id);
@@ -94,7 +94,7 @@ describe('outbound webhooks (ROADMAP-2 goal 173)', () => {
     // Tenants are separate; nothing was sent to globex.
     expect(await t.sender.deliveries(other.id)).toEqual([]);
     const all = JSON.stringify([goodLog, badLog]);
-    expect(all).not.toContain('4242');
+    expect(all).not.toContain('card-of-the-customer');
     expect(all).not.toContain(good.secret);
     // Disabled endpoints get nothing.
     await t.sender.endpoints.update(good.id, { enabled: false });

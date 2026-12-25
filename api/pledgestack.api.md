@@ -2302,6 +2302,9 @@ function devImportMapScript(versions?: {
 // encodeFlight
 function encodeFlight(payload: FlightPayload): string;
 
+// encodePageValue
+function encodePageValue(value: unknown): unknown;
+
 // encodedPath
 function encodedPath(path: string): string;
 

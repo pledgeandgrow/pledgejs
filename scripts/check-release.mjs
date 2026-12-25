@@ -92,6 +92,9 @@ const GENERATED_CODE_REFS = {
   // 'pledgestack-client' — resolved in the app via the esbuild alias to
   // 'pledgestack/client', not a dependency of the adapter itself.
   'pledgestack-bundler-pledgepack': new Set(['pledgestack-client']),
+  // The scaffolder writes `eslint.config.mjs`, which imports the plugin the
+  // new app gets with its own pledgestack dependency.
+  'create-pledge-app': new Set(['pledgestack']),
 };
 
 function importedWorkspaceNames(file) {
