@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23",
+  "generatedAt": "2026-12-25",
   "commit": null,
   "packages": [
     {
@@ -32,7 +32,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 35,
-      "testFiles": 43
+      "testFiles": 44
     },
     {
       "dir": "bundler-pledgepack",
@@ -55,8 +55,8 @@
       "name": "pledgestack",
       "version": "0.4.0",
       "private": false,
-      "sourceFiles": 89,
-      "testFiles": 59
+      "sourceFiles": 90,
+      "testFiles": 60
     },
     {
       "dir": "client",
@@ -207,8 +207,8 @@
       "name": "pledgestack-server",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 83,
-      "testFiles": 123
+      "sourceFiles": 84,
+      "testFiles": 124
     },
     {
       "dir": "shared",

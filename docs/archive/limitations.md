@@ -170,10 +170,11 @@ once old cookies have expired).
 ## Brute-force protection
 
 The built-in guard counts a `401` response to a `POST` on an auth path
-(`/login`, `/auth`, `/signup`, …, plus `config.authPaths`) as a failed attempt
+(`/login`, `/sign-in`, `/auth`, `/signup`, …, also under `/api`, plus `config.authPaths`) as a failed attempt
 for the client automatically. Successful logins do not clear the counter (so an
 attacker's own valid account can't reset it). Apps using other status codes for
-failed logins should call `recordFailedAttempt()` themselves.
+failed logins should call `recordFailedAttempt()` themselves; `pledge doctor`
+names sign-ins the guard does not reach.
 
 ## SAML Signature Canonicalization
 

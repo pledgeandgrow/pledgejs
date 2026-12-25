@@ -2,7 +2,7 @@ import { recordAccessCheck } from 'pledgestack-shared';
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scryptSync, timingSafeEqual, scrypt as scryptCb } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { PledgeRequest } from 'pledgestack-shared';
-import { InMemorySecurityStore, KeyedLock, type SecurityKeyValueStore } from './security-store';
+import { ExpiringCounter, InMemorySecurityStore, KeyedLock, type SecurityKeyValueStore } from './security-store';
 import { purposeBound } from './token-purpose';
 import { isSafeRedirect } from './oauth-redirect';
 
@@ -716,16 +716,17 @@ export interface AccountLockoutConfig {
   store?: SecurityKeyValueStore;
 }
 
-interface AttemptRecord {
-  failures: number;
-  lockedUntil: number;
-}
-
 export class AccountLockoutManager {
   private store: SecurityKeyValueStore;
   private maxAttempts: number;
   private baseLockoutSeconds: number;
   private maxLockoutSeconds: number;
+  /**
+   * Failures are counted in one step of the store, so guesses sent at the
+   * same moment all count, also when several servers share the store (it needs
+   * `increment`; without it that holds within one process).
+   */
+  private failures = new ExpiringCounter();
 
   constructor(config: AccountLockoutConfig = {}) {
     this.store = config.store ?? new InMemorySecurityStore();
@@ -734,75 +735,54 @@ export class AccountLockoutManager {
     this.maxLockoutSeconds = config.maxLockoutSeconds ?? 3600;
   }
 
-  private key(identifier: string): string {
+  /** Holds `{ lockedUntil }`; there only once the account was locked. */
+  private lockKey(identifier: string): string {
     return `lockout:${identifier}`;
   }
 
-  private async getRecord(identifier: string): Promise<AttemptRecord> {
-    const raw = await this.store.get(this.key(identifier));
-    if (!raw) return { failures: 0, lockedUntil: 0 };
-    try {
-      const parsed = JSON.parse(raw) as AttemptRecord;
-      return {
-        failures: typeof parsed.failures === 'number' ? parsed.failures : 0,
-        lockedUntil: typeof parsed.lockedUntil === 'number' ? parsed.lockedUntil : 0,
-      };
-    } catch {
-      return { failures: 0, lockedUntil: 0 };
-    }
-  }
-
-  /**
-   * Serializes read-modify-write cycles per identifier. Without it, N
-   * concurrent failed logins all read the same counter and write back
-   * failures+1, so an attacker parallelizing guesses is counted once.
-   * (In-process only — for multi-instance deployments use a store with
-   * atomic semantics, or accept per-worker counting.)
-   */
-  private locks = new KeyedLock();
-
-  private serialize<T>(identifier: string, fn: () => Promise<T>): Promise<T> {
-    return this.locks.run(this.store, this.key(identifier), fn);
+  private countKey(identifier: string): string {
+    return `lockout-count:${identifier}`;
   }
 
   /** Record a failed attempt for the given identifier. Returns the new lockout state. */
-  recordFailure(identifier: string): Promise<{ locked: boolean; lockedUntil: number }> {
-    return this.serialize(identifier, async () => {
-      const rec = await this.getRecord(identifier);
-      rec.failures += 1;
-      if (rec.failures >= this.maxAttempts) {
-        // Exponential backoff: base * 2^(failures - maxAttempts), capped
-        const backoff = Math.min(
-          this.baseLockoutSeconds * Math.pow(2, rec.failures - this.maxAttempts),
-          this.maxLockoutSeconds,
-        );
-        rec.lockedUntil = Date.now() + backoff * 1000;
-      }
-      await this.store.set(this.key(identifier), JSON.stringify(rec), this.maxLockoutSeconds * 1000);
-      return { locked: rec.failures >= this.maxAttempts, lockedUntil: rec.lockedUntil };
-    });
+  async recordFailure(identifier: string): Promise<{ locked: boolean; lockedUntil: number }> {
+    const ttlMs = this.maxLockoutSeconds * 1000;
+    // Each failure extends the count's life, or the backoff would start over within an attack.
+    const failures = await this.failures.add(this.store, this.countKey(identifier), ttlMs, true);
+    if (failures < this.maxAttempts) return { locked: false, lockedUntil: 0 };
+    // Exponential backoff: base * 2^(failures - maxAttempts), capped
+    const backoff = Math.min(this.baseLockoutSeconds * Math.pow(2, failures - this.maxAttempts), this.maxLockoutSeconds);
+    const lockedUntil = Date.now() + backoff * 1000;
+    await this.store.set(this.lockKey(identifier), JSON.stringify({ lockedUntil }), ttlMs);
+    return { locked: true, lockedUntil };
   }
 
   /** Record a successful authentication — clears the failure counter. */
-  recordSuccess(identifier: string): Promise<void> {
-    return this.serialize(identifier, () => this.store.delete(this.key(identifier)));
+  async recordSuccess(identifier: string): Promise<void> {
+    await this.failures.clear(this.store, this.countKey(identifier));
+    await this.store.delete(this.lockKey(identifier));
   }
 
   /**
    * Check if the identifier is currently locked out. An expired lockout does
    * NOT clear the failure counter — otherwise every lockout would restart at
    * the base duration and the exponential backoff would never escalate. The
-   * counter only clears on success or when the record's TTL lapses.
+   * counter only clears on success or when its TTL lapses.
    */
   async isLocked(identifier: string): Promise<boolean> {
-    const rec = await this.getRecord(identifier);
-    return rec.lockedUntil > Date.now();
+    const raw = await this.store.get(this.lockKey(identifier));
+    if (!raw) return false;
+    try {
+      const { lockedUntil } = JSON.parse(raw) as { lockedUntil?: unknown };
+      return typeof lockedUntil === 'number' && lockedUntil > Date.now();
+    } catch {
+      return false;
+    }
   }
 
   /** Get remaining attempts before lockout. */
   async remainingAttempts(identifier: string): Promise<number> {
-    const rec = await this.getRecord(identifier);
-    return Math.max(0, this.maxAttempts - rec.failures);
+    return Math.max(0, this.maxAttempts - (await this.failures.read(this.store, this.countKey(identifier))));
   }
 }
 
@@ -947,7 +927,7 @@ export { ABACEvaluator, conditions, createPolicy, allowRule, denyRule, type ABAC
 export { ApiKeyManager, type ApiKeyScope, type ApiKeyRateLimit, type ManagedApiKeyRecord, type CreateApiKeyOptions, type ApiKeyValidationResult } from './api-key-management';
 export { generateSPMetadata, generateAuthnRequest, parseSAMLResponse, verifySAMLSignature, generateLogoutRequest, type SAMLConfig, type SAMLAuthnRequest, type SAMLUserInfo } from './saml';
 export { createXmlCryptoVerifier } from './saml-xmlcrypto';
-export { InMemorySecurityStore, createSecurityStore, type SecurityKeyValueStore } from './security-store';
+export { ExpiringCounter, INCREMENT_LUA, InMemorySecurityStore, createSecurityStore, type SecurityKeyValueStore } from './security-store';
 export { createSessionManager, resolveSessionStore, type SessionManagerOptions, type SessionStoreConfig } from './session-factory';
 export { checkStepUp, requireStepUp, markStepUp, StepUpRequiredError, STRONG_AUTH_METHODS, type StepUpPolicy, type StepUpResult, type StepUpSession } from './step-up';
 export { defineAuth, passwordResetTokens, OAUTH_PRESETS, type AuthPresetConfig, type AuthProviderConfig, type OAuthPresetName, type ResolvedAuth, type PasswordResetTokens } from './presets';

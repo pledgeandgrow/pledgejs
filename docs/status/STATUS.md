@@ -7,7 +7,7 @@
 
 ## Summary
 
-Generated from commit `working tree` on 2026-12-23.
+Generated from commit `working tree` on 2026-12-25.
 
 **Goals:** 94 done · 6 partial · 0 open (of 100). SECURITY-100: 98 done · 1 partial · 1 open.
 
@@ -36,10 +36,10 @@ Generated from commit `working tree` on 2026-12-23.
 | `pledgestack-a11y` | 0.2.0 | no | 6 | 2 | 86.71 | 76.43 |
 | `pledgestack-adapters` | 0.2.0 | no | 7 | 6 | 56.08 | 39.53 |
 | `pledgestack-api` | 0.2.0 | no | 15 | 15 | 77.58 | 68.44 |
-| `pledgestack-auth` | 0.2.0 | no | 35 | 43 | 88.85 | 79.78 |
+| `pledgestack-auth` | 0.2.0 | no | 35 | 44 | 88.85 | 79.78 |
 | `pledgestack-bundler-pledgepack` | 0.2.0 | no | 13 | 16 | 87.33 | 77.88 |
 | `pledgestack-bundler-vite` | 0.2.0 | no | 2 | 2 | 93.98 | 74.55 |
-| `pledgestack` | 0.4.0 | yes | 89 | 59 | 60.15 | 59.9 |
+| `pledgestack` | 0.4.0 | yes | 90 | 60 | 60.15 | 59.9 |
 | `pledgestack-client` | 0.2.0 | no | 33 | 31 | 94.7 | 81.98 |
 | `pledgestack-content` | 0.2.0 | no | 1 | 2 | 97.47 | 87.1 |
 | `pledgestack-core` | 0.2.0 | no | 48 | 29 | 41.69 | 31.23 |
@@ -58,14 +58,14 @@ Generated from commit `working tree` on 2026-12-23.
 | `pledgestack-rss` | 0.2.0 | no | 1 | 2 | 70.59 | 59.72 |
 | `@pledgestack/secret` | 0.2.0 | no | 1 | 2 | 100 | 90.63 |
 | `pledgestack-seo` | 0.2.0 | no | 6 | 2 | 25 | 20 |
-| `pledgestack-server` | 0.2.0 | no | 83 | 123 | 86.98 | 77.92 |
+| `pledgestack-server` | 0.2.0 | no | 84 | 124 | 86.98 | 77.92 |
 | `pledgestack-shared` | 0.2.0 | no | 37 | 29 | 86.87 | 77.61 |
 | `pledgestack-sitemap` | 0.2.0 | no | 1 | 2 | 68.52 | 79.25 |
 | `pledgestack-state` | 0.2.0 | no | 10 | 6 | 42.46 | 39.31 |
 | `@pledgestack/ui` | 0.2.0 | no | 3 | 2 | 87.5 | 76.8 |
 | `pledgestack-ws` | 0.2.0 | no | 2 | 2 | 45 | 36.49 |
 
-31 packages, 490 source files, 480 test files under packages/*/src.
+31 packages, 492 source files, 483 test files under packages/*/src.
 
 ## Coverage by package
 

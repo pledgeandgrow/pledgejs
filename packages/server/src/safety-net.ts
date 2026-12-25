@@ -7,7 +7,7 @@
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { InMemorySecurityStore, type SecurityKeyValueStore } from 'pledgestack-auth';
+import { ExpiringCounter, InMemorySecurityStore, type SecurityKeyValueStore } from 'pledgestack-auth';
 import { escapeHtml, isPlaceholderSecurityTxt, redactPii, type PledgeConfig } from 'pledgestack-shared';
 
 
@@ -130,8 +130,11 @@ export function captchaChallengePage(action: string): string {
 // ---------------------------------------------------------------------------
 
 interface FailedAttempt {
+  /** Failures in the current window. */
   count: number;
+  /** When the failure that locked the client out came in; 0 before that (the store then holds only the number). */
   firstAttemptAt: number;
+  /** As `firstAttemptAt`. */
   lastAttemptAt: number;
   lockedUntil: number;
 }
@@ -140,7 +143,8 @@ interface FailedAttempt {
  * Pluggable store for brute-force state. Default: process-local in-memory —
  * with it, limits are per-worker (effective limit = maxAttempts × workers).
  * For multi-instance deployments, call setBruteForceStore() with a shared
- * SecurityKeyValueStore (Redis, KV, DB) before serving traffic.
+ * SecurityKeyValueStore (Redis, KV, DB) before serving traffic; give it an
+ * `increment`, so that failures several servers see at once all count.
  */
 let attemptStore: SecurityKeyValueStore = new InMemorySecurityStore();
 
@@ -149,30 +153,28 @@ export function setBruteForceStore(store: SecurityKeyValueStore): void {
   attemptStore = store;
 }
 
-const BF_KEY_PREFIX = 'bf:';
-
-function bfKey(identifier: string): string {
-  return BF_KEY_PREFIX + identifier;
-}
+/** The failures of a client in its window, counted in one step of the store. */
+const failures = new ExpiringCounter();
+const countKey = (identifier: string): string => `bf-count:${identifier}`;
+/** There only once the client was locked out. */
+const lockKey = (identifier: string): string => `bf:${identifier}`;
 
 async function getAttempt(identifier: string): Promise<FailedAttempt | null> {
-  const raw = await attemptStore.get(bfKey(identifier));
-  if (!raw) return null;
+  const [raw, count] = await Promise.all([attemptStore.get(lockKey(identifier)), failures.read(attemptStore, countKey(identifier))]);
+  let lock: Partial<FailedAttempt> | null = null;
   try {
-    const parsed = JSON.parse(raw) as Partial<FailedAttempt>;
-    return {
-      count: typeof parsed.count === 'number' ? parsed.count : 0,
-      firstAttemptAt: typeof parsed.firstAttemptAt === 'number' ? parsed.firstAttemptAt : 0,
-      lastAttemptAt: typeof parsed.lastAttemptAt === 'number' ? parsed.lastAttemptAt : 0,
-      lockedUntil: typeof parsed.lockedUntil === 'number' ? parsed.lockedUntil : 0,
-    };
+    lock = raw ? (JSON.parse(raw) as Partial<FailedAttempt>) : null;
   } catch {
-    return null;
+    // A corrupt record is no lock; the count still stands.
   }
-}
-
-async function setAttempt(identifier: string, entry: FailedAttempt, ttlMs: number): Promise<void> {
-  await attemptStore.set(bfKey(identifier), JSON.stringify(entry), ttlMs);
+  if (!lock && count === 0) return null;
+  const num = (v: unknown): number => (typeof v === 'number' ? v : 0);
+  return {
+    count: Math.max(count, num(lock?.lockedUntil) > Date.now() ? num(lock?.count) : 0),
+    firstAttemptAt: num(lock?.firstAttemptAt),
+    lastAttemptAt: num(lock?.lastAttemptAt),
+    lockedUntil: num(lock?.lockedUntil),
+  };
 }
 
 /**
@@ -228,21 +230,8 @@ export async function checkBruteForce(
   const now = Date.now();
   const entry = await getAttempt(identifier);
 
-  // Reset if window has passed — but never while a lockout is still active
-  // (lockoutDurationMs can outlast windowMs; resetting would end it early).
-  if (entry && entry.lockedUntil <= now && now - entry.firstAttemptAt > cfg.windowMs) {
-    await attemptStore.delete(bfKey(identifier));
-    return {
-      allowed: true,
-      requiresCaptcha: false,
-      lockedOut: false,
-      remainingAttempts: cfg.maxAttempts,
-      retryAfterMs: 0,
-      lockoutEndsAt: null,
-    };
-  }
-
-  if (!entry) {
+  // Nothing counted in this window (the count expires with it) and no active lockout.
+  if (!entry || (entry.count === 0 && entry.lockedUntil <= now)) {
     return {
       allowed: true,
       requiresCaptcha: false,
@@ -293,27 +282,13 @@ export async function recordFailedAttempt(
 ): Promise<BruteForceCheckResult> {
   const cfg = { ...defaultBruteForceConfig, ...config };
   const now = Date.now();
-  let entry = await getAttempt(identifier);
-
-  if (!entry || (entry.lockedUntil <= now && now - entry.firstAttemptAt > cfg.windowMs)) {
-    entry = {
-      count: 1,
-      firstAttemptAt: now,
-      lastAttemptAt: now,
-      lockedUntil: 0,
-    };
-  } else {
-    entry.count++;
-    entry.lastAttemptAt = now;
-    if (entry.count >= cfg.maxAttempts) {
-      entry.lockedUntil = now + cfg.lockoutDurationMs;
-    }
+  // One step in the store: guesses sent at the same moment get different numbers.
+  const count = await failures.add(attemptStore, countKey(identifier), cfg.windowMs);
+  if (count >= cfg.maxAttempts) {
+    // Only failures at or over the limit write the lock, so none can undo it.
+    const lock: FailedAttempt = { count, firstAttemptAt: now, lastAttemptAt: now, lockedUntil: now + cfg.lockoutDurationMs };
+    await attemptStore.set(lockKey(identifier), JSON.stringify(lock), cfg.lockoutDurationMs);
   }
-
-  // TTL covers both the counting window and any active lockout.
-  const ttl = Math.max(cfg.windowMs, cfg.lockoutDurationMs) + 60_000;
-  await setAttempt(identifier, entry, ttl);
-
   return checkBruteForce(identifier, config);
 }
 
@@ -321,7 +296,8 @@ export async function recordFailedAttempt(
  * Clears failed attempts after successful authentication.
  */
 export async function clearFailedAttempts(identifier: string): Promise<void> {
-  await attemptStore.delete(bfKey(identifier));
+  await failures.clear(attemptStore, countKey(identifier));
+  await attemptStore.delete(lockKey(identifier));
 }
 
 /**

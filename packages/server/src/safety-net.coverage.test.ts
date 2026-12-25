@@ -51,7 +51,7 @@ describe('brute force with a custom store', () => {
   });
 
   it('locks out after maxAttempts and resets after the window, not during a lockout', async () => {
-    const { m, store } = memStore();
+    const { store } = memStore();
     setBruteForceStore(store as never);
     const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
     const cfg = { maxAttempts: 3, captchaThreshold: 2, windowMs: 1000, lockoutDurationMs: 5000, baseDelayMs: 100, maxDelayMs: 150 };
@@ -67,7 +67,7 @@ describe('brute force with a custom store', () => {
     // Lockout over and window passed: entry is dropped.
     now.mockReturnValue(1_010_000);
     expect(await checkBruteForce('u', cfg)).toMatchObject({ allowed: true, remainingAttempts: 3 });
-    expect(m.has('bf:u')).toBe(false);
+    expect((await getBruteForceState('u'))?.count).toBe(0);
     // A fresh failure after the window starts a new count.
     await recordFailedAttempt('v', cfg);
     now.mockReturnValue(1_020_000);

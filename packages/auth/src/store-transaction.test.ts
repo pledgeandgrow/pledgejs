@@ -43,7 +43,7 @@ async function tenConnections() {
     if (/^(?:BEGIN|COMMIT|ROLLBACK)/.test(text)) return { rows: [] };
     if (/^\s*create/i.test(text)) { handle.exec(text); return { rows: [] }; }
     const s = handle.prepare(text.replace(/\$(\d+)/g, '?$1'));
-    if (/^\s*select/i.test(text)) return { rows: s.all(...(values as never[])) as unknown[] };
+    if (/^\s*select|\breturning\b/i.test(text)) return { rows: s.all(...(values as never[])) as unknown[] };
     return { rows: [], rowCount: Number(s.run(...(values as never[])).changes) };
   };
   return postgresAdapter({

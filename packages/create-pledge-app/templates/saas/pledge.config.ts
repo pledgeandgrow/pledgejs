@@ -16,6 +16,10 @@ export default defineConfig({
   // the egress allowlist then refuses every other host.
   capabilities: { defaultApp: ['db', 'env'] },
 
+  // Your sign-in replaces the demo here: five wrong passwords lock the client
+  // out. /login, /sign-in and /auth (also under /api) are always covered.
+  authPaths: ['/api/session'],
+
   // Revocable, encrypted sessions: see app/lib/session-options.ts.
   session,
 

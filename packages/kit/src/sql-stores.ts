@@ -13,6 +13,8 @@ export interface KeyValueStore {
   /** Stores the value only when the key is free (or expired): true for one caller only. */
   add(key: string, value: string, ttlMs?: number): Promise<boolean>;
   delete(key: string): Promise<void>;
+  /** Adds 1 in one statement: no two instances get the same number. */
+  increment?(key: string, ttlMs: number, extend?: boolean): Promise<number>;
   /** Runs `fn` as one transaction, or as part of the one around it. */
   atomic?<T>(fn: () => Promise<T>): Promise<T>;
   /** Whether the calling code runs inside an open transaction of the store's database. */
@@ -26,10 +28,10 @@ const SWEEP_EVERY_MS = 3_600_000;
  * `SecurityKeyValueStore`: `defineAuth({ session: { store } })`, account
  * lockout, TOTP replay guards. Expired rows are deleted once an hour.
  *
- * Those read a value and then write it, one request after the other within a
- * process. Several instances on Postgres can do it at the same moment: two
- * failed sign-ins may then count as one, and a one-time code sent to two
- * instances at once may pass on both. `add` is safe across instances.
+ * Failed sign-ins (`increment`) and `add` are safe across instances. One-time
+ * codes are read and then written, one request after the other within a
+ * process: a code sent to two instances on Postgres at the same moment may
+ * pass on both.
  */
 export function sqlKeyValueStore(db: Database, options: { now?: () => number } = {}): KeyValueStore {
   const now = options.now ?? Date.now;
@@ -63,6 +65,15 @@ CREATE INDEX IF NOT EXISTS "pledge_kv_expires_idx" ON "pledge_kv" ("expires_at")
     async delete(key) {
       await init();
       await db.execute(sql`DELETE FROM pledge_kv WHERE key = ${key}`);
+    },
+    async increment(key, ttlMs, extend = false) {
+      await write();
+      const [row] = await db.query<{ value: string }>(sql`INSERT INTO pledge_kv (key, value, expires_at) VALUES (${key}, '1', ${expiry(ttlMs)})
+        ON CONFLICT (key) DO UPDATE SET
+          value = CASE WHEN pledge_kv.expires_at <= ${now()} THEN '1' ELSE CAST(CAST(pledge_kv.value AS BIGINT) + 1 AS TEXT) END,
+          expires_at = CASE WHEN pledge_kv.expires_at <= ${now()} OR ${extend ? 1 : 0} = 1 THEN excluded.expires_at ELSE pledge_kv.expires_at END
+        RETURNING value`);
+      return Number(row.value);
     },
     // One connection does everything on SQLite. On Postgres `fn` would need a
     // second one from the pool while this one waits: enough sign-ins at once

@@ -1,5 +1,5 @@
 import { SessionManager, type AuthConfig } from './index';
-import { InMemorySecurityStore, type SecurityKeyValueStore } from './security-store';
+import { INCREMENT_LUA, InMemorySecurityStore, type SecurityKeyValueStore } from './security-store';
 
 /**
  * Session store selection — mirrors `PledgeSessionConfig.store` in
@@ -55,7 +55,7 @@ function redisStore(client: {
   get(k: string): Promise<unknown>;
   set(...args: unknown[]): Promise<unknown>;
   del(k: string): Promise<unknown>;
-}): SecurityKeyValueStore {
+}, evaluate: (script: string, key: string, args: string[]) => Promise<unknown>): SecurityKeyValueStore {
   return {
     get: async (k) => {
       const v = await client.get(k);
@@ -68,6 +68,7 @@ function redisStore(client: {
     delete: async (k) => {
       await client.del(k);
     },
+    increment: async (k, ttlMs, extend) => Number(await evaluate(INCREMENT_LUA, k, [String(Math.max(1, Math.floor(ttlMs))), extend ? '1' : '0'])),
   };
 }
 
@@ -88,13 +89,13 @@ async function resolveStore(store: SessionStoreConfig): Promise<SecurityKeyValue
   if (ioredis) {
     const Redis = ioredis.default ?? ioredis;
     const client = new Redis(url, keyPrefix ? { keyPrefix } : undefined);
-    return redisStore(client);
+    return redisStore(client, (script, key, args) => client.eval(script, 1, key, ...args));
   }
   const redisPkg = await importDriver('redis');
   if (redisPkg) {
     const client = redisPkg.createClient({ url, keyPrefix });
     await client.connect();
-    return redisStore(client);
+    return redisStore(client, (script, key, args) => client.eval(script, { keys: [key], arguments: args }));
   }
   throw new Error(
     "session store 'redis' requires a Redis driver — `npm install ioredis` " +

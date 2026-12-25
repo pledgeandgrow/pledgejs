@@ -52,7 +52,7 @@ const AUTO_IMPORTS = {
   pledgestack: ['defineConfig'],
   'pledgestack/kit': ['defineSchema', 'f', 'definePermissions', 'action', 'createAuditLog', 'openSqlite', 'createQueue', 'runMigrations', 'tableParams', 'loadTable', 'Money', 'createRepository', 'tenantScope'],
   'pledgestack/secret': ['secret', 'secretFromEnv', 'rotatingSecret'],
-  'pledgestack-auth': ['SessionManager', 'createSessionManager', 'createSecurityStore', 'InMemorySecurityStore', 'revokeAllSessions'],
+  'pledgestack-auth': ['SessionManager', 'createSessionManager', 'createSecurityStore', 'INCREMENT_LUA', 'InMemorySecurityStore', 'revokeAllSessions'],
   'pledgestack-server': ['startNodeServer', 'initTracing', 'onShutdown'],
 };
 

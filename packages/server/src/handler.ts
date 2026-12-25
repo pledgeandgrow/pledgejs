@@ -36,9 +36,10 @@ import { CspReportCollector, cspReportFile, parseCspReports } from './csp-report
 import { generateETag, isETagMatch } from './etag';
 import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize, validateCsrfToken } from 'pledgestack-auth';
 import { errorPage } from './error-page';
-import { randomBase64, hmacSha256Hex, sha256Hex, timingSafeEqualStr, setImageVersions, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, isControlFlowError, compileRedirects, findRedirect, withSearch, canonicalPath, guardedPath } from 'pledgestack-shared';
+import { randomBase64, hmacSha256Hex, sha256Hex, timingSafeEqualStr, setImageVersions, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, isControlFlowError, compileRedirects, findRedirect, withSearch, canonicalPath } from 'pledgestack-shared';
 import { corsMiddleware, isPreflightRequest, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
-import { setBruteForceStore } from './safety-net';
+import { setBruteForceStore, type BruteForceCheckResult } from './safety-net';
+import { isAuthPath, SignInGate } from './sign-in-guard';
 import { requestTimeoutMs } from './env-limits';
 import { showErrorDetails } from './error-details';
 
@@ -120,30 +121,6 @@ function clientIdentifier(
   // Onion visitors all arrive from 127.0.0.1: they are told apart by Tor circuit (onion.ts).
   if (remoteAddress?.startsWith(ONION_PEER_PREFIX)) return onionClientIdentifier(remoteAddress);
   return resolveClientIdentifier(headers, remoteAddress, config.trustedProxies);
-}
-
-/**
- * Auth-sensitive paths covered by default brute-force protection: exact
- * match or path prefix (base + '/'). Operators extend via config.authPaths.
- */
-const DEFAULT_AUTH_PATHS = [
-  '/login',
-  '/auth',
-  '/signup',
-  '/register',
-  '/reset',
-  '/reset-password',
-  '/forgot-password',
-  '/verify',
-  '/otp',
-];
-
-function isAuthPath(pathname: string, config: PledgeConfig): boolean {
-  const bases = [...DEFAULT_AUTH_PATHS, ...(config.authPaths ?? []).map(guardedPath)];
-  const path = guardedPath(pathname);
-  // `/de/login` is the login page too.
-  const inner = config.i18n ? extractLocale(path, config.i18n)?.pathWithoutLocale ?? path : path;
-  return bases.some((base) => [path, inner].some((p) => p === base || p.startsWith(`${base}/`)));
 }
 
 /** What a request carries for its answer. */
@@ -1392,7 +1369,12 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       if (config.bruteForceProtection !== false && isAuthPath(req.url.pathname, config)) {
         const { checkBruteForce } = await import('./safety-net');
         const ip = clientIdentifier(req.headers, config, req.remoteAddress);
-        const bfResult = await checkBruteForce(ip);
+        // A guess holds one of the attempts the client has left until its answer
+        // is known: fifty sent at once are not all tried before the first counts.
+        const bfResult: BruteForceCheckResult & { leave?: () => void } = req.method === 'POST'
+          ? await signInGate.enter(ip, () => checkBruteForce(ip), signal)
+          : await checkBruteForce(ip);
+        if (bfResult.leave) signInSlots.set(req, bfResult.leave);
         if (bfResult.lockedOut) {
           const retryAfterMs = Math.max(0, (bfResult.lockoutEndsAt ?? Date.now()) - Date.now());
           return refusal(req, 429, rateLimitHeaders(0, { remaining: 0, retryAfterMs }), { error: 'Too many login attempts. Try again later.' }, `Too many failed attempts. ${waitMessage(retryAfterMs)}`);
@@ -2051,6 +2033,9 @@ export function createRequestHandler(options: RequestHandlerOptions) {
   }
 
   const redirectRules = compileRedirects(config.redirects ?? []);
+  const signInGate = new SignInGate();
+  /** What a sign-in attempt being answered gives back when it is done. */
+  const signInSlots = new WeakMap<TransportRequest, () => void>();
 
   /** ISR pages being rendered for the first time: others wait instead of rendering the same page again. */
   const isrRenders = new Map<string, Promise<string | null>>();
@@ -2126,13 +2111,23 @@ export function createRequestHandler(options: RequestHandlerOptions) {
 
   async function handler(req: TransportRequest): Promise<PledgeResponse> {
     try {
+      // Also a thrown refusal (`throw new UnauthorizedError()`) counts as a failure.
+      const response = await answer(req);
+      await trackFailedAuth(req, response);
+      return response;
+    } finally {
+      signInSlots.get(req)?.();
+    }
+  }
+
+  async function answer(req: TransportRequest): Promise<PledgeResponse> {
+    try {
       // ROADMAP-2 goal 146: each request runs in its own egress scope,
       // narrowed to the matched route once routing is done.
       const egressHook = egressScopeHook();
       const response = egressHook
         ? await egressHook.run(() => withTimeout((signal) => innerHandler(req, signal), REQUEST_TIMEOUT_MS, req.signal))
         : await withTimeout((signal) => innerHandler(req, signal), REQUEST_TIMEOUT_MS, req.signal);
-      await trackFailedAuth(req, response);
       if (evidence) {
         const routeFile = (req as DocumentRequest)._pledgeRouteFile;
         const checks = req._pledgeReq ? ((req._pledgeReq as { _scoped?: Map<string, unknown> })._scoped?.get(ACCESS_CHECKS_SLOT) as AccessCheck[] | undefined) : undefined;

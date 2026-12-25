@@ -66,9 +66,16 @@ What is not done yet, without softening:
   ([`tenancy.test.ts`](../packages/kit/src/tenancy.test.ts),
   [`tenancy.property.test.ts`](../packages/kit/src/tenancy.property.test.ts)),
   but nothing yet proves that every query path in an app goes through it.
-- **Four classes are `partial`:** CSRF, unvalidated input, DNS rebinding
-  and brute force. The mechanism exists but does not yet reach every sink
-  or input.
+- **Three classes are `partial`:** CSRF, unvalidated input and DNS
+  rebinding. The mechanism exists but does not yet reach every sink or input.
+- **Brute force is `covered`, within limits.** Failures are counted exactly
+  across servers that share a store with `increment`. The guard per address
+  shares `session.store` only when it is a store object: with `store: 'redis'`
+  call `setBruteForceStore()` yourself, or each server counts alone. Each server lets a
+  client try as many guesses at once as it has left, so a burst spread over
+  three servers can try up to three times the limit before it is locked out.
+  A sign-in in a server action needs its own lockout; `pledge doctor` names
+  those that have none.
 - **The Linux sandbox profile is partial** (ROADMAP goal 48). The Landlock
   profile and the `landrun`/bubblewrap commands are tested, but no CI job
   runs a server under them yet. The seccomp syscall list is compiled to a

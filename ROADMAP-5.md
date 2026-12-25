@@ -166,9 +166,9 @@ itself is goal 339, and it stays there.
 
 **Brute force**
 
-518. [ ] **Guesses sent at the same time all count.** `recordFailedAttempt()` reads the counter, then writes it, with nothing in between: 50 wrong guesses at once were counted as one and locked nobody out, 50 one after another did (run, 2026-12-25). Account lockouts already take turns (`KeyedLock`). *Done when:* a test sends 50 at once and the address is locked.
-519. [ ] **Several servers share one count.** The lockout per address and the one per account read and write; on a shared store two servers lose each other's failures (read). *Done when:* the store interface has an atomic increment, both lockouts use it, and a test with two servers on one store loses none.
-520. [ ] **A sign-in is guarded wherever it lives.** The guard knows nine paths such as `/login` and `/auth`; a sign-in at `/sign-in` or `/api/session` has none unless `authPaths` names it (read). *Done when:* `pledge doctor` names every action and route that checks a password and is outside the guard, `/sign-in` and `/signin` are in the list, and the `brute-force` row is `covered`.
+518. [x] **Guesses sent at the same time all count.** `recordFailedAttempt()` read the counter, then wrote it: 50 wrong guesses at once were counted as one and locked nobody out. Counting is now one step of the store, and a client runs only as many sign-ins at once as it has failures left (`SignInGate`): of 50 guesses at once five are tried, 45 are refused. A thrown 401 counts too. Tests: `packages/server/src/sign-in-guard.test.ts`, `packages/server/src/auth-bruteforce-wiring.test.ts`.
+519. [x] **Several servers share one count.** `SecurityKeyValueStore` has an optional atomic `increment` (memory, Redis and SQL stores have it), used by the lockout per address and the one per account; a store without it counts exactly within one process. Limit: each server lets a client try its remaining guesses at once. Test: `packages/auth/src/lockout.test.ts` (two servers on one store).
+520. [x] **A sign-in is guarded wherever it lives.** `/sign-in`, `/signin`, `/log-in`, `/sign-up`, `/2fa` and `/mfa` are in the list, and every entry also counts under `/api` and `/api/v1`. `pledge doctor` names each route and server action that checks a password where nothing counts the failures. The `brute-force` row is `covered`. Test: `packages/cli/src/commands/doctor-signin.test.ts`.
 
 **Cross-site requests**
 

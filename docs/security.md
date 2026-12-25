@@ -15,7 +15,7 @@ The following are **on by default** for every app — no config required:
 | Security headers (nosniff, frame-deny, Referrer-Policy, Permissions-Policy, COOP/CORP, HSTS on HTTPS, …) | `packages/server/src/security-headers.ts` | `securityHeaders: true` |
 | Content-Security-Policy | same — nonce-based `script-src 'self' 'nonce-…' 'strict-dynamic'` when the handler stamps a nonce; restrictive fallback for ISR-cached HTML | built-in policy |
 | Same-origin CSRF checks on state-changing requests; double-submit token for no-JS form posts in a `__Host-pledge_csrf` cookie on Secure requests (`__pledge_csrf` on plain-HTTP dev; on a Secure request only the `__Host-` name is read), issued by `csrfToken()` from `pledgestack/server` | `packages/server` handler + `pledgestack-auth/csrf` (`csrf.test.ts`) | `csrf: true` |
-| Brute-force protection on auth endpoints (`/login`, `/auth/*`, `/signup`, `/reset*`, …) | server wiring (`auth-bruteforce-wiring.test.ts`) | `bruteForceProtection: true` |
+| Brute-force protection on auth endpoints (`/login`, `/sign-in`, `/auth/*`, `/signup`, `/reset*`, …, also under `/api`) | server wiring (`auth-bruteforce-wiring.test.ts`) | `bruteForceProtection: true` |
 | Server-action RPC endpoint rate limiting | `packages/server/src/rate-limiter.ts` | always on unless `rateLimit: false`; `pledge start` refuses the per-process store in production unless `rateLimit.store` is shared (`redisRateLimitStore`) or `rateLimit.allowPerProcessStore: true` declares one instance (`rate-limit-store.ts`) |
 | Trusted-proxy-aware client IP (`X-Forwarded-*` only honored from trusted peers) | `trustedProxies` config | private/loopback peers only |
 | Dotfile/`..` static-serving block; `/.well-known/` stays public | `packages/server/src/node.ts` | always |
@@ -160,7 +160,7 @@ Or construct `SessionManager` directly:
 
 <!-- docs-example: compile-only — needs a Redis server -->
 <!-- docs-example-setup
-declare const redis: { get(k: string): Promise<string | null>; set(k: string, v: string, mode: 'PX', ttl: number): Promise<unknown>; del(k: string): Promise<unknown> };
+declare const redis: { get(k: string): Promise<string | null>; set(k: string, v: string, mode: 'PX', ttl: number): Promise<unknown>; del(k: string): Promise<unknown>; eval(script: string, keys: number, ...args: (string | number)[]): Promise<unknown> };
 declare const req: import('pledgestack-shared').PledgeRequest;
 declare const secret: string, oldSecret: string, userId: string, oldToken: string, token: string;
 declare const d: import('pledgestack-auth').SessionData;
@@ -179,6 +179,8 @@ const sessions = new SessionManager({
     get: (k) => redis.get(k),
     set: async (k, v, ttl) => { await redis.set(k, v, 'PX', ttl ?? 0); },
     delete: async (k) => { await redis.del(k); },
+    // Failed sign-ins on several servers all count (INCREMENT_LUA is in pledgestack-auth).
+    increment: async (k, ttl, extend) => Number(await redis.eval(INCREMENT_LUA, 1, k, ttl, extend ? 1 : 0)),
   }),
 });
 
@@ -280,7 +282,7 @@ the IDs must match the "Exploit classes" list in `SECURITY.md`.
 | `supply-chain` | Supply-chain module abuse | Capability manifests (`export const capabilities`), build-time enforcement in pledgepack, runtime egress allowlist, Node permission model in `pledge start` | `packages/bundler-pledgepack/src/contract-fixtures.test.ts`, `packages/server/src/runtime-security.test.ts` | covered |
 | `ssrf` | Server-side request forgery | `createSafeFetch`/`serverFetch` (private-address block, DNS pinning, per-hop re-validation) | `packages/auth/src/ssrf-fixes.test.ts` | covered |
 | `dns-rebinding` | DNS rebinding | Host header validation | `packages/server/src/dns-rebinding.test.ts` | partial |
-| `brute-force` | Brute force | Rate limiting and lockout on auth endpoints and the action endpoint | `packages/server/src/rate-limiter.test.ts`, `packages/server/src/auth-bruteforce-wiring.test.ts` | partial |
+| `brute-force` | Brute force | Lockout on auth endpoints that counts guesses sent at once and by several servers; rate limiting on the action endpoint; `pledge doctor` names sign-ins outside the guard | `packages/server/src/rate-limiter.test.ts`, `packages/server/src/auth-bruteforce-wiring.test.ts`, `packages/auth/src/lockout.test.ts`, `packages/cli/src/commands/doctor-signin.test.ts` | covered |
 | `tenant-leak` | Tenant data leak | Tenant scope enforced on every query | — | open |
 
 ### Untrusted request inputs (migration)

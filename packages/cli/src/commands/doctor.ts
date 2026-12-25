@@ -7,6 +7,7 @@ import { checkVisionPosture } from './doctor-vision';
 import { applyDoctorFixes, type DoctorFixId } from './doctor-fix';
 import { checkRbacLocales } from './doctor-rbac';
 import { checkHorizontalScaling } from './doctor-scaling';
+import { checkSignInGuards } from './doctor-signin';
 import { checkLaunch, checkNodeVersion } from './doctor-launch';
 import { parseJsonc } from '../jsonc';
 
@@ -107,6 +108,8 @@ export async function runDoctorChecks(config: PledgeConfig, opts?: { production?
   // ROADMAP-2 goal 184: multi-instance apps keep no state in process memory.
   checkHorizontalScaling(config, diagnostics);
   checkRbacLocales(config, diagnostics);
+  // ROADMAP-5 goal 520: every sign-in is behind the brute-force guard.
+  await checkSignInGuards(config, diagnostics);
 
   // ROADMAP-2 goal 144: CSP / Trusted Types violations seen by the built-in
   // report endpoint.

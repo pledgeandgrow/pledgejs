@@ -354,9 +354,11 @@ Prevents open-redirect abuse of `redirect(searchParams.get('next'))`.
 Type: `string[]`
 
 Additional paths covered by brute-force protection, beyond the built-in
-auth endpoints (/login, /auth/*, /signup, /register, /reset*,
-/forgot-password, /verify, /otp). Matched exactly or as a path prefix
-(entry + '/').
+ones: /login, /log-in, /signin, /sign-in, /auth, /signup, /sign-up,
+/register, /reset, /reset-password, /forgot-password, /verify, /otp, /2fa
+and /mfa, also under /api and /api/v1. Matched exactly or as a path prefix
+(entry + '/'). Only a 401 answer to a POST counts as a failed attempt;
+`pledge doctor` names sign-ins the protection does not reach.
 
 ## `maskForbidden`
 

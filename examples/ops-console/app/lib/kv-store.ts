@@ -10,6 +10,8 @@ export interface KvStore {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ttlMs?: number): Promise<void>;
   delete(key: string): Promise<void>;
+  /** Adds 1 in one statement, so failed sign-ins of several processes all count. */
+  increment(key: string, ttlMs: number, extend?: boolean): Promise<number>;
   /** Removes expired keys; returns how many. */
   sweep(): Promise<number>;
   /** Live keys with this prefix (health page counters). */
@@ -36,6 +38,15 @@ export function sqliteKvStore(db: Database, now: () => number = Date.now): KvSto
     },
     async delete(key) {
       await db.execute(sql`DELETE FROM kv_store WHERE key = ${key}`);
+    },
+    async increment(key, ttlMs, extend = false) {
+      const expires = now() + Math.max(1, Math.floor(ttlMs));
+      const [row] = await db.query<{ value: string }>(sql`INSERT INTO kv_store (key, value, expires_at) VALUES (${key}, '1', ${expires})
+        ON CONFLICT (key) DO UPDATE SET
+          value = CASE WHEN kv_store.expires_at <= ${now()} THEN '1' ELSE CAST(CAST(kv_store.value AS BIGINT) + 1 AS TEXT) END,
+          expires_at = CASE WHEN kv_store.expires_at <= ${now()} OR ${extend ? 1 : 0} = 1 THEN excluded.expires_at ELSE kv_store.expires_at END
+        RETURNING value`);
+      return Number(row.value);
     },
     async sweep() {
       return (await db.execute(sql`DELETE FROM kv_store WHERE expires_at IS NOT NULL AND expires_at <= ${now()}`)).rowsAffected;

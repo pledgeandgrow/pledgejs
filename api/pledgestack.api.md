@@ -5084,6 +5084,9 @@ function ioredisClient(c: {
     pexpire(key: string, ms: number): Promise<unknown>;
 }): RedisRateLimitClient;
 
+// isAuthPath
+function isAuthPath(pathname: string, config: Pick<PledgeConfig, 'authPaths' | 'i18n'>): boolean;
+
 // isBlockedDotPath
 function isBlockedDotPath(pathname: string): boolean;
 
@@ -7200,14 +7203,25 @@ interface EnvValidationResult {
     publicValues: Record<string, string>;
 }
 
+// ExpiringCounter
+class ExpiringCounter {
+    add(store: SecurityKeyValueStore, key: string, ttlMs: number, extend?: boolean): Promise<number>;
+    read(store: SecurityKeyValueStore, key: string): Promise<number>;
+    clear(store: SecurityKeyValueStore, key: string): Promise<void>;
+}
+
 // GLOBAL_SESSION_EPOCH_KEY
 const GLOBAL_SESSION_EPOCH_KEY = "pledge:sessions:epoch";
+
+// INCREMENT_LUA
+const INCREMENT_LUA = "local n = redis.call('INCR', KEYS[1])\nif n == 1 or ARGV[2] == '1' or redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end\nreturn n";
 
 // InMemorySecurityStore
 class InMemorySecurityStore implements SecurityKeyValueStore {
     get(key: string): Promise<string | null>;
     set(key: string, value: string, ttlMs?: number): Promise<void>;
     delete(key: string): Promise<void>;
+    increment(key: string, ttlMs: number, extend?: boolean): Promise<number>;
 }
 
 // JWKSManager
@@ -7652,6 +7666,7 @@ interface SecurityKeyValueStore {
     get(key: string): Promise<string | null>;
     set(key: string, value: string, ttlMs?: number): Promise<void>;
     delete(key: string): Promise<void>;
+    increment?(key: string, ttlMs: number, extend?: boolean): Promise<number>;
     atomic?<T>(fn: () => Promise<T>): Promise<T>;
     inTransaction?(): boolean;
 }
@@ -7922,6 +7937,7 @@ function createSecurityStore(fns: {
     get(key: string): Promise<string | null>;
     set(key: string, value: string, ttlMs?: number): Promise<void>;
     delete(key: string): Promise<void>;
+    increment?(key: string, ttlMs: number, extend?: boolean): Promise<number>;
 }): SecurityKeyValueStore;
 
 // createSessionManager
@@ -12294,6 +12310,7 @@ interface KeyValueStore {
     set(key: string, value: string, ttlMs?: number): Promise<void>;
     add(key: string, value: string, ttlMs?: number): Promise<boolean>;
     delete(key: string): Promise<void>;
+    increment?(key: string, ttlMs: number, extend?: boolean): Promise<number>;
     atomic?<T>(fn: () => Promise<T>): Promise<T>;
     inTransaction?(): boolean;
 }
