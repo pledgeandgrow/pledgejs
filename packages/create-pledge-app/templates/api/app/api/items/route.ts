@@ -1,10 +1,10 @@
-import { applyQuery, pageLinks, parseListQuery } from './query';
+import { applyQuery, ListParams, pageLinks } from './query';
 import { Item, MAX_ITEMS, items, jsonError, readJsonObject, type ItemRow } from './store';
 
 /** GET /api/items?limit=20&offset=0&done=false&q=text&sort=-created_at — one page of items. */
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const query = parseListQuery(url.searchParams);
+  const query = ListParams.parse(url.searchParams);
   if (!query.ok) return jsonError(422, 'Invalid query', query.errors);
   const { limit, offset } = query.value;
   const found = applyQuery(Array.from(items.values()), query.value);

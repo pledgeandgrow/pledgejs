@@ -10,7 +10,7 @@ import { renderToPipeableStream } from 'react-dom/server';
 import { createElement, Suspense, Component, type ReactNode, type ComponentType } from 'react';
 import { Writable } from 'node:stream';
 import type { RouteMatch, ResolvedRoute, PledgeConfig, AnyGenericModule, RenderSecurity } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, progressiveDocument, pageDataScript, resolveRouteHead, type PledgeManifest } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, progressiveDocument, pageProps, routeDataScript, resolveRouteHead, type PledgeManifest } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, TemplateModule } from '../router/types';
 import { getLayoutChain } from '../router/router';
 import type { RouteTree } from '../router/types';
@@ -112,10 +112,7 @@ export async function renderRSCStream(ctx: RSCStreamContext): Promise<ReadableSt
 
   // Pass params and searchParams as props (Next.js 15 style)
   const searchParamsRecord = ctx.searchParams ?? {};
-  let element: ReactNode = createElement(pageModule.default, {
-    params: match.params,
-    searchParams: searchParamsRecord,
-  });
+  let element: ReactNode = createElement(pageModule.default, pageProps(match, searchParamsRecord));
 
   if (match.route.errorFilePath) {
     const errorModule = modules.get(match.route.errorFilePath) as ErrorModule | undefined;
@@ -190,7 +187,7 @@ export async function renderRSCStream(ctx: RSCStreamContext): Promise<ReadableSt
 
   const shellAfter = applyScriptSecurity(`</div>
   <script id="${MANIFEST_SCRIPT_ID}" type="application/json">${escapeJsonForScript(JSON.stringify(manifest))}</script>
-  ${pageDataScript('route', { params: match.params, searchParams: ctx.searchParams ?? {}, pattern: match.route.pattern })}
+  ${routeDataScript(match, ctx.searchParams)}
   <script type="module" src="${pledgeAssetUrl('/__pledge__/client.js')}"></script>
 </body>
 </html>`, ctx.security);

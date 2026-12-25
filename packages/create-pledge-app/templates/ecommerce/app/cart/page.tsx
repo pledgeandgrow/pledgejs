@@ -1,8 +1,8 @@
-import { CSRF_FIELD } from 'pledgestack/kit';
-import { cookies } from 'pledgestack/server';
+import type { PageInputProps } from 'pledgestack';
+import { CSRF_FIELD, defineSearchParams, sp } from 'pledgestack/kit';
 import { FlashMessage } from '../FlashMessage';
 import { csrfToken, products, requireContext } from '../lib/app';
-import { CART_COOKIE, cartProducts, parseCart, priceCart } from '../lib/cart';
+import { cartProducts, priceCart, readCart } from '../lib/cart';
 import { takeFlash } from '../lib/flash';
 import { permissions } from '../lib/permissions';
 
@@ -11,10 +11,13 @@ export const hydration = 'none';
 
 export const metadata = { title: 'Your cart — ShopWave', robots: 'noindex' };
 
-export default async function CartPage({ searchParams }: { searchParams?: Record<string, string> }) {
+/** Checked before the page runs: a value the schema refuses is a 400. */
+export const input = { searchParams: defineSearchParams({ cancelled: sp.boolean() }) };
+
+export default async function CartPage({ searchParams }: PageInputProps<typeof input>) {
   const ctx = await requireContext();
   permissions.assert(ctx.user, 'cart.write');
-  const cart = parseCart((await cookies())[CART_COOKIE]);
+  const cart = readCart();
   const { lines, total, changed } = priceCart(cart, await cartProducts(cart, await products(), ctx.tenant));
   const token = await csrfToken();
   const flash = await takeFlash();
@@ -23,7 +26,7 @@ export default async function CartPage({ searchParams }: { searchParams?: Record
     <div className="container">
       <h1>Your cart</h1>
       <FlashMessage flash={flash} />
-      {searchParams?.cancelled === '1' && <p role="status" className="notice success">Checkout was cancelled: nothing was charged, and your cart is unchanged.</p>}
+      {searchParams.cancelled && <p role="status" className="notice success">Checkout was cancelled: nothing was charged, and your cart is unchanged.</p>}
       {changed && <p role="status" className="notice error">Some products are sold out, low in stock or no longer for sale: your cart now shows what is still available.</p>}
       {lines.length === 0 ? <p>Your cart is empty. <a href="/">Keep shopping</a></p> : (
         <>

@@ -1,4 +1,5 @@
 import type { Rule, Scope } from 'eslint';
+import { RAW_FLOW_MESSAGES, rawInputFlow } from './raw-input-flow';
 
 /**
  * ROADMAP-2 goal 139: `pledge/no-unvalidated-input`.
@@ -18,6 +19,9 @@ import type { Rule, Scope } from 'eslint';
  *  - `req.url.searchParams` (raw search params);
  *  - a property read on an untrusted box: `req.input.params.id`.
  * Passing `req.input.params` to `validate(schema, …)` is the way in.
+ *
+ * Handlers of a web `Request`, pages and the request helpers are followed in
+ * `raw-input-flow.ts`.
  */
 
 const RAW_INPUTS = new Set(['params', 'query', 'body', 'headers', 'cookies']);
@@ -79,6 +83,7 @@ export const noUnvalidatedInput: Rule.RuleModule = {
     type: 'problem',
     docs: { description: 'Disallow reading request inputs (params, search, body, headers, cookies) without validate()' },
     messages: {
+      ...RAW_FLOW_MESSAGES,
       raw: 'Reading the raw {{what}} (`{{expr}}`) skips validation — use `validate(schema, req.input.{{input}})` or `defineApiRoute(handler, { validate: { {{input}} } })`.',
       untrusted: '`{{expr}}` reads an Untrusted value — pass `req.input.{{input}}` through `validate(schema, …)` first.',
     },
@@ -154,10 +159,16 @@ export const noUnvalidatedInput: Rule.RuleModule = {
       for (const ref of variable.references) checkReference(ref, param.name as string);
     }
 
+    const flow = rawInputFlow(context);
+    const both = (follow: unknown) => (node: unknown) => {
+      onFunction(node as AnyNode);
+      (follow as (n: unknown) => void)(node);
+    };
     return {
-      FunctionDeclaration: (node) => onFunction(node as unknown as AnyNode),
-      FunctionExpression: (node) => onFunction(node as unknown as AnyNode),
-      ArrowFunctionExpression: (node) => onFunction(node as unknown as AnyNode),
+      ...flow,
+      FunctionDeclaration: both(flow.FunctionDeclaration),
+      FunctionExpression: both(flow.FunctionExpression),
+      ArrowFunctionExpression: both(flow.ArrowFunctionExpression),
     };
   },
 };

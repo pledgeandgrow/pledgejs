@@ -1,7 +1,6 @@
 import { action, defineSchema, f, HttpError } from 'pledgestack/kit';
-import { cookies } from 'pledgestack/server';
 import { products, requireContext } from '../../lib/app';
-import { CART_COOKIE, parseCart, saveCart } from '../../lib/cart';
+import { readCart, saveCart } from '../../lib/cart';
 import { formError, formReply } from '../../lib/flash';
 import { permissions } from '../../lib/permissions';
 
@@ -10,7 +9,7 @@ const AddToCart = defineSchema('add_to_cart', { slug: f.string({ max: 64 }), qua
 const addToCart = action({ name: 'cart.add', input: AddToCart, permission: 'cart.write', permissions, audit: false }, async (input, ctx) => {
   const { rows } = await (await products()).list(ctx.tenant!, { filters: { slug: input.slug }, pageSize: 1 });
   if (!rows[0] || rows[0].stock < 1) throw new HttpError(404, 'This product is sold out or no longer for sale');
-  const cart = parseCart((await cookies())[CART_COOKIE]);
+  const cart = readCart();
   const wanted = (cart.get(input.slug) ?? 0) + input.quantity;
   const quantity = Math.min(wanted, rows[0].stock, 99);
   cart.set(input.slug, quantity);

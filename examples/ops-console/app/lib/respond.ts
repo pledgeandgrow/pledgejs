@@ -1,4 +1,5 @@
-import { HttpError, httpErrorResponse, type ActionResult } from 'pledgestack/kit';
+import { f, HttpError, httpErrorResponse, type ActionResult } from 'pledgestack/kit';
+import { safeValidate, untrusted } from 'pledgestack/server';
 
 /**
  * Turns an action result into the response a plain HTML form expects: a
@@ -82,4 +83,11 @@ export function errorResponse(request: Request, e: unknown): Response {
   if (e instanceof HttpError && e.status === 401 && !wantsJson(request)) return redirect('/login');
   if (!(e instanceof HttpError)) console.error('[ops-console] request failed:', e instanceof Error ? e.message : 'unknown error');
   return httpErrorResponse(e);
+}
+
+/** The id a form names, for the redirect after it. The action checks the form itself. */
+export async function formId(request: Request, field = 'id'): Promise<string | undefined> {
+  const form = await request.clone().formData().catch(() => null);
+  const id = safeValidate(f.string({ max: 64 }), untrusted(form?.get(field), 'text'));
+  return id.ok ? id.value : undefined;
 }

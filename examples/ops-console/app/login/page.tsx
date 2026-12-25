@@ -1,12 +1,14 @@
+import type { PageInputProps } from 'pledgestack';
 import { redirect } from 'pledgestack/server';
-import { flash } from '../lib/flash';
+import { Flash, flash } from '../lib/flash';
 import { csrfToken, currentContext } from '../lib/session';
 
 export const hydration = 'none';
+export const input = { searchParams: Flash };
 export const metadata = { title: 'Sign in · Ops Console' };
 
 /** Plain HTML sign-in form: works without JavaScript, CSRF-protected, rate-limited by account lockout. */
-export default async function LoginPage({ searchParams }: { searchParams: Record<string, string> }) {
+export default async function LoginPage({ searchParams }: PageInputProps<typeof input>) {
   if (await currentContext()) redirect('/');
   const { message } = flash(searchParams);
   return (

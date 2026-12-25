@@ -146,6 +146,7 @@ test file is listed at least once. Add an entry with the fix.
 - **SR-044** `brute-force` — The per-action rate-limit bucket was keyed by the unvalidated action id, so random ids minted a fresh bucket per request. Test: `packages/server/src/runtime-hardening.test.ts` › "unknown action ids never get their own rate-limit bucket (PJR-18)"
 - **SR-045** `brute-force` — Failed sign-ins were read and then written back, so 50 wrong passwords sent at once counted as one and the lockout per address was avoided (0.4.0 and older). Test: `packages/server/src/auth-bruteforce-wiring.test.ts` › "50 guesses sent at once: five are tried, the address is locked"
 - **SR-046** `csrf` — A write from a page of another site was let through when the browser sent no cookies, so it could sign a visitor in to the attacker's account (0.4.1 and older). Test: `packages/server/src/cross-site.test.ts` › "refuses one from another site and does not run"
+- **SR-047** `unvalidated-input` — `validate()` and `defineApiRoute({ validate })` accepted any input when the schema came from `pledgestack/kit`: its refusal was handed to the app as if it were the checked value (0.5.0 and older). Test: `packages/kit/src/validate-kit-schemas.test.ts` › "defineApiRoute answers 400 to a body its kit schema refuses"
 
 ## Threat model and cryptographic policy
 

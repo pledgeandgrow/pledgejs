@@ -1,4 +1,5 @@
-import { action } from 'pledgestack/kit';
+import { action, f } from 'pledgestack/kit';
+import { untrusted, validate } from 'pledgestack/server';
 import { auditLog, flags, requireContext, settings } from '../../lib/app';
 import { formError, formReply } from '../../lib/flash';
 import { permissions } from '../../lib/permissions';
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
       // Feature flags for this tenant, evaluated on the server on every request.
       const diff: Record<string, { from: boolean; to: boolean }> = {};
       for (const name of flags.names) {
-        const [from, to] = [await flags.isEnabled(name, ctx), form.get(`flag:${name}`) === 'on'];
+        const [from, to] = [await flags.isEnabled(name, ctx), validate(f.boolean(), untrusted(form.get(`flag:${name}`), 'text'))];
         if (from === to) continue;
         await flags.set(name, { tenant: ctx.user.tenantId }, to);
         diff[name] = { from, to };

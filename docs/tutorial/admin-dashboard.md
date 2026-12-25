@@ -292,6 +292,8 @@ but does not say so. Replace `app/orders/new/page.tsx` to show a message:
 
 <!-- tutorial: write app/orders/new/page.tsx -->
 ```tsx
+import type { PageInputProps } from 'pledgestack';
+import { defineSearchParams, sp } from 'pledgestack/kit';
 import { Form } from 'pledgestack/kit/react';
 import { csrfToken, requireContext } from '../../lib/app-context';
 import { Order } from '../schema';
@@ -300,7 +302,10 @@ import { ordersPermissions } from '../permissions';
 // Server-rendered: the form works without client JS.
 export const hydration = 'none';
 
-export default async function NewOrderPage({ searchParams }: { searchParams: Record<string, string> }) {
+/** Checked before the page runs: a value the schema refuses is a 400. */
+export const input = { searchParams: defineSearchParams({ error: sp.boolean() }) };
+
+export default async function NewOrderPage({ searchParams }: PageInputProps<typeof input>) {
   const ctx = await requireContext();
   ordersPermissions.assert(ctx.user, 'orders.create');
   return (

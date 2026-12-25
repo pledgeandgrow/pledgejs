@@ -30,7 +30,7 @@ These protections exist and are tested, but your app has to ask for them.
 
 | Protection | How | Proof |
 |---|---|---|
-| High-security profile: config errors instead of warnings, strict supply-chain scan, rate limits on every mutation, COEP | `security: 'strict'` in `pledge.config.ts` (the admin starter uses it) | [`config.test.ts`](../packages/shared/src/config.test.ts), [`isolation-headers.test.ts`](../packages/server/src/isolation-headers.test.ts) |
+| High-security profile: config errors instead of warnings, raw request input refused, strict supply-chain scan, rate limits on every mutation, COEP | `security: 'strict'` in `pledge.config.ts` (the admin starter uses it) | [`config.test.ts`](../packages/shared/src/config.test.ts), [`isolation-headers.test.ts`](../packages/server/src/isolation-headers.test.ts) |
 | Sessions that can be revoked before they expire | `session: { store: 'redis' }` (or any store) | [`session-factory.test.ts`](../packages/auth/src/session-factory.test.ts) |
 | Encrypted session payload (AES-256-GCM) | `session: { encrypt: true }` | [`session-factory.test.ts`](../packages/auth/src/session-factory.test.ts) |
 | Rate limits shared across instances | `rateLimit: { store: redisRateLimitStore({ client }) }` | [`rate-limit-store.test.ts`](../packages/server/src/rate-limit-store.test.ts) |
@@ -66,8 +66,11 @@ What is not done yet, without softening:
   ([`tenancy.test.ts`](../packages/kit/src/tenancy.test.ts),
   [`tenancy.property.test.ts`](../packages/kit/src/tenancy.property.test.ts)),
   but nothing yet proves that every query path in an app goes through it.
-- **Unvalidated input is `partial`.** The mechanism exists but does not yet
-  reach every input.
+- **Unvalidated input is `covered`, within limits.** Raw reads through the
+  framework throw under `security: 'strict'`. A web handler's own `Request`
+  cannot be blocked, so there the lint rule is the check; it does not follow
+  `request.headers.get()` or values passed to another file
+  ([details](security.md#checked-request-input)).
 - **CSRF is `covered` for writes.** A `GET` handler that changes something is
   not checked: use another method. `middleware.ts` runs before the check, so
   it must not change anything either.

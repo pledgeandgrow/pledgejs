@@ -435,7 +435,8 @@ export default async function New${Model}Page() {
     },
     {
       path: `${appDir}/${name}/[id]/page.tsx`,
-      contents: `import { createRepository, HttpError } from 'pledgestack/kit';
+      contents: `import type { PageInputProps } from 'pledgestack';
+import { createRepository, defineSchema, f, HttpError } from 'pledgestack/kit';
 import { csrfToken, getDb, requireContext } from '../../lib/app-context';
 import { ${Model} } from '../schema';
 import { ${perms} } from '../permissions';
@@ -445,7 +446,10 @@ export const hydration = 'none';
 
 export const metadata = { title: '${humanize(singular(name))}' };
 
-export default async function ${Model}Page({ params }: { params: { id: string } }) {
+/** Checked before the page runs: params the schema refuses are a 404. */
+export const input = { params: defineSchema('route_params', { id: f.string({ max: 64 }) }) };
+
+export default async function ${Model}Page({ params }: PageInputProps<typeof input>) {
   const ctx = await requireContext();
   ${perms}.assert(ctx.user, '${p('read')}');
   // Tenant-scoped lookup: another tenant's id is simply not found.
@@ -477,7 +481,8 @@ ${fields.map((f) => `          <dt>${humanize(f.name)}</dt>\n          <dd>{${f.
     },
     {
       path: `${appDir}/${name}/[id]/edit/page.tsx`,
-      contents: `import { createRepository, HttpError } from 'pledgestack/kit';
+      contents: `import type { PageInputProps } from 'pledgestack';
+import { createRepository, defineSchema, f, HttpError } from 'pledgestack/kit';
 import { Form } from 'pledgestack/kit/react';
 import { csrfToken, getDb, requireContext } from '../../../lib/app-context';
 import { ${Model} } from '../../schema';
@@ -488,7 +493,10 @@ export const hydration = 'none';
 
 export const metadata = { title: 'Edit ${label}' };
 
-export default async function Edit${Model}Page({ params }: { params: { id: string } }) {
+/** Checked before the page runs: params the schema refuses are a 404. */
+export const input = { params: defineSchema('route_params', { id: f.string({ max: 64 }) }) };
+
+export default async function Edit${Model}Page({ params }: PageInputProps<typeof input>) {
   const ctx = await requireContext();
   ${perms}.assert(ctx.user, '${p('update')}');
   const row = await createRepository(await getDb(), ${Model}).get(ctx.tenant, params.id);
@@ -507,7 +515,8 @@ export default async function Edit${Model}Page({ params }: { params: { id: strin
     },
     {
       path: `${appDir}/api/${name}/[id]/route.ts`,
-      contents: `import { createRepository, formResponse, HttpError, httpErrorResponse } from 'pledgestack/kit';
+      contents: `import { createRepository, f, formResponse, HttpError, httpErrorResponse } from 'pledgestack/kit';
+import { safeValidate, untrusted } from 'pledgestack/server';
 import { getDb, requireContext } from '../../../lib/app-context';
 import { ${Model} } from '../../../${name}/schema';
 import { ${perms} } from '../../../${name}/permissions';
@@ -538,8 +547,9 @@ export async function POST(request: Request) {
   try {
     const ctx = await requireContext();
     const id = idFrom(request);
-    const intent = new URL(request.url).searchParams.get('_intent') ?? (await request.clone().formData().catch(() => null))?.get('_intent');
-    if (intent === 'delete') {
+    const sent = new URL(request.url).searchParams.get('_intent') ?? (await request.clone().formData().catch(() => null))?.get('_intent');
+    const intent = safeValidate(f.enum(['delete']), untrusted(sent, 'text'));
+    if (intent.ok) {
       const result = await delete${Model}(id).handleRequest(request, ctx);
       return formResponse(result, request, { redirectTo: '/${name}' }) ?? Response.redirect(new URL(\`/${name}/\${id}?error=1\`, request.url), 303);
     }
@@ -689,7 +699,8 @@ export const User = defineSchema('users', {
     },
     {
       path: `${appDir}/lib/session.ts`,
-      contents: `import { cookies } from 'pledgestack/server';
+      contents: `import { f } from 'pledgestack/kit';
+import { cookie } from 'pledgestack/server';
 import { getAuth } from './auth';
 
 export interface SessionUser {
@@ -700,9 +711,8 @@ export interface SessionUser {
 
 /** Reads and verifies the session cookie (revocable when a session store is configured). */
 export async function getSessionUser(): Promise<SessionUser | null> {
-  const jar = await cookies();
-  const token = jar['__Host-pledge_session'] ?? jar.__pledge_session;
-  if (typeof token !== 'string') return null;
+  const token = cookie('__Host-pledge_session', f.string({ max: 4096 })) ?? cookie('__pledge_session', f.string({ max: 4096 }));
+  if (!token) return null;
   const session = await (await getAuth()).sessions.verifySessionAsync(token);
   if (!session?.userId || typeof session.tenantId !== 'string') return null;
   return { id: session.userId, role: String(session.role ?? '${roles.at(-1)}'), tenantId: session.tenantId };
@@ -811,7 +821,9 @@ export default vanillaSprout('GuardFields', guardFields);
     },
     {
       path: `${appDir}/login/page.tsx`,
-      contents: `import { clientIp } from 'pledgestack/server';
+      contents: `import type { PageInputProps } from 'pledgestack';
+import { defineSearchParams, sp } from 'pledgestack/kit';
+import { clientIp } from 'pledgestack/server';
 import { csrfToken } from '../lib/app-context';
 import { signIn } from '../lib/login';
 import GuardFields from './GuardFields.sprout';
@@ -821,8 +833,11 @@ export const hydration = 'islands';
 
 export const metadata = { title: 'Sign in' };
 
+/** Checked before the page runs: a value the schema refuses is a 400. */
+export const input = { searchParams: defineSearchParams({ error: sp.string({ max: 32 }) }) };
+
 /** Plain HTML form; the sprout solves the anti-bot puzzle before it posts. */
-export default async function LoginPage({ searchParams }: { searchParams: Record<string, string> }) {
+export default async function LoginPage({ searchParams }: PageInputProps<typeof input>) {
   const csrf = await csrfToken();
   const guard = await signIn.issueGuard({ csrfToken: csrf, ip: clientIp() });
   return (

@@ -1,5 +1,6 @@
+import type { PageInputProps } from 'pledgestack';
 import { defineSearchParams, sp } from 'pledgestack/kit';
-import { flash } from '../lib/flash';
+import { Flash, flash } from '../lib/flash';
 import { permissions } from '../lib/permissions';
 import { listRefunds } from '../lib/refunds';
 import { REFUND_STATUSES } from '../lib/schema';
@@ -8,16 +9,21 @@ import { csrfToken, hasRecentStepUp, requirePage } from '../lib/session';
 export const hydration = 'none';
 export const metadata = { title: 'Refunds · Ops Console' };
 
-const Params = defineSearchParams({ status: sp.enum(['pending', ...REFUND_STATUSES.filter((s) => s !== 'pending'), 'all'] as const).default('pending') });
+export const input = {
+  searchParams: defineSearchParams({
+    ...Flash.spec,
+    status: sp.enum(['pending', ...REFUND_STATUSES.filter((s) => s !== 'pending'), 'all'] as const).default('pending'),
+  }),
+};
 
 /**
  * The approval queue. Approve/Reject buttons are hidden on refunds you
  * requested yourself — and the server refuses them anyway (two-person rule).
  */
-export default async function RefundsPage({ searchParams }: { searchParams: Record<string, string> }) {
+export default async function RefundsPage({ searchParams }: PageInputProps<typeof input>) {
   const ctx = await requirePage('refunds.read');
   const { ops, user } = ctx;
-  const { status } = Params.parse(searchParams);
+  const { status } = searchParams;
   const rows = await listRefunds(ops.db, status === 'all' ? undefined : status);
   const canDecide = permissions.can(user, 'refunds.decide');
   const f = flash(searchParams);

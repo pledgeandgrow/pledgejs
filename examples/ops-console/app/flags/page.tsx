@@ -1,13 +1,15 @@
+import type { PageInputProps } from 'pledgestack';
 import { FLAG_DEFINITIONS, TENANT, type FlagName } from '../lib/flags';
-import { flash } from '../lib/flash';
+import { Flash, flash } from '../lib/flash';
 import { permissions } from '../lib/permissions';
 import { csrfToken, requirePage } from '../lib/session';
 
 export const hydration = 'none';
+export const input = { searchParams: Flash };
 export const metadata = { title: 'Feature flags · Ops Console' };
 
 /** Feature flags, evaluated on the server. Changing one needs flags.manage + step-up and is audited. */
-export default async function FlagsPage({ searchParams }: { searchParams: Record<string, string> }) {
+export default async function FlagsPage({ searchParams }: PageInputProps<typeof input>) {
   const { ops, user } = await requirePage('flags.read');
   const names = Object.keys(FLAG_DEFINITIONS) as FlagName[];
   const states = await Promise.all(names.map(async (n) => [n, await ops.flags.isEnabled(n, { tenant: TENANT })] as const));

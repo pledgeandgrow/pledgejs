@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { readmeGuide } from './guides';
 import { TEMPLATES } from './index';
-import { applyQuery, pageLinks, parseListQuery } from '../templates/api/app/api/items/query';
+import { applyQuery, ListParams, pageLinks } from '../templates/api/app/api/items/query';
 import { neighbours, newestFirst } from '../templates/blog/app/posts';
 
 const ROOT = fileURLToPath(new URL('../templates', import.meta.url));
@@ -108,7 +108,7 @@ describe('the item list of the api starter', () => {
   const item = (id: string, name: string, done: boolean, n: number) => ({ id, name, description: '', done, created_at: at(n), updated_at: at(n) }) as Parameters<typeof applyQuery>[0][number];
   const all = [item('1', 'Beta', true, 1), item('2', 'alpha', false, 2), item('3', 'Alphabet', false, 3)];
   const query = (search: string) => {
-    const parsed = parseListQuery(new URLSearchParams(search));
+    const parsed = ListParams.parse(new URLSearchParams(search));
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
     return parsed.value;
   };
@@ -122,7 +122,7 @@ describe('the item list of the api starter', () => {
   });
 
   it('names every mistake in the query', () => {
-    const parsed = parseListQuery(new URLSearchParams('limit=0&offset=-1&done=yes&sort=price&page=2'));
+    const parsed = ListParams.parse(new URLSearchParams('limit=0&offset=-1&done=yes&sort=price&page=2'));
     expect(parsed.ok ? [] : Object.keys(parsed.errors).sort()).toEqual(['done', 'limit', 'offset', 'page', 'sort']);
   });
 

@@ -1,3 +1,4 @@
+import { rawRequest } from 'pledgestack-shared';
 import type { PledgeRequest, PledgeResponse } from 'pledgestack-shared';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
@@ -161,7 +162,7 @@ export class CCPAManager {
    * Verifies the HMAC signature to prevent cookie forgery.
    */
   hasOptedOut(req: PledgeRequest): boolean {
-    const raw = req.cookies['__pledge_ccpa_opt_out'];
+    const raw = rawRequest(req).cookies['__pledge_ccpa_opt_out'];
     const value = this.verifyCookie(raw);
     return value === 'true';
   }

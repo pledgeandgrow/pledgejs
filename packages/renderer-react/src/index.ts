@@ -21,7 +21,7 @@ import type {
   HeadMetadata,
   ClientScriptOptions,
 } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest, pageDataScript, applyScriptSecurity, escapeJsonForScript, scriptSafeStringLiteral, scriptSecurityAttrs, splitDocumentMarkup, progressiveDocument, pledgeAssetUrl, isControlFlowError, resolveRouteHead } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, type PledgeManifest, pageDataScript, pageProps, routeData, routeDataScript, applyScriptSecurity, escapeJsonForScript, scriptSafeStringLiteral, scriptSecurityAttrs, splitDocumentMarkup, progressiveDocument, pledgeAssetUrl, isControlFlowError, resolveRouteHead } from 'pledgestack-shared';
 import type { RouteTree } from 'pledgestack-shared';
 import { setSproutCreateElement, type SproutCreateElement } from 'pledgestack-shared';
 import { getLayoutChain } from './layout-chain';
@@ -226,14 +226,10 @@ async function buildElementTree(ctx: RenderContext, forPrerender = false): Promi
   const pageModule = asPage(modules.get(match.route.filePath));
   if (!pageModule) throw new Error(`Page module not found: ${match.route.filePath}`);
 
-  const searchParamsRecord = forPrerender ? {} : (ctx.searchParams ?? {});
-  const pageProps = {
-    params: forPrerender ? {} : match.params,
-    searchParams: searchParamsRecord,
-  };
+  const props = forPrerender ? { params: {}, searchParams: {} } : pageProps(match, ctx.searchParams);
   let element: ReactNode = !forPrerender && isAsyncComponent(pageModule.default)
-    ? await resolvePageNode(pageModule.default, pageProps)
-    : createElement(pageModule.default, pageProps);
+    ? await resolvePageNode(pageModule.default, props)
+    : createElement(pageModule.default, props);
 
   // Error boundary
   if (match.route.errorFilePath) {
@@ -304,7 +300,7 @@ function wrapHtml(
   headHtml?: string,
   viewport?: import('pledgestack-shared').Viewport,
   extraScripts = '',
-  routeData?: { params: Record<string, string>; searchParams: Record<string, string>; pattern: string },
+  data?: ReturnType<typeof routeData>,
 ): string {
   const headTags = headHtml ?? renderHeadTags(metadata, route);
   const viewportTags = renderViewportTags(viewport);
@@ -315,7 +311,7 @@ function wrapHtml(
   // the client script can rebuild and hydrate the exact same tree. A JSON data
   // block, not an inline script: it never executes, so it needs no CSP nonce
   // and cached pages need no script hashes.
-  const routeScript = pageDataScript('route', routeData ?? { params: {}, searchParams: {}, pattern: route.pattern });
+  const routeScript = pageDataScript('route', data ?? { params: {}, searchParams: {}, pattern: route.pattern });
 
   // A root layout that returns a full <html> document owns the document
   // head/body — hoist its <head> children into the real head and mount only
@@ -382,11 +378,7 @@ export class ReactRendererAdapter implements RendererAdapter {
     // renderToString — it suspended and the request failed. Render it to
     // completion with the streaming renderer.
     const html = await renderTree(element, chainHasAsync(ctx), ctx.security?.cspNonce);
-    const fullHtml = wrapHtml(html, match.route, metadata, headHtml, viewport, '', {
-      params: match.params,
-      searchParams: ctx.searchParams ?? {},
-      pattern: match.route.pattern,
-    });
+    const fullHtml = wrapHtml(html, match.route, metadata, headHtml, viewport, '', routeData(match, ctx.searchParams));
 
     return fullHtml;
   }
@@ -401,11 +393,7 @@ export class ReactRendererAdapter implements RendererAdapter {
     const headTags = headHtml ?? renderHeadTags(metadata, match.route);
 
     const element = await buildElementTree(ctx);
-    const routeData = {
-      params: match.params,
-      searchParams: ctx.searchParams ?? {},
-      pattern: match.route.pattern,
-    };
+    const data = routeData(match, ctx.searchParams);
 
     return new Promise((resolve, reject) => {
       let html = '';
@@ -443,7 +431,7 @@ export class ReactRendererAdapter implements RendererAdapter {
           pipe(stream);
           stream.on('finish', () => {
             if (lateControlFlow !== undefined) settle(() => reject(lateControlFlow));
-            else settle(() => resolve(wrapHtml(html, match.route, metadata, headTags, viewport, '', routeData)));
+            else settle(() => resolve(wrapHtml(html, match.route, metadata, headTags, viewport, '', data)));
           });
         },
         onShellError(error) { settle(() => reject(error)); },
@@ -460,7 +448,7 @@ export class ReactRendererAdapter implements RendererAdapter {
         settled = true;
         abort();
         renderTree(element, chainHasAsync(ctx), ctx.security?.cspNonce)
-          .then((fallbackHtml) => resolve(wrapHtml(fallbackHtml, match.route, metadata, headTags, viewport, '', routeData)))
+          .then((fallbackHtml) => resolve(wrapHtml(fallbackHtml, match.route, metadata, headTags, viewport, '', data)))
           .catch(reject);
       }, 5000);
     });
@@ -490,7 +478,7 @@ export class ReactRendererAdapter implements RendererAdapter {
 
   const shellAfter = applyScriptSecurity(`</div>
   <script id="${MANIFEST_SCRIPT_ID}" type="application/json">${escapeJsonForScript(JSON.stringify(manifest))}</script>
-  ${pageDataScript('route', { params: match.params, searchParams: ctx.searchParams ?? {}, pattern: match.route.pattern })}
+  ${routeDataScript(match, ctx.searchParams)}
   <script type="module" src="${pledgeAssetUrl('/__pledge__/client.js')}"></script>
 </body>
 </html>`, ctx.security);
@@ -620,11 +608,7 @@ export class ReactRendererAdapter implements RendererAdapter {
   <script id="__pledge_client_refs__" type="application/json">${clientRefs}</script>
   <script type="module"${scriptSecurityAttrs(ctx.security, pledgeAssetUrl('/__pledge__/rsc-client.js'))} src="${pledgeAssetUrl('/__pledge__/rsc-client.js')}"></script>`;
 
-        return wrapHtml(htmlContent, match.route, metadata, headHtml, viewport, rscScripts, {
-          params: match.params,
-          searchParams: ctx.searchParams ?? {},
-          pattern: match.route.pattern,
-        });
+        return wrapHtml(htmlContent, match.route, metadata, headHtml, viewport, rscScripts, routeData(match, ctx.searchParams));
       }
     }
 
@@ -683,7 +667,7 @@ export class ReactRendererAdapter implements RendererAdapter {
   <script id="${MANIFEST_SCRIPT_ID}" type="application/json">${escapeJsonForScript(JSON.stringify(manifest))}</script>
   <script id="__pledge_manifest__" type="application/json">${serializedManifest}</script>
   <script id="__pledge_client_refs__" type="application/json">${clientRefs}</script>
-  ${pageDataScript('route', { params: match.params, searchParams: ctx.searchParams ?? {}, pattern: match.route.pattern })}
+  ${routeDataScript(match, ctx.searchParams)}
 `;
 
     const shellAfter = `  <script type="module"${scriptSecurityAttrs(ctx.security, pledgeAssetUrl('/__pledge__/rsc-client.js'))} src="${pledgeAssetUrl('/__pledge__/rsc-client.js')}"></script>

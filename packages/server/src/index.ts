@@ -57,8 +57,8 @@ export {
   route, type RouteHref, type RouteParams, type ValidHref,
   sql, unsafeSql, isSqlQuery, assertSqlQuery, type SqlQuery, type SqlDialect, type CompiledSql,
   safePath, trySafePath, unsafePath, PathEscapeError, type SafePath,
-  untrusted, validate, safeValidate, unsafeUnwrap, isUntrusted, requestInput, InputValidationError,
-  type Untrusted, type RequestInput, type UntrustedRequest, type InputSchema, type ValidationOutcome,
+  untrusted, validate, safeValidate, unsafeUnwrap, isUntrusted, requestInput, InputValidationError, RawInputError,
+  type Untrusted, type RequestInput, type UntrustedRequest, type InputSchema, type SchemaOutput, type ValidationOutcome, type PageInputSpec, type PageInputProps,
 } from 'pledgestack-shared';
 export * from './os-sandbox';
 export * from './seccomp';

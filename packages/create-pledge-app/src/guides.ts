@@ -348,6 +348,7 @@ export function generateAgentsMd(template: Template, script: (name: string) => s
     '',
     `- \`${script('dev')}\`: development server on http://localhost:3000`,
     `- \`${script('typecheck')}\`: types, routes and links. Run it after every change.`,
+    `- \`${script('lint')}\`: request input that no schema has checked, and other security rules. Fix what it reports with a schema (\`export const input\` in a page, \`Schema.parseForm(form)\` in a route, \`cookie(name, schema)\`), not with a disable comment.`,
     `- \`${script('test')}\`: starts the app and checks its pages`,
     `- \`${script('build')}\`: production build; it stops on security problems`,
     '- `npx pledge audit`: lists every escape hatch; keep the list empty',

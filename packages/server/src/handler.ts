@@ -1,6 +1,6 @@
 import { ONION_PEER_PREFIX, onionClientIdentifier } from './onion';
 import { resolveTripwires } from './tripwire';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { notFoundOwners } from './not-found-owner';
 import type { PledgeConfig, PledgeResponse, MiddlewareResult, ResolvedRoute, PledgeRequest, PluginRenderContext, BundlerAdapter, RenderSecurity } from 'pledgestack-shared';
@@ -36,7 +36,7 @@ import { CspReportCollector, cspReportFile, parseCspReports } from './csp-report
 import { generateETag, isETagMatch } from './etag';
 import { validateRedirect, validateOrigin, isSameSiteRequest, deepSanitize, validateCsrfToken } from 'pledgestack-auth';
 import { errorPage } from './error-page';
-import { randomBase64, hmacSha256Hex, sha256Hex, timingSafeEqualStr, setImageVersions, setPledgeAssetManifest, requestInput, ipForLog, scrubError, scrubSensitiveText, withRawSearch, isControlFlowError, compileRedirects, findRedirect, withSearch, canonicalPath } from 'pledgestack-shared';
+import { randomBase64, hmacSha256Hex, sha256Hex, timingSafeEqualStr, setImageVersions, setPledgeAssetManifest, requestInput, guardRequest, markFormValues, checkPageInput, type RawInputPolicy, ipForLog, scrubError, scrubSensitiveText, withRawSearch, isControlFlowError, compileRedirects, findRedirect, withSearch, canonicalPath } from 'pledgestack-shared';
 import { corsMiddleware, isPreflightRequest, DEFAULT_CORS_CONFIG, type CorsConfig } from './cors';
 import { setBruteForceStore, type BruteForceCheckResult } from './safety-net';
 import { isAuthPath, SignInGate } from './sign-in-guard';
@@ -134,6 +134,9 @@ type RequestState = PledgeRequest & {
   _responseCookies?: Record<string, string>;
   /** Those of `_responseHeaders` the middleware set. */
   _middlewareHeaders?: Record<string, string>;
+  /** What reading unchecked input does, and the matched route's file for the message. */
+  _rawInput?: RawInputPolicy;
+  _routeFile?: string;
 };
 
 /** Headers that belong to a request or to one connection: credentials, the client's address, framing. */
@@ -404,7 +407,7 @@ async function parseApiRouteBody(body: unknown, contentType: string): Promise<{ 
       return { value: deepSanitize(JSON.parse(bytes.toString('utf-8')) as unknown) };
     }
     if (type === 'application/x-www-form-urlencoded') {
-      return { value: deepSanitize(Object.fromEntries(new URLSearchParams(bytes.toString('utf-8')))) };
+      return { value: markFormValues(deepSanitize(Object.fromEntries(new URLSearchParams(bytes.toString('utf-8'))))) };
     }
     if (type === 'multipart/form-data') {
       const form = await new Request('http://localhost/', { method: 'POST', headers: { 'content-type': contentType }, body: new Uint8Array(bytes) }).formData();
@@ -862,6 +865,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     // ROADMAP goal 40: the same inputs as Untrusted values (lazy getters, so
     // params assigned after routing are seen) — read via validate(schema, …).
     pledgeReq.input = requestInput(pledgeReq);
+    (pledgeReq as RequestState)._rawInput = rawInputPolicy;
     req._pledgeReq = pledgeReq;
 
     // Set request context so server utilities can access it
@@ -1472,6 +1476,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
 
       // Update params in request context
       pledgeReq.params = match.params;
+      (pledgeReq as RequestState)._routeFile = routeName(match.route.filePath);
       setRequestContext(pledgeReq);
 
       // Run routeMatch plugin hooks (e.g. the rate-limiter plugin). A plugin
@@ -1556,7 +1561,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
             };
           }
           pledgeReq.body = parsed.value;
-          const result = await (handlerFn as unknown as (r: PledgeRequest) => Promise<PledgeResponse> | PledgeResponse)(pledgeReq);
+          const result = await (handlerFn as unknown as (r: PledgeRequest) => Promise<PledgeResponse> | PledgeResponse)(guardRequest(pledgeReq, rawInputPolicy, routeName(match.route.filePath)));
           response = pledgeToWebResponse(result);
         } else {
           const request = new Request(req.url, {
@@ -1647,6 +1652,15 @@ export function createRequestHandler(options: RequestHandlerOptions) {
 
       // SSR or RSC page
       try {
+        // The page's own schemas, before any render, layout or cache: what they
+        // refuse is answered here and is never shown to the page.
+        const checked = checkPageInput(context.modules.get(match.route.filePath), match.params, pledgeReq.query, routeName(match.route.filePath));
+        if (!checked.ok) {
+          if (isDev) console.warn(`[pledgestack] ${routeName(match.route.filePath)}: \`input.${checked.part}\` refused the request, so it answers ${checked.status}.`, checked.issues ?? '');
+          throw Object.assign(new Error(`The page's \`input.${checked.part}\` schema refused this address.`), { name: 'HttpError', status: checked.status });
+        }
+        match.input = checked.input;
+
         // Static export mode — always use SSR (no streaming)
         if (config.output === 'export') {
           const renderCtx: PluginRenderContext = {
@@ -2045,6 +2059,10 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     };
   }
 
+  /** What app code gets when it reads request input no schema has checked. */
+  const rawInputPolicy: RawInputPolicy | undefined = config.security === 'strict' ? 'refuse' : isDev ? 'warn' : undefined;
+  const routeName = (file: string) => relative(config.rootDir, file).split('\\').join('/');
+
   const redirectRules = compileRedirects(config.redirects ?? []);
   const signInGate = new SignInGate();
   /** What a sign-in attempt being answered gives back when it is done. */
@@ -2279,6 +2297,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       ip: clientId,
     };
     pledgeReq.input = requestInput(pledgeReq);
+    (pledgeReq as RequestState)._rawInput = rawInputPolicy;
     let result: MiddlewareResult;
     try {
       result = await runWithRequestContext(pledgeReq, () => middleware.default(new Request(req.url, { method: 'GET', headers: req.headers as HeadersInit })));

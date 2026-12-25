@@ -1,13 +1,19 @@
+import type { PageInputProps } from 'pledgestack';
 import { randomUUID } from 'node:crypto';
 import { CONFIRM_FIELD, HttpError, SUBMISSION_FIELD, sql } from 'pledgestack/kit';
 import { ERASE_PHRASE } from '../../lib/actions';
 import { customerView, getCustomer, hasReveal } from '../../lib/customers';
-import { flash } from '../../lib/flash';
+import { Flash, flash } from '../../lib/flash';
 import { isId } from '../../lib/paths';
 import { permissions } from '../../lib/permissions';
 import { csrfToken, requirePage } from '../../lib/session';
 
 export const hydration = 'none';
+/** Params that are no id are a 404, before the page runs. */
+export const input = {
+  params: (v: unknown): v is { id: string } => isId((v as { id?: unknown }).id, 'cus'),
+  searchParams: Flash,
+};
 export const metadata = { title: 'Customer · Ops Console' };
 
 /**
@@ -15,10 +21,9 @@ export const metadata = { title: 'Customer · Ops Console' };
  * for this customer (POST /api/customers/reveal: permission + step-up +
  * audit). Admins can export (GDPR Art. 15) or erase (Art. 17).
  */
-export default async function CustomerPage({ params, searchParams }: { params: { id: string }; searchParams: Record<string, string> }) {
+export default async function CustomerPage({ params, searchParams }: PageInputProps<typeof input>) {
   const ctx = await requirePage('customers.read');
   const { ops, user } = ctx;
-  if (!isId(params.id, 'cus')) throw new HttpError(404, 'Customer not found');
   const customer = await getCustomer(ops.db, ops.keyring, params.id);
   if (!customer) throw new HttpError(404, 'Customer not found');
   const revealed = permissions.can(user, 'customers.reveal') && (await hasReveal(ops.kv, ctx.sessionId, customer.id));

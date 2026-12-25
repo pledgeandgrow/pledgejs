@@ -237,7 +237,7 @@ describe('what the new app holds', () => {
   it('scripts to check types and to test, and a test to run', async () => {
     for (const template of TEMPLATES) {
       const pkg = generatePackageJson('a', { pledgestack: '^1.0.0', pledgepack: '^1.0.0' }, template) as { scripts: Record<string, string> };
-      expect(pkg.scripts).toMatchObject({ typecheck: 'pledge typecheck', test: 'node --test tests/app.test.mjs' });
+      expect(pkg.scripts).toMatchObject({ typecheck: 'pledge typecheck', lint: 'eslint .', test: 'node --test tests/app.test.mjs' });
       expect(plannedFiles({ name: 'a', template }), template).toContain('tests/app.test.mjs');
     }
   });

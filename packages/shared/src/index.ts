@@ -17,6 +17,7 @@ export * from './safe-url';
 export * from './route-href';
 export * from './sql';
 export * from './untrusted';
+export * from './page-input';
 export * from './safe-path';
 export * from './external-origins';
 export * from './pii';

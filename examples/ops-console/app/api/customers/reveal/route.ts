@@ -1,5 +1,5 @@
 import { actionCtx, revealCustomer } from '../../../lib/actions';
-import { actionResponse, errorResponse } from '../../../lib/respond';
+import { actionResponse, errorResponse, formId } from '../../../lib/respond';
 import { requireRequest } from '../../../lib/session';
 import { customerPath } from '../../../lib/paths';
 
@@ -13,10 +13,4 @@ export async function POST(request: Request) {
   } catch (e) {
     return errorResponse(request, e);
   }
-}
-
-/** The customer id for the redirect target (validated again by the action). */
-async function formId(request: Request): Promise<string | undefined> {
-  const id = (await request.clone().formData().catch(() => null))?.get('id');
-  return typeof id === 'string' ? id : undefined;
 }

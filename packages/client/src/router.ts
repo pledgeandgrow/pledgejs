@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode, type ComponentType } from 'react';
 import { createElement, isValidElement, Children, Fragment, Suspense, Component } from 'react';
 import { routeMapKey, chainPrefixes } from './route-chain';
-import type { ValidHref } from 'pledgestack-shared';
+import { pagePropsFromData, type ValidHref } from 'pledgestack-shared';
 import {
   classifyNavigation,
   fetchPage,
@@ -19,6 +19,8 @@ export interface PledgeRouteData {
   pattern: string;
   params: Record<string, string>;
   searchParams: Record<string, string>;
+  /** What the page's `input` schemas gave, encoded for JSON. */
+  input?: unknown;
 }
 
 export interface RouteMapEntry {
@@ -75,7 +77,7 @@ export function resolveRouteElement(
 
   // Page with its own directory's convention wrappers.
   let element: ReactNode = wrapSegment(
-    createElement(pageEntry.component, props),
+    createElement(pageEntry.component, pagePropsFromData(routeData)),
     (conv) => conventionAt(conv, prefixes[prefixes.length - 1]),
   );
 

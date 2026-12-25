@@ -9,14 +9,22 @@ import type { TenantScope } from 'pledgestack/kit';
 
 // The starters read cookies through pledgestack/server; a mutable jar stands in.
 const jar: Record<string, string> = {};
-vi.mock('pledgestack/server', () => ({
-  cookies: (setter?: (j: { set(n: string, v: string): void }) => void) => {
-    if (setter) setter({ set: (n, v) => { jar[n] = v; } });
-    return Promise.resolve(jar);
-  },
-  csrfToken: () => Promise.resolve('0'.repeat(64)),
-  clientIp: () => '203.0.113.9',
-}));
+vi.mock('pledgestack/server', async () => {
+  const { safeValidate, untrusted, validate } = await import('pledgestack-shared');
+  return {
+    safeValidate, untrusted, validate,
+    cookie: (name: string, schema: Parameters<typeof safeValidate>[0]) => {
+      const r = safeValidate(schema, untrusted(jar[name], 'text'));
+      return name in jar && r.ok ? r.value : undefined;
+    },
+    cookies: (setter?: (j: { set(n: string, v: string): void }) => void) => {
+      if (setter) setter({ set: (n, v) => { jar[n] = v; } });
+      return Promise.resolve(jar);
+    },
+    csrfToken: () => Promise.resolve('0'.repeat(64)),
+    clientIp: () => '203.0.113.9',
+  };
+});
 
 // This package has no React of its own; an app gets it from its package.json.
 const { fromCli } = vi.hoisted(() => ({
@@ -439,12 +447,12 @@ describe('portal: files, lists and invites', () => {
       await repos.invites.create(ctx.tenant, { email: `no-${i}.@example.com`, role: 'member', token_hash: String(i).padStart(64, '0'), expires_at: '2999-01-01T00:00:00.000Z' });
     }
     const { default: Projects } = await import('../templates/portal/app/projects/page');
-    const { default: Project } = await import('../templates/portal/app/projects/[id]/page');
+    const { default: Project, input: projectInput } = await import('../templates/portal/app/projects/[id]/page');
     const { default: Team } = await import('../templates/portal/app/team/page');
     const { default: Home } = await import('../templates/portal/app/page');
     for (const [what, page] of [
       ['projects', (searchParams: Record<string, string>) => Projects({ searchParams })],
-      ['files', (searchParams: Record<string, string>) => Project({ params: { id }, searchParams })],
+      ['files', (searchParams: Record<string, string>) => Project({ params: { id }, searchParams: projectInput.searchParams.parse(searchParams) })],
       ['invites', (searchParams: Record<string, string>) => Team({ searchParams })],
     ] as const) {
       const all = (await Promise.all(['1', '2', '3'].map(async (n) => html(await page({ page: n }))))).join('');

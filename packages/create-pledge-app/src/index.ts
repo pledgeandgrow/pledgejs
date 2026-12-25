@@ -610,6 +610,7 @@ function generatedFiles(
   const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
   files.set('package.json', json(generatePackageJson(projectName, versions, template, pm)));
   files.set('tsconfig.json', json(generateTsConfig(template)));
+  files.set('eslint.config.mjs', ESLINT_CONFIG);
   files.set('.gitignore', generateGitignore() + '\n');
   const envExample = generateEnvExample(template);
   if (envExample) files.set('.env.example', envExample);
@@ -632,6 +633,18 @@ export function plannedFiles(options: Pick<CreateOptions, 'name' | 'template' | 
   const generated = generatedFiles(basename(targetDir), versions, options.template, pm, targetDir);
   return [...new Set([...templateFiles(getTemplateDir(options.template)), ...[...generated.keys()].map(own)])].sort();
 }
+
+/** `lint` in every starter: above all, request input that no schema has checked. */
+const ESLINT_CONFIG = `import parser from '@typescript-eslint/parser';
+import pledge from 'pledgestack/eslint-plugin';
+
+export default [
+  { ignores: ['.pledge/**', 'out/**'] },
+  { files: ['**/*.{ts,tsx}'], languageOptions: { parser } },
+  // Request input without a schema, secrets in client code, eval, unchecked HTML.
+  ...pledge.configs.recommended,
+];
+`;
 
 const PNPM_WORKSPACE =
   // `allowBuilds` is the pnpm 11+ key; `onlyBuiltDependencies` is what pnpm
@@ -962,7 +975,7 @@ export function generatePackageJson(
       build: 'pledge build',
       start: 'pledge start',
       // Every starter ships tests/app.test.mjs, for Node's own test runner: nothing to install.
-      ...(template ? { typecheck: 'pledge typecheck', test: 'node --test tests/app.test.mjs' } : {}),
+      ...(template ? { typecheck: 'pledge typecheck', lint: 'eslint .', test: 'node --test tests/app.test.mjs' } : {}),
     },
     dependencies: {
       react: '^19.2.0',
@@ -979,6 +992,8 @@ export function generatePackageJson(
       // (CONTRACT-V3 §6 `dev.fast_refresh`, ROADMAP-2 goal 114).
       'react-refresh': '^0.19.0',
       typescript: '^5.7.0',
+      // `lint`: the rules of `pledgestack/eslint-plugin`, and the parser that lets ESLint read TypeScript.
+      ...(template ? { eslint: '^9.0.0', '@typescript-eslint/parser': '^8.0.0' } : {}),
       '@types/node': '^22.0.0',
       '@types/react': '^19.2.0',
       '@types/react-dom': '^19.2.0',
@@ -1016,6 +1031,7 @@ export function generateReadme(name: string, template: Template, pm: PackageMana
     `| \`${runScript(pm, 'build')}\` | Build for production |`,
     `| \`${runScript(pm, 'start')}\` | Serve the production build |`,
     `| \`${runScript(pm, 'typecheck')}\` | Check the types, routes and links included |`,
+    `| \`${runScript(pm, 'lint')}\` | Find request input used without a schema, secrets in client code and \`eval\` |`,
     `| \`${runScript(pm, 'test')}\` | Start the app and check that it works (\`tests/\`) |`,
     '',
     ...readmeGuide(template),

@@ -1,9 +1,8 @@
 import type { ReactNode } from 'react';
-import { cookies } from 'pledgestack/server';
 import './globals.css';
 import { DemoBar } from './DemoBar';
 import { requireContext } from './lib/app';
-import { CART_COOKIE, countItems, parseCart } from './lib/cart';
+import { countItems, readCart } from './lib/cart';
 import { permissions } from './lib/permissions';
 
 export const metadata = {
@@ -17,7 +16,7 @@ export const viewport = { width: 'device-width', initialScale: 1 };
 export default async function RootLayout({ children }: { children: ReactNode }) {
   // Shoppers see the shop; the admin links appear only for staff and admins.
   const { user } = await requireContext();
-  const items = countItems(parseCart((await cookies())[CART_COOKIE]));
+  const items = countItems(readCart());
   return (
     <html lang="en">
       <body>

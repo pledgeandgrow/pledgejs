@@ -1,6 +1,6 @@
-import { cookies, csrfToken as issueFormCsrfToken } from 'pledgestack/server';
+import { cookie, csrfToken as issueFormCsrfToken } from 'pledgestack/server';
 import {
-  createAuditLog, createRepository, loadMigrations, MemoryAuditSink, Money, openSqlite, runMigrations,
+  createAuditLog, createRepository, f, loadMigrations, MemoryAuditSink, Money, openSqlite, runMigrations,
   sql, tenantScope, UnauthorizedError, type Database, type TenantScope,
 } from 'pledgestack/kit';
 import { demoMode } from './demo';
@@ -99,8 +99,7 @@ export interface User {
  */
 export async function currentUser(): Promise<User | null> {
   if (!demoMode()) return null;
-  const jar = await cookies();
-  const role = jar.demo_role === 'viewer' || jar.demo_role === 'support' ? jar.demo_role : 'admin';
+  const role = cookie('demo_role', f.enum(['admin', 'support', 'viewer'])) ?? 'admin';
   return { id: `demo-${role}`, role, tenantId: 'demo' };
 }
 

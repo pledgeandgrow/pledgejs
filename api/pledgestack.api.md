@@ -185,6 +185,21 @@ interface ChainedEntry {
     [key: string]: unknown;
 }
 
+// CheckedPageInput
+interface CheckedPageInput {
+    params?: unknown;
+    searchParams?: unknown;
+}
+
+// CheckedResult
+type CheckedResult<T> = {
+    ok: true;
+    value: T;
+} | {
+    ok: false;
+    errors: unknown;
+};
+
 // ClientReference
 interface ClientReference {
     moduleId: string;
@@ -341,6 +356,24 @@ interface FetchCacheOptions {
     noStore?: boolean;
 }
 
+// FieldSchema
+interface FieldSchema<T> {
+    check(raw: unknown): {
+        ok: true;
+        value: T;
+    } | {
+        ok: false;
+        error: string;
+    };
+    checkString(raw: string | undefined): {
+        ok: true;
+        value: T;
+    } | {
+        ok: false;
+        error: string;
+    };
+}
+
 // FileConvention
 type FileConvention = keyof typeof FILE_CONVENTIONS;
 
@@ -359,6 +392,12 @@ interface FlightPayload {
 
 // FlightType
 type FlightType = 'M' | 'S' | 'J' | 'L' | 'E';
+
+// FormSchema
+interface FormSchema<T> {
+    parse(input: unknown): CheckedResult<T>;
+    parseForm(data: FormData | URLSearchParams | Record<string, string | undefined>): CheckedResult<T>;
+}
 
 // Framework
 type Framework = 'react';
@@ -564,7 +603,7 @@ interface ISRRouteConfig {
 }
 
 // InputSchema
-type InputSchema<T> = SafeParseSchema<T> | ParseSchema<T> | PredicateSchema<T>;
+type InputSchema<T> = KitSchema<T> | SafeParseSchema<T> | ParseSchema<T> | PredicateSchema<T>;
 
 // InputValidationError
 class InputValidationError extends Error {
@@ -612,6 +651,9 @@ interface IsrHit {
     html: string;
     stale: boolean;
 }
+
+// KitSchema
+type KitSchema<T> = FormSchema<T> | FieldSchema<T> | SearchParamsSchema<T>;
 
 // LayoutModule
 interface LayoutModule {
@@ -794,6 +836,33 @@ const PRECOMPILED_CSS_DIR = ".pledge-cache/css";
 
 // PageDataKind
 type PageDataKind = keyof typeof PAGE_DATA;
+
+// PageInputProps
+interface PageInputProps<I extends PageInputSpec> {
+    params: I extends {
+        params: infer S;
+    } ? SchemaOutput<S> : Record<string, string>;
+    searchParams: I extends {
+        searchParams: infer S;
+    } ? SchemaOutput<S> : Record<string, string>;
+}
+
+// PageInputResult
+type PageInputResult = {
+    ok: true;
+    input?: CheckedPageInput;
+} | {
+    ok: false;
+    status: 404 | 400;
+    part: 'params' | 'searchParams';
+    issues?: unknown;
+};
+
+// PageInputSpec
+interface PageInputSpec {
+    params?: InputSchema<unknown>;
+    searchParams?: InputSchema<unknown>;
+}
 
 // PageModule
 interface PageModule {
@@ -1237,6 +1306,14 @@ interface RateLimitStoreLike {
     }>;
 }
 
+// RawInputError
+class RawInputError extends Error {
+    constructor(what: string, instead: string);
+}
+
+// RawInputPolicy
+type RawInputPolicy = 'allow' | 'warn' | 'refuse';
+
 // RawRequestInputName
 type RawRequestInputName = 'params' | 'query' | 'headers' | 'cookies' | 'body';
 
@@ -1528,6 +1605,7 @@ interface RouteMatch {
     pathname: string;
     params: Record<string, string>;
     route: ResolvedRoute;
+    input?: import('./page-input').CheckedPageInput;
 }
 
 // RouteMeasurement
@@ -1684,9 +1762,42 @@ interface ScannedFile {
     segments: string[];
 }
 
+// SchemaOutput
+type SchemaOutput<S> = S extends {
+    parseForm(...args: never[]): CheckedResult<infer T>;
+} ? T : S extends {
+    checkString(...args: never[]): {
+        ok: true;
+        value: infer T;
+    } | {
+        ok: false;
+        error: string;
+    };
+} ? T : S extends {
+    validate(...args: never[]): {
+        ok: true;
+        value: infer T;
+    } | {
+        ok: false;
+        issues: unknown;
+    };
+} ? T : S extends SafeParseSchema<infer T> ? T : S extends ParseSchema<infer T> ? T : S extends (input: unknown) => input is infer T ? T : unknown;
+
 // ScrubOptions
 interface ScrubOptions {
     ip?: IpLogMode;
+}
+
+// SearchParamsSchema
+interface SearchParamsSchema<T> {
+    readonly spec: object;
+    validate(input: string | Record<string, string | string[] | undefined>): {
+        ok: true;
+        value: T;
+    } | {
+        ok: false;
+        issues: unknown;
+    };
 }
 
 // SearchValue
@@ -1998,6 +2109,9 @@ function canonicalPath(path: string): string;
 
 // checkBudgets
 function checkBudgets(measurements: RouteMeasurement[], config: BudgetConfig): BudgetResult[];
+
+// checkPageInput
+function checkPageInput(mod: unknown, params: Record<string, string>, searchParams: Record<string, string>, file?: string): PageInputResult;
 
 // checkRateLimit
 function checkRateLimit(key: string, maxTokens: number, refillRate: number): RateLimitResult;
@@ -2347,6 +2461,9 @@ function getSproutCreateElement(): SproutCreateElement | undefined;
 // getTraceHooks
 function getTraceHooks(): TraceHooks | null;
 
+// guardRequest
+function guardRequest(req: PledgeRequest, policy: RawInputPolicy | undefined, where?: string): PledgeRequest;
+
 // guardedPath
 function guardedPath(path: string): string;
 
@@ -2486,6 +2603,9 @@ function loadMessages(locale: string, messagesDir: string): Promise<Record<strin
 // makeSproutInfo
 function makeSproutInfo(name: string, component: unknown, options?: SproutOptions): SproutInfo;
 
+// markFormValues
+function markFormValues<T extends object>(record: T): T;
+
 // markPiiFields
 function markPiiFields<T extends Record<string, unknown>>(record: T, fields: readonly string[]): T;
 
@@ -2516,8 +2636,30 @@ function mergeStructuredData(base: HeadMetadata['structuredData'], own: HeadMeta
 // noStoreResponse
 function noStoreResponse(body: string, contentType?: string): PledgeResponse;
 
+// onRawInput
+function onRawInput(policy: RawInputPolicy | undefined, what: string, instead: string, where?: string): void;
+
 // pageDataScript
 function pageDataScript(kind: PageDataKind, value: unknown): string;
+
+// pageInputSpec
+function pageInputSpec(mod: unknown, file?: string): PageInputSpec | undefined;
+
+// pageProps
+function pageProps(match: RouteMatch, searchParams?: Record<string, string>): {
+    params: Record<string, string>;
+    searchParams: Record<string, string>;
+};
+
+// pagePropsFromData
+function pagePropsFromData(data: {
+    params: Record<string, string>;
+    searchParams: Record<string, string>;
+    input?: unknown;
+}): {
+    params: Record<string, string>;
+    searchParams: Record<string, string>;
+};
 
 // paginate
 function paginate<T>(items: T[], page: number, pageSize: number): T[];
@@ -2593,6 +2735,9 @@ function rateLimitGuard(options: {
     max: number;
     keyFn?: (req: PledgeRequest) => string;
 }): RouteGuard;
+
+// rawRequest
+function rawRequest<T extends object>(req: T): T;
 
 // readCsrfCookie
 function readCsrfCookie(cookies: Record<string, string | undefined>, url: URL): string | undefined;
@@ -2734,6 +2879,17 @@ function robotsContent(robots: string | RobotsRules | undefined): string | undef
 // route
 function route<const P extends PatternArg>(pattern: P, ...args: RouteArgs<P>): RouteHref;
 
+// routeData
+function routeData(match: RouteMatch, searchParams?: Record<string, string>): {
+    params: Record<string, string>;
+    searchParams: Record<string, string>;
+    pattern: string;
+    input?: unknown;
+};
+
+// routeDataScript
+function routeDataScript(match: RouteMatch, searchParams?: Record<string, string>): string;
+
 // routeParamsFor
 function routeParamsFor(pattern: string, raw: Readonly<Record<string, unknown>> | undefined): Record<string, string | string[]>;
 
@@ -2756,6 +2912,7 @@ function safePath(root: string, userPath: string): SafePath;
 function safeUrl(input: string, options: SafeUrlOptions): SafeUrl;
 
 // safeValidate
+function safeValidate<T>(schema: KitSchema<T>, input: Untrusted<unknown>): ValidationOutcome<T>;
 function safeValidate<T>(schema: InputSchema<T>, input: Untrusted<unknown>): ValidationOutcome<T>;
 
 // scanAppDir
@@ -2911,7 +3068,7 @@ function unsafeUrl(url: string, justification: string): SafeUrl;
 function unstable_cache<T extends (...args: never[]) => Promise<unknown>>(fn: T, keyParts?: string[], options?: FetchCacheOptions): T;
 
 // untrusted
-function untrusted<T>(value: T): Untrusted<T>;
+function untrusted<T>(value: T, encoding?: InputEncoding): Untrusted<T>;
 
 // useCursorPagination
 function useCursorPagination<T>(items: T[], options: CursorPaginationOptions): {
@@ -2925,6 +3082,7 @@ function useCursorPagination<T>(items: T[], options: CursorPaginationOptions): {
 function usePagination(options: PaginationOptions): PaginationResult;
 
 // validate
+function validate<T>(schema: KitSchema<T>, input: Untrusted<unknown>): T;
 function validate<T>(schema: InputSchema<T>, input: Untrusted<unknown>): T;
 
 // validateConfig
@@ -3487,7 +3645,7 @@ interface InjectOptions {
 }
 
 // InputSchema
-type InputSchema<T> = SafeParseSchema<T> | ParseSchema<T> | PredicateSchema<T>;
+type InputSchema<T> = KitSchema<T> | SafeParseSchema<T> | ParseSchema<T> | PredicateSchema<T>;
 
 // InputValidationError
 class InputValidationError extends Error {
@@ -3840,6 +3998,22 @@ interface PageAssets {
     dev?: true;
 }
 
+// PageInputProps
+interface PageInputProps<I extends PageInputSpec> {
+    params: I extends {
+        params: infer S;
+    } ? SchemaOutput<S> : Record<string, string>;
+    searchParams: I extends {
+        searchParams: infer S;
+    } ? SchemaOutput<S> : Record<string, string>;
+}
+
+// PageInputSpec
+interface PageInputSpec {
+    params?: InputSchema<unknown>;
+    searchParams?: InputSchema<unknown>;
+}
+
 // PathEscapeError
 class PathEscapeError extends Error {
     readonly userPath: string;
@@ -3997,6 +4171,11 @@ type RateLimitStore = RateLimitStoreLike;
 interface RateLimitStorePolicy {
     level: 'ok' | 'warn' | 'error';
     message?: string;
+}
+
+// RawInputError
+class RawInputError extends Error {
+    constructor(what: string, instead: string);
 }
 
 // ReadinessCheck
@@ -4186,6 +4365,27 @@ interface SbomSigner {
     identity: string;
     issuer: string;
 }
+
+// SchemaOutput
+type SchemaOutput<S> = S extends {
+    parseForm(...args: never[]): CheckedResult<infer T>;
+} ? T : S extends {
+    checkString(...args: never[]): {
+        ok: true;
+        value: infer T;
+    } | {
+        ok: false;
+        error: string;
+    };
+} ? T : S extends {
+    validate(...args: never[]): {
+        ok: true;
+        value: infer T;
+    } | {
+        ok: false;
+        issues: unknown;
+    };
+} ? T : S extends SafeParseSchema<infer T> ? T : S extends ParseSchema<infer T> ? T : S extends (input: unknown) => input is infer T ? T : unknown;
 
 // SeccompArch
 type SeccompArch = 'x64' | 'arm64';
@@ -4667,6 +4867,10 @@ function configureSlowRequestDetection(config: Partial<SlowRequestConfig>): void
 
 // connection
 function connection(): ConnectionState;
+
+// cookie
+function cookie<T>(name: string, schema: KitSchema<T>): T | undefined;
+function cookie<T>(name: string, schema: InputSchema<T>): T | undefined;
 
 // cookieCacheKey
 function cookieCacheKey(baseKey: string, cookieNames: string[], cookies: Record<string, string>): string;
@@ -5463,6 +5667,7 @@ function safePath(root: string, userPath: string): SafePath;
 function safeUrl(input: string, options: SafeUrlOptions): SafeUrl;
 
 // safeValidate
+function safeValidate<T>(schema: KitSchema<T>, input: Untrusted<unknown>): ValidationOutcome<T>;
 function safeValidate<T>(schema: InputSchema<T>, input: Untrusted<unknown>): ValidationOutcome<T>;
 
 // sanitizeHeaderValue
@@ -5665,7 +5870,7 @@ function unsafeUrl(url: string, justification: string): SafeUrl;
 function unstable_cache<T extends (...args: never[]) => Promise<unknown>>(fn: T, keyParts?: string[], options?: FetchCacheOptions): T;
 
 // untrusted
-function untrusted<T>(value: T): Untrusted<T>;
+function untrusted<T>(value: T, encoding?: InputEncoding): Untrusted<T>;
 
 // untrustedInput
 function untrustedInput(): RequestInput;
@@ -5674,6 +5879,7 @@ function untrustedInput(): RequestInput;
 function usedRequestData(req: PledgeRequest): boolean;
 
 // validate
+function validate<T>(schema: KitSchema<T>, input: Untrusted<unknown>): T;
 function validate<T>(schema: InputSchema<T>, input: Untrusted<unknown>): T;
 
 // validateHost
@@ -5947,6 +6153,7 @@ interface PledgeRouteData {
     pattern: string;
     params: Record<string, string>;
     searchParams: Record<string, string>;
+    input?: unknown;
 }
 
 // PrefetchBudget
@@ -5995,6 +6202,7 @@ interface RouteChainData {
     pattern: string;
     params: Record<string, string>;
     searchParams: Record<string, string>;
+    input?: unknown;
 }
 
 // RouteHref
@@ -7992,7 +8200,7 @@ function cspMiddleware(custom?: Partial<CspDirectives>): {
 function csrfCookie(token: string, options?: CsrfOptions): string;
 
 // csrfProtection
-function csrfProtection(req: PledgeRequest, options?: CsrfOptions): boolean;
+function csrfProtection(request: PledgeRequest, options?: CsrfOptions): boolean;
 
 // decodeJWT
 function decodeJWT(token: string): {
@@ -8782,7 +8990,25 @@ interface SanitizeOptions {
 }
 
 // SchemaOutput
-type SchemaOutput<S> = S extends SafeParseSchema<infer T> ? T : S extends ParseSchema<infer T> ? T : S extends (input: unknown) => input is infer T ? T : unknown;
+type SchemaOutput<S> = S extends {
+    parseForm(...args: never[]): CheckedResult<infer T>;
+} ? T : S extends {
+    checkString(...args: never[]): {
+        ok: true;
+        value: infer T;
+    } | {
+        ok: false;
+        error: string;
+    };
+} ? T : S extends {
+    validate(...args: never[]): {
+        ok: true;
+        value: infer T;
+    } | {
+        ok: false;
+        issues: unknown;
+    };
+} ? T : S extends SafeParseSchema<infer T> ? T : S extends ParseSchema<infer T> ? T : S extends (input: unknown) => input is infer T ? T : unknown;
 
 // UploadOptions
 interface UploadOptions {
@@ -15184,19 +15410,9 @@ function hasClientDirective(source: string): boolean;
 
 // pledgePlugin (alias of plugin)
 const plugin: {
-    readonly rules: {
-        readonly 'no-default-export-in-page': Rule.RuleModule;
-        readonly 'no-default-export-in-layout': Rule.RuleModule;
-        readonly 'no-async-in-client-component': Rule.RuleModule;
-        readonly 'no-use-client-in-server': Rule.RuleModule;
-        readonly 'no-eval': Rule.RuleModule;
-        readonly 'no-implied-eval': Rule.RuleModule;
-        readonly 'no-new-func': Rule.RuleModule;
-        readonly 'no-dangerously-set-inner-html': Rule.RuleModule;
-        readonly 'no-unsafe-fetch': Rule.RuleModule;
-        readonly 'no-secrets-in-client': Rule.RuleModule;
-        readonly 'require-safety-comment': Rule.RuleModule;
-        readonly 'no-unvalidated-input': Rule.RuleModule;
+    rules: typeof rules;
+    configs: {
+        recommended: Linter.Config[];
     };
 };
 

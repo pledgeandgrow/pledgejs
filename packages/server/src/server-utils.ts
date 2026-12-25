@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
-import type { PledgeRequest, RedirectTarget, RequestInput, SafeUrl, ValidHref } from 'pledgestack-shared';
-import { hmacSha256Hex, timingSafeEqualStr, toLocation, requestInput, installRequestScope, csrfCookieName, csrfCookieSecure } from 'pledgestack-shared';
+import type { PledgeRequest, RawInputPolicy, RawRequestInputName, RedirectTarget, RequestInput, SafeUrl, ValidHref } from 'pledgestack-shared';
+import { safeValidate, untrusted, type InputSchema, type KitSchema } from 'pledgestack-shared';
+import { hmacSha256Hex, timingSafeEqualStr, toLocation, requestInput, onRawInput, installRequestScope, csrfCookieName, csrfCookieSecure } from 'pledgestack-shared';
 import { createSafeFetch, type SsrfCheckOptions } from 'pledgestack-auth';
 import { makeThenable, type Thenable } from './thenable';
 
@@ -32,6 +33,10 @@ interface RequestContext extends PledgeRequest {
    * personal and must never be written to a shared cache (ISR).
    */
   _usedRequestData?: boolean;
+  /** What reading unchecked input does (`security: 'strict'` refuses it). */
+  _rawInput?: RawInputPolicy;
+  /** The matched route's file, for messages. */
+  _routeFile?: string;
   /** Per-request slots handed out through `requestScoped` (shared). */
   _scoped?: Map<string, unknown>;
 }
@@ -111,8 +116,16 @@ function getRequest(): RequestContext {
   return req;
 }
 
+/** A helper that hands out request input no schema has checked. */
+function rawInput(ctx: RequestContext, helper: string, name: RawRequestInputName): void {
+  onRawInput(ctx._rawInput, `${helper}()`, `validate(schema, untrustedInput().${name}), or validate(schema, req.input.${name}) in a defineApiRoute handler`, ctx._routeFile);
+}
+
 /**
  * Reads or mutates cookies for the current request.
+ *
+ * Reading gives values no schema has checked: under `security: 'strict'` it
+ * throws, and dev warns. Read `validate(schema, untrustedInput().cookies)`.
  *
  * Reading: returns a record of cookie name -> value.
  * Mutation: pass a setter function to set response cookies.
@@ -137,6 +150,7 @@ export function cookies(setter?: (jar: CookieJar) => void): Thenable<Record<stri
     setter(jar);
     return makeThenable(ctx._responseCookies);
   }
+  rawInput(ctx, 'cookies', 'cookies');
   return makeThenable({ ...ctx.cookies });
 }
 
@@ -196,6 +210,7 @@ export function headers(setter?: (headerStore: HeaderStore) => void): Thenable<R
     setter(store);
     return makeThenable(ctx._responseHeaders);
   }
+  rawInput(ctx, 'headers', 'headers');
   return makeThenable({ ...ctx.headers });
 }
 
@@ -207,7 +222,9 @@ export function headers(setter?: (headerStore: HeaderStore) => void): Thenable<R
  *   const sp = await searchParams(); // async read (Next.js 15 pattern)
  */
 export function searchParams(): Thenable<Record<string, string>> {
-  return makeThenable({ ...getRequest().query });
+  const ctx = getRequest();
+  rawInput(ctx, 'searchParams', 'query');
+  return makeThenable({ ...ctx.query });
 }
 
 /**
@@ -218,14 +235,16 @@ export function searchParams(): Thenable<Record<string, string>> {
  *   const p = await params(); // async read (Next.js 15 pattern)
  */
 export function params(): Thenable<Record<string, string>> {
-  return makeThenable({ ...getRequest().params });
+  const ctx = getRequest();
+  rawInput(ctx, 'params', 'params');
+  return makeThenable({ ...ctx.params });
 }
 
 /**
  * ROADMAP goal 40: the current request's params, search params, headers,
  * cookies and body as `Untrusted` values. Read them through
- * `validate(schema, input.params)`; prefer this over `params()`/`cookies()`
- * in new code (those return raw values and will be deprecated).
+ * `validate(schema, input.params)`; `params()`, `searchParams()`,
+ * `cookies()` and `headers()` give raw values, which `security: 'strict'` refuses.
  *
  * @example
  *   const { id } = validate(IdSchema, untrustedInput().params);
@@ -234,6 +253,24 @@ export function untrustedInput(): RequestInput {
   const req = getRequest();
   req._usedRequestData = true;
   return req.input ?? requestInput(req);
+}
+
+/**
+ * One cookie of the current request, read through a schema: the checked
+ * value, or undefined when it is absent or the schema refuses it (a visitor
+ * with an old or edited cookie is treated like one without it).
+ *
+ * @example
+ *   const theme = cookie('theme', f.enum(['light', 'dark'])) ?? 'light';
+ */
+export function cookie<T>(name: string, schema: KitSchema<T>): T | undefined;
+export function cookie<T>(name: string, schema: InputSchema<T>): T | undefined;
+export function cookie<T>(name: string, schema: InputSchema<T>): T | undefined {
+  const ctx = getRequest();
+  ctx._usedRequestData = true;
+  if (!Object.hasOwn(ctx.cookies, name)) return undefined;
+  const r = safeValidate(schema, untrusted(ctx.cookies[name], 'text'));
+  return r.ok ? r.value : undefined;
 }
 
 /**

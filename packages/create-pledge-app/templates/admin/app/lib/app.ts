@@ -1,6 +1,6 @@
-import { cookies, csrfToken as issueFormCsrfToken } from 'pledgestack/server';
+import { cookie, csrfToken as issueFormCsrfToken } from 'pledgestack/server';
 import {
-  createAuditLog, createNotifications, createQueue, createRepository, defineFlags, loadMigrations, MemoryAuditSink,
+  createAuditLog, createNotifications, createQueue, createRepository, defineFlags, f, loadMigrations, MemoryAuditSink,
   memoryJobBackend, memoryNotificationStore, openSqlite, runMigrations, sql, tenantScope, UnauthorizedError,
   type Database, type TenantScope,
 } from 'pledgestack/kit';
@@ -163,7 +163,7 @@ export interface CurrentUser extends SignedInUser {
  */
 export async function signedInUser(): Promise<SignedInUser | null> {
   if (!demoMode()) return null;
-  const { demo_role: choice } = await cookies();
+  const choice = cookie('demo_role', f.enum(['admin', 'manager', 'viewer', 'operator']));
   const demo = choice === 'operator' ? DEMO_USERS.find((u) => u.tenantId === OPERATOR_TENANT) : DEMO_USERS.find((u) => u.role === choice);
   return demo ?? DEMO_USERS[0];
 }

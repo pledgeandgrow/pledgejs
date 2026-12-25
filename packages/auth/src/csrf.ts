@@ -7,7 +7,7 @@
  */
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { FORM_CSRF_COOKIE, FORM_CSRF_HOST_COOKIE, readCsrfCookie, unmaskCsrfToken, type PledgeRequest } from 'pledgestack-shared';
+import { rawRequest, FORM_CSRF_COOKIE, FORM_CSRF_HOST_COOKIE, readCsrfCookie, unmaskCsrfToken, type PledgeRequest } from 'pledgestack-shared';
 
 export interface CsrfOptions {
   /**
@@ -113,7 +113,8 @@ export function isSameSiteRequest(
  * CSRF middleware — validates all state-changing requests.
  * Returns true if the request is valid, false if it should be rejected.
  */
-export function csrfProtection(req: PledgeRequest, options?: CsrfOptions): boolean {
+export function csrfProtection(request: PledgeRequest, options?: CsrfOptions): boolean {
+  const req = rawRequest(request);
   const method = req.method.toUpperCase();
 
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {

@@ -180,9 +180,9 @@ Proof: [`privacy-defaults.test.ts`](packages/server/src/privacy-defaults.test.ts
 
 **Privacy tools:** Global Privacy Control is honoured by default, and `pledge privacy` writes a manifest of the personal fields the app stores and the hosts it talks to. The framework itself never phones home: [docs/network.md](docs/network.md) lists every host it can contact, and a test keeps the list true.
 
-Set `security: 'strict'` for regulated or high-risk deployments. It refuses every opt-out and tightens supply-chain, rate-limit and isolation defaults.
+Set `security: 'strict'` for regulated or high-risk deployments. It refuses every opt-out, refuses request input that no schema has checked, and tightens supply-chain, rate-limit and isolation defaults.
 
-**What isn't finished.** No framework removes every attack, and this one doesn't claim to. The [checked exploit-class table](docs/security.md#8-exploit-class-table) still marks unvalidated input as *partial* and tenant isolation as *open*: the mechanism exists but doesn't reach every sink yet. [What is missing for each](docs/security-overview.md) is written down. An independent security review hasn't happened yet.
+**What isn't finished.** No framework removes every attack, and this one doesn't claim to. The [checked exploit-class table](docs/security.md#8-exploit-class-table) still marks tenant isolation as *open*: the kit's queries are scoped to a tenant, but nothing yet proves that every query is. [What is missing, and the limits of the rest,](docs/security-overview.md) are written down. An independent security review hasn't happened yet.
 
 More: [security overview](docs/security-overview.md) · [full security docs](docs/security.md) · [security register](docs/SECURITY-100.md) · [reporting a vulnerability](SECURITY.md)
 
@@ -386,7 +386,7 @@ PledgeJS is pre-1.0 and its API still changes. The current line is **0.4.x** ([w
 
 - Build speed: on the published benchmark, pledgepack is slower than esbuild and its output is larger. [docs/benchmarks.md](docs/benchmarks.md) has the numbers and the plan.
 - `render: 'html'` and sprouts are a preview.
-- The security items marked partial or open [above](#secure-by-default).
+- The security item marked open [above](#secure-by-default).
 
 **Where to look.**
 

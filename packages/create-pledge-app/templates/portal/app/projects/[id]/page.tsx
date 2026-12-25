@@ -1,4 +1,5 @@
-import { CSRF_FIELD, defineSearchParams, HttpError, pageParams, signDownloadUrl } from 'pledgestack/kit';
+import type { PageInputProps } from 'pledgestack';
+import { CSRF_FIELD, defineSchema, defineSearchParams, f, HttpError, pageParams, signDownloadUrl } from 'pledgestack/kit';
 import { FlashMessage } from '../../FlashMessage';
 import { Pager } from '../../Pager';
 import { csrfToken, downloadSecret, repos, requireContext } from '../../lib/app';
@@ -12,16 +13,19 @@ export const hydration = 'none';
 
 export const metadata = { title: 'Project — Client portal' };
 
-const listParams = defineSearchParams(pageParams({ pageSize: 50 }));
+/** Checked before the page runs: params the schema refuses are a 404, search params a 400. */
+export const input = {
+  params: defineSchema('project_params', { id: f.string({ pattern: /^[A-Za-z0-9-]{1,64}$/ }) }),
+  searchParams: defineSearchParams(pageParams({ pageSize: 50 })),
+};
 
-export default async function ProjectPage({ params, searchParams }: { params: { id: string }; searchParams?: Record<string, string> }) {
+export default async function ProjectPage({ params, searchParams: list }: PageInputProps<typeof input>) {
   const ctx = await requireContext();
   permissions.assert(ctx.user, 'projects.read');
   const { projects, files } = await repos();
   // Tenant-scoped lookup: another client's project id simply isn't found.
   const project = await projects.get(ctx.tenant, params.id);
   if (!project) throw new HttpError(404, 'Project not found');
-  const list = listParams.parse(searchParams ?? {});
   const { rows, total } = await files.list(ctx.tenant, { ...list, filters: { project_id: project.id }, sort: 'uploaded_at', dir: 'desc' });
   const canDownload = permissions.can(ctx.user, 'files.read');
   const canDelete = permissions.can(ctx.user, 'files.delete');
@@ -78,7 +82,7 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
           </tbody>
         </table>
       </div>
-      <Pager {...list} total={total} href={(page) => listParams.href(`/projects/${project.id}`, { ...list, page })} />
+      <Pager {...list} total={total} href={(page) => input.searchParams.href(`/projects/${project.id}`, { ...list, page })} />
       {permissions.can(ctx.user, 'files.upload') && (
         <section className="panel" aria-labelledby="upload">
           <h2 id="upload">Upload a file</h2>

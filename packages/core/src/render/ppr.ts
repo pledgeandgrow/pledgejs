@@ -15,7 +15,7 @@ import { renderToPipeableStream } from 'react-dom/server';
 import { createElement, Suspense, Component, type ReactNode, type ComponentType } from 'react';
 import { Writable } from 'node:stream';
 import type { RouteMatch, ResolvedRoute, PledgeConfig, RenderSecurity } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest, pageDataScript, isControlFlowError, resolveRouteHead } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, type PledgeManifest, pageDataScript, isControlFlowError, pageProps, routeDataScript, resolveRouteHead } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, HeadMetadata, TemplateModule } from '../router/types';
 import { getLayoutChain } from '../router/router';
 import type { RouteTree } from '../router/types';
@@ -63,10 +63,7 @@ export async function prerenderStaticShell(ctx: PPRContext): Promise<string> {
 
   // Build element tree with Suspense around dynamic content
   // During prerender, dynamic sections will show their loading fallback
-  let element: ReactNode = createElement(pageModule.default, {
-    params: match.params,
-    searchParams: {},
-  });
+  let element: ReactNode = createElement(pageModule.default, pageProps(match));
 
   // Wrap page in error boundary
   if (match.route.errorFilePath) {
@@ -181,10 +178,7 @@ export async function renderDynamicHoles(ctx: PPRContext): Promise<ReadableStrea
   // searchParams come from the request context; `match.pathname` never carries
   // a query string (the matcher strips it), so the previous `split('?')[1]`
   // was always undefined and dropped every query param.
-  let element: ReactNode = createElement(pageModule.default, {
-    params: match.params,
-    searchParams: ctx.searchParams ?? {},
-  });
+  let element: ReactNode = createElement(pageModule.default, pageProps(match, ctx.searchParams));
 
   if (match.route.errorFilePath) {
     const errorModule = modules.get(match.route.errorFilePath) as ErrorModule | undefined;
@@ -277,11 +271,7 @@ export async function renderDynamicHoles(ctx: PPRContext): Promise<ReadableStrea
   // The client rebuilds the tree from the route data block: this request's
   // params and search params replace whatever the prerendered shell froze.
   shellAfter = shellAfter.replace(ROUTE_DATA_BLOCK, '');
-  shellAfter = shellAfter.replace('</div>', () => `</div>\n  ${pageDataScript('route', {
-    params: match.params,
-    searchParams: ctx.searchParams ?? {},
-    pattern: match.route.pattern,
-  })}`);
+  shellAfter = shellAfter.replace('</div>', () => `</div>\n  ${routeDataScript(match, ctx.searchParams)}`);
   shellBefore = applyScriptSecurity(shellBefore, ctx.security);
   shellAfter = applyScriptSecurity(shellAfter, ctx.security);
 

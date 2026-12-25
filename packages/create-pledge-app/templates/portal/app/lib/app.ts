@@ -1,7 +1,7 @@
-import { cookies, csrfToken as issueFormCsrfToken } from 'pledgestack/server';
+import { cookie, csrfToken as issueFormCsrfToken } from 'pledgestack/server';
 import { secretFromEnv } from 'pledgestack/secret';
 import {
-  createAuditLog, createMailer, createRepository, createUploader, devInbox, loadMigrations, localDiskStorage,
+  createAuditLog, createMailer, createRepository, createUploader, devInbox, f, loadMigrations, localDiskStorage,
   MemoryAuditSink, memoryStorage, openSqlite, runMigrations, tenantScope, UnauthorizedError,
   type Database, type StorageDriver, type TenantScope,
 } from 'pledgestack/kit';
@@ -107,9 +107,8 @@ export interface User {
  */
 export async function currentUser(): Promise<User | null> {
   if (!demoMode()) return null;
-  const jar = await cookies();
-  const tenantId = jar.demo_tenant === 'globex' ? 'globex' : 'acme';
-  const role = jar.demo_role === 'member' || jar.demo_role === 'staff' ? jar.demo_role : 'client_admin';
+  const tenantId = cookie('demo_tenant', f.enum(['acme', 'globex'])) ?? 'acme';
+  const role = cookie('demo_role', f.enum(['client_admin', 'member', 'staff'])) ?? 'client_admin';
   return { id: `${tenantId}-${role}`, role, tenantId };
 }
 

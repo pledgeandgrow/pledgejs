@@ -1,12 +1,14 @@
-import { flash } from '../lib/flash';
+import type { PageInputProps } from 'pledgestack';
+import { Flash, flash } from '../lib/flash';
 import { safePath } from '../lib/respond';
 import { csrfToken, requirePage } from '../lib/session';
 
 export const hydration = 'none';
+export const input = { searchParams: Flash };
 export const metadata = { title: 'Confirm it is you · Ops Console' };
 
 /** Asked for before sensitive actions: a TOTP code proves a recent second factor (5 minutes). */
-export default async function StepUpPage({ searchParams }: { searchParams: Record<string, string> }) {
+export default async function StepUpPage({ searchParams }: PageInputProps<typeof input>) {
   const ctx = await requirePage();
   const f = flash(searchParams);
   const next = safePath(f.next, '/');

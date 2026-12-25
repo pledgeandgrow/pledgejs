@@ -11,11 +11,14 @@ export interface ListQuery {
   descending: boolean;
 }
 
+/** The query string as a schema: `ListParams.parse(url.searchParams)`. */
+export const ListParams = { parse: parseListQuery };
+
 /**
  * The query string of GET /api/items. A mistake is an error, not a silent
  * default: `?limit=abc` or `?don=true` would otherwise return the wrong list.
  */
-export function parseListQuery(params: URLSearchParams): { ok: true; value: ListQuery } | { ok: false; errors: Record<string, string> } {
+function parseListQuery(params: URLSearchParams): { ok: true; value: ListQuery } | { ok: false; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   const known = ['limit', 'offset', 'done', 'q', 'sort'];
   for (const name of params.keys()) {

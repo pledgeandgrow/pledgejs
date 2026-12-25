@@ -1,5 +1,5 @@
 import type { PledgeRequest, PledgeResponse, RedirectTarget } from 'pledgestack-shared';
-import { toLocation } from 'pledgestack-shared';
+import { rawRequest, toLocation } from 'pledgestack-shared';
 
 export type RouteGuard = (
   req: PledgeRequest,
@@ -85,7 +85,7 @@ export function composeGuards(...guards: RouteGuard[]): RouteGuard {
 export function rateLimitGuard(
   options: { windowMs: number; max: number; keyFn?: (req: PledgeRequest) => string },
 ): RouteGuard {
-  const { windowMs, max, keyFn = (req) => req.headers?.['x-forwarded-for'] ?? 'anonymous' } = options;
+  const { windowMs, max, keyFn = (req) => rawRequest(req).headers?.['x-forwarded-for'] ?? 'anonymous' } = options;
   const buckets = new Map<string, { count: number; resetAt: number }>();
 
   return async (req: PledgeRequest) => {

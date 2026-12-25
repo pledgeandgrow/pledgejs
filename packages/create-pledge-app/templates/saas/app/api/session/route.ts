@@ -1,4 +1,5 @@
 import { createSessionManager } from 'pledgestack/auth';
+import { safeValidate, untrusted, type ValidationOutcome } from 'pledgestack/server';
 import { session as options } from '../../lib/session-options';
 
 // Session manager built from app/lib/session-options.ts —
@@ -14,6 +15,12 @@ const getSessions = () => (manager ??= createSessionManager(options));
 async function sessionToken(req: Request): Promise<string | null> {
   return (await getSessions()).sessionToken(req.headers.get('cookie'));
 }
+
+type DemoLogin = { userId: string };
+const isDemoLogin = (v: unknown): v is DemoLogin => {
+  const id = (v as Partial<DemoLogin> | null)?.userId;
+  return typeof id === 'string' && id.length > 0 && id.length <= 100;
+};
 
 /** GET /api/session — current session (honors server-side revocation). */
 export async function GET(request: Request) {
@@ -35,18 +42,18 @@ export async function POST(request: Request) {
   if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test') {
     return Response.json({ error: 'Not found' }, { status: 404 });
   }
-  let body: { userId?: unknown };
+  let body: ValidationOutcome<DemoLogin>;
   try {
-    body = await request.json();
+    body = safeValidate(isDemoLogin, untrusted(await request.json()));
   } catch {
     return Response.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
-  if (typeof body.userId !== 'string' || !body.userId) {
+  if (!body.ok) {
     return Response.json({ error: 'userId is required (demo endpoint — verify real credentials in production)' }, { status: 400 });
   }
   return Response.json(
     { ok: true },
-    { headers: { 'Set-Cookie': await (await getSessions()).issueSessionCookie({ userId: body.userId }) } },
+    { headers: { 'Set-Cookie': await (await getSessions()).issueSessionCookie({ userId: body.value.userId }) } },
   );
 }
 

@@ -127,6 +127,7 @@ function generatePackageJson(name: string, versions: {
     type: string;
     scripts: {
         typecheck?: string | undefined;
+        lint?: string | undefined;
         test?: string | undefined;
         dev: string;
         build: string;
@@ -138,12 +139,14 @@ function generatePackageJson(name: string, versions: {
         pledgestack: string;
     };
     devDependencies: {
-        pledgepack: string;
-        'react-refresh': string;
-        typescript: string;
         '@types/node': string;
         '@types/react': string;
         '@types/react-dom': string;
+        eslint?: string | undefined;
+        '@typescript-eslint/parser'?: string | undefined;
+        pledgepack: string;
+        'react-refresh': string;
+        typescript: string;
     };
 };
 

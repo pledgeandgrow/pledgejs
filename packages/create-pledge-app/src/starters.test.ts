@@ -2,10 +2,13 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ESLint } from 'eslint';
+import tseslint from 'typescript-eslint';
 import ts from 'typescript';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { PledgeConfig } from 'pledgestack-shared';
 import { writeRouteTypes } from 'pledgestack-core';
+import pledge from 'pledgestack-eslint-plugin';
 import { generatePackageJson } from './index';
 
 const REPO = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
@@ -32,7 +35,9 @@ async function typecheck(template: string): Promise<string[]> {
   const stubDir = mkdtempSync(join(tmpdir(), 'pledge-starter-'));
   dirs.push(stubDir);
   const stub = join(stubDir, 'pledgestack-server.d.ts');
-  writeFileSync(stub, `export declare function cookies(setter?: (jar: { set(name: string, value: string, o?: Record<string, unknown>): void }) => void): Promise<Record<string, string>> & Record<string, string>;\nexport declare function csrfToken(): string;\nexport declare function clientIp(): string | undefined;\n`);
+  writeFileSync(stub, `export declare function cookies(setter?: (jar: { set(name: string, value: string, o?: Record<string, unknown>): void }) => void): Promise<Record<string, string>> & Record<string, string>;\nexport declare function csrfToken(): string;\nexport declare function clientIp(): string | undefined;\n`
+    + `import type { InputSchema, KitSchema } from 'pledgestack-shared';\nexport declare function cookie<T>(name: string, schema: KitSchema<T>): T | undefined;\nexport declare function cookie<T>(name: string, schema: InputSchema<T>): T | undefined;\n`
+    + `export { safeValidate, untrusted, validate, type ValidationOutcome } from 'pledgestack-shared';\n`);
   const client = join(stubDir, 'pledgestack-client.d.ts');
   const src = (p: string) => JSON.stringify(join(REPO, p).replace(/\\/g, '/'));
   writeFileSync(client, [
@@ -45,7 +50,7 @@ async function typecheck(template: string): Promise<string[]> {
   const routeTypes = join(stubDir, 'route-types.d.ts');
   await writeRouteTypes({ rootDir: root, appDir: 'app', publicDir: 'public', outDir: '.pledge', defaultRuntime: 'node', rsc: false, tailwind: false, output: 'standalone' } as PledgeConfig, routeTypes);
   const pledgestack = join(stubDir, 'pledgestack.d.ts');
-  writeFileSync(pledgestack, `export declare function defineConfig<T>(c: T): T;\n`);
+  writeFileSync(pledgestack, `export declare function defineConfig<T>(c: T): T;\nexport type { PageInputProps } from 'pledgestack-shared';\n`);
   const types = join(REPO, 'packages/kit/node_modules/@types');
   const program = ts.createProgram([...walk(root), routeTypes], {
     strict: true,
@@ -118,4 +123,22 @@ describe('toolkit starters (ROADMAP goals 83–85)', () => {
       expect(all, template).not.toMatch(/(sk_live|whsec_[A-Za-z0-9]{8,}|password\s*[:=]\s*'[^']+')/);
     }
   });
+});
+
+/** ROADMAP-5 goal 526: `npm run lint` of a new app has nothing to report, and nothing is switched off to get there. */
+describe('every starter passes the recommended lint rules', () => {
+  const lint = async (dir: string) => {
+    const eslint = new ESLint({
+      cwd: dir,
+      overrideConfigFile: true,
+      allowInlineConfig: false,
+      overrideConfig: [{ files: ['**/*.{ts,tsx}'], languageOptions: { parser: tseslint.parser as never } }, ...pledge.configs.recommended],
+    });
+    const results = await eslint.lintFiles(['.']);
+    expect(results.length).toBeGreaterThan(3);
+    return results.flatMap((r) => r.messages.map((m) => `${relative(dir, r.filePath)}:${m.line} ${m.ruleId}: ${m.message}`));
+  };
+  it.each(readdirSync(TEMPLATES).filter((name) => statSync(join(TEMPLATES, name)).isDirectory()))('%s', async (template) => {
+    expect(await lint(join(TEMPLATES, template))).toEqual([]);
+  }, 60_000);
 });

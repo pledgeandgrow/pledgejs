@@ -2,7 +2,7 @@ import { relative } from 'node:path';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import type { PledgeConfig, ResolvedRoute, Viewport, AnyGenericModule } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest, splitDocumentMarkup, pledgeAssetUrl, escapeJsonForScript, resolveRouteHead } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, type PledgeManifest, checkPageInput, pageInputSpec, pageProps, splitDocumentMarkup, pledgeAssetUrl, escapeJsonForScript, resolveRouteHead } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, HeadMetadata } from '../router/types';
 import { renderHeadTags, renderViewportTags, mergeMetadata } from './head-tags';
 import { createRouter } from '../router/router';
@@ -68,10 +68,18 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
     router.getLayouts({ pathname, route, params });
   const fileName = (filePath: string) => (ctx.config.rootDir ? relative(ctx.config.rootDir, filePath) : filePath).split('\\').join('/');
 
+  /** The page's route match, its params checked. A stored page has no search params: those pages render per request. */
+  const checkedMatch = (route: ResolvedRoute, params: Record<string, string>, pathname: string) => {
+    const file = fileName(route.filePath);
+    const checked = checkPageInput(ctx.modules.get(route.filePath), params, {}, file);
+    if (!checked.ok) throw new Error(`generateStaticParams() gives ${JSON.stringify(params)}, which \`input.${checked.part}\` of the page refuses`);
+    return { pathname, route, params, input: checked.input };
+  };
+
   const renderHtmlPage = async (route: ResolvedRoute, params: Record<string, string>, pathname: string): Promise<string> => {
     try {
       return await getRenderer().renderToString({
-        match: { pathname, route, params },
+        match: checkedMatch(route, params, pathname),
         tree: router.tree,
         modules: ctx.modules as unknown as Map<string, AnyGenericModule>,
         searchParams: {},
@@ -93,6 +101,7 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
     // Typed pages with search params or a loader (definePage) depend on the
     // request: one prerendered HTML would ignore `?page=2`.
     if (isRequestTimeTypedPage(mod.default)) return `${fileName(route.filePath)} reads search params or has a loader`;
+    if (pageInputSpec(mod, fileName(route.filePath))?.searchParams) return `${fileName(route.filePath)} checks search params`;
     for (const layout of layoutsOf(route, params, pathname)) {
       const layoutModule = ctx.modules.get(layout.filePath);
       if (layoutModule?.dynamic === 'force-dynamic') return `${fileName(layout.filePath)} sets dynamic = 'force-dynamic'`;
@@ -103,7 +112,8 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
 
   /** Renders page + layout chain; splits document-shaped root layouts. */
   const renderRoute = (route: ResolvedRoute, mod: PageModule, params: Record<string, string>, pathname: string) => {
-    let element = createElement(mod.default, { params });
+    const props = pageProps(checkedMatch(route, params, pathname));
+    let element = createElement(mod.default, { params: props.params });
     for (const layout of layoutsOf(route, params, pathname)) {
       const layoutModule = ctx.modules.get(layout.filePath) as LayoutModule | undefined;
       if (layoutModule?.default) {

@@ -1,8 +1,8 @@
-import { HttpError, Money } from 'pledgestack/kit';
-import { cookies } from 'pledgestack/server';
+import type { PageInputProps } from 'pledgestack';
+import { defineSchema, f, HttpError, Money } from 'pledgestack/kit';
 import { orders, requireContext } from '../../lib/app';
 import { ORDER_PROBLEM, ORDER_STATUS } from '../../lib/labels';
-import { ORDERS_COOKIE, parseOrderIds } from '../../lib/orders';
+import { readOrderIds } from '../../lib/orders';
 import { permissions } from '../../lib/permissions';
 import type { OrderLine } from '../../lib/schema';
 
@@ -10,10 +10,13 @@ export const hydration = 'none';
 
 export const metadata = { title: 'Your order — ShopWave', robots: 'noindex' };
 
+/** Checked before the page runs: params the schema refuses are a 404. */
+export const input = { params: defineSchema('order_params', { id: f.string({ pattern: /^[A-Za-z0-9-]{1,64}$/ }) }) };
+
 /** Order confirmation: visible to the browser that placed it, and to staff. */
-export default async function OrderPage({ params }: { params: { id: string } }) {
+export default async function OrderPage({ params }: PageInputProps<typeof input>) {
   const ctx = await requireContext();
-  const mine = parseOrderIds((await cookies())[ORDERS_COOKIE]).includes(params.id);
+  const mine = readOrderIds().includes(params.id);
   if (!mine && !permissions.can(ctx.user, 'orders.read')) throw new HttpError(404, 'Order not found');
   const order = await (await orders()).get(ctx.tenant, params.id);
   if (!order) throw new HttpError(404, 'Order not found');

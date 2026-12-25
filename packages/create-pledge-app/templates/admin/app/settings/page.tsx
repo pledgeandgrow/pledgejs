@@ -1,4 +1,5 @@
-import { CSRF_FIELD } from 'pledgestack/kit';
+import type { PageInputProps } from 'pledgestack';
+import { CSRF_FIELD, defineSearchParams, sp } from 'pledgestack/kit';
 import { FlashMessage } from '../FlashMessage';
 import { csrfToken, FLAGS, flags, requireContext, settings } from '../lib/app';
 import { takeFlash } from '../lib/flash';
@@ -8,7 +9,10 @@ export const hydration = 'none';
 
 export const metadata = { title: 'Settings — Admin' };
 
-export default async function SettingsPage({ searchParams }: { searchParams?: Record<string, string> }) {
+/** Checked before the page runs: a value the schema refuses is a 400. */
+export const input = { searchParams: defineSearchParams({ saved: sp.boolean() }) };
+
+export default async function SettingsPage({ searchParams }: PageInputProps<typeof input>) {
   const ctx = await requireContext();
   permissions.assert(ctx.user, 'settings.manage');
   const { rows } = await (await settings()).list(ctx.tenant, { pageSize: 1 });
@@ -23,7 +27,7 @@ export default async function SettingsPage({ searchParams }: { searchParams?: Re
     <main id="main" tabIndex={-1} data-section="settings">
       <h1>Settings</h1>
       <FlashMessage flash={flash} />
-      {searchParams?.saved === '1' && !flash.error && <p role="status" className="notice success">Settings saved.</p>}
+      {searchParams.saved && !flash.error && <p role="status" className="notice success">Settings saved.</p>}
       <form method="post" action="/api/settings" className="panel">
         <input type="hidden" name={CSRF_FIELD} value={await csrfToken()} />
         {fields.map((f) => {

@@ -1,6 +1,6 @@
-import { cookies, csrfToken as issueFormCsrfToken } from 'pledgestack/server';
+import { cookie, csrfToken as issueFormCsrfToken } from 'pledgestack/server';
 import {
-  createAuditLog, createRepository, loadMigrations, MemoryAuditSink, Money, openSqlite, runMigrations,
+  createAuditLog, createRepository, f, loadMigrations, MemoryAuditSink, Money, openSqlite, runMigrations,
   tenantScope, type Database, type TenantScope,
 } from 'pledgestack/kit';
 import { demoMode } from './demo';
@@ -71,8 +71,8 @@ export interface User {
  * says how to replace this with real accounts.
  */
 export async function requireContext(): Promise<{ user: User; tenant: TenantScope }> {
-  const jar = await cookies();
-  const devRole = demoMode() && (jar.demo_role === 'admin' || jar.demo_role === 'staff') ? jar.demo_role : null;
+  const choice = demoMode() ? cookie('demo_role', f.enum(['customer', 'staff', 'admin'])) : undefined;
+  const devRole = choice === 'customer' ? undefined : choice;
   return { user: { id: devRole ? `demo-${devRole}` : 'guest', role: devRole ?? 'customer' }, tenant: STORE };
 }
 

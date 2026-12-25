@@ -5,6 +5,7 @@
 // app, replace the Map with a database: the schema already describes the
 // table (`Item.sql`) and validates every request body.
 import { defineSchema, f, type InferRow } from 'pledgestack/kit';
+import { safeValidate, untrusted, type ValidationOutcome } from 'pledgestack/server';
 
 export const Item = defineSchema('items', {
   id: f.id(),
@@ -26,16 +27,15 @@ export function jsonError(status: number, error: string, fields?: Record<string,
   return Response.json(fields ? { error, fields } : { error }, { status, headers });
 }
 
-/** Read a JSON object body, or the 400 response to send instead. */
-export async function readJsonObject(request: Request): Promise<unknown | Response> {
-  let body: unknown;
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Read a JSON object body, or the 400 response to send instead. Its fields are checked by `Item.parse()`. */
+export async function readJsonObject(request: Request): Promise<Record<string, unknown> | Response> {
+  let body: ValidationOutcome<Record<string, unknown>>;
   try {
-    body = await request.json();
+    body = safeValidate(isObject, untrusted(await request.json()));
   } catch {
     return jsonError(400, 'Invalid JSON body');
   }
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    return jsonError(400, 'Body must be a JSON object');
-  }
-  return body;
+  return body.ok ? body.value : jsonError(400, 'Body must be a JSON object');
 }

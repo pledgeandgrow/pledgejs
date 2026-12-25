@@ -57,6 +57,19 @@ describe('generateStaticPages', () => {
     expect([...out.keys()]).toEqual(['/about']);
   });
 
+  it('checks generateStaticParams with the page input schema, and leaves pages that read search params to the server (ROADMAP-5 goal 527)', async () => {
+    const post = route('/blog/:slug', { filePath: '/app/blog/[slug]/page.tsx' });
+    const search = route('/search', { filePath: '/app/search/page.tsx' });
+    const isKnown = (v: unknown): v is { slug: string } => (v as { slug?: unknown }).slug === 'known';
+    const page = (slug: string) => new Map<string, PageModule>([
+      [post.filePath, { default: () => 'post', input: { params: isKnown }, generateStaticParams: () => [{ slug }] } as unknown as PageModule],
+      [search.filePath, { default: () => 'search', input: { searchParams: () => true } } as unknown as PageModule],
+    ]);
+    const out = await generateStaticPages({ config, routes: [post, search], modules: page('known') });
+    expect([...out.keys()]).toEqual(['/blog/known']);
+    await expect(generateStaticPages({ config, routes: [post], modules: page('other') })).rejects.toThrow(/\/blog\/other|generateStaticParams/);
+  });
+
   it('a page that throws fails the build naming its URL and file', async () => {
     // Regression: the build stopped with only "Cannot read properties of
     // undefined (reading 'map')", without saying which page threw.

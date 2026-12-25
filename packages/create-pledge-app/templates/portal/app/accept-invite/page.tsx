@@ -1,4 +1,5 @@
-import { CSRF_FIELD } from 'pledgestack/kit';
+import type { PageInputProps } from 'pledgestack';
+import { CSRF_FIELD, defineSearchParams, sp } from 'pledgestack/kit';
 import { csrfToken } from '../lib/app';
 import { demoMode } from '../lib/demo';
 import { formatTime, ORG_NAMES } from '../lib/format';
@@ -18,8 +19,11 @@ const reasons = {
   used: 'This invite has already been accepted.',
 } as const;
 
-export default async function AcceptInvitePage({ searchParams }: { searchParams?: Record<string, string> }) {
-  if (searchParams?.accepted === '1') {
+/** Checked before the page runs: a value the schema refuses is a 400. */
+export const input = { searchParams: defineSearchParams({ token: sp.string({ max: 100 }), accepted: sp.boolean() }) };
+
+export default async function AcceptInvitePage({ searchParams }: PageInputProps<typeof input>) {
+  if (searchParams.accepted) {
     return (
       <div className="panel">
         <h1>Invite accepted</h1>
@@ -31,7 +35,7 @@ export default async function AcceptInvitePage({ searchParams }: { searchParams?
       </div>
     );
   }
-  const token = searchParams?.token ?? '';
+  const { token } = searchParams;
   const state = await findInvite(token);
   if (state.status !== 'valid') {
     return (

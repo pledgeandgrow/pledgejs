@@ -24,6 +24,7 @@ import {
   type RouteTree,
   type SproutInfo,
   type Viewport,
+  pageProps,
 } from 'pledgestack-shared';
 import { createNode, type Child, type Component } from './node';
 import { renderToHtml } from './render';
@@ -122,7 +123,7 @@ export class HtmlRendererAdapter implements RendererAdapter {
       siteUrl: ctx.siteUrl,
     });
 
-    let node: Child = createNode(page.default as Component<never>, { params: match.params, searchParams: ctx.searchParams ?? {} });
+    let node: Child = createNode(page.default as Component<never>, pageProps(match, ctx.searchParams));
     const template = component<WrapperModule>(modules, route.templateFilePath);
     if (template) node = createNode(template.default as Component<never>, { children: node });
     node = wrapInLayouts(node, layouts, modules);

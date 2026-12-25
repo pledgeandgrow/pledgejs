@@ -1,7 +1,6 @@
-import { cookies } from 'pledgestack/server';
 import { orders, requireContext } from '../lib/app';
 import { ORDER_STATUS } from '../lib/labels';
-import { ORDERS_COOKIE, parseOrderIds } from '../lib/orders';
+import { readOrderIds } from '../lib/orders';
 
 export const hydration = 'none';
 
@@ -11,7 +10,7 @@ export const metadata = { title: 'Your orders — ShopWave', robots: 'noindex' }
 export default async function OrdersPage() {
   const ctx = await requireContext();
   const repo = await orders();
-  const found = await Promise.all(parseOrderIds((await cookies())[ORDERS_COOKIE]).map((id) => repo.get(ctx.tenant, id)));
+  const found = await Promise.all(readOrderIds().map((id) => repo.get(ctx.tenant, id)));
   const mine = found.filter((o) => o !== null);
   return (
     <div className="container">

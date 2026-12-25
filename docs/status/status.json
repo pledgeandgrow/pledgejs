@@ -103,8 +103,8 @@
       "name": "pledgestack-eslint-plugin",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 3,
-      "testFiles": 3
+      "sourceFiles": 4,
+      "testFiles": 4
     },
     {
       "dir": "font",
@@ -136,7 +136,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 49,
-      "testFiles": 57
+      "testFiles": 58
     },
     {
       "dir": "mdx",
@@ -208,14 +208,14 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 84,
-      "testFiles": 126
+      "testFiles": 127
     },
     {
       "dir": "shared",
       "name": "pledgestack-shared",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 37,
+      "sourceFiles": 38,
       "testFiles": 29
     },
     {

@@ -1,3 +1,4 @@
+import { rawRequest } from 'pledgestack-shared';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { PledgeRequest } from 'pledgestack-shared';
 import { hasGpcSignal } from './gpc';
@@ -95,7 +96,7 @@ export class ConsentManager {
    * signature is missing/invalid (when a secret is configured).
    */
   getConsent(req: PledgeRequest): ConsentState | null {
-    const raw = req.cookies[this.cookieName];
+    const raw = rawRequest(req).cookies[this.cookieName];
     if (!raw) return null;
 
     let payload = raw;

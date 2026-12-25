@@ -1,9 +1,9 @@
 import { action, defineSchema, f, HttpError, Money } from 'pledgestack/kit';
 import { cookies } from 'pledgestack/server';
 import { auditLog, getDb, orders, products, requireContext } from '../../lib/app';
-import { CART_COOKIE, cartProducts, parseCart, priceCart, saveCart } from '../../lib/cart';
+import { cartProducts, priceCart, readCart, saveCart } from '../../lib/cart';
 import { formError, formReply } from '../../lib/flash';
-import { failOrder, ORDERS_COOKIE, parseOrderIds, placeOrder, RESERVATION_MS } from '../../lib/orders';
+import { failOrder, ORDERS_COOKIE, placeOrder, readOrderIds, RESERVATION_MS } from '../../lib/orders';
 import { testModeProvider, type PaymentProvider } from '../../lib/payments';
 import { permissions } from '../../lib/permissions';
 
@@ -20,7 +20,7 @@ const startCheckout = action(
   { name: 'checkout.start', input: Checkout, permission: 'checkout.start', permissions, audit: { log: auditLog } },
   async (input, ctx) => {
     const store = ctx.tenant!;
-    const cart = parseCart((await cookies())[CART_COOKIE]);
+    const cart = readCart();
     const { lines, total, changed } = priceCart(cart, await cartProducts(cart, await products(), store));
     if (lines.length === 0 && !changed) throw new HttpError(422, 'Your cart is empty');
     // Never charge for something else than what the customer last saw: the cart now holds what is left, to confirm.
@@ -41,7 +41,7 @@ const startCheckout = action(
     });
     await (await orders()).update(store, order.id, { provider_ref: session.id });
     // This browser may view the orders it placed (no account needed).
-    const mine = [order.id, ...parseOrderIds((await cookies())[ORDERS_COOKIE])].slice(0, 10);
+    const mine = [order.id, ...readOrderIds()].slice(0, 10);
     cookies((jar) => jar.set(ORDERS_COOKIE, mine.join(','), { path: '/', sameSite: 'lax', httpOnly: true, maxAge: 30 * 86400 }));
     return { url: session.url };
   },

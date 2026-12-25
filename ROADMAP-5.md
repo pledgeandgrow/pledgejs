@@ -182,9 +182,9 @@ itself is goal 339, and it stays there.
 
 **Input nobody checked**
 
-525. [ ] **Under `strict`, raw input is not there.** `req.params`, `req.query`, `req.cookies` and the helpers still give plain values, for compatibility. *Done when:* with `security: 'strict'` reading them throws and names `validate(schema, req.input.x)`, and the default prints a deprecation in dev.
-526. [ ] **The lint rule sees web requests too, and apps have it.** `pledge/no-unvalidated-input` covers handlers typed `PledgeRequest`; no starter turns it on, and about ten starter routes read `request.formData()` or `searchParams` themselves (read). *Done when:* the plugin has a `recommended` set with the rule, it reports those reads, and the starters use it without exceptions.
-527. [ ] **Pages get checked input.** *Done when:* a page can export a schema for `params` and `searchParams`, its component gets the checked values, a bad value is a 404 or 400, and the `unvalidated-input` row is `covered`.
+525. [x] **Under `strict`, raw input is not there.** With `security: 'strict'` reading `req.params`, `req.query`, `req.cookies` or the helpers throws and names `validate(schema, req.input.x)`; without it `pledge dev` names each route that reads them. `cookie(name, schema)` reads one checked cookie. Found on the way: `validate()` accepted anything when the schema came from `pledgestack/kit` (SR-047). Test: `packages/server/src/checked-input.test.ts`.
+526. [x] **The lint rule sees web requests too, and apps have it.** The plugin has a `recommended` set; the rule follows `request.formData()`, `request.json()`, `searchParams`, cookies and page props to a schema. It found 60 reads in the starters and the example; all are fixed, without exceptions, and every starter has `npm run lint`. Not followed: `request.headers.get()` and values handed to another file. Test: `packages/create-pledge-app/src/starters.test.ts`.
+527. [x] **Pages get checked input.** `export const input = { params, searchParams }`: the component gets the checked values, refused params are a 404 and refused search params a 400. The `unvalidated-input` row is `covered`. Test: `packages/server/src/checked-input.test.ts`.
 
 **One customer's data for another**
 

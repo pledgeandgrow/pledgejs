@@ -1,6 +1,6 @@
-import { cookies, csrfToken as issueFormCsrfToken, redirect } from 'pledgestack/server';
+import { cookie, csrfToken as issueFormCsrfToken, redirect } from 'pledgestack/server';
 import { checkStepUp, type StepUpSession } from 'pledgestack/auth';
-import { sql, UnauthorizedError, ForbiddenError } from 'pledgestack/kit';
+import { f, sql, UnauthorizedError, ForbiddenError } from 'pledgestack/kit';
 import { getOps, type Ops } from './ops';
 import { permissions, type Permission } from './permissions';
 import type { Role } from './schema';
@@ -42,8 +42,7 @@ async function contextFromToken(token: string | null | undefined): Promise<Reque
 /** Pages: the signed-in staff member, or null. */
 export async function currentContext(): Promise<RequestContext | null> {
   const ops = await getOps();
-  const jar = await cookies();
-  return contextFromToken(jar[ops.auth.sessions.sessionCookieName]);
+  return contextFromToken(cookie(ops.auth.sessions.sessionCookieName, f.string({ max: 4096 })));
 }
 
 /**

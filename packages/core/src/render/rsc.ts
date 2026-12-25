@@ -2,7 +2,7 @@ import { renderToPipeableStream } from 'react-dom/server';
 import { createElement, type ReactNode } from 'react';
 import { Writable } from 'node:stream';
 import type { RouteMatch, PledgeConfig, AnyGenericModule, RenderSecurity } from 'pledgestack-shared';
-import { splitDocumentMarkup } from 'pledgestack-shared';
+import { pageProps, splitDocumentMarkup } from 'pledgestack-shared';
 import type { PageModule, LayoutModule } from '../router/types';
 import { getLayoutChain } from '../router/router';
 import type { RouteTree } from '../router/types';
@@ -92,10 +92,7 @@ export async function renderRSCToHTMLStream(ctx: RSCContext): Promise<ReadableSt
 
   // Pass params and searchParams as props (Next.js 15 style)
   const searchParamsRecord = ctx.searchParams ?? {};
-  let element: ReactNode = createElement(pageModule.default, {
-    params: match.params,
-    searchParams: searchParamsRecord,
-  });
+  let element: ReactNode = createElement(pageModule.default, pageProps(match, searchParamsRecord));
 
   const layouts = getLayoutChain(match, tree);
   // getLayoutChain() is root-first: wrap innermost (leaf) layout first so the root layout ends up outermost.

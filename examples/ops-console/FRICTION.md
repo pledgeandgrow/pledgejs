@@ -34,7 +34,7 @@ Status:
 | F-15 | Medium | Fixed in 0.4 | kit `openSqlite` sets no pragmas (foreign keys off, no busy timeout, no WAL) |
 | F-16 | Medium | Fixed in 0.4 | kit `<Form>` has no password field and echoes non-PII values back |
 | F-17 | Low/Med | Workaround | No PII display-masking helper; `<DataTable>` shows `.pii()` columns in full and export links by default |
-| F-18 | Low/Med | Workaround | ESLint: async RSC pages flagged; `no-unvalidated-input` misses `searchParams`/`params` and `Request` handlers |
+| F-18 | Low/Med | Partly fixed | ESLint: async RSC pages flagged; `no-unvalidated-input` now covers `searchParams`/`params` and `Request` handlers |
 | F-19 | Low | Workaround | Strict build's secret scan fails on `password: '...'` in an e2e spec |
 | F-20 | Low | Fixed in 0.4 | Root layout `metadata.title` is not a default for pages without metadata |
 | F-21 | Low | Workaround | `pledge doctor` cannot parse a commented `tsconfig.json`; `doctor` and `sessions revoke` miss `defineAuth` sessions |
@@ -173,7 +173,7 @@ The framework redacts `.pii()` values in logs and audit entries, but nothing hel
 ## F-18: ESLint rules and RSC apps (Low/Med, workaround)
 
 - `pledge/no-async-in-client-component` errors on every async page in an `rsc: true` app. The repo exempts starters by path list, and I added the example to that list. The rule could read `rsc` and `hydration` from the config.
-- `pledge/no-unvalidated-input` is enabled for the example, but it did not flag `searchParams` or `params` props on pages, or `request.formData()` in Web `Request` route handlers. The app validates all of them (`defineSearchParams`, `isId`, kit schemas), but the rule did not check.
+- `pledge/no-unvalidated-input` is enabled for the example, but it did not flag `searchParams` or `params` props on pages, or `request.formData()` in Web `Request` route handlers. The app validates all of them (`defineSearchParams`, `isId`, kit schemas), but the rule did not check. **Fixed** (ROADMAP-5 goal 526): the rule follows all of these to a schema.
 
 ## F-19: Secret scan flags test files (Low, workaround)
 

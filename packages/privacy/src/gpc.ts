@@ -13,6 +13,7 @@
  * and auditors the site does so.
  */
 
+import { rawRequest } from 'pledgestack-shared';
 import type { PledgeRequest } from 'pledgestack-shared';
 
 export const GPC_HEADER = 'sec-gpc';
@@ -20,7 +21,7 @@ export const GPC_WELL_KNOWN_PATH = '/.well-known/gpc.json';
 
 /** True when the request carries `Sec-GPC: 1`. Any other value is not the signal (the spec defines only `1`). */
 export function hasGpcSignal(req: Pick<PledgeRequest, 'headers'> | { headers: Headers | Record<string, string | string[] | undefined> }): boolean {
-  const h = req.headers as unknown;
+  const h = rawRequest(req).headers as unknown;
   let value: unknown;
   if (h && typeof (h as Headers).get === 'function') value = (h as Headers).get(GPC_HEADER);
   else if (h && typeof h === 'object') {

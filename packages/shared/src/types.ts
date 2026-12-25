@@ -7,6 +7,8 @@ export interface RouteMatch {
   params: Record<string, string>;
   /** The resolved route module */
   route: ResolvedRoute;
+  /** What the page's `input` schemas gave (`checkPageInput`); its component gets these. */
+  input?: import('./page-input').CheckedPageInput;
 }
 
 export interface ResolvedRoute {
@@ -101,7 +103,8 @@ export interface PledgeRequest {
    * @deprecated Raw, unvalidated request headers. Read them through
    * `validate(schema, req.input.headers)` or declare a schema with
    * `defineApiRoute(handler, { validate: { headers } })` (ROADMAP goal 40).
-   * Kept working for compatibility.
+   * Kept working for compatibility; under `security: 'strict'` reading any of
+   * these raw fields throws.
    */
   headers: Record<string, string>;
   /**

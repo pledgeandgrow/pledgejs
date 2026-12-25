@@ -1,4 +1,4 @@
-import type { Rule } from 'eslint';
+import type { Linter, Rule } from 'eslint';
 import type { FunctionDeclaration, ArrowFunctionExpression, VariableDeclarator } from 'estree';
 import { findUnjustifiedEscapeHatches } from './escape-hatches';
 import { noUnvalidatedInput } from './unvalidated-input';
@@ -344,22 +344,54 @@ const requireSafetyComment: Rule.RuleModule = {
   },
 };
 
-const plugin = {
-  rules: {
-    'no-default-export-in-page': noDefaultExportInPage,
-    'no-default-export-in-layout': noDefaultExportInLayout,
-    'no-async-in-client-component': noAsyncInClientComponent,
-    'no-use-client-in-server': noUseClientInServer,
-    'no-eval': noEval,
-    'no-implied-eval': noImpliedEval,
-    'no-new-func': noNewFunc,
-    'no-dangerously-set-inner-html': noDangerouslySetInnerHTML,
-    'no-unsafe-fetch': noUnsafeFetch,
-    'no-secrets-in-client': noSecretsInClient,
-    'require-safety-comment': requireSafetyComment,
-    'no-unvalidated-input': noUnvalidatedInput,
-  },
+const rules = {
+  'no-default-export-in-page': noDefaultExportInPage,
+  'no-default-export-in-layout': noDefaultExportInLayout,
+  'no-async-in-client-component': noAsyncInClientComponent,
+  'no-use-client-in-server': noUseClientInServer,
+  'no-eval': noEval,
+  'no-implied-eval': noImpliedEval,
+  'no-new-func': noNewFunc,
+  'no-dangerously-set-inner-html': noDangerouslySetInnerHTML,
+  'no-unsafe-fetch': noUnsafeFetch,
+  'no-secrets-in-client': noSecretsInClient,
+  'require-safety-comment': requireSafetyComment,
+  'no-unvalidated-input': noUnvalidatedInput,
 } as const;
+
+/**
+ * The rules an app should run, all as errors (`eslint.config.mjs` of every
+ * starter):
+ *
+ * ```js
+ * import parser from '@typescript-eslint/parser';
+ * import pledge from 'pledgestack/eslint-plugin';
+ *
+ * export default [
+ *   { ignores: ['.pledge/**'] },
+ *   { files: ['**\/*.{ts,tsx}'], languageOptions: { parser } },
+ *   ...pledge.configs.recommended,
+ * ];
+ * ```
+ */
+const recommended: Linter.Config[] = [
+  {
+    name: 'pledge/recommended',
+    files: ['**/*.{js,jsx,mjs,ts,tsx,mts}'],
+    plugins: { pledge: { rules } },
+    rules: {
+      'pledge/no-unvalidated-input': 'error',
+      'pledge/no-use-client-in-server': 'error',
+      'pledge/no-eval': 'error',
+      'pledge/no-implied-eval': 'error',
+      'pledge/no-new-func': 'error',
+      'pledge/no-dangerously-set-inner-html': 'error',
+      'pledge/no-secrets-in-client': 'error',
+    },
+  },
+];
+
+const plugin: { rules: typeof rules; configs: { recommended: Linter.Config[] } } = { rules, configs: { recommended } };
 
 export default plugin;
 export { plugin as pledgePlugin };

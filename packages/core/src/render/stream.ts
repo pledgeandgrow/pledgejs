@@ -2,7 +2,7 @@ import { renderToPipeableStream, renderToString } from 'react-dom/server';
 import { createElement, Suspense, Component, type ReactNode, type ComponentType } from 'react';
 import { Writable } from 'node:stream';
 import type { RouteMatch, ResolvedRoute, PledgeConfig, Viewport, AnyGenericModule, RenderSecurity } from 'pledgestack-shared';
-import { MANIFEST_SCRIPT_ID, type PledgeManifest, splitDocumentMarkup, pledgeAssetUrl, escapeJsonForScript, resolveRouteHead } from 'pledgestack-shared';
+import { MANIFEST_SCRIPT_ID, type PledgeManifest, pageProps, splitDocumentMarkup, pledgeAssetUrl, escapeJsonForScript, resolveRouteHead } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, TemplateModule } from '../router/types';
 import { getLayoutChain } from '../router/router';
 import type { RouteTree } from '../router/types';
@@ -113,10 +113,7 @@ export async function renderSSRStream(ctx: StreamSSRContext): Promise<string> {
 
   // Pass params and searchParams as props (Next.js 15 style)
   const searchParamsRecord = ctx.searchParams ?? {};
-  let element: ReactNode = createElement(pageModule.default, {
-    params: match.params,
-    searchParams: searchParamsRecord,
-  });
+  let element: ReactNode = createElement(pageModule.default, pageProps(match, searchParamsRecord));
 
   // Wrap with error boundary — route's error.tsx when present, else the
   // built-in default so a page crash can't kill the whole stream.

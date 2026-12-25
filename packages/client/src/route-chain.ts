@@ -7,6 +7,8 @@ export interface RouteChainData {
   pattern: string;
   params: Record<string, string>;
   searchParams: Record<string, string>;
+  /** What the page's `input` schemas gave, encoded for JSON. */
+  input?: unknown;
 }
 
 interface ChainEntry {

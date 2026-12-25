@@ -1,17 +1,22 @@
+import type { PageInputProps } from 'pledgestack';
 import { HttpError } from 'pledgestack/kit';
 import { TENANT } from '../../lib/flags';
-import { flash } from '../../lib/flash';
+import { Flash, flash } from '../../lib/flash';
 import { isId } from '../../lib/paths';
 import { permissions } from '../../lib/permissions';
 import { getOrder, listRefunds, refundableAmount } from '../../lib/refunds';
 import { csrfToken, requirePage } from '../../lib/session';
 
 export const hydration = 'none';
+/** Params that are no id are a 404, before the page runs. */
+export const input = {
+  params: (v: unknown): v is { id: string } => isId((v as { id?: unknown }).id, 'ord'),
+  searchParams: Flash,
+};
 export const metadata = { title: 'Order · Ops Console' };
 
-export default async function OrderPage({ params, searchParams }: { params: { id: string }; searchParams: Record<string, string> }) {
+export default async function OrderPage({ params, searchParams }: PageInputProps<typeof input>) {
   const { ops, user } = await requirePage('orders.read');
-  if (!isId(params.id, 'ord')) throw new HttpError(404, 'Order not found');
   const order = await getOrder(ops.db, params.id);
   if (!order) throw new HttpError(404, 'Order not found');
   const available = await refundableAmount(ops.db, order);

@@ -4,7 +4,10 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Linter } from 'eslint';
 import ts from 'typescript';
+import tseslint from 'typescript-eslint';
+import pledge from 'pledgestack-eslint-plugin';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   addCommand, generateAuth, generatePayments, generateResource, grantsDataFolder, nextMigrationId, parseFieldSpec, STUB_MARKER, writeGenerated,
@@ -28,7 +31,9 @@ function tempProject(): string {
 function typecheck(root: string, files: string[]): string[] {
   const stub = join(root, '.stubs', 'pledgestack-server.d.ts');
   mkdirSync(join(root, '.stubs'), { recursive: true });
-  writeFileSync(stub, `export declare function cookies(setter?: (jar: { set(name: string, value: string, o?: Record<string, unknown>): void }) => void): Promise<Record<string, string>> & Record<string, string>;\nexport declare function csrfToken(): string;\nexport declare function clientIp(): string | undefined;\n`);
+  writeFileSync(stub, `export declare function cookies(setter?: (jar: { set(name: string, value: string, o?: Record<string, unknown>): void }) => void): Promise<Record<string, string>> & Record<string, string>;\nexport declare function csrfToken(): string;\nexport declare function clientIp(): string | undefined;\nimport type { InputSchema, KitSchema } from 'pledgestack-shared';\nexport declare function cookie<T>(name: string, schema: KitSchema<T>): T | undefined;\nexport declare function cookie<T>(name: string, schema: InputSchema<T>): T | undefined;\nexport { safeValidate, untrusted } from 'pledgestack-shared';\n`);
+  const main = join(root, '.stubs', 'pledgestack.d.ts');
+  writeFileSync(main, `export type { PageInputProps } from 'pledgestack-shared';\n`);
   const types = join(REPO, 'packages/kit/node_modules/@types');
   const program = ts.createProgram(files.map((f) => join(root, f)), {
     strict: true,
@@ -54,6 +59,7 @@ function typecheck(root: string, files: string[]): string[] {
       'pledgestack-shared/limited-body': [join(REPO, 'packages/shared/src/limited-body.ts')],
       'pledgestack/auth': [join(REPO, 'packages/auth/src/index.ts')],
       'pledgestack/server': [stub],
+      pledgestack: [main],
       'pledgestack/client': [join(REPO, 'packages/client/src/index.ts')],
       'pledgestack-shared': [join(REPO, 'packages/shared/src/index.ts')],
       vitest: [join(REPO, 'node_modules/vitest/dist/index.d.ts')],
@@ -92,7 +98,7 @@ describe('pledge add resource (ROADMAP goal 81)', () => {
     expect(byPath['app/orders/actions.ts']).toContain("permission: 'orders.delete'");
     expect(byPath['app/orders/[id]/page.tsx']).toContain('.get(ctx.tenant, params.id)');
     expect(byPath['app/orders/[id]/edit/page.tsx']).toContain('<Form action={`/api/orders/${row.id}`} schema={Order} values={row}');
-    expect(byPath['app/api/orders/[id]/route.ts']).toContain("if (intent === 'delete')");
+    expect(byPath['app/api/orders/[id]/route.ts']).toContain("safeValidate(f.enum(['delete']), untrusted(sent, 'text'))");
     expect(byPath['tests/orders.test.ts']).toContain("const sample = { customer: 'Sample customer', email: 'sample@example.com', total: '12.50', status: 'open' };");
     expect(byPath['app/orders/schema.ts']).toContain("export const Order = defineSchema('orders'");
     expect(byPath['app/orders/schema.ts']).toContain("email: f.email().pii(),");
@@ -142,6 +148,23 @@ describe('pledge add resource (ROADMAP goal 81)', () => {
     expect(addCommand(['resource'], { cwd: root })).toBe(1);
     expect(addCommand(['bogus'], { cwd: root })).toBe(1);
     expect(nextMigrationId([], 'x')).toBe('0001_x');
+  });
+});
+
+/** ROADMAP-5 goal 526: `npm run lint` of an app has nothing to say about code `pledge add` wrote. */
+describe('generated code passes the recommended lint rules', () => {
+  it.each([
+    ['resource', () => generateResource('invoices', ['customer:string', 'total:money:EUR'])],
+    ['auth', () => generateAuth()],
+    ['payments', () => generatePayments()],
+  ])('pledge add %s', (_name, generate) => {
+    const linter = new Linter();
+    const problems = generate().filter((f) => /\.tsx?$/.test(f.path)).flatMap((f) => linter.verify(
+      f.contents,
+      [{ files: ['**/*.{ts,tsx}'], languageOptions: { parser: tseslint.parser as never } }, ...pledge.configs.recommended],
+      { filename: f.path },
+    ).map((m) => `${f.path}:${m.line} ${m.message}`));
+    expect(problems).toEqual([]);
   });
 });
 

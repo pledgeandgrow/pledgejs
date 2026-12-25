@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CSRF_COOKIE, CSRF_FIELD } from 'pledgestack/kit';
+import { CSRF_COOKIE, CSRF_FIELD, verifyCsrf } from 'pledgestack/kit';
 import { generateTOTPCode } from 'pledgestack/auth';
 import { listAudit } from '../app/lib/audit';
 import { login } from '../app/lib/auth-flow';
+import { LoginInput } from '../app/lib/schema';
 import type { Ops } from '../app/lib/ops';
 import { demoTotpSecret } from '../app/lib/seed';
 import { stepUp, actionCtx } from '../app/lib/actions';
@@ -31,7 +32,7 @@ function attempt(email: string, password: string, opts: { csrf?: string | null }
   form.set('password', password);
   if (opts.csrf !== null) form.set(CSRF_FIELD, opts.csrf ?? CSRF);
   const request = new Request('http://localhost/api/auth/login', { method: 'POST', headers: { cookie: `${CSRF_COOKIE}=${CSRF}` } });
-  return login(ops, request, form, null);
+  return login(ops, { csrf: verifyCsrf(request, form.get(CSRF_FIELD)), input: LoginInput.parseForm(form) }, null);
 }
 
 describe('sign-in', () => {

@@ -125,7 +125,8 @@ It never stores a page that can depend on the visitor, and lists each one as
 - the page, a layout or the metadata reads the request (`cookies()`,
   `headers()`, the session), also when the app catches the error this gives
   at build time;
-- it is a `definePage()` page with search params or a loader, or a route with
+- it is a `definePage()` page with search params or a loader, or its `input`
+  export has a `searchParams` schema, or a route with
   params and no `generateStaticParams`.
 
 With `output: 'export'` there is no server to do this later. Async pages and

@@ -338,6 +338,7 @@ function extractRouteData(html: string): NavigationRouteData | null {
       pattern: data.pattern,
       params: data.params ?? {},
       searchParams: data.searchParams ?? {},
+      ...(data.input ? { input: data.input } : {}),
     };
   } catch {
     return null;

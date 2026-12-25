@@ -3,10 +3,9 @@ import {
   requestInput,
   safeValidate,
   type InputSchema,
-  type ParseSchema,
   type PledgeRequest,
   type PledgeResponse,
-  type SafeParseSchema,
+  type SchemaOutput,
   type UntrustedRequest,
 } from 'pledgestack-shared';
 
@@ -20,12 +19,7 @@ export type ValidatedInputName = 'params' | 'query' | 'body' | 'headers' | 'cook
 /** Per-input schemas: zod-like (`safeParse`/`parse`) or type-guard predicates. */
 export type ApiValidateSpec = Partial<Record<ValidatedInputName, InputSchema<unknown>>>;
 
-/** The value type a schema produces. */
-export type SchemaOutput<S> =
-  S extends SafeParseSchema<infer T> ? T
-    : S extends ParseSchema<infer T> ? T
-      : S extends (input: unknown) => input is infer T ? T
-        : unknown;
+export type { SchemaOutput };
 
 /** Validated, typed inputs handed to a handler declared with `validate`. */
 export type ValidatedInput<V extends ApiValidateSpec> = { readonly [K in keyof V]: SchemaOutput<V[K]> };
@@ -129,8 +123,8 @@ function buildApiRoute(
     if (!spec) return (handler as ApiRouteHandler)(req);
     const v = validateRequestInput(req, spec);
     if (!v.ok) return v.response;
-    // The raw fields stay on the runtime object for compatibility; the type
-    // hides them. `input` is always present for the handler.
+    // The type hides the raw fields; `security: 'strict'` also refuses them at
+    // run time (`guardRequest`). `input` is always present for the handler.
     if (!req.input) req.input = requestInput(req);
     return (handler as ValidatedApiRouteHandler<ApiValidateSpec>)(req as UntrustedRequest, v.input);
   };

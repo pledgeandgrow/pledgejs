@@ -1,4 +1,5 @@
-import { CSRF_FIELD, HttpError } from 'pledgestack/kit';
+import type { PageInputProps } from 'pledgestack';
+import { CSRF_FIELD, defineSearchParams, HttpError, sp } from 'pledgestack/kit';
 import { FlashMessage } from '../../FlashMessage';
 import { csrfToken } from '../../lib/app';
 import { takeFlash } from '../../lib/flash';
@@ -8,9 +9,12 @@ export const hydration = 'none';
 
 export const metadata = { title: 'Test payment — ShopWave', robots: 'noindex' };
 
+/** Checked before the page runs: a value the schema refuses is a 400. */
+export const input = { searchParams: defineSearchParams({ session: sp.string({ max: 100 }) }) };
+
 /** The payment provider's hosted page, in test mode. Your provider hosts the real one. */
-export default async function TestCheckoutPage({ searchParams }: { searchParams?: Record<string, string> }) {
-  const session = testSession(searchParams?.session ?? '');
+export default async function TestCheckoutPage({ searchParams }: PageInputProps<typeof input>) {
+  const session = testSession(searchParams.session);
   if (!session) throw new HttpError(404, 'Checkout session not found');
   const token = await csrfToken();
   return (

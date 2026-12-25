@@ -1,4 +1,5 @@
-import { CSRF_FIELD, HttpError } from 'pledgestack/kit';
+import type { PageInputProps } from 'pledgestack';
+import { CSRF_FIELD, defineSchema, f, HttpError } from 'pledgestack/kit';
 import { FlashMessage } from '../../FlashMessage';
 import { csrfToken, products, requireContext, STORE } from '../../lib/app';
 import { takeFlash } from '../../lib/flash';
@@ -7,6 +8,9 @@ import { permissions } from '../../lib/permissions';
 
 // Server-rendered: forms and links work without client JS.
 export const hydration = 'none';
+
+/** Checked before the page runs: params the schema refuses are a 404. */
+export const input = { params: defineSchema('product_params', { slug: f.string({ pattern: /^[a-z0-9-]{1,64}$/ }) }) };
 
 async function findProduct(slug: string) {
   return (await (await products()).list(STORE, { filters: { slug }, pageSize: 1 })).rows[0];
@@ -20,7 +24,7 @@ export async function generateMetadata(params: { slug: string }) {
   return { title: `${product.name} — ShopWave`, description, openGraph: { title: product.name, description } };
 }
 
-export default async function ProductPage({ params }: { params: { slug: string } }) {
+export default async function ProductPage({ params }: PageInputProps<typeof input>) {
   const ctx = await requireContext();
   permissions.assert(ctx.user, 'catalog.read');
   const product = await findProduct(params.slug);

@@ -1,12 +1,12 @@
-import { Money, type Repository, type TenantScope } from 'pledgestack/kit';
-import { cookies } from 'pledgestack/server';
+import { f, Money, type Repository, type TenantScope } from 'pledgestack/kit';
+import { cookie, cookies } from 'pledgestack/server';
 import type { Product, ProductRow } from './schema';
 
 /**
  * The cart cookie holds only `slug:qty` pairs — untrusted input, parsed
  * strictly. Prices always come from the database, never from the client.
  */
-export const CART_COOKIE = 'cart';
+const CART_COOKIE = 'cart';
 const MAX_LINES = 20;
 
 export type Cart = Map<string, number>;
@@ -18,6 +18,11 @@ export function parseCart(raw: string | undefined): Cart {
     if (m && Number(m[2]) > 0) cart.set(m[1], Math.min(Number(m[2]), 99));
   }
   return cart;
+}
+
+/** The cart of the visitor who is asking. */
+export function readCart(): Cart {
+  return parseCart(cookie(CART_COOKIE, f.string({ max: 2000 })));
 }
 
 export function serializeCart(cart: Cart): string {

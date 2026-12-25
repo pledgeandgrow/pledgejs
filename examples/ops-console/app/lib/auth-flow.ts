@@ -1,6 +1,5 @@
-import { CSRF_FIELD, sql, verifyCsrf } from 'pledgestack/kit';
+import { sql, type ParseResult } from 'pledgestack/kit';
 import type { Ops } from './ops';
-import { LoginInput } from './schema';
 
 /**
  * Password sign-in. Not a kit `action()`: the kit form helpers have no
@@ -19,12 +18,18 @@ const GENERIC = 'Email or password is incorrect.';
 /** A real scrypt hash of a random password: unknown emails cost the same as wrong passwords. */
 let dummyHash: Promise<string> | undefined;
 
-export async function login(ops: Ops, request: Request, form: FormData, oldToken: string | null): Promise<LoginResult> {
-  if (!verifyCsrf(request, form.get(CSRF_FIELD))) {
+/** The form post, checked by the route: whether its CSRF token is right, and what `LoginInput` made of the rest. */
+export interface SignInPost {
+  csrf: boolean;
+  input: ParseResult<{ email: string; password: string }>;
+}
+
+export async function login(ops: Ops, post: SignInPost, oldToken: string | null): Promise<LoginResult> {
+  if (!post.csrf) {
     await ops.audit.record({ actor: null, action: 'auth.login', outcome: 'denied', meta: { reason: 'csrf' } });
     return { ok: false, status: 403, error: 'Your session expired. Reload the page and try again.' };
   }
-  const parsed = LoginInput.parseForm(form);
+  const parsed = post.input;
   if (!parsed.ok) return { ok: false, status: 422, error: GENERIC };
   const email = parsed.value.email.trim().toLowerCase();
   const lockKey = `login:${email}`;
@@ -51,8 +56,8 @@ export async function login(ops: Ops, request: Request, form: FormData, oldToken
   return { ok: true, setCookie, staffId: row.id };
 }
 
-export async function logout(ops: Ops, request: Request, form: FormData, token: string | null, actor: string | null): Promise<{ ok: boolean; setCookie: string }> {
-  if (!verifyCsrf(request, form.get(CSRF_FIELD))) return { ok: false, setCookie: ops.auth.sessions.destroyCookie() };
+export async function logout(ops: Ops, csrf: boolean, token: string | null, actor: string | null): Promise<{ ok: boolean; setCookie: string }> {
+  if (!csrf) return { ok: false, setCookie: ops.auth.sessions.destroyCookie() };
   const setCookie = await ops.auth.sessions.destroySession(token);
   await ops.audit.record({ actor, action: 'auth.logout', target: actor ? `staff/${actor}` : undefined, outcome: 'success' });
   return { ok: true, setCookie };

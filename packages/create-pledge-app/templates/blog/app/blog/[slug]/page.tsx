@@ -1,3 +1,4 @@
+import type { PageInputProps } from 'pledgestack';
 import { notFound } from 'pledgestack/server';
 import { findPost, formatDate, neighbours, posts } from '../../posts';
 import { site } from '../../site';
@@ -6,6 +7,10 @@ import ShareButton from './ShareButton.sprout';
 export function generateStaticParams() {
   return posts.map(({ slug }) => ({ slug }));
 }
+
+// The address must name a post, or the visitor gets the 404 page: the page never sees another slug.
+const isPost = (v: unknown): v is { slug: string } => posts.some((post) => post.slug === (v as { slug?: unknown }).slug);
+export const input = { params: isPost };
 
 // generateMetadata receives the route params directly (unlike the page component's props).
 export function generateMetadata(params: { slug: string }) {
@@ -31,7 +36,7 @@ function Paragraph({ text }: { text: string }) {
   return <p>{text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</p>;
 }
 
-export default function BlogPost({ params }: { params: { slug: string } }) {
+export default function BlogPost({ params }: PageInputProps<typeof input>) {
   const post = findPost(params.slug);
   if (!post) notFound();
   const { newer, older } = neighbours(post.slug);

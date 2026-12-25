@@ -1,3 +1,4 @@
+import { rawRequest } from 'pledgestack-shared';
 import type { PledgeRequest, PledgeResponse, MiddlewareResult } from 'pledgestack-shared';
 
 export interface TransportSecurityConfig {
@@ -110,7 +111,8 @@ export function getHSTSHeader(config: TransportSecurityConfig = {}): string {
  * Reads from X-Forwarded-TLS-Version or TLS-Version header (set by load balancers).
  */
 export function meetsTLSMinimum(req: PledgeRequest, minVersion: 'TLSv1.2' | 'TLSv1.3' = 'TLSv1.2'): boolean {
-  const tlsVersion = req.headers['x-forwarded-tls-version'] ?? req.headers['tls-version'];
+  const { headers } = rawRequest(req);
+  const tlsVersion = headers['x-forwarded-tls-version'] ?? headers['tls-version'];
   if (!tlsVersion) return true; // No LB header — cannot determine, allow (caller should document this)
 
   const order = ['TLSv1', 'TLSv1.1', 'TLSv1.2', 'TLSv1.3'];

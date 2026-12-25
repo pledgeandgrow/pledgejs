@@ -3,12 +3,20 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 // The starter reads cookies through pledgestack/server; a mutable jar stands in.
 const jar: Record<string, string> = {};
-vi.mock('pledgestack/server', () => ({
-  cookies: (setter?: (j: { set(n: string, v: string): void }) => void) => {
-    if (setter) setter({ set: (n, v) => { jar[n] = v; } });
-    return Promise.resolve(jar);
-  },
-}));
+vi.mock('pledgestack/server', async () => {
+  const { safeValidate, untrusted, validate } = await import('pledgestack-shared');
+  return {
+    safeValidate, untrusted, validate,
+    cookie: (name: string, schema: Parameters<typeof safeValidate>[0]) => {
+      const r = safeValidate(schema, untrusted(jar[name], 'text'));
+      return name in jar && r.ok ? r.value : undefined;
+    },
+    cookies: (setter?: (j: { set(n: string, v: string): void }) => void) => {
+      if (setter) setter({ set: (n, v) => { jar[n] = v; } });
+      return Promise.resolve(jar);
+    },
+  };
+});
 
 /** Migrations are read from the folder the app runs in. */
 function inStarter(template: string) {

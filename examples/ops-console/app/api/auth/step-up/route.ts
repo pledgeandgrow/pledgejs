@@ -1,4 +1,5 @@
 import { actionCtx, stepUp } from '../../../lib/actions';
+import { Flash } from '../../../lib/flash';
 import { errorResponse, safePath } from '../../../lib/respond';
 import { requireRequest, sessionToken } from '../../../lib/session';
 
@@ -6,7 +7,7 @@ import { requireRequest, sessionToken } from '../../../lib/session';
 export async function POST(request: Request) {
   try {
     const ctx = await requireRequest(request);
-    const next = safePath(new URL(request.url).searchParams.get('next'), '/');
+    const next = safePath(Flash.parse(new URL(request.url).searchParams).next, '/');
     const result = await stepUp.handleRequest(request, actionCtx(ctx));
     if (!result.ok) {
       const code = result.status === 422 ? 'invalid' : result.status === 403 && /CSRF/i.test(result.error) ? 'csrf' : 'bad-code';

@@ -216,7 +216,8 @@ export function defineSearchParams<S extends Spec>(spec: S): SearchParamsDef<S> 
       for (const key of keys) {
         const p = spec[key];
         const raw = params.getAll(key);
-        if (!raw.length) continue;
+        // A field left empty in a search form arrives as `?from=`: not given.
+        if (!raw.length || (p.kind !== 'string' && raw.every((r) => r === ''))) continue;
         const decoded = p.decode(raw);
         const dropped = p.kind === 'array' && Array.isArray(decoded) && decoded.length < Math.min(raw.length, MAX_ARRAY_ITEMS);
         if (decoded === undefined || dropped) issues.push({ key, received: raw.slice(0, 5).map((r) => r.slice(0, 100)), expected: p.kind });

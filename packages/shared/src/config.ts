@@ -117,6 +117,8 @@ export interface PledgeConfig {
    * `supplyChain: 'strict'`, enables request rate limiting when unset, and —
    * at `pledge build` — refuses the `PLEDGE_ALLOW_VITE_BUILD` escape hatch,
    * so a Vite production build cannot be forced by environment alone.
+   * Reading request input that no schema has checked (`req.params`,
+   * `cookies()` and the like) throws: use `validate(schema, req.input.x)`.
    * Use it for regulated/high-threat deployments; accept the tightened
    * defaults or fix the flagged config rather than working around them.
    */

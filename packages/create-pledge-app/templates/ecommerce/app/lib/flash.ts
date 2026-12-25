@@ -1,5 +1,5 @@
-import { httpErrorResponse, formResponse } from 'pledgestack/kit';
-import { cookies } from 'pledgestack/server';
+import { f, httpErrorResponse, formResponse } from 'pledgestack/kit';
+import { cookie, cookies } from 'pledgestack/server';
 
 /**
  * What a form without JavaScript says after its redirect: "Saved", or what
@@ -27,7 +27,7 @@ export function setFlash(flash: Flash): void {
 
 /** The message left by the last form, once. */
 export async function takeFlash(): Promise<Flash> {
-  const raw = (await cookies())[COOKIE];
+  const raw = cookie(COOKIE, f.text({ max: 4000 }));
   if (!raw) return {};
   cookies((jar) => jar.set(COOKIE, '', { ...OPTIONS, maxAge: 0 }));
   try {

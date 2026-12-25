@@ -267,6 +267,14 @@ try {
     own = `${err.stdout}${err.stderr}`;
   }
   check('its own tests pass (npm test)', own === '', own.slice(-1500));
+  // Before the pages below are added: those read input without a schema on purpose.
+  let lint = '';
+  try {
+    run('npm', ['run', 'lint'], app);
+  } catch (err) {
+    lint = `${err.stdout}${err.stderr}`;
+  }
+  check('npm run lint passes', lint === '', lint.slice(-1500));
   const bin = join(app, 'node_modules/pledgestack/dist/bin.js');
   run('node', [bin, 'build'], app);
   // A build that lists no routes would pass every check made per route.

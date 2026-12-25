@@ -49,6 +49,9 @@ Strict mode is for regulated / high-threat deployments. It changes config
   `{ maxTokens: 60, refillRate: 5, methods: ['POST','PUT','PATCH','DELETE'] }`
   — protects state-changing endpoints without throttling page views. The
   `methods` option is available on `rateLimit` in any profile.
+- Reading raw request input (`req.params`, `req.query`, `req.cookies`,
+  `params()`, `searchParams()`, `cookies()`, `headers()`) throws: read it
+  through a schema ([checked request input](#checked-request-input)).
 - `pledge build` ignores `PLEDGE_ALLOW_VITE_BUILD` — an env var alone cannot
   weaken the production bundler policy.
 
@@ -280,32 +283,73 @@ the IDs must match the "Exploit classes" list in `SECURITY.md`.
 | `path-traversal` | Path traversal | `SafePath` for static serving, image sources, SEO file reads and uploads; dotfile block | `packages/shared/src/safe-path.test.ts`, `packages/server/src/static-security.test.ts`, `packages/server/src/typed-sinks.test.ts` | covered |
 | `csrf` | Cross-site request forgery | Same-origin checks on every write to a route, action or form and on WebSockets, with or without cookies; form tokens. One route can opt out, with a reason | `packages/server/src/cross-site.test.ts`, `packages/server/src/action-security.test.ts`, `packages/auth/src/csrf.test.ts` | covered |
 | `secret-leak` | Secret leak to the client | `Secret<T>` (throws on serialization, redacted in logs); client-bundle secret/server-only detection in the pledgepack module graph | `packages/secret/src/secret.test.ts`, `packages/bundler-pledgepack/src/contract.test.ts` | covered |
-| `unvalidated-input` | Unvalidated input | `Untrusted<T>` request inputs (`req.input`, `untrustedInput()`) read through `validate(schema, input)` | `packages/shared/src/untrusted.test.ts`, `packages/server/src/typed-sinks.test.ts` | partial |
+| `unvalidated-input` | Unvalidated input | `Untrusted<T>` request inputs (`req.input`, `untrustedInput()`) read through `validate(schema, input)`; pages export `input` schemas; raw reads throw under `security: 'strict'`, warn in `pledge dev`, and are lint errors in every starter | `packages/shared/src/untrusted.test.ts`, `packages/server/src/typed-sinks.test.ts`, `packages/server/src/checked-input.test.ts`, `packages/kit/src/validate-kit-schemas.test.ts`, `packages/eslint-plugin-pledge/src/raw-input-flow.test.ts`, `packages/create-pledge-app/src/starters.test.ts` | covered |
 | `supply-chain` | Supply-chain module abuse | Capability manifests (`export const capabilities`), build-time enforcement in pledgepack, runtime egress allowlist, Node permission model in `pledge start` | `packages/bundler-pledgepack/src/contract-fixtures.test.ts`, `packages/server/src/runtime-security.test.ts` | covered |
 | `ssrf` | Server-side request forgery | `createSafeFetch`/`serverFetch` (private-address block, DNS pinning, per-hop re-validation) | `packages/auth/src/ssrf-fixes.test.ts` | covered |
 | `dns-rebinding` | DNS rebinding | `pledge start` and `pledge dev` answer only to `siteUrl`'s host, `allowedHosts`, `localhost` and IP addresses, pages and WebSockets alike; others get a 421. An app that sets neither is not checked in production, and is told so | `packages/server/src/host-check.test.ts`, `packages/server/src/dns-rebinding.test.ts` | covered |
 | `brute-force` | Brute force | Lockout on auth endpoints that counts guesses sent at once and by several servers; rate limiting on the action endpoint; `pledge doctor` names sign-ins outside the guard | `packages/server/src/rate-limiter.test.ts`, `packages/server/src/auth-bruteforce-wiring.test.ts`, `packages/auth/src/lockout.test.ts`, `packages/cli/src/commands/doctor-signin.test.ts` | covered |
 | `tenant-leak` | Tenant data leak | Tenant scope enforced on every query | — | open |
 
-### Untrusted request inputs (migration)
+### Checked request input
 
-Route handlers, loaders and actions receive `req.input` — params, search
-params, headers, cookies and body as `Untrusted<...>` values — and server
-code can call `untrustedInput()`. Read them through
-`validate(schema, req.input.params)` (any object with `safeParse`/`parse`,
-or a predicate). The raw `req.params`/`req.query`/`req.cookies` fields and
-the `params()`/`searchParams()`/`cookies()` helpers still return plain
-values for compatibility; they will be deprecated once apps have migrated.
+Everything a visitor sends goes through a schema before the app uses it. A
+schema is one of `pledgestack/kit` (`defineSchema`, `f.*`,
+`defineSearchParams`), any object with `safeParse` or `parse`, or a
+predicate (`(v: unknown): v is T => …`).
 
-To make the compiler enforce it, type the handler's request as
-`UntrustedRequest` (from `pledgestack/server`): its raw `params`, `query`,
-`headers`, `cookies` and `body` fields do not exist, so the only way to
-the values is `validate(schema, req.input.x)`. `defineApiRoute(handler,
-{ validate })` hands its handler an `UntrustedRequest`. The ESLint rule
-`pledge/no-unvalidated-input` reports the same reads (plus
-`req.url.searchParams`) in handlers typed with the looser `PledgeRequest`;
-`typetests/untrusted-request.typetest.ts` and
-`packages/eslint-plugin-pledge/src/untrusted-input-lint.test.ts` keep the
+| Where | How |
+| --- | --- |
+| Page | `export const input = { params, searchParams }`: the component gets the checked values. Refused params are a 404, refused search params a 400, both before the page runs |
+| Route handler, loader, action | `validate(schema, req.input.params)`; also `query`, `headers`, `cookies` and `body` |
+| Form post in a web handler | `Schema.parseForm(await request.formData())` |
+| One cookie | `cookie('theme', schema)`: the checked value, or `undefined` when it is absent or refused |
+| Anywhere on the server | `validate(schema, untrustedInput().cookies)` |
+| Any other value from outside | `validate(schema, untrusted(value))`, or `untrusted(value, 'text')` for text that stands for a number or a checkbox |
+
+```tsx
+import type { PageInputProps } from 'pledgestack';
+import { defineSchema, defineSearchParams, f, sp } from 'pledgestack/kit';
+
+export const input = {
+  params: defineSchema('order_params', { id: f.string({ max: 64 }) }),
+  searchParams: defineSearchParams({ page: sp.int({ min: 1 }).default(1) }),
+};
+
+export default function OrderPage({ params, searchParams }: PageInputProps<typeof input>) {
+  return <h1>Order {params.id}, page {searchParams.page}</h1>;
+}
+```
+
+`generateMetadata` runs with the same address, after the check, but receives
+the params as text.
+
+**The raw values.** `req.params`, `req.query`, `req.cookies` and the
+`params()`, `searchParams()`, `cookies()` and `headers()` helpers still
+return plain values by default, and are deprecated: `pledge dev` names each
+route that reads them, once. With `security: 'strict'` reading them throws a
+`RawInputError` that names the `validate()` call to use. Setting a cookie
+with `cookies((jar) => …)` works in both.
+
+**What strict mode does not see.** A web handler's own `Request` is the
+platform's object, so `request.formData()`, `request.json()`,
+`new URL(request.url).searchParams` and `request.headers` always give raw
+values. The lint rule `pledge/no-unvalidated-input` reports the first three
+when they do not reach a schema, and page `params` and `searchParams` without
+an `input` export. It does not follow `request.headers.get()`, nor values
+handed to a function in another file.
+
+The rule is in the plugin's `recommended` set, which every starter uses
+(`npm run lint`):
+
+```js
+import pledge from 'pledgestack/eslint-plugin';
+export default [...pledge.configs.recommended];
+```
+
+To have the compiler enforce it too, type a handler's request as
+`UntrustedRequest`: it has no raw fields. `defineApiRoute(handler,
+{ validate })` hands its handler one. `typetests/untrusted-request.typetest.ts`
+and `packages/eslint-plugin-pledge/src/untrusted-input-lint.test.ts` keep the
 types and the rule in agreement.
 
 ### Escape hatches

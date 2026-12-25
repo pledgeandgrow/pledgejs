@@ -97,12 +97,12 @@ is a summary; the checked table, with the test for each row, is in
 | Open redirect | `SafeUrl` for redirects | covered |
 | CSRF | Automatic on every action, form and route | covered (`cross-site.test.ts`) |
 | Secret leak to client | `Secret<T>` + bundle graph check | covered |
-| Unvalidated input | `Untrusted<T>` until schema-validated | partial |
+| Unvalidated input | `Untrusted<T>` until schema-validated | covered |
 | Supply-chain module abuse | Capability grants in the module graph | covered |
 | Path traversal | `SafePath` | covered |
 | SSRF | `createSafeFetch` / `serverFetch` | covered |
 | DNS rebinding | Host checks | covered (`dns-rebinding.ts`) |
-| Brute force | Rate limiting on auth | partial (`rate-limiter.ts`) |
+| Brute force | Lockout and rate limiting on auth | covered |
 | Tenant data leak | Tenant scope enforced on every query | open |
 | PII leak to logs/analytics | `@sensitive`-style marking + consent | not yet a row in the checked table |
 

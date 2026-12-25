@@ -1,3 +1,4 @@
+import { rawRequest } from 'pledgestack-shared';
 export interface VersionOptions {
   /** Current API version (e.g. 'v1') */
   current: string;
@@ -27,7 +28,8 @@ export function apiVersion(options: VersionOptions): {
 
   return {
     middleware(req) {
-      const version = req.headers[header.toLowerCase()] ?? req.headers[header] ?? current;
+      const { headers } = rawRequest(req);
+      const version = headers[header.toLowerCase()] ?? headers[header] ?? current;
       if (!supported.includes(version)) return null;
       const deprecated = version !== current;
       if (deprecated && !warned.has(version)) {

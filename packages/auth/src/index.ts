@@ -1,4 +1,4 @@
-import { recordAccessCheck } from 'pledgestack-shared';
+import { rawRequest, recordAccessCheck } from 'pledgestack-shared';
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scryptSync, timingSafeEqual, scrypt as scryptCb } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { PledgeRequest } from 'pledgestack-shared';
@@ -306,14 +306,14 @@ export class SessionManager {
 
   /** Read session from request cookies (see `verifySession`). */
   getSession(req: PledgeRequest): SessionData | null {
-    const token = req.cookies[this.cookieName];
+    const token = rawRequest(req).cookies[this.cookieName];
     if (!token) return null;
     return this.verifySession(token);
   }
 
   /** Read session from request cookies, honoring server-side revocation. */
   async getSessionAsync(req: PledgeRequest): Promise<SessionData | null> {
-    const token = req.cookies[this.cookieName];
+    const token = rawRequest(req).cookies[this.cookieName];
     if (!token) return null;
     return this.verifySessionAsync(token);
   }
