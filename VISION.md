@@ -101,7 +101,7 @@ is a summary; the checked table, with the test for each row, is in
 | Supply-chain module abuse | Capability grants in the module graph | covered |
 | Path traversal | `SafePath` | covered |
 | SSRF | `createSafeFetch` / `serverFetch` | covered |
-| DNS rebinding | Host checks | partial (`dns-rebinding.ts`) |
+| DNS rebinding | Host checks | covered (`dns-rebinding.ts`) |
 | Brute force | Rate limiting on auth | partial (`rate-limiter.ts`) |
 | Tenant data leak | Tenant scope enforced on every query | open |
 | PII leak to logs/analytics | `@sensitive`-style marking + consent | not yet a row in the checked table |

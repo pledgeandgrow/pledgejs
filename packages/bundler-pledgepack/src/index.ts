@@ -58,8 +58,9 @@ export function preparePolicyArgs(config: PledgeConfig, opts: { dev?: boolean } 
  * proxy forwards the browser's `Host`, so the bind hostname is added unless
  * it is a wildcard address.
  */
-export function devAllowedHosts(hostname?: string): string[] {
-  const hosts = ['localhost', '127.0.0.1'];
+export function devAllowedHosts(hostname?: string, named: string[] = []): string[] {
+  // The bundler compares whole names; `*.example.com` reaches it through the app's own server.
+  const hosts = [...new Set(['localhost', '127.0.0.1', ...named.filter((n) => !n.includes('*')).map((n) => n.toLowerCase())])];
   const h = (hostname ?? '').replace(/^\[|\]$/g, '').toLowerCase();
   if (h && h !== '0.0.0.0' && h !== '::' && !hosts.includes(h)) hosts.push(h);
   return hosts;
@@ -76,7 +77,7 @@ export function prepareDevPolicyArgs(config: PledgeConfig, opts: { hostname?: st
   const root = config.rootDir;
   const plan = planClientEntries(root, config.appDir, { defaultHydration: config.hydration, render: config.render });
   writeClientEntries(root, plan);
-  const policy = createBuildPolicyV2(config, { dev: true, entries: plan.entries, allowedHosts: devAllowedHosts(opts.hostname) });
+  const policy = createBuildPolicyV2(config, { dev: true, entries: plan.entries, allowedHosts: devAllowedHosts(opts.hostname, config.allowedHosts) });
   const policyPath = writeBuildPolicyV2(root, policy);
   writeDevRouteAssets(root, devRouteAssetsFromPlan(plan, { fastRefresh: policy.dev.fast_refresh }));
   return contractArgs(policyPath);

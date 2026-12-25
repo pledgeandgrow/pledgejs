@@ -58,10 +58,12 @@ export function requestUrl(rawUrl: string | undefined, origin: string): URL {
 
 /**
  * The origins a form post or a WebSocket may come from: the request's own.
- * In dev also `siteUrl`'s, for a tunnel that leads to this machine. A request
- * through the onion service keeps to the onion address.
+ * In dev also those of `siteUrl` and `allowedHosts`, for a tunnel or another
+ * name that leads to this machine. In production `allowedHosts` answers under
+ * a name but does not trust forms from it. A request through the onion
+ * service keeps to the onion address.
  */
-export function trustedOrigins(own: string, config: Pick<PledgeConfig, 'siteUrl' | 'onion'>, isDev: boolean): string[] {
+export function trustedOrigins(own: string, config: Pick<PledgeConfig, 'siteUrl' | 'onion' | 'allowedHosts'>, isDev: boolean): string[] {
   const origin = (url: string | undefined): string | null => {
     try {
       return url ? new URL(url).origin : null;
@@ -70,6 +72,9 @@ export function trustedOrigins(own: string, config: Pick<PledgeConfig, 'siteUrl'
     }
   };
   const mine = origin(own) ?? own;
-  const site = isDev && mine !== origin(config.onion?.address) ? origin(config.siteUrl) : null;
-  return site && site !== mine ? [mine, site] : [mine];
+  if (!isDev || mine === origin(config.onion?.address)) return [mine];
+  const { protocol, port } = new URL(mine);
+  const named = (config.allowedHosts ?? []).filter((name) => !name.includes('*'))
+    .flatMap((name) => [origin(`${protocol}//${name}${port && `:${port}`}`), origin(`https://${name}`)]);
+  return [...new Set([mine, origin(config.siteUrl), ...named].filter((o): o is string => o !== null))];
 }

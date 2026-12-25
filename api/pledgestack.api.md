@@ -907,6 +907,7 @@ interface PledgeConfig {
     alias?: Record<string, string>;
     bundler?: 'pledgepack' | 'vite';
     siteUrl?: string;
+    allowedHosts?: string[];
     trailingSlash?: boolean | 'ignore';
     redirects?: import('./redirects').RedirectRule[];
     aiCrawlers?: 'allow' | 'no-training' | 'block';
@@ -11143,6 +11144,7 @@ interface PledgeConfig {
     alias?: Record<string, string>;
     bundler?: 'pledgepack' | 'vite';
     siteUrl?: string;
+    allowedHosts?: string[];
     trailingSlash?: boolean | 'ignore';
     redirects?: import('./redirects').RedirectRule[];
     aiCrawlers?: 'allow' | 'no-training' | 'block';

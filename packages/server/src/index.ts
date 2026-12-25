@@ -25,7 +25,7 @@ export * from './tracing';
 export * from './tracing-env';
 export * from './database';
 export * from './mime-types';
-export * from './dns-rebinding';
+export { validateHost, dnsRebindingMiddleware, getDevBindAddress, type DnsRebindingOptions } from './dns-rebinding';
 export * from './etag';
 export * from './request-id';
 export * from './instrumentation';

@@ -8,6 +8,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { ExpiringCounter, InMemorySecurityStore, type SecurityKeyValueStore } from 'pledgestack-auth';
+import { knowsOwnHosts } from './dns-rebinding';
 import { escapeHtml, isPlaceholderSecurityTxt, redactPii, type PledgeConfig } from 'pledgestack-shared';
 
 
@@ -559,6 +560,20 @@ export function checkProductionPosture(config: PledgeConfig): ProductionPostureI
       severity: 'error',
       message: 'CSRF protection is disabled — cross-site POSTs to API routes and server actions will not be rejected.',
       fix: "Remove `csrf: false` from pledge.config.ts",
+    });
+  }
+
+  if (config.allowedHosts?.includes('*')) {
+    issues.push({
+      severity: 'warn',
+      message: "allowedHosts contains '*' — the server answers to any host name (DNS rebinding).",
+      fix: 'Name the hosts, e.g. *.example.com',
+    });
+  } else if (!knowsOwnHosts(config)) {
+    issues.push({
+      severity: 'warn',
+      message: 'Neither siteUrl nor allowedHosts is set — the server answers to any host name (DNS rebinding).',
+      fix: "Set siteUrl to the app's public address, and other names in allowedHosts",
     });
   }
 

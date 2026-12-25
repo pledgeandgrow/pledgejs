@@ -170,12 +170,12 @@ describe('SECURITY-100 #35: x-forwarded-host / Host discipline', () => {
     expect(originSrc).not.toMatch(/\bheaders\b/);
     // The scheme comes from the server's own TLS option (`pledge dev --https`), never from the request.
     expect(src).toContain("const scheme = tls ? 'https' : 'http';");
-    // Host is consumed only by the dev-mode DNS-rebinding allowlist: once for
+    // Host is consumed only by the host allowlist (dns-rebinding.ts): once for
     // requests and once for WebSocket upgrades (which bypass the listener).
     const hostReads = src.match(/req\.headers\[['"]host['"]\]|req\.headers\.host\b/g) ?? [];
     expect(hostReads).toHaveLength(2);
-    expect(src).toMatch(/if \(isDev\) \{\s*const host = req\.headers\['host'\];\s*if \(!validateHost\(host\)\)/);
-    expect(src).toContain("if (isDev && !validateHost(req.headers['host'])) {");
+    expect(src).toContain("if (!answersTo(req.headers['host'], viaOnion) && (isDev || !HOST_EXEMPT.has(canonicalPath(url.pathname)))) {");
+    expect(src).toContain("if (!answersTo(req.headers['host'], viaOnion)) {");
   });
 });
 

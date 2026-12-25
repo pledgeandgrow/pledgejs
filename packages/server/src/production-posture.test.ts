@@ -51,7 +51,7 @@ describe('checkProductionPosture', () => {
     const prev = process.env.PLEDGE_SECRET;
     process.env.PLEDGE_SECRET = 'test-secret';
     try {
-      const issues = checkProductionPosture({ ...baseConfig, rootDir: root });
+      const issues = checkProductionPosture({ ...baseConfig, rootDir: root, siteUrl: 'https://site.test' });
       // Only possible finding is the NODE_ENV check, which depends on the test
       // runner environment — assert no config-derived issues regardless.
       expect(issues.filter((i) => !i.message.includes('NODE_ENV'))).toHaveLength(0);

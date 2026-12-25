@@ -66,8 +66,12 @@ What is not done yet, without softening:
   ([`tenancy.test.ts`](../packages/kit/src/tenancy.test.ts),
   [`tenancy.property.test.ts`](../packages/kit/src/tenancy.property.test.ts)),
   but nothing yet proves that every query path in an app goes through it.
-- **Three classes are `partial`:** CSRF, unvalidated input and DNS
-  rebinding. The mechanism exists but does not yet reach every sink or input.
+- **Two classes are `partial`:** CSRF and unvalidated input. The mechanism
+  exists but does not yet reach every sink or input.
+- **DNS rebinding is `covered` once the app names itself.** Without `siteUrl`
+  or `allowedHosts`, `pledge start` cannot tell its own names from others: it
+  answers to all of them and warns. The hosted targets (Vercel, Cloudflare
+  and others) leave this to the platform, which routes by host name.
 - **Brute force is `covered`, within limits.** Failures are counted exactly
   across servers that share a store with `increment`. The guard per address
   shares `session.store` only when it is a store object: with `store: 'redis'`

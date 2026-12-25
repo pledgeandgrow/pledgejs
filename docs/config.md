@@ -124,6 +124,20 @@ Type: `string`
 
 Site URL for SEO (sitemap, robots.txt, canonical URLs)
 
+## `allowedHosts`
+
+Type: `string[]`
+
+Names the server answers to besides `siteUrl`'s host (with and without
+`www.`), `localhost` and IP addresses, e.g. `['shop.example.com']`.
+`*.example.com` covers every name below example.com; `*` turns the check
+off. Any other `Host` gets a 421, so that a foreign page cannot point its
+own name at this server (DNS rebinding). `/health`, `/ready` and
+`/metrics` answer under any name. Without `siteUrl` and `allowedHosts`,
+`pledge start` checks nothing and says so. In `pledge dev`, set it to open
+the app under another name. In production, forms are still taken from
+`siteUrl` only.
+
 ## `trailingSlash`
 
 Type: `boolean | 'ignore'`

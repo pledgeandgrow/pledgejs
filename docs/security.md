@@ -18,6 +18,7 @@ The following are **on by default** for every app — no config required:
 | Brute-force protection on auth endpoints (`/login`, `/sign-in`, `/auth/*`, `/signup`, `/reset*`, …, also under `/api`) | server wiring (`auth-bruteforce-wiring.test.ts`) | `bruteForceProtection: true` |
 | Server-action RPC endpoint rate limiting | `packages/server/src/rate-limiter.ts` | always on unless `rateLimit: false`; `pledge start` refuses the per-process store in production unless `rateLimit.store` is shared (`redisRateLimitStore`) or `rateLimit.allowPerProcessStore: true` declares one instance (`rate-limit-store.ts`) |
 | Trusted-proxy-aware client IP (`X-Forwarded-*` only honored from trusted peers) | `trustedProxies` config | private/loopback peers only |
+| Host names: only the app's own get an answer, others a 421 (DNS rebinding) | `dns-rebinding.ts` (`host-check.test.ts`) | in `pledge dev`; in `pledge start` once `siteUrl` or `allowedHosts` is set |
 | Dotfile/`..` static-serving block; `/.well-known/` stays public | `packages/server/src/node.ts` | always |
 | BREACH mitigation: responses setting cookies skip compression | `compression` config docs | always |
 | `redirect()` open-redirect allowlist | `allowedRedirects` config | relative/same-origin only |
@@ -36,7 +37,8 @@ Strict mode is for regulated / high-threat deployments. It changes config
 
 - **Hard error** if the config explicitly disables a protection:
   `securityHeaders: false`, `csrf: false`, `bruteForceProtection: false`,
-  `cspReportOnly: true`, `supplyChain: 'off'`, `rateLimit: false`, or any
+  `cspReportOnly: true`, `allowedHosts: ['*']`, `supplyChain: 'off'`,
+  `rateLimit: false`, or any
   `unsafe.*` key.
 - **Hard error** if a `session` block is configured without a resolvable
   secret (`session.secret` or `PLEDGE_SESSION_SECRET`), or without a
@@ -281,7 +283,7 @@ the IDs must match the "Exploit classes" list in `SECURITY.md`.
 | `unvalidated-input` | Unvalidated input | `Untrusted<T>` request inputs (`req.input`, `untrustedInput()`) read through `validate(schema, input)` | `packages/shared/src/untrusted.test.ts`, `packages/server/src/typed-sinks.test.ts` | partial |
 | `supply-chain` | Supply-chain module abuse | Capability manifests (`export const capabilities`), build-time enforcement in pledgepack, runtime egress allowlist, Node permission model in `pledge start` | `packages/bundler-pledgepack/src/contract-fixtures.test.ts`, `packages/server/src/runtime-security.test.ts` | covered |
 | `ssrf` | Server-side request forgery | `createSafeFetch`/`serverFetch` (private-address block, DNS pinning, per-hop re-validation) | `packages/auth/src/ssrf-fixes.test.ts` | covered |
-| `dns-rebinding` | DNS rebinding | Host header validation | `packages/server/src/dns-rebinding.test.ts` | partial |
+| `dns-rebinding` | DNS rebinding | `pledge start` and `pledge dev` answer only to `siteUrl`'s host, `allowedHosts`, `localhost` and IP addresses, pages and WebSockets alike; others get a 421. An app that sets neither is not checked in production, and is told so | `packages/server/src/host-check.test.ts`, `packages/server/src/dns-rebinding.test.ts` | covered |
 | `brute-force` | Brute force | Lockout on auth endpoints that counts guesses sent at once and by several servers; rate limiting on the action endpoint; `pledge doctor` names sign-ins outside the guard | `packages/server/src/rate-limiter.test.ts`, `packages/server/src/auth-bruteforce-wiring.test.ts`, `packages/auth/src/lockout.test.ts`, `packages/cli/src/commands/doctor-signin.test.ts` | covered |
 | `tenant-leak` | Tenant data leak | Tenant scope enforced on every query | — | open |
 

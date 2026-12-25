@@ -63,6 +63,18 @@ export interface PledgeConfig {
   /** Site URL for SEO (sitemap, robots.txt, canonical URLs) */
   siteUrl?: string;
   /**
+   * Names the server answers to besides `siteUrl`'s host (with and without
+   * `www.`), `localhost` and IP addresses, e.g. `['shop.example.com']`.
+   * `*.example.com` covers every name below example.com; `*` turns the check
+   * off. Any other `Host` gets a 421, so that a foreign page cannot point its
+   * own name at this server (DNS rebinding). `/health`, `/ready` and
+   * `/metrics` answer under any name. Without `siteUrl` and `allowedHosts`,
+   * `pledge start` checks nothing and says so. In `pledge dev`, set it to open
+   * the app under another name. In production, forms are still taken from
+   * `siteUrl` only.
+   */
+  allowedHosts?: string[];
+  /**
    * The address form of pages (default `false`: `/about`). The other form
    * (`/about/`) redirects to it with a 308, so search engines see one page.
    * `true` picks `/about/`; `'ignore'` answers both, without a redirect.
@@ -401,6 +413,7 @@ export function listSecurityOptOuts(config: Partial<PledgeConfig>): string[] {
   if (u.csrf === false || config.csrf === false) out.push('CSRF origin checks are disabled');
   if (u.securityHeaders === false || config.securityHeaders === false) out.push('default security headers are disabled');
   if (config.cspReportOnly === true) out.push('CSP is report-only (not enforced)');
+  if (config.allowedHosts?.includes('*')) out.push('allowedHosts: any host name is answered');
   if (config.bruteForceProtection === false) out.push('brute-force protection is disabled');
   if (config.rateLimit === false) out.push('rate limiting (including the action endpoint) is disabled');
   if (config.supplyChain === 'off') out.push('the supply-chain audit is disabled');
@@ -796,6 +809,7 @@ function applySecurityProfile(config: PledgeConfig, userConfig: UserConfig): voi
   if (userConfig.securityHeaders === false) violations.push('securityHeaders: false');
   if (userConfig.csrf === false) violations.push('csrf: false');
   if (userConfig.bruteForceProtection === false) violations.push('bruteForceProtection: false');
+  if (userConfig.allowedHosts?.includes('*')) violations.push("allowedHosts: ['*']");
   if (userConfig.cspReportOnly === true) violations.push('cspReportOnly: true (strict enforces CSP, it does not only report)');
   if (userConfig.supplyChain === 'off') violations.push("supplyChain: 'off'");
   if (userConfig.rateLimit === false) violations.push('rateLimit: false');
@@ -865,7 +879,7 @@ export function frameworkMigrationMessage(framework: string): string {
 const CONFIG_KEYS: Record<keyof PledgeConfig, true> = {
   rootDir: true, appDir: true, publicDir: true, outDir: true, defaultRuntime: true, framework: true, render: true,
   rsc: true, tailwind: true, output: true, middlewarePath: true, plugins: true, pledgepack: true, mdx: true,
-  alias: true, bundler: true, siteUrl: true, i18n: true, trailingSlash: true, redirects: true, aiCrawlers: true, llms: true,
+  alias: true, bundler: true, siteUrl: true, allowedHosts: true, i18n: true, trailingSlash: true, redirects: true, aiCrawlers: true, llms: true,
   indexable: true, feed: true, security: true, session: true, securityHeaders: true, hydration: true,
   isolationHeaders: true, csrf: true, ppr: true, botDetection: true, rateLimit: true, actionAudit: true,
   bruteForceProtection: true, trustedProxies: true, supplyChain: true, cdn: true, geoRestriction: true, cors: true,
@@ -1023,6 +1037,11 @@ export function validateConfig(config: PledgeConfig): string[] {
         errors.push(`config.${field} must be an array of non-empty strings`);
       }
     }
+  }
+
+  if (config.allowedHosts !== undefined && (!Array.isArray(config.allowedHosts)
+    || config.allowedHosts.some((h) => typeof h !== 'string' || !/^(?:\*|(?:\*\.)?[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.?)$/i.test(h)))) {
+    errors.push("config.allowedHosts must be an array of host names without scheme or port, e.g. ['shop.example.com', '*.example.org']");
   }
 
   // Alias must be a record of strings

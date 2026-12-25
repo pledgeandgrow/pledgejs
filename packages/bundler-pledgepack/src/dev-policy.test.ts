@@ -57,6 +57,7 @@ describe('pledge dev policy v2', () => {
     expect(devAllowedHosts('::')).toEqual(['localhost', '127.0.0.1']);
     expect(devAllowedHosts('[::1]')).toEqual(['localhost', '127.0.0.1', '::1']);
     expect(devAllowedHosts('Box.Local')).toEqual(['localhost', '127.0.0.1', 'box.local']);
+    expect(devAllowedHosts('box.local', ['Box.local', 'shop.test', '*.test'])).toEqual(['localhost', '127.0.0.1', 'box.local', 'shop.test']);
   });
 
   it('refuses a plan naming an unknown entry', () => {

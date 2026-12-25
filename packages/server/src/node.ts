@@ -20,7 +20,7 @@ import { isETagMatch } from './etag';
 import { notModifiedSince } from './http-range';
 import { createHealthCheck } from './health';
 import { createMetricsCollector, createMetricsMiddleware } from './metrics';
-import { validateHost } from './dns-rebinding';
+import { createHostCheck, createHostLog, WRONG_HOST } from './dns-rebinding';
 import { isRemoteTrusted } from './trusted-proxy';
 import { requestOrigin, requestUrl, trustedOrigins } from './request-origin';
 import { setupGracefulShutdown } from './graceful-shutdown';
@@ -167,6 +167,9 @@ export function shutdownNodeServer(server: Server, reason = 'shutdownNodeServer'
   return fn(reason);
 }
 
+/** Answered under any host name in production: load balancers and collectors use addresses and internal names. */
+const HOST_EXEMPT = new Set(['/health', '/ready', '/metrics']);
+
 export function startNodeServer(options: NodeServerOptions) {
   const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, pledgepackHostname = hostname, adapter, wsRoutes = {}, wsAuthenticate, wsLoader, runtimeCsp = {}, bundlerReady, https: tls, onShutdown = [] } = options;
   const scheme = tls ? 'https' : 'http';
@@ -249,6 +252,15 @@ export function startNodeServer(options: NodeServerOptions) {
   // ROADMAP-2 goal 190: `pledge maintenance on` answers 503 everywhere but the probes.
   const maintenance = createMaintenanceGate(config.rootDir);
 
+  const hostCheck = createHostCheck(config, { isDev, bindHostname: hostname });
+  const onionHostCheck = createHostCheck(config, { isDev, onionAddress: config.onion?.address });
+  const logRefusedHost = createHostLog();
+  const answersTo = (host: string | undefined, viaOnion: boolean): boolean => {
+    const ok = (viaOnion ? onionHostCheck : hostCheck)(host);
+    if (!ok) logRefusedHost(host);
+    return ok;
+  };
+
   // `viaOnion`: the request came through Tor (onion.ts): onion origin, per-circuit limits, fewer headers.
   const makeListener = (origin: string, viaOnion: boolean) => async (req: IncomingMessage, res: ServerResponse) => {
     // Track in-flight request for graceful shutdown
@@ -271,13 +283,11 @@ export function startNodeServer(options: NodeServerOptions) {
       // onion listener has its own configured origin, chosen by listener.
       const url = requestUrl(req.url, origin);
 
-      // DNS rebinding protection in dev mode
-      if (isDev) {
-        const host = req.headers['host'];
-        if (!validateHost(host)) {
-          writeError(res, 403, 'DNS rebinding detected');
-          return;
-        }
+      // Only this app's own names get an answer (DNS rebinding). Probes and the
+      // token-guarded metrics are asked for under any name.
+      if (!answersTo(req.headers['host'], viaOnion) && (isDev || !HOST_EXEMPT.has(canonicalPath(url.pathname)))) {
+        writeError(res, 421, isDev ? `${WRONG_HOST} Add it to allowedHosts in pledge.config.ts.` : WRONG_HOST);
+        return;
       }
 
       // The build's attestation and public file hashes, for checking the
@@ -661,10 +671,10 @@ export function startNodeServer(options: NodeServerOptions) {
   // WebSocket upgrade handler — supports HMR proxy and app WebSocket routes
   const onUpgrade = (origin: string, viaOnion: boolean) => (req: IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
     const upgradeUrl = req.url ?? '';
-    // Upgrades bypass the request listener, so its DNS-rebinding check
-    // must be repeated here (dev HMR sockets included).
-    if (isDev && !validateHost(req.headers['host'])) {
-      socket.destroy();
+    // Upgrades bypass the request listener, so its host check must be
+    // repeated here (dev HMR sockets included).
+    if (!answersTo(req.headers['host'], viaOnion)) {
+      socket.end('HTTP/1.1 421 Misdirected Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }
     // PledgePack HMR

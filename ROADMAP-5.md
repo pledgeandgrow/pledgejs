@@ -177,8 +177,8 @@ itself is goal 339, and it stays there.
 
 **Host names**
 
-523. [ ] **`pledge start` answers only to its own names.** The `Host` header is checked in dev and not in production (read). *Done when:* the host of `siteUrl` and those in a new `allowedHosts` get answers, others get a 421, health probes still work, and an app without either gets a warning.
-524. [ ] **Dev can have another name.** The list of allowed names is fixed; the option for more exists and nothing passes it (read). *Done when:* `allowedHosts` also counts for pages and WebSockets in `pledge dev`, a test covers both, and the `dns-rebinding` row is `covered`.
+523. [x] **`pledge start` answers only to its own names.** The `Host` header was checked in dev and not in production. The host of `siteUrl` (with and without `www.`), `allowedHosts`, `localhost`, IP addresses and names without a dot get answers, others a 421; `/health`, `/ready` and `/metrics` answer under any name. An app that sets neither gets a warning at start. Test: `packages/server/src/host-check.test.ts`.
+524. [x] **Dev can have another name.** `allowedHosts` and the name given to `--hostname` count for pages, forms and WebSockets in `pledge dev`, and IP addresses work too. The `dns-rebinding` row is `covered`. Test: `packages/server/src/host-check.test.ts`.
 
 **Input nobody checked**
 

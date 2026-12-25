@@ -58,14 +58,14 @@ Generated from commit `working tree` on 2026-12-25.
 | `pledgestack-rss` | 0.2.0 | no | 1 | 2 | 70.59 | 59.72 |
 | `@pledgestack/secret` | 0.2.0 | no | 1 | 2 | 100 | 90.63 |
 | `pledgestack-seo` | 0.2.0 | no | 6 | 2 | 25 | 20 |
-| `pledgestack-server` | 0.2.0 | no | 84 | 124 | 86.98 | 77.92 |
+| `pledgestack-server` | 0.2.0 | no | 84 | 125 | 86.98 | 77.92 |
 | `pledgestack-shared` | 0.2.0 | no | 37 | 29 | 86.87 | 77.61 |
 | `pledgestack-sitemap` | 0.2.0 | no | 1 | 2 | 68.52 | 79.25 |
 | `pledgestack-state` | 0.2.0 | no | 10 | 6 | 42.46 | 39.31 |
 | `@pledgestack/ui` | 0.2.0 | no | 3 | 2 | 87.5 | 76.8 |
 | `pledgestack-ws` | 0.2.0 | no | 2 | 2 | 45 | 36.49 |
 
-31 packages, 492 source files, 483 test files under packages/*/src.
+31 packages, 492 source files, 484 test files under packages/*/src.
 
 ## Coverage by package
 
