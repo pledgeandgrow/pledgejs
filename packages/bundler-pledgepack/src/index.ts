@@ -4,7 +4,7 @@ import { request as httpRequest } from 'node:http';
 import { dirname, join, extname, relative } from 'node:path';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { FILE_CONVENTIONS, PRECOMPILED_CSS_DIR, compileMDX } from 'pledgestack-shared';
+import { FILE_CONVENTIONS, PRECOMPILED_CSS_DIR, compileMDX, findMiddlewareFile } from 'pledgestack-shared';
 import type {
   BundlerAdapter,
   BuildResult,
@@ -386,6 +386,7 @@ export const pledgepackAdapter: BundlerAdapter = {
       options.devServerPort,
       options.rootDir,
       options.hostname,
+      options.render,
     );
     return { fileUrl };
   },
@@ -482,6 +483,7 @@ const SERVER_ENTRY_EXTS = new Set([
 export async function collectServerEntryFiles(dir: string): Promise<string[]> {
   const files: string[] = [];
   if (!existsSync(dir)) return files;
+  const isCodeRoute = (name: string) => /^(page|route)\.(tsx|ts|jsx|js)$/.test(name);
 
   async function walk(d: string) {
     const entries = await readdir(d, { withFileTypes: true });
@@ -493,6 +495,8 @@ export async function collectServerEntryFiles(dir: string): Promise<string[]> {
       } else {
         const ext = extname(entry.name);
         if (!SERVER_ENTRY_EXTS.has(ext)) continue;
+        // `page.mdx` is a page where no code file is; other names are content.
+        if (ext === '.mdx' && (entry.name !== 'page.mdx' || entries.some((e) => isCodeRoute(e.name)))) continue;
         if (SERVER_ENTRY_NAMES.has(entry.name.slice(0, -ext.length))) {
           files.push(fullPath);
         }
@@ -528,13 +532,13 @@ export const GEN_SERVER_DIR = '.pledge/gen/server';
  * `.pledge/gen/server/` and returns the generated file's project-relative
  * path — the `server.entries` file pledgepack builds (goal 109).
  */
-export async function writeGeneratedServerModule(rootDir: string, projectRelFile: string): Promise<string> {
+export async function writeGeneratedServerModule(rootDir: string, projectRelFile: string, render?: PledgeConfig['render']): Promise<string> {
   const source = await readFile(join(rootDir, projectRelFile), 'utf-8');
   const name = projectRelFile.split('/').pop()!.replace(/\.mdx$/, '');
   const rel = `${GEN_SERVER_DIR}/${projectRelFile}.js`;
   const abs = join(rootDir, rel);
   await mkdir(dirname(abs), { recursive: true });
-  await writeFile(abs, compileMDX(source, name));
+  await writeFile(abs, compileMDX(source, name, render));
   return rel;
 }
 
@@ -612,12 +616,15 @@ export async function buildContractV3(config: PledgeConfig, start = Date.now()):
   const styleBuild = styles.entries.length > 0 ? await buildStyles(config, styles) : null;
   const appAbs = join(root, config.appDir);
   const serverFiles = (await collectServerEntryFiles(appAbs)).map((f) => relative(root, f).split(/[\\/]/).join('/'));
+  // The app's middleware, also outside the app folder or under another name.
+  const middleware = findMiddlewareFile(config, (file) => existsSync(join(root, file)));
+  if (middleware && !serverFiles.includes(middleware)) serverFiles.push(middleware);
   // Goal 109: every server module goes through pledgepack. An `.mdx` route
   // is compiled to plain JS by pledgejs's MDX compiler first (pledgepack does
   // not parse MDX) and that generated module is the entry; its id stays the
   // `.mdx` file's, so the server resolves it like any other route module.
   const serverEntries = await Promise.all(
-    serverFiles.map(async (f) => ({ id: serverEntryId(f), file: TRANSFORM_FIRST_EXTS.has(extname(f)) ? await writeGeneratedServerModule(root, f) : f })),
+    serverFiles.map(async (f) => ({ id: serverEntryId(f), file: TRANSFORM_FIRST_EXTS.has(extname(f)) ? await writeGeneratedServerModule(root, f, config.render) : f })),
   );
   const policy = createBuildPolicyV2(config, {
     entries: plan.entries,

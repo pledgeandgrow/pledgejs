@@ -17,19 +17,19 @@ Generated from commit `working tree` on 2026-12-26.
 
 | Command | Exit | Result |
 |---|---|---|
-| `pnpm install` | 0 | Done in 1.6s using pnpm v11.13.1 |
+| `pnpm install` | 0 | Done in 666ms using pnpm v11.13.1 |
 | `pnpm build:packages` | 0 | all packages built |
 | `pnpm typecheck` | 0 | ✓ No type errors found across the workspace. |
 | `pnpm lint --max-warnings 0` | 0 | 0 errors, 0 warnings |
-| `pnpm test` | 1 | Test Files 489 passed (489); Tests 4058 passed \| 7 skipped \| 2 todo (4067); some files took over 5 s on this machine |
-| `pnpm test:coverage` | 0 | Tests 4248 passed \| 7 skipped \| 2 todo (4257); All files \| 82.45 \| 76.83 \| 84.75 \| 84.31 \| |
-| `node scripts/check-security-tests.mjs` | 0 | ✓ regression corpus: 51 SECURITY.md entries, each names an existing test |
+| `pnpm test` | 1 | Test Files 492 passed (492); Tests 4070 passed \| 7 skipped \| 2 todo (4079); some files took over 5 s on this machine |
+| `pnpm test:coverage` | 0 | Tests 4260 passed \| 7 skipped \| 2 todo (4269); All files \| 82.5 \| 76.92 \| 84.8 \| 84.36 \| |
+| `node scripts/check-security-tests.mjs` | 0 | ✓ regression corpus: 53 SECURITY.md entries, each names an existing test |
 | `node scripts/check-exploit-table.mjs` | 0 | ✓ exploit-class table: 12 classes (12 covered), SECURITY.md in sync |
 | `node scripts/e2e-smoke.mjs` | 0 | ✓ E2E smoke passed — scaffold → install → build → start → dev all serve real responses |
 | `node scripts/contract-e2e.mjs` | 0 | ✓ contract e2e passed |
 
-**Tests:** 4248 passed · 0 failed · 9 skipped in 497 files.
-**Coverage (all packages):** lines 84.31% · branches 76.83% · statements 82.45% · functions 84.75%. Per package: [docs/status/STATUS.md](docs/status/STATUS.md).
+**Tests:** 4260 passed · 0 failed · 9 skipped in 500 files.
+**Coverage (all packages):** lines 84.36% · branches 76.92% · statements 82.5% · functions 84.8%. Per package: [docs/status/STATUS.md](docs/status/STATUS.md).
 
 **Partial:** 48, 54, 87, 90, 100. **Open:** none.
 <!-- status:end -->

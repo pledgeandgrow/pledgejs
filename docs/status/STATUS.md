@@ -13,19 +13,19 @@ Generated from commit `working tree` on 2026-12-26.
 
 | Command | Exit | Result |
 |---|---|---|
-| `pnpm install` | 0 | Done in 1.6s using pnpm v11.13.1 |
+| `pnpm install` | 0 | Done in 666ms using pnpm v11.13.1 |
 | `pnpm build:packages` | 0 | all packages built |
 | `pnpm typecheck` | 0 | ✓ No type errors found across the workspace. |
 | `pnpm lint --max-warnings 0` | 0 | 0 errors, 0 warnings |
-| `pnpm test` | 1 | Test Files 489 passed (489); Tests 4058 passed \| 7 skipped \| 2 todo (4067); some files took over 5 s on this machine |
-| `pnpm test:coverage` | 0 | Tests 4248 passed \| 7 skipped \| 2 todo (4257); All files \| 82.45 \| 76.83 \| 84.75 \| 84.31 \| |
-| `node scripts/check-security-tests.mjs` | 0 | ✓ regression corpus: 51 SECURITY.md entries, each names an existing test |
+| `pnpm test` | 1 | Test Files 492 passed (492); Tests 4070 passed \| 7 skipped \| 2 todo (4079); some files took over 5 s on this machine |
+| `pnpm test:coverage` | 0 | Tests 4260 passed \| 7 skipped \| 2 todo (4269); All files \| 82.5 \| 76.92 \| 84.8 \| 84.36 \| |
+| `node scripts/check-security-tests.mjs` | 0 | ✓ regression corpus: 53 SECURITY.md entries, each names an existing test |
 | `node scripts/check-exploit-table.mjs` | 0 | ✓ exploit-class table: 12 classes (12 covered), SECURITY.md in sync |
 | `node scripts/e2e-smoke.mjs` | 0 | ✓ E2E smoke passed — scaffold → install → build → start → dev all serve real responses |
 | `node scripts/contract-e2e.mjs` | 0 | ✓ contract e2e passed |
 
-**Tests:** 4248 passed · 0 failed · 9 skipped in 497 files.
-**Coverage (all packages):** lines 84.31% · branches 76.83% · statements 82.45% · functions 84.75%. Per package: [docs/status/STATUS.md](#coverage-by-package).
+**Tests:** 4260 passed · 0 failed · 9 skipped in 500 files.
+**Coverage (all packages):** lines 84.36% · branches 76.92% · statements 82.5% · functions 84.8%. Per package: [docs/status/STATUS.md](#coverage-by-package).
 
 **Partial:** 48, 54, 87, 90, 100. **Open:** none.
 
@@ -34,17 +34,17 @@ Generated from commit `working tree` on 2026-12-26.
 | Package | Version | Published | Source files | Test files | Lines % | Branches % |
 |---|---|---|---|---|---|---|
 | `pledgestack-a11y` | 0.2.0 | no | 6 | 2 | 86.71 | 76.43 |
-| `pledgestack-adapters` | 0.2.0 | no | 7 | 6 | 58.71 | 40.51 |
-| `pledgestack-api` | 0.2.0 | no | 15 | 15 | 79.88 | 71.41 |
+| `pledgestack-adapters` | 0.2.0 | no | 7 | 6 | 58.79 | 40.41 |
+| `pledgestack-api` | 0.2.0 | no | 15 | 15 | 80 | 71.55 |
 | `pledgestack-auth` | 0.2.0 | no | 35 | 44 | 90.35 | 81.56 |
-| `pledgestack-bundler-pledgepack` | 0.2.0 | no | 13 | 16 | 86.85 | 80.2 |
-| `pledgestack-bundler-vite` | 0.2.0 | no | 2 | 2 | 91.01 | 76.92 |
-| `pledgestack` | 0.6.0 | yes | 91 | 61 | 75.77 | 69.39 |
+| `pledgestack-bundler-pledgepack` | 0.2.0 | no | 13 | 16 | 86.97 | 80.41 |
+| `pledgestack-bundler-vite` | 0.2.0 | no | 2 | 2 | 90 | 79.41 |
+| `pledgestack` | 0.6.0 | yes | 92 | 62 | 75.81 | 69.43 |
 | `pledgestack-client` | 0.2.0 | no | 33 | 31 | 94.59 | 82.07 |
 | `pledgestack-content` | 0.2.0 | no | 1 | 2 | 96.74 | 84.3 |
-| `pledgestack-core` | 0.2.0 | no | 49 | 31 | 55.38 | 47.12 |
+| `pledgestack-core` | 0.2.0 | no | 49 | 32 | 55.4 | 47.18 |
 | `create-pledge-app` | 0.4.0 | yes | 2 | 13 | 95.58 | 90.48 |
-| `pledgestack-deploy` | 0.2.0 | no | 1 | 3 | 82.91 | 56.25 |
+| `pledgestack-deploy` | 0.2.0 | no | 1 | 3 | 86.82 | 61.11 |
 | `pledgestack-eslint-plugin` | 0.2.0 | no | 4 | 4 | 95.39 | 81.13 |
 | `pledgestack-font` | 0.2.0 | no | 1 | 4 | 97.18 | 87.69 |
 | `pledgestack-html` | 0.2.0 | no | 8 | 5 | 95.65 | 84.62 |
@@ -58,31 +58,31 @@ Generated from commit `working tree` on 2026-12-26.
 | `pledgestack-rss` | 0.2.0 | no | 1 | 2 | 76.06 | 76.84 |
 | `@pledgestack/secret` | 0.2.0 | no | 1 | 2 | 100 | 91.95 |
 | `pledgestack-seo` | 0.2.0 | no | 6 | 2 | 57.14 | 43.45 |
-| `pledgestack-server` | 0.2.0 | no | 84 | 128 | 91.33 | 82.37 |
-| `pledgestack-shared` | 0.2.0 | no | 40 | 30 | 91.91 | 84.81 |
+| `pledgestack-server` | 0.2.0 | no | 85 | 129 | 91.37 | 82.46 |
+| `pledgestack-shared` | 0.2.0 | no | 42 | 30 | 91.92 | 84.8 |
 | `pledgestack-sitemap` | 0.2.0 | no | 1 | 2 | 96.77 | 94.96 |
 | `pledgestack-state` | 0.2.0 | no | 10 | 6 | 62.42 | 52.91 |
 | `@pledgestack/ui` | 0.2.0 | no | 3 | 2 | 93.51 | 82.22 |
 | `pledgestack-ws` | 0.2.0 | no | 2 | 2 | 50 | 42.11 |
 
-31 packages, 501 source files, 497 test files under packages/*/src.
+31 packages, 505 source files, 500 test files under packages/*/src.
 
 ## Coverage by package
 
 | Package | Lines | Branches | Statements | Functions |
 |---|---|---|---|---|
 | a11y | 86.71 | 76.43 | 84.83 | 91.18 |
-| adapters | 58.71 | 40.51 | 57.36 | 51.35 |
-| api | 79.88 | 71.41 | 78.01 | 69.93 |
+| adapters | 58.79 | 40.41 | 57.36 | 51.35 |
+| api | 80 | 71.55 | 78.12 | 69.93 |
 | auth | 90.35 | 81.56 | 87.47 | 90.45 |
-| bundler-pledgepack | 86.85 | 80.2 | 83.01 | 87.45 |
-| bundler-vite | 91.01 | 76.92 | 90.53 | 100 |
-| cli | 75.77 | 69.39 | 75.5 | 86.8 |
+| bundler-pledgepack | 86.97 | 80.41 | 83.16 | 87.55 |
+| bundler-vite | 90 | 79.41 | 89.91 | 100 |
+| cli | 75.81 | 69.43 | 75.54 | 86.83 |
 | client | 94.59 | 82.07 | 91.55 | 89.16 |
 | content | 96.74 | 84.3 | 94.12 | 98.18 |
-| core | 55.38 | 47.12 | 54.54 | 48.89 |
+| core | 55.4 | 47.18 | 54.57 | 49 |
 | create-pledge-app | 95.58 | 90.48 | 95.04 | 95.56 |
-| deploy | 82.91 | 56.25 | 82.4 | 100 |
+| deploy | 86.82 | 61.11 | 86.23 | 100 |
 | eslint-plugin-pledge | 95.39 | 81.13 | 92.2 | 100 |
 | font | 97.18 | 87.69 | 97.37 | 91.67 |
 | html | 95.65 | 84.62 | 90.49 | 90.91 |
@@ -96,13 +96,13 @@ Generated from commit `working tree` on 2026-12-26.
 | rss | 76.06 | 76.84 | 72.04 | 100 |
 | secret | 100 | 91.95 | 100 | 100 |
 | seo | 57.14 | 43.45 | 48.74 | 91.67 |
-| server | 91.33 | 82.37 | 88.75 | 90.76 |
-| shared | 91.91 | 84.81 | 89.28 | 92.82 |
+| server | 91.37 | 82.46 | 88.78 | 90.73 |
+| shared | 91.92 | 84.8 | 89.35 | 93.02 |
 | sitemap | 96.77 | 94.96 | 96.06 | 92.86 |
 | state | 62.42 | 52.91 | 60.17 | 43.75 |
 | ui | 93.51 | 82.22 | 94.19 | 92.73 |
 | ws | 50 | 42.11 | 48.85 | 39.29 |
-| total | 84.31 | 76.83 | 82.45 | 84.75 |
+| total | 84.36 | 76.92 | 82.5 | 84.8 |
 
 Floors are enforced in `vitest.config.ts` (`scripts/check-coverage-floors.mjs`).
 

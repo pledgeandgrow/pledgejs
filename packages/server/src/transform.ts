@@ -1,8 +1,8 @@
-import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join, dirname, basename, extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import type { PledgeConfig } from 'pledgestack-shared';
 import {
   PLEDGEPACK_DEFAULT_PORT,
   fetchFromPledgepack,
@@ -11,7 +11,7 @@ import {
   BoundedLRUMap,
   MAX_TRANSFORM_CACHE_ENTRIES,
   stubAssetImports,
-  compileMDX,
+  transformMDX,
 } from 'pledgestack-shared';
 
 const TRANSFORM_CACHE = new BoundedLRUMap<string, string>(MAX_TRANSFORM_CACHE_ENTRIES);
@@ -42,13 +42,14 @@ export async function transformFile(
   pledgepackPort?: number,
   rootDir?: string,
   hostname?: string,
+  render?: PledgeConfig['render'],
 ): Promise<string> {
   const projectRoot = rootDir ?? process.cwd();
   const ext = extname(sourcePath);
 
   // Handle .mdx files — compile MDX to JSX/JS
   if (ext === '.mdx') {
-    return transformMDX(sourcePath, isDev, pledgepackPort, projectRoot, hostname);
+    return transformMDX(sourcePath, isDev, render);
   }
 
   if (ext !== '.ts' && ext !== '.tsx' && ext !== '.jsx' && ext !== '.mjs') {
@@ -116,47 +117,6 @@ function stripBrowserHmr(code: string): string {
 export async function clearTransformCache(dir: string): Promise<void> {
   await clearTransformCacheDir(dir);
   TRANSFORM_CACHE.clear();
-}
-
-/**
- * Transforms an .mdx file into a JS module.
- * Uses a lightweight MDX-to-JSX compiler that extracts markdown content
- * and wraps it in a React component.
- */
-async function transformMDX(
-  sourcePath: string,
-  isDev: boolean,
-  pledgepackPort?: number,
-  _projectRoot?: string,
-  _hostname?: string,
-): Promise<string> {
-  const source = await readFile(sourcePath, 'utf-8');
-  const moduleName = basename(sourcePath, '.mdx');
-  const hash = createHash('sha256').update(source).digest('hex').slice(0, 8);
-  const cacheDir = join(dirname(sourcePath), '.pledge-cache', 'mdx');
-  await mkdir(cacheDir, { recursive: true });
-
-  // Check cache
-  if (!isDev) {
-    const cachedPath = join(cacheDir, `${moduleName}.${hash}.js`);
-    if (existsSync(cachedPath)) return pathToFileURL(cachedPath).href;
-  }
-
-  // Simple MDX compilation: extract JSX blocks and convert markdown to JSX
-  // This is a lightweight compiler — for full MDX support, use the mdxPlugin
-  const compiledCode = compileMDX(source, moduleName);
-
-  if (isDev && pledgepackPort) {
-    // Unique file name per compile: Node caches ESM imports by URL, so reusing
-    // one path would keep serving the first version after the .mdx is edited.
-    const devOutPath = join(cacheDir, `${moduleName}.dev.${devStamp()}.js`);
-    await writeFile(devOutPath, compiledCode, 'utf-8');
-    return pathToFileURL(devOutPath).href;
-  }
-
-  const outPath = join(cacheDir, `${moduleName}.mdx.${hash}.js`);
-  await writeFile(outPath, compiledCode, 'utf-8');
-  return pathToFileURL(outPath).href;
 }
 
 // The compiler lives in pledgestack-shared so the bundler adapter can

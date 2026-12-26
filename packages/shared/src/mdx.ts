@@ -2,9 +2,11 @@
  * Lightweight MDX-to-JSX compiler.
  * Converts markdown to HTML elements and preserves embedded JSX.
  * Frontmatter (--- delimited) is stripped from the rendered content and
- * exported as `frontmatter`, honoring config.mdx.frontmatter (default: on).
+ * exported as `frontmatter`; its `title` and `description` are the page's
+ * `metadata`. The module renders with React, or with `render: 'html'` with
+ * PledgeJS's own renderer.
  */
-export function compileMDX(source: string, moduleName: string): string {
+export function compileMDX(source: string, moduleName: string, render: 'react' | 'html' = 'react'): string {
   // Extract frontmatter before compiling so --- blocks never render as
   // page content; the parsed data is exported for metadata resolution.
   const fmMatch = source.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
@@ -107,13 +109,22 @@ export function compileMDX(source: string, moduleName: string): string {
   // The body is HTML produced above (embedded JSX blocks pass through as
   // markup). Passing it as a child string would make React render the tags
   // as literal, escaped text, so inject it as HTML instead.
+  const metadata = Object.fromEntries(['title', 'description'].flatMap((key) => (frontmatter[key] === undefined || frontmatter[key] === '' ? [] : [[key, String(frontmatter[key])]])));
+  const [imports, markup] = render === 'html'
+    ? [
+        "import { jsx as h } from 'pledgestack/html/jsx-runtime';\nimport { unsafeHtml } from 'pledgestack/html';",
+        `unsafeHtml(${JSON.stringify(jsxContent)}, 'markup of the .mdx file, compiled at build time')`,
+      ]
+    : ["import { createElement as h } from 'react';", JSON.stringify(jsxContent)];
   return `// Compiled from ${moduleName.replace(/[\r\n]/g, ' ')}.mdx
-import { createElement as h } from 'react';
+${imports}
 
 export const frontmatter = ${JSON.stringify(frontmatter)};
+export const metadata = ${JSON.stringify(metadata)};
 
-function MDXContent(props) {
-  return h('div', { className: 'mdx-content', ...props, dangerouslySetInnerHTML: { __html: ${JSON.stringify(jsxContent)} } });
+// A page also gets \`params\` and \`searchParams\`: those are not attributes.
+function MDXContent({ className = 'mdx-content', id, style } = {}) {
+  return h('div', { className, id, style, dangerouslySetInnerHTML: { __html: ${markup} } });
 }
 
 MDXContent.__mdx = true;

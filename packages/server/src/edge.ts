@@ -1,5 +1,6 @@
 import type { PledgeConfig } from 'pledgestack-shared';
 import { inlineScriptHashes } from 'pledgestack-shared';
+import { createCountryGate } from './country-gate';
 import { createRequestHandler } from './handler';
 import { loadInstrumentation } from './instrumentation';
 import { applySecurityHeaders } from './security-headers';
@@ -20,6 +21,7 @@ export function createEdgeHandler(options: EdgeServerOptions) {
   const { config } = options;
   const { handler } = createRequestHandler({ config, isDev: false });
   applyLoggingPrivacy(config);
+  const countryGate = createCountryGate(config);
 
   loadInstrumentation(config, null, false).catch((err) => {
     console.error('[pledgestack] Instrumentation failed:', err);
@@ -28,6 +30,9 @@ export function createEdgeHandler(options: EdgeServerOptions) {
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const method = request.method;
+    // The platform in front sets the country header.
+    const refused = countryGate((name) => request.headers.get(name), true);
+    if (refused) return new Response(method === 'HEAD' ? null : refused.body, { status: refused.status, headers: refused.headers });
     const headers: Record<string, string> = {};
     request.headers.forEach((value, key) => {
       headers[key] = value;

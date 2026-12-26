@@ -3,49 +3,49 @@
     "name": "install",
     "command": "pnpm install",
     "exitCode": 0,
-    "summary": "Done in 1.6s using pnpm v11.13.1",
-    "seconds": 3
+    "summary": "Done in 666ms using pnpm v11.13.1",
+    "seconds": 2
   },
   {
     "name": "build",
     "command": "pnpm build:packages",
     "exitCode": 0,
     "summary": "all packages built",
-    "seconds": 32
+    "seconds": 20
   },
   {
     "name": "typecheck",
     "command": "pnpm typecheck",
     "exitCode": 0,
     "summary": "✓ No type errors found across the workspace.",
-    "seconds": 54
+    "seconds": 47
   },
   {
     "name": "lint",
     "command": "pnpm lint --max-warnings 0",
     "exitCode": 0,
     "summary": "0 errors, 0 warnings",
-    "seconds": 23
+    "seconds": 27
   },
   {
     "name": "test",
     "command": "pnpm test",
     "exitCode": 1,
-    "summary": "Test Files 489 passed (489); Tests 4058 passed | 7 skipped | 2 todo (4067); some files took over 5 s on this machine",
-    "seconds": 174
+    "summary": "Test Files 492 passed (492); Tests 4070 passed | 7 skipped | 2 todo (4079); some files took over 5 s on this machine",
+    "seconds": 118
   },
   {
     "name": "coverage",
     "command": "pnpm test:coverage",
     "exitCode": 0,
-    "summary": "Tests 4248 passed | 7 skipped | 2 todo (4257); All files | 82.45 | 76.83 | 84.75 | 84.31 |",
-    "seconds": 252
+    "summary": "Tests 4260 passed | 7 skipped | 2 todo (4269); All files | 82.5 | 76.92 | 84.8 | 84.36 |",
+    "seconds": 198
   },
   {
     "name": "security-tests",
     "command": "node scripts/check-security-tests.mjs",
     "exitCode": 0,
-    "summary": "✓ regression corpus: 51 SECURITY.md entries, each names an existing test",
+    "summary": "✓ regression corpus: 53 SECURITY.md entries, each names an existing test",
     "seconds": 0
   },
   {
@@ -60,13 +60,13 @@
     "command": "node scripts/e2e-smoke.mjs",
     "exitCode": 0,
     "summary": "✓ E2E smoke passed — scaffold → install → build → start → dev all serve real responses",
-    "seconds": 66
+    "seconds": 43
   },
   {
     "name": "contract-e2e",
     "command": "node scripts/contract-e2e.mjs",
     "exitCode": 0,
     "summary": "✓ contract e2e passed",
-    "seconds": 26
+    "seconds": 5
   }
 ]

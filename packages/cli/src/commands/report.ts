@@ -32,7 +32,7 @@ import { execFileSync } from 'node:child_process';
 import { dirname, join, relative, resolve } from 'node:path';
 import { createMatcher } from 'pledgestack-server';
 import { resolveRoutes, scanAppDir } from 'pledgestack-core';
-import type { PledgeConfig } from 'pledgestack-shared';
+import { middlewareFiles, type PledgeConfig } from 'pledgestack-shared';
 import { buildAccessInventory, formatAccessSummary, renderAccessMarkdown, routeInfos, type AccessInventory } from './access-inventory';
 import { buildComplianceReport, formatReportSummary, gitCommit, reportExitCode, REPORT_SCHEMA, type ComplianceReport } from './compliance-report';
 import { checkDeployed, writeAttestation } from './attestation';
@@ -145,8 +145,6 @@ export async function reportCommand(section: string | undefined, config: PledgeC
   return blocking.length ? 1 : 0;
 }
 
-const MIDDLEWARE_FILES = ['middleware.ts', 'middleware.js', 'middleware.mts', 'middleware.mjs'];
-
 function readLock(path: string): CapabilityLock | null {
   return existsSync(path) ? parseCapabilityLock(readFileSync(path, 'utf8')) : null;
 }
@@ -170,7 +168,7 @@ export async function reportDiffFor(config: PledgeConfig, ref: string, options: 
   rmSync(snapshot, { recursive: true, force: true });
   mkdirSync(snapshot, { recursive: true });
   try {
-    snapshotRef(rootDir, ref, snapshot, [config.appDir ?? 'app', 'package.json', CAPABILITY_LOCK_FILE, ...MIDDLEWARE_FILES]);
+    snapshotRef(rootDir, ref, snapshot, [config.appDir ?? 'app', 'package.json', CAPABILITY_LOCK_FILE, ...middlewareFiles(config)]);
     const { loadConfig } = await import('../config-loader');
     let baseConfig: PledgeConfig;
     try {

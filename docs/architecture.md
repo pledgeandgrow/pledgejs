@@ -182,6 +182,7 @@ difference decides: `/blog/:slug` beats `/blog/*rest`, and `/shop/*path` beats
 | File | Purpose |
 |------|---------|
 | `page.tsx` | Page component |
+| `page.mdx` | Page written in Markdown and HTML, unless a `page.tsx` or `route.ts` is beside it |
 | `layout.tsx` | Layout wrapper (nested) |
 | `loading.tsx` | Suspense fallback |
 | `error.tsx` | Error boundary |
@@ -190,7 +191,7 @@ difference decides: `/blog/:slug` beats `/blog/*rest`, and `/shop/*path` beats
 | `head.tsx` | Head metadata |
 | `template.tsx` | Template wrapper (re-mounts on navigation) |
 | `route.ts` | API or WebSocket route |
-| `middleware.ts` | Request middleware (`app/middleware.ts` or at the project root) |
+| `middleware.ts` | Request middleware (`app/middleware.ts` or at the project root; `middlewarePath` names another file) |
 | `opengraph-image.tsx` / `twitter-image.tsx` | Generated social image for the segment |
 | `*.island.tsx` / `*.sprout.tsx` | Interactive component with its own browser entry (`hydration: 'islands'`) |
 

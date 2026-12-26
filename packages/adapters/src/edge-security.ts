@@ -6,6 +6,7 @@
  * without Node.js builtins.
  */
 
+import { countryAllowed, namedCountries, type GeoRestrictionSettings } from 'pledgestack-shared';
 import type { EdgeTarget } from './index';
 
 // ---------------------------------------------------------------------------
@@ -541,46 +542,26 @@ export function edgeCspHeaders(config: EdgeCspConfig): { headers: Record<string,
 // Edge geo-restriction
 // ---------------------------------------------------------------------------
 
-export interface GeoRestrictionConfig {
-  /** Mode: 'block' blocks listed countries, 'allow' only allows listed countries */
-  mode: 'block' | 'allow';
-  /** ISO country codes */
-  countries: string[];
-  /** Custom message for blocked requests */
-  blockMessage?: string;
-}
+export type GeoRestrictionConfig = GeoRestrictionSettings;
 
 /**
  * Extracts the country code from edge request headers.
- * Supports Cloudflare (CF-IPCountry) and Vercel (X-Vercel-IP-Country).
+ * Supports Cloudflare (CF-IPCountry), Vercel (X-Vercel-IP-Country) and CloudFront (CloudFront-Viewer-Country).
  */
 export function getCountryCode(req: Request): string | null {
-  return req.headers.get('cf-ipcountry')
-    ?? req.headers.get('x-vercel-ip-country')
-    ?? req.headers.get('x-cloudflare-ipcountry')
-    ?? null;
+  return namedCountries((name) => req.headers.get(name))[0] ?? null;
 }
 
 /**
  * Checks if a request should be allowed based on geo-restriction config.
+ * Without a country, 'allow' refuses (fail closed) and 'block' lets in.
  */
 export function checkGeoRestriction(req: Request, config: GeoRestrictionConfig): {
   allowed: boolean;
   country: string | null;
 } {
-  const country = getCountryCode(req);
-  if (!country) {
-    // No country header. Fail in the safe direction for each mode:
-    // - 'allow' (allowlist): we cannot confirm the request is from a permitted
-    //   country, so deny (fail closed). Otherwise stripping/spoofing away the
-    //   country header would bypass the allowlist entirely.
-    // - 'block' (blocklist): we cannot confirm it's a blocked country, so allow.
-    return { allowed: config.mode !== 'allow', country: null };
-  }
-
-  const inList = config.countries.includes(country);
-  const allowed = config.mode === 'block' ? !inList : inList;
-  return { allowed, country };
+  const countries = namedCountries((name) => req.headers.get(name), config);
+  return { allowed: countryAllowed(countries, config), country: countries[0] ?? null };
 }
 
 /**

@@ -1,6 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
-import { join, extname, basename } from 'node:path';
+import { join, extname, basename, sep } from 'node:path';
+import { findMiddlewareFile } from 'pledgestack-shared';
 import type { PledgeConfig, BundlerAdapter } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, RouteHandlerModule, MiddlewareModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule } from 'pledgestack-core';
 import type { ResolvedRoute } from 'pledgestack-shared';
@@ -62,7 +63,7 @@ export function createModuleLoader(
     const ext = extname(resolvedPath);
     if (devHooks && DEV_HOOK_EXTS.has(ext)) return devSsrModuleUrl(resolvedPath);
 
-    if (isDev && (ext === '.ts' || ext === '.tsx' || ext === '.jsx')) {
+    if (isDev && (ext === '.ts' || ext === '.tsx' || ext === '.jsx' || ext === '.mdx')) {
       if (adapter) {
         const result = await adapter.transformFile(resolvedPath, {
           isDev: true,
@@ -147,16 +148,9 @@ export function createModuleLoader(
   }
 
   async function loadMiddleware(): Promise<MiddlewareModule | null> {
-    const middlewarePaths = [
-      join(config.rootDir, config.appDir, 'middleware.ts'),
-      join(config.rootDir, config.appDir, 'middleware.js'),
-      join(config.rootDir, 'middleware.ts'),
-      join(config.rootDir, 'middleware.js'),
-    ];
-
-    for (const middlewarePath of middlewarePaths) {
-      if (!existsSync(middlewarePath)) continue;
-
+    const middlewareFile = findMiddlewareFile(config, (file) => existsSync(join(config.rootDir, file)));
+    if (middlewareFile) {
+      const middlewarePath = join(config.rootDir, middlewareFile);
       const cached = middlewareCache.get(middlewarePath);
       if (cached) return cached;
 
@@ -201,19 +195,16 @@ export function createModuleLoader(
   function resolveProductionMiddlewarePath(sourcePath: string): string {
     const ext = extname(sourcePath);
     const appRoot = join(config.rootDir, config.appDir);
-    const underApp = sourcePath.startsWith(appRoot);
-    if (underApp) {
-      try {
-        const built = adapter
-          ? adapter.resolveProductionPath(sourcePath, config)
-          : resolveProductionPath(sourcePath, config);
-        if (existsSync(built)) return built;
-      } catch {
-        // fall through to the checks below
-      }
+    const underApp = sourcePath.startsWith(appRoot + sep);
+    try {
+      const built = adapter
+        ? adapter.resolveProductionPath(sourcePath, config)
+        : resolveProductionPath(sourcePath, config);
+      if (built !== sourcePath && existsSync(built)) return built;
+    } catch {
+      // fall through to the checks below
     }
-    // Root-level middleware is outside the bundled app dir; a build may still
-    // have emitted it next to the server modules.
+    // Outside the app folder the Vite build names it `middleware`.
     const emitted = join(config.rootDir, config.outDir, 'server', 'middleware.js');
     if (!underApp && existsSync(emitted)) return emitted;
 
@@ -222,7 +213,7 @@ export function createModuleLoader(
     throw new Error(
       `[pledgestack] SECURITY: middleware ${sourcePath} has no built output in ${join(config.rootDir, config.outDir, 'server')} — ` +
       'refusing to start without it (it would silently not be enforced). ' +
-      `Run "pledge build" first, and keep middleware${ext} inside "${config.appDir}/" (bundled) or ship it as plain middleware.js.`,
+      'Run "pledge build" first.',
     );
   }
 

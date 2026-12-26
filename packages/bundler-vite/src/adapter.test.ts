@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,6 +88,26 @@ describe('vite adapter', () => {
         join(proj, '.pledge', 'server', 'users', 'page.js'),
       );
       expect(existsSync(join(proj, '.pledge', 'client', 'assets'))).toBe(true);
+    } finally {
+      await rm(proj, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+    }
+  }, 60000);
+
+  it('builds page.mdx and the middleware that middlewarePath names, for the server only', async () => {
+    const proj = await mkdtemp(join(tmpdir(), 'pledge-vite-mdx-'));
+    try {
+      const files = {
+        'app/page.ts': SOURCE, 'app/guide/page.mdx': '---\ntitle: Guide\n---\n# Read me\n', 'server/guard.ts': 'export default (): { next: boolean } => ({ next: true });\n', 'app/middleware.ts': "throw new Error('not this one');\n",
+        'node_modules/react/package.json': '{"name":"react","version":"19.0.0","main":"index.js"}', 'node_modules/react/index.js': 'exports.createElement = (...a) => a;\n',
+      };
+      for (const [file, body] of Object.entries(files)) { await mkdir(join(proj, file, '..'), { recursive: true }); await writeFile(join(proj, file), body); }
+      const result = await viteAdapter.build({ rootDir: proj, appDir: 'app', outDir: '.pledge', output: 'standalone', middlewarePath: 'server/guard.ts' } as PledgeConfig);
+      expect(result.error).toBeUndefined();
+      expect(readFileSync(join(proj, '.pledge/server/guide/page.js'), 'utf-8')).toContain('<h1>Read me</h1>');
+      const middleware = readFileSync(join(proj, '.pledge/server/middleware.js'), 'utf-8');
+      expect([middleware.includes('next'), middleware.includes('not this one')]).toEqual([true, false]);
+      const client = readdirSync(join(proj, '.pledge/client'), { recursive: true, encoding: 'utf-8' }).join();
+      expect(client).not.toMatch(/guide|guard|middleware/);
     } finally {
       await rm(proj, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
     }

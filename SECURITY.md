@@ -152,6 +152,8 @@ test file is listed at least once. Add an entry with the fix.
 - **SR-049** `tenant-leak` — Cached fetches and `unstable_cache()` answered one tenant with the entry of another when nothing in the key told them apart (0.6.0 and older). Test: `packages/server/src/tenant-cache.test.ts` › "does not share the answer of two tenants that ask at the same moment"
 - **SR-050** `tenant-leak` — The jobs of two tenants shared their keys, so one could swallow the other's, and a tenant's admin who could open the jobs dashboard saw and retried everyone's (0.6.0 and older). Test: `packages/kit/src/tenant-separation.test.ts` › "jobs %s: run as their tenant, are listed and retried by it only, and may use the same key"
 - **SR-051** `tenant-leak` — In the `portal` starter a download link worked for people of other customers, and the files of tenants such as `a-b` and `ab` shared a folder (create-pledge-app 0.4.0 and older). Test: `packages/create-pledge-app/src/starter-tenants.test.ts` › "portal"
+- **SR-052** `unvalidated-input` — `geoRestriction` blocked nobody under `pledge start` or in the edge handler, without a warning (0.6.0 and older). Test: `packages/server/src/country-gate.test.ts` › "pledge start refuses the listed countries on every address but the probes"
+- **SR-053** `unvalidated-input` — `middlewarePath` was never read, so checks in a middleware under another name did not run (0.6.0 and older). Test: `packages/server/src/middleware-production.test.ts` › "loads that file and no other, in production and in dev"
 
 ## Threat model and cryptographic policy
 

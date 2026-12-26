@@ -5,29 +5,8 @@ import { createEdgeConfig, type EdgeBundleConfig } from './index';
 export { createEdgeConfig, type EdgeBundleConfig };
 
 /**
- * Netlify adapter for PledgeStack.
- *
- * PledgePack generates a bundle for Netlify Functions. This adapter provides
- * the Netlify Function handler that converts Netlify events to Request/Response.
- *
- * Usage — PledgePack generates this as the Netlify entry:
- * ```typescript
- * import { createNetlifyHandler } from 'pledgestack-adapters/netlify';
- *
- * export default createNetlifyHandler({ config });
- * ```
- *
- * netlify.toml:
- * ```toml
- * [build]
- * command = "pledgestack build"
- * publish = ".pledge/static"
- *
- * [[redirects]]
- * from = "/*"
- * to = "/.netlify/functions/pledge"
- * status = 200
- * ```
+ * Request handler for a Netlify Function. Nothing in PledgeJS creates that
+ * function: `pledge deploy --target netlify` publishes the static site.
  */
 
 export interface NetlifyEvent {
@@ -116,32 +95,6 @@ export function createNetlifyHandler(options: { config: PledgeConfig }) {
       ...(isBase64Encoded ? { isBase64Encoded: true } : {}),
     };
   };
-}
-
-/**
- * Generate netlify.toml configuration for PledgeStack.
- */
-export function generateNetlifyConfig(options?: {
-  buildCommand?: string;
-  publishDir?: string;
-  functionsDir?: string;
-}): string {
-  const buildCommand = options?.buildCommand ?? 'pledgestack build';
-  const publishDir = options?.publishDir ?? '.pledge/static';
-  const functionsDir = options?.functionsDir ?? '.pledge/functions';
-
-  return `[build]
-  command = "${buildCommand}"
-  publish = "${publishDir}"
-  functions = "${functionsDir}"
-
-[[redirects]]
-  from = "/*"
-  to = "/.netlify/functions/pledge"
-  status = 200
-
-[build.environment]
-  NODE_VERSION = "20"`;
 }
 
 export function getNetlifyEdgeConfig(): EdgeBundleConfig {

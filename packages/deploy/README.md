@@ -1,6 +1,6 @@
 # pledgestack-deploy
 
-The code behind `pledge deploy`: it builds the app, writes a `wrangler.toml` when Cloudflare has none, and drives the provider CLI (`--dry-run` builds without uploading). It publishes the static site in `.pledge/static`, not the server.
+The code behind `pledge deploy`: it builds the app, writes a `wrangler.toml` when Cloudflare has none, and drives the provider CLI (`--dry-run` builds without uploading). It publishes the static site in `.pledge/static`, not the server: `pledge deploy` stops when the app has API routes, middleware or pages rendered per request, unless you add `--force`.
 
 > **Optional targets.** Cloudflare, Vercel and Netlify are optional. PledgeJS's first-class targets are self-hosting on Node (`pledge build && pledge start`) and Docker (`pledge docker`); `pledge deploy` says so every time it runs.
 
@@ -29,7 +29,7 @@ pledge deploy init --target docker   # files for self-hosting: node, docker, pro
 
 The build step re-invokes the currently-running CLI (`process.execPath` + `process.argv[1]`), so deploy works when `pledge` isn't on `PATH` (e.g. `node dist/bin.js deploy`).
 
-Real deploys run the provider CLI through `npx` (`wrangler`, `vercel`, `netlify`), and you must be signed in to it.
+Real deploys run the provider CLI through `npx` (`wrangler`, `vercel`, `netlify`), and you must be signed in to it. The files built here are uploaded as they are: Vercel gets them through `.vercel/output` (`vercel deploy --prebuilt`), which is written anew each time, and Netlify with `--no-build`. A folder already linked to a project keeps it.
 
 ## License
 

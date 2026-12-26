@@ -74,14 +74,20 @@ describe('buildContractV3', () => {
     const root = app();
     state.root = root;
     mkdirSync(join(root, 'app', 'docs'), { recursive: true });
+    // Content beside a page, and the middleware under a name of its own.
+    writeFileSync(join(root, 'app', 'orders', 'page.mdx'), '# Not a page\n');
+    mkdirSync(join(root, 'server'), { recursive: true });
+    writeFileSync(join(root, 'server', 'guard.ts'), 'export default () => ({ next: true });\n');
     writeFileSync(join(root, 'app', 'docs', 'page.mdx'), '---\ntitle: Docs\n---\n# Hello MDX\n\nSome **bold** text.\n');
-    const res = await pledgepackAdapter.build({ rootDir: root, appDir: 'app', outDir: '.pledge', security: 'strict' } as Parameters<typeof pledgepackAdapter.build>[0]);
+    const res = await pledgepackAdapter.build({ rootDir: root, appDir: 'app', outDir: '.pledge', security: 'strict', middlewarePath: 'server/guard.ts' } as Parameters<typeof pledgepackAdapter.build>[0]);
     expect(res.error).toBeUndefined();
     const args = vi.mocked(runPledgepack).mock.calls.at(-1)![0] as string[];
     const policy = JSON.parse(readFileSync(args[args.indexOf('--policy') + 1], 'utf-8'));
     const entries = policy.server.entries as Array<{ id: string; file: string }>;
     expect(entries).toContainEqual({ id: 'server:route:app/docs/page.mdx', file: '.pledge/gen/server/app/docs/page.mdx.js' });
     expect(entries).toContainEqual({ id: 'server:route:app/orders/page.tsx', file: 'app/orders/page.tsx' });
+    expect(entries).toContainEqual({ id: 'server:module:server/guard.ts', file: 'server/guard.ts' });
+    expect(entries.map((e) => e.id).join()).not.toContain('orders/page.mdx');
     const generated = readFileSync(join(root, '.pledge/gen/server/app/docs/page.mdx.js'), 'utf-8');
     expect(generated).toContain('<h1>Hello MDX</h1>');
     expect(generated).toContain('export const frontmatter = {"title":"Docs"}');

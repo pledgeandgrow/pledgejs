@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
-import { BoundedLRUMap, MAX_TRANSFORM_CACHE_ENTRIES, FILE_CONVENTIONS, bundlerHostname, probePort, startOnBundlerPort } from 'pledgestack-shared';
+import { BoundedLRUMap, MAX_TRANSFORM_CACHE_ENTRIES, FILE_CONVENTIONS, bundlerHostname, compileMDX, findMiddlewareFile, probePort, startOnBundlerPort } from 'pledgestack-shared';
 import type {
   BundlerAdapter,
   BuildResult,
@@ -48,6 +48,11 @@ export const viteAdapter: BundlerAdapter = {
       await viteBuild({
         root: config.rootDir,
         mode: 'production',
+        plugins: [{
+          name: 'pledge-mdx',
+          enforce: 'pre',
+          transform: (code, id) => (id.endsWith('.mdx') ? { code: compileMDX(code, basename(id, '.mdx'), config.render), map: null } : undefined),
+        }],
         build: {
           outDir: join(outDir, 'server'),
           ssr: true,
@@ -85,7 +90,7 @@ export const viteAdapter: BundlerAdapter = {
             rollupOptions: {
               // Without an input, Vite looks for an index.html that PledgeStack
               // projects do not have and the client build fails.
-              input: clientEntries(serverEntries),
+              input: clientEntries(serverEntries, findMiddlewareFile(config, (file) => existsSync(join(config.rootDir, file)))),
               output: {
                 format: 'esm',
                 entryFileNames: 'assets/[name].[hash].js',
@@ -179,6 +184,10 @@ export const viteAdapter: BundlerAdapter = {
   ): Promise<TransformResult> {
     const ext = extname(sourcePath);
 
+    if (ext === '.mdx') {
+      const { transformMDX } = await import('pledgestack-shared');
+      return { fileUrl: await transformMDX(sourcePath, options.isDev, options.render) };
+    }
     if (ext !== '.ts' && ext !== '.tsx' && ext !== '.jsx' && ext !== '.mjs') {
       return { fileUrl: pathToFileURL(sourcePath).href };
     }
@@ -265,14 +274,17 @@ async function collectRouteEntries(appDir: string): Promise<Record<string, strin
   const entries: Record<string, string> = {};
 
   async function walk(dir: string): Promise<void> {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const files = await readdir(dir, { withFileTypes: true });
+    for (const entry of files) {
       const full = join(dir, entry.name);
       if (entry.isDirectory()) {
         if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
         await walk(full);
-      } else if (entry.isFile() && isEntrySourceFile(entry.name)) {
+      } else if (entry.isFile() && (isEntrySourceFile(entry.name) || entry.name === 'page.mdx')) {
         // Entry name = route path without extension, always with forward slashes.
-        const name = relative(appDir, full).split(sep).join('/').replace(ENTRY_FILE, '');
+        const name = relative(appDir, full).split(sep).join('/').replace(ENTRY_FILE, '').replace(/\.mdx$/, '');
+        // `page.mdx` is the page only where no code file is.
+        if (entry.name.endsWith('.mdx') && files.some((e) => /^(page|route)\.(tsx|ts|jsx|js)$/.test(e.name))) continue;
         if (!ENTRY_CONVENTIONS.has(basename(name))) continue;
         entries[name] = full;
       }
@@ -284,11 +296,12 @@ async function collectRouteEntries(appDir: string): Promise<Record<string, strin
 }
 
 /** Client bundles exclude server-only entries (route handlers, middleware). */
-function clientEntries(serverEntries: Record<string, string>): Record<string, string> {
+function clientEntries(serverEntries: Record<string, string>, middleware: string | null): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [name, file] of Object.entries(serverEntries)) {
     const base = basename(name);
-    if (base === 'route' || base === 'middleware') continue;
+    // An .mdx page is static markup: nothing of it runs in the browser.
+    if (file.endsWith('.mdx') || base === 'route' || base === 'middleware' || (middleware && file.split(sep).join('/').endsWith(`/${middleware}`))) continue;
     out[name] = file;
   }
   return out;
@@ -297,6 +310,14 @@ function clientEntries(serverEntries: Record<string, string>): Record<string, st
 async function collectServerEntries(config: PledgeConfig): Promise<Record<string, string>> {
   const appDir = join(config.rootDir, config.appDir);
   const entries = await collectRouteEntries(appDir);
+
+  // The app's middleware, also under another name. Outside the app folder it
+  // is built as `middleware`, where the server looks for it.
+  const middleware = findMiddlewareFile(config, (file) => existsSync(join(config.rootDir, file)));
+  if (middleware) {
+    const inApp = middleware.startsWith(`${config.appDir}/`);
+    entries[inApp ? middleware.slice(config.appDir.length + 1).replace(ENTRY_FILE, '') : 'middleware'] = join(config.rootDir, middleware);
+  }
 
   // Also check for a custom server entry
   const serverEntry = join(config.rootDir, 'server.ts');

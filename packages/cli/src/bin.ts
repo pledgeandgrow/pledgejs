@@ -232,8 +232,12 @@ async function main() {
       // signature under strict mode fails the deploy. deploy() rebuilds, so
       // the check runs as its afterBuild hook: on the output that ships.
       const { strictSbomCheck } = await import('./commands/sbom-verify');
+      const { refuseServerParts } = await import('./commands/deploy-static');
       const result = await deploy(config, {
-        afterBuild: config.security === 'strict' ? () => strictSbomCheck(config.rootDir, config.outDir) : undefined,
+        afterBuild: async () => {
+          if (config.security === 'strict') await strictSbomCheck(config.rootDir, config.outDir);
+          if (!values.force) await refuseServerParts(config);
+        },
         target,
         dryRun: values['dry-run'] as boolean | undefined,
         branch: values.branch as string | undefined,

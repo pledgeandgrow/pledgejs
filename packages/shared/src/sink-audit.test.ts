@@ -51,7 +51,7 @@ const SINK_ALLOWLIST: readonly Allowed[] = [
   },
   {
     file: 'packages/shared/src/mdx.ts',
-    line: /dangerouslySetInnerHTML: \{ __html: \$\{JSON\.stringify\(jsxContent\)\} \}/,
+    line: /dangerouslySetInnerHTML: \{ __html: \$\{markup\} \}/,
     reason: 'build-time MDX compile output from the app author\'s own .mdx files (trusted by construction)',
   },
   {

@@ -20,6 +20,7 @@
  * `// PUBLIC: <reason>` comment, as `pledge audit` asks `// SAFETY:` for escape
  * hatches.
  */
+import { middlewareFiles } from 'pledgestack-shared';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve, sep as pathSep } from 'node:path';
@@ -100,6 +101,7 @@ export interface AccessInventory {
 export interface AccessInventoryConfig {
   rootDir: string;
   appDir?: string;
+  middlewarePath?: string;
   csrf?: unknown;
   rateLimit?: unknown;
   outDir?: string;
@@ -622,11 +624,8 @@ export function buildAccessInventory(
   const an = new AccessAnalyzer(ts, rootDir, files);
   const entries: AccessEntry[] = [];
 
-  // Middleware: app/middleware.* or middleware.* at the root.
-  const appDir = join(rootDir, config.appDir ?? 'app');
-  const mwFile = ['middleware.ts', 'middleware.js', 'middleware.mts', 'middleware.mjs']
-    .flatMap((n) => [join(appDir, n), join(rootDir, n)])
-    .find((f) => existsSync(f) && an.source(f));
+  // Middleware: the file the server loads.
+  const mwFile = middlewareFiles(config).map((n) => join(rootDir, n)).find((n) => existsSync(n) && an.source(n));
   const mwSource = mwFile ? an.source(mwFile) : undefined;
   const mwMatcher = mwSource ? an.middlewareMatcher(mwSource) : null;
   const mwMatches = mwSource ? (mwMatcher ? matcherFor(mwMatcher) : () => true) : () => false;

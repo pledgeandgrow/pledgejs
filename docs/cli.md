@@ -247,7 +247,9 @@ Options:
 ```text
 Usage: pledge deploy [init] [options]
 
-Deploy to an optional managed platform (cloudflare, vercel, netlify); deploy
+Publish the static site (.pledge/static) on an optional managed platform
+(cloudflare, vercel, netlify). Stops when a page, API route or middleware
+needs the server, which these do not run (--force publishes the rest); deploy
 init --target node|docker|procfile|render|fly|helm writes self-hosting
 templates
 

@@ -9,7 +9,7 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import type { PledgeConfig } from 'pledgestack-shared';
+import { middlewareFiles, type PledgeConfig } from 'pledgestack-shared';
 import { rateLimitStorePolicy } from 'pledgestack-server';
 import type { Diagnostic } from './doctor';
 
@@ -52,8 +52,8 @@ function walk(dir: string, out: string[] = [], depth = 0): string[] {
 }
 
 /** The app's own source files, tests left out. */
-export function appSources(rootDir: string, appDir = 'app'): string[] {
-  const middleware = ['middleware.ts', 'middleware.js'].map((name) => join(rootDir, name)).filter((file) => existsSync(file));
+export function appSources(rootDir: string, appDir = 'app', middlewarePath?: string): string[] {
+  const middleware = middlewareFiles({ appDir, middlewarePath }).map((name) => join(rootDir, name)).filter((file) => existsSync(file));
   return [...new Set([...middleware, ...[appDir, 'lib', 'src', 'server'].flatMap((dir) => walk(join(rootDir, dir)))])];
 }
 
@@ -63,9 +63,9 @@ export function withoutComments(code: string): string {
 }
 
 /** Process-memory stores used by the app's server code. */
-export function findMemoryStores(rootDir: string, appDir = 'app'): Array<{ file: string; area: string; what: string; fix: string }> {
+export function findMemoryStores(rootDir: string, appDir = 'app', middlewarePath?: string): Array<{ file: string; area: string; what: string; fix: string }> {
   const found: Array<{ file: string; area: string; what: string; fix: string }> = [];
-  for (const file of appSources(rootDir, appDir)) {
+  for (const file of appSources(rootDir, appDir, middlewarePath)) {
     const text = withoutComments(readFileSync(file, 'utf8'));
     for (const s of MEMORY_STORES) {
       if (s.re.test(text)) found.push({ file: relative(rootDir, file).replaceAll('\\', '/'), area: s.area, what: s.what, fix: s.fix });
@@ -75,7 +75,7 @@ export function findMemoryStores(rootDir: string, appDir = 'app'): Array<{ file:
 }
 
 export function checkHorizontalScaling(
-  config: Pick<PledgeConfig, 'instances' | 'session' | 'rateLimit' | 'security' | 'rootDir' | 'appDir'>,
+  config: Pick<PledgeConfig, 'instances' | 'session' | 'rateLimit' | 'security' | 'rootDir' | 'appDir' | 'middlewarePath'>,
   diags: Diagnostic[],
   opts: { env?: Record<string, string | undefined> } = {},
 ): void {
@@ -109,7 +109,7 @@ export function checkHorizontalScaling(
   }
 
   // Caches and jobs (and any other process-memory store) in app code.
-  for (const f of findMemoryStores(config.rootDir, config.appDir || 'app')) {
+  for (const f of findMemoryStores(config.rootDir, config.appDir || 'app', config.middlewarePath)) {
     fail(`${f.area} use process memory: ${f.what} in ${f.file}`, `Use ${f.fix}`);
   }
 

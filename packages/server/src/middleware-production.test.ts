@@ -154,3 +154,26 @@ describe('server actions run through middleware', () => {
     expect(res.status).toBe(200);
   });
 });
+
+describe('middlewarePath', () => {
+  function appWith(middlewarePath: string, files: Record<string, string>, isDev = false) {
+    const { root, config } = makeApp({ built: false });
+    rmSync(join(root, 'app', 'middleware.ts'));
+    for (const [file, body] of Object.entries(files)) { mkdirSync(join(root, file, '..'), { recursive: true }); writeFileSync(join(root, file), body); }
+    return createModuleLoader({ ...config, middlewarePath }, isDev);
+  }
+  const named = (name: string) => `export const id = '${name}';\nexport default () => ({ next: true });\n`;
+
+  it('loads that file and no other, in production and in dev', async () => {
+    for (const isDev of [false, true]) {
+      const loader = appWith('server/guard.js', { 'server/guard.js': named('guard'), 'middleware.js': named('other'), 'app/middleware.js': named('other') }, isDev);
+      expect(await loader.loadMiddleware()).toMatchObject({ id: 'guard' });
+    }
+    expect(await appWith('app/auth/guard.ts', { 'app/auth/guard.ts': 'x', '.pledge/server/auth/guard.js': named('built') }).loadMiddleware()).toMatchObject({ id: 'built' });
+  });
+
+  it('refuses to run when the file is missing or not built', async () => {
+    await expect(appWith('server/guard.ts', { 'middleware.js': named('other') }).loadMiddleware()).rejects.toThrow(/middlewarePath names server\/guard\.ts, which does not exist/);
+    await expect(appWith('server/guard.ts', { 'server/guard.ts': 'x' }).loadMiddleware()).rejects.toThrow(/no built output/);
+  });
+});

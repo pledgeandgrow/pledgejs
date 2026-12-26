@@ -479,6 +479,7 @@ interface GeoRestrictionSettings {
     mode: 'block' | 'allow';
     countries: string[];
     blockMessage?: string;
+    countryHeader?: string;
 }
 
 // GlobalErrorModule
@@ -2168,7 +2169,7 @@ function closePersistentCache(): void;
 function commonPreconnects(): ResourceHint[];
 
 // compileMDX
-function compileMDX(source: string, moduleName: string): string;
+function compileMDX(source: string, moduleName: string, render?: 'react' | 'html'): string;
 
 // compilePattern
 function compilePattern(pattern: string): {
@@ -2198,6 +2199,9 @@ function containsPii(value: unknown, seen?: Set<object>): boolean;
 
 // cookieCacheKey
 function cookieCacheKey(baseKey: string, cookieNames: string[], cookies: Record<string, string>): string;
+
+// countryAllowed
+function countryAllowed(countries: readonly string[], settings: GeoRestrictionSettings): boolean;
 
 // createBundlerAdapter
 function createBundlerAdapter(adapter: BundlerAdapter): BundlerAdapter;
@@ -2367,6 +2371,9 @@ function findExternalAssetsWithoutIntegrity(html: string): string[];
 function findExternalOrigins(source: string, kind: ExternalOriginKind, options?: {
     allow?: readonly string[];
 }): ExternalOriginRef[];
+
+// findMiddlewareFile
+function findMiddlewareFile(config: Partial<Pick<PledgeConfig, 'appDir' | 'middlewarePath'>>, exists: (file: string) => boolean): string | null;
 
 // findRedirect
 function findRedirect(path: string, rules: readonly CompiledRedirect[]): {
@@ -2657,6 +2664,12 @@ function mergeHeadMetadata(base: HeadMetadata, override: HeadMetadata): HeadMeta
 
 // mergeStructuredData
 function mergeStructuredData(base: HeadMetadata['structuredData'], own: HeadMetadata['structuredData']): HeadMetadata['structuredData'];
+
+// middlewareFiles
+function middlewareFiles(config: Partial<Pick<PledgeConfig, 'appDir' | 'middlewarePath'>>): string[];
+
+// namedCountries
+function namedCountries(header: (name: string) => string | null | undefined, settings?: Pick<GeoRestrictionSettings, 'countryHeader'>): string[];
 
 // noStoreResponse
 function noStoreResponse(body: string, contentType?: string): PledgeResponse;
@@ -3070,6 +3083,9 @@ function traceSpan<T>(name: string, attributes: TraceAttributes, fn: () => T): T
 
 // transformLocally
 function transformLocally(sourcePath: string, ext: string): Promise<string>;
+
+// transformMDX
+function transformMDX(sourcePath: string, isDev: boolean, render?: PledgeConfig['render']): Promise<string>;
 
 // truncateIp
 function truncateIp(ip: string): string;
@@ -4905,7 +4921,7 @@ function cloudflareRateLimitStore(binding: {
 }): RateLimitStore;
 
 // compileMDX
-function compileMDX(source: string, moduleName: string): string;
+function compileMDX(source: string, moduleName: string, render?: 'react' | 'html'): string;
 
 // compileSeccompFilter
 function compileSeccompFilter(deny: readonly string[], arch: SeccompArch): SeccompFilter;
@@ -5879,7 +5895,7 @@ function tracingMiddleware(config: TracingConfig): {
 };
 
 // transformFile
-function transformFile(sourcePath: string, isDev: boolean, pledgepackPort?: number, rootDir?: string, hostname?: string): Promise<string>;
+function transformFile(sourcePath: string, isDev: boolean, pledgepackPort?: number, rootDir?: string, hostname?: string, render?: PledgeConfig['render']): Promise<string>;
 
 // trySafePath
 function trySafePath(root: string, userPath: string): SafePath | null;
@@ -10458,11 +10474,7 @@ interface EdgeTimeoutConfig {
 }
 
 // GeoRestrictionConfig
-interface GeoRestrictionConfig {
-    mode: 'block' | 'allow';
-    countries: string[];
-    blockMessage?: string;
-}
+type GeoRestrictionConfig = GeoRestrictionSettings;
 
 // NODE_BUILTIN_MODULES
 const NODE_BUILTIN_MODULES: string[];

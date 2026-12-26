@@ -38,8 +38,8 @@ To load and render a folder of Markdown or MDX files, use `pledgestack/content`.
 
 ## Limits
 
-- The route scanner reads `.tsx`, `.ts`, `.jsx` and `.js` files only, so an `app/**/page.mdx` file does not become a page.
-- PledgeJS compiles MDX with its own small compiler (`compileMDX`). It does not run remark or rehype plugins, and nothing reads the options in `config.mdx` or the `provider` option yet.
+- `app/**/page.mdx` is a page, unless a `page.tsx` or `route.ts` is beside it. `title` and `description` in its frontmatter become the page's title and description.
+- PledgeJS compiles MDX with its own small compiler (`compileMDX`): Markdown and HTML. It does not run JSX components, imports, or remark and rehype plugins, and nothing reads the options in `config.mdx` or the `provider` option yet.
 
 ## License
 

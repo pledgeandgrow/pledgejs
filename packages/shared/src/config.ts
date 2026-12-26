@@ -38,8 +38,10 @@ export interface PledgeConfig {
   /** i18n configuration */
   i18n?: I18nConfig;
   /**
-   * Not read: middleware is loaded from `middleware.ts` or `middleware.js`, in
-   * the app folder or beside it.
+   * The middleware file, relative to the project root (`'server/guard.ts'`).
+   * Only this file is loaded, and the build and the server stop when it does
+   * not exist. Default: `middleware.ts` or `middleware.js`, in the app folder
+   * or beside it.
    */
   middlewarePath?: string;
   /** Plugins to extend the framework */
@@ -228,7 +230,15 @@ export interface PledgeConfig {
   supplyChain?: 'off' | 'warn' | 'strict';
   /** CDN cache purge — run after a successful `pledge build`, for the addresses in `paths`; without `paths` it is skipped with a warning */
   cdn?: CdnConfig;
-  /** Geo-restriction — block or allow requests by country. Not enforced by `pledge start`. In edge code, call `checkGeoRestriction()` from `pledgestack/adapters` */
+  /**
+   * Block or allow visitors by country. `pledge start` answers 403 to pages,
+   * files, server functions and WebSockets; `/health`, `/ready` and `/metrics`
+   * stay open, and `pledge dev` lets everyone in. The country comes from a
+   * header of your CDN or proxy (Cloudflare, Vercel and CloudFront are
+   * known), read only from a peer that `trustedProxies` trusts. Without one,
+   * `allow` refuses everyone and `block` nobody. Answers your CDN serves from
+   * its own cache never reach the server: restrict those at the CDN.
+   */
   geoRestriction?: GeoRestrictionSettings;
   /** CORS configuration for API routes. Omit to leave CORS unenforced. */
   cors?: PledgeCorsConfig;
@@ -470,15 +480,16 @@ export interface PledgeCorsConfig {
 
 /**
  * Geo-restriction configuration — block or allow requests by ISO country code.
- * Mirrors `GeoRestrictionConfig` in pledgestack-adapters's edge-security.ts.
  */
 export interface GeoRestrictionSettings {
   /** Mode: 'block' blocks listed countries, 'allow' only allows listed countries */
   mode: 'block' | 'allow';
-  /** ISO country codes */
+  /** ISO country codes of two letters, such as `'FR'` */
   countries: string[];
   /** Custom message for blocked requests */
   blockMessage?: string;
+  /** The header your proxy puts the country code in. Have the proxy overwrite it, or visitors can send their own. */
+  countryHeader?: string;
 }
 
 /**
@@ -1026,6 +1037,25 @@ export function validateConfig(config: PledgeConfig): string[] {
           break;
         }
       }
+    }
+  }
+
+  if (config.geoRestriction !== undefined) {
+    const geo = config.geoRestriction as Partial<GeoRestrictionSettings> | null;
+    if (typeof geo !== 'object' || geo === null || !['block', 'allow'].includes(geo.mode as string)) {
+      errors.push("config.geoRestriction.mode must be 'block' or 'allow'");
+    } else if (!Array.isArray(geo.countries) || geo.countries.length === 0 || !geo.countries.every((c) => typeof c === 'string' && /^[A-Za-z][A-Za-z0-9]$/.test(c))) {
+      errors.push("config.geoRestriction.countries must list ISO country codes of two letters, such as ['FR', 'BE']");
+    }
+    if (geo && geo.countryHeader !== undefined && (typeof geo.countryHeader !== 'string' || !/^[\w-]+$/.test(geo.countryHeader))) {
+      errors.push('config.geoRestriction.countryHeader must be a header name');
+    }
+  }
+
+  if (config.middlewarePath !== undefined) {
+    const file = config.middlewarePath as unknown;
+    if (typeof file !== 'string' || !/\.(ts|js|mjs)$/.test(file) || /^([\\/]|[A-Za-z]:)/.test(file) || file.split(/[\\/]/).includes('..')) {
+      errors.push("config.middlewarePath must be a .ts, .js or .mjs file inside the project, relative to its root, such as 'server/guard.ts'");
     }
   }
 

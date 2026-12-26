@@ -15,7 +15,7 @@ import { startNodeServer } from './node';
  * SECURITY-100 Section D/F/I — request-pipeline invariants that were
  * recorded as audits: body caps (33), x-forwarded-host / Host discipline
  * (35), Vary: Cookie on cacheable cookie responses (38), same-origin action
- * fetches (53), and platform headers never read on the node path (81).
+ * fetches (53), and platform headers read by listed files only (81).
  */
 
 const packagesDir = fileURLToPath(new URL('../../', import.meta.url));
@@ -256,7 +256,7 @@ describe('SECURITY-100 #53: client action fetches are same-origin only', () => {
   });
 });
 
-describe('SECURITY-100 #81: edge platform headers are never read on the node path', () => {
+describe('SECURITY-100 #81: edge platform headers are read by listed files only', () => {
   it('no server/ source consults cf-* or x-vercel-* request headers', () => {
     const offenders = sourceFiles(join(packagesDir, 'server', 'src')).filter((f) =>
       /['"`](cf-connecting-ip|cf-ipcountry|x-vercel-ip-country|x-vercel-forwarded-for)['"`]/i.test(
@@ -266,10 +266,12 @@ describe('SECURITY-100 #81: edge platform headers are never read on the node pat
     expect(offenders).toEqual([]);
   });
 
-  it('platform headers are read only by the edge adapters', () => {
+  // visitor-country.ts serves geoRestriction. On Node it gets the headers of a
+  // trusted peer only: country-gate.test.ts.
+  it('platform headers are read only by the edge adapters and geoRestriction', () => {
     const readers = allPackageSources()
       .filter((f) => /['"`](cf-connecting-ip|cf-ipcountry|x-vercel-ip-country)['"`]/i.test(readFileSync(f, 'utf-8')))
       .map((f) => f.slice(packagesDir.length).replace(/\\/g, '/'));
-    expect(readers.sort()).toEqual(['adapters/src/cloudflare.ts', 'adapters/src/edge-security.ts']);
+    expect(readers.sort()).toEqual(['adapters/src/cloudflare.ts', 'adapters/src/edge-security.ts', 'shared/src/visitor-country.ts']);
   });
 });

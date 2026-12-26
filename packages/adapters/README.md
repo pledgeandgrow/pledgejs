@@ -52,10 +52,10 @@ These live in separate modules of this workspace package. `pledgestack` has no s
 | Module | Exports |
 | --- | --- |
 | `src/cloudflare.ts` | `createCloudflareAdapter(config)` returns `{ fetch(request, env), getEdgeConfig() }` |
-| `src/vercel.ts` | `createVercelEdgeHandler({ config })`, `generateVercelConfig(options?)`, `getVercelEdgeConfig()` |
+| `src/vercel.ts` | `createVercelEdgeHandler({ config })`, `getVercelEdgeConfig()` |
 | `src/deno.ts` | `createDenoHandler({ config })`, `generateDenoConfig(options?)`, `getDenoEdgeConfig()` |
 | `src/lambda.ts` | `createLambdaHandler({ config })`, `generateSAMTemplate(options?)`, `getLambdaEdgeConfig()` |
-| `src/netlify.ts` | `createNetlifyHandler({ config })`, `generateNetlifyConfig(options?)`, `getNetlifyEdgeConfig()` |
+| `src/netlify.ts` | `createNetlifyHandler({ config })`, `getNetlifyEdgeConfig()` |
 
 `createLambdaHandler` accepts API Gateway payload format 2.0 (HTTP API, which `generateSAMTemplate()` wires up) and format 1.0 (REST API). It detects the format per request.
 
@@ -63,7 +63,7 @@ The Cloudflare adapter reads its security settings from the `PledgeConfig` you p
 
 - `rateLimit`: per-IP (`cf-connecting-ip`) limiting configured as `{ maxTokens, refillRate }` (defaults 100 and 10), applied as a fixed window of `maxTokens` requests per `ceil(maxTokens / refillRate)` seconds.
 - `botDetection: true`: User-Agent heuristics.
-- `geoRestriction: { mode: 'block' | 'allow', countries, blockMessage? }`.
+- `geoRestriction: { mode: 'block' | 'allow', countries, blockMessage?, countryHeader? }`, which `pledge start` and the edge handler apply too.
 - `csp`: when set, the adapter adds a `Content-Security-Policy` header built from it, unless the response already has one.
 
 ## Notes

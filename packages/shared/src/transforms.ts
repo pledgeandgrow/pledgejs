@@ -2,6 +2,8 @@ import { join, dirname, basename, extname, relative } from 'node:path';
 import { mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
+import { compileMDX } from './mdx';
+import type { PledgeConfig } from './config';
 
 export const PLEDGEPACK_DEFAULT_PORT = 3001;
 
@@ -375,4 +377,21 @@ export async function writeTransformedCode(
   const fileUrl = pathToFileURL(outPath).href;
   if (cache) cache.set(sourcePath, fileUrl);
   return fileUrl;
+}
+
+let mdxBuilds = 0;
+
+/**
+ * Compiles an .mdx file and returns the module's file URL. In dev every
+ * compile has a name of its own: Node caches imports by URL, so one name
+ * would keep serving the first version after an edit.
+ */
+export async function transformMDX(sourcePath: string, isDev: boolean, render?: PledgeConfig['render']): Promise<string> {
+  const code = compileMDX(await readFile(sourcePath, 'utf-8'), basename(sourcePath, '.mdx'), render);
+  const stamp = isDev ? `dev.${Date.now()}-${mdxBuilds++}` : createHash('sha256').update(code).digest('hex').slice(0, 8);
+  const cacheDir = join(dirname(sourcePath), '.pledge-cache', 'mdx');
+  await mkdir(cacheDir, { recursive: true });
+  const outPath = join(cacheDir, `${basename(sourcePath, '.mdx')}.${stamp}.js`);
+  await writeFile(outPath, code, 'utf-8');
+  return pathToFileURL(outPath).href;
 }

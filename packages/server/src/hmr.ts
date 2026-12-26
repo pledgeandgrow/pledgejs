@@ -79,7 +79,7 @@ function isWatchableFile(filename: string): boolean {
   const segments = filename.split(/[\\/]/);
   if (segments.some((s) => IGNORED_DIRS.has(s))) return false;
   const watchableExtensions = [
-    '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
+    '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mdx',
     '.css', '.json', '.html',
   ];
   return watchableExtensions.some((ext) => filename.endsWith(ext));

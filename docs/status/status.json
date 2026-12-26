@@ -55,8 +55,8 @@
       "name": "pledgestack",
       "version": "0.6.0",
       "private": false,
-      "sourceFiles": 91,
-      "testFiles": 61
+      "sourceFiles": 92,
+      "testFiles": 62
     },
     {
       "dir": "client",
@@ -80,7 +80,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 49,
-      "testFiles": 31
+      "testFiles": 32
     },
     {
       "dir": "create-pledge-app",
@@ -207,15 +207,15 @@
       "name": "pledgestack-server",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 84,
-      "testFiles": 128
+      "sourceFiles": 85,
+      "testFiles": 129
     },
     {
       "dir": "shared",
       "name": "pledgestack-shared",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 40,
+      "sourceFiles": 42,
       "testFiles": 30
     },
     {
@@ -672,11 +672,11 @@
     "measuredAt": "3b6afe5"
   },
   "tests": {
-    "files": 497,
-    "passed": 4248,
+    "files": 500,
+    "passed": 4260,
     "failed": 0,
     "skipped": 9,
-    "total": 4257,
+    "total": 4269,
     "success": true
   },
   "coverage": {
@@ -687,15 +687,15 @@
       "functions": 91.18
     },
     "adapters": {
-      "lines": 58.71,
-      "branches": 40.51,
+      "lines": 58.79,
+      "branches": 40.41,
       "statements": 57.36,
       "functions": 51.35
     },
     "api": {
-      "lines": 79.88,
-      "branches": 71.41,
-      "statements": 78.01,
+      "lines": 80,
+      "branches": 71.55,
+      "statements": 78.12,
       "functions": 69.93
     },
     "auth": {
@@ -705,22 +705,22 @@
       "functions": 90.45
     },
     "bundler-pledgepack": {
-      "lines": 86.85,
-      "branches": 80.2,
-      "statements": 83.01,
-      "functions": 87.45
+      "lines": 86.97,
+      "branches": 80.41,
+      "statements": 83.16,
+      "functions": 87.55
     },
     "bundler-vite": {
-      "lines": 91.01,
-      "branches": 76.92,
-      "statements": 90.53,
+      "lines": 90,
+      "branches": 79.41,
+      "statements": 89.91,
       "functions": 100
     },
     "cli": {
-      "lines": 75.77,
-      "branches": 69.39,
-      "statements": 75.5,
-      "functions": 86.8
+      "lines": 75.81,
+      "branches": 69.43,
+      "statements": 75.54,
+      "functions": 86.83
     },
     "client": {
       "lines": 94.59,
@@ -735,10 +735,10 @@
       "functions": 98.18
     },
     "core": {
-      "lines": 55.38,
-      "branches": 47.12,
-      "statements": 54.54,
-      "functions": 48.89
+      "lines": 55.4,
+      "branches": 47.18,
+      "statements": 54.57,
+      "functions": 49
     },
     "create-pledge-app": {
       "lines": 95.58,
@@ -747,9 +747,9 @@
       "functions": 95.56
     },
     "deploy": {
-      "lines": 82.91,
-      "branches": 56.25,
-      "statements": 82.4,
+      "lines": 86.82,
+      "branches": 61.11,
+      "statements": 86.23,
       "functions": 100
     },
     "eslint-plugin-pledge": {
@@ -831,16 +831,16 @@
       "functions": 91.67
     },
     "server": {
-      "lines": 91.33,
-      "branches": 82.37,
-      "statements": 88.75,
-      "functions": 90.76
+      "lines": 91.37,
+      "branches": 82.46,
+      "statements": 88.78,
+      "functions": 90.73
     },
     "shared": {
-      "lines": 91.91,
-      "branches": 84.81,
-      "statements": 89.28,
-      "functions": 92.82
+      "lines": 91.92,
+      "branches": 84.8,
+      "statements": 89.35,
+      "functions": 93.02
     },
     "sitemap": {
       "lines": 96.77,
@@ -867,10 +867,10 @@
       "functions": 39.29
     },
     "total": {
-      "lines": 84.31,
-      "branches": 76.83,
-      "statements": 82.45,
-      "functions": 84.75
+      "lines": 84.36,
+      "branches": 76.92,
+      "statements": 82.5,
+      "functions": 84.8
     }
   },
   "commands": [
@@ -878,49 +878,49 @@
       "name": "install",
       "command": "pnpm install",
       "exitCode": 0,
-      "summary": "Done in 1.6s using pnpm v11.13.1",
-      "seconds": 3
+      "summary": "Done in 666ms using pnpm v11.13.1",
+      "seconds": 2
     },
     {
       "name": "build",
       "command": "pnpm build:packages",
       "exitCode": 0,
       "summary": "all packages built",
-      "seconds": 32
+      "seconds": 20
     },
     {
       "name": "typecheck",
       "command": "pnpm typecheck",
       "exitCode": 0,
       "summary": "✓ No type errors found across the workspace.",
-      "seconds": 54
+      "seconds": 47
     },
     {
       "name": "lint",
       "command": "pnpm lint --max-warnings 0",
       "exitCode": 0,
       "summary": "0 errors, 0 warnings",
-      "seconds": 23
+      "seconds": 27
     },
     {
       "name": "test",
       "command": "pnpm test",
       "exitCode": 1,
-      "summary": "Test Files 489 passed (489); Tests 4058 passed | 7 skipped | 2 todo (4067); some files took over 5 s on this machine",
-      "seconds": 174
+      "summary": "Test Files 492 passed (492); Tests 4070 passed | 7 skipped | 2 todo (4079); some files took over 5 s on this machine",
+      "seconds": 118
     },
     {
       "name": "coverage",
       "command": "pnpm test:coverage",
       "exitCode": 0,
-      "summary": "Tests 4248 passed | 7 skipped | 2 todo (4257); All files | 82.45 | 76.83 | 84.75 | 84.31 |",
-      "seconds": 252
+      "summary": "Tests 4260 passed | 7 skipped | 2 todo (4269); All files | 82.5 | 76.92 | 84.8 | 84.36 |",
+      "seconds": 198
     },
     {
       "name": "security-tests",
       "command": "node scripts/check-security-tests.mjs",
       "exitCode": 0,
-      "summary": "✓ regression corpus: 51 SECURITY.md entries, each names an existing test",
+      "summary": "✓ regression corpus: 53 SECURITY.md entries, each names an existing test",
       "seconds": 0
     },
     {
@@ -935,14 +935,14 @@
       "command": "node scripts/e2e-smoke.mjs",
       "exitCode": 0,
       "summary": "✓ E2E smoke passed — scaffold → install → build → start → dev all serve real responses",
-      "seconds": 66
+      "seconds": 43
     },
     {
       "name": "contract-e2e",
       "command": "node scripts/contract-e2e.mjs",
       "exitCode": 0,
       "summary": "✓ contract e2e passed",
-      "seconds": 26
+      "seconds": 5
     }
   ]
 }

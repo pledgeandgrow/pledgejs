@@ -561,10 +561,11 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
 81. [x] **Edge internal-header trust — audit.** `cf-connecting-ip`,
     `cf-ipcountry`, `x-vercel-ip-country` are read only inside the edge
     adapters' Request handlers (cloudflare/vercel runtime), where the
-    platform owns them. The node request path never consults them — a
-    self-hosted request forging `cf-*` affects nothing because the header
-    simply isn't read there.
-    Test: `server/src/request-pipeline-audit.test.ts`.
+    platform owns them. On Node only `geoRestriction` reads the country
+    headers, and only from an address in `trustedProxies`: a visitor who
+    connects directly and forges `cf-*` names no country.
+    Tests: `server/src/request-pipeline-audit.test.ts`,
+    `server/src/country-gate.test.ts`.
 82. [x] **WS message caps.** `createAuthenticatedWSRoute` enforces both:
     per-connection token-bucket rate limit (default 10 msg/s, burst 20,
     closes 4002) and a per-message byte cap (default 1 MiB over UTF-8

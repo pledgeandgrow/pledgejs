@@ -71,7 +71,7 @@ describe.skipIf(!shouldRun)('Netlify deploy (real CLI)', () => {
     expect(toml).toContain('[build]');
     expect(toml).toContain('command = "pledge build"');
     expect(toml).toContain('publish = ".pledge/static"');
-    expect(toml).toContain('NODE_VERSION = "20"');
+    expect(toml).toContain('NODE_VERSION = "22"');
     expect(toml).toContain('[[redirects]]');
   });
 
@@ -168,18 +168,16 @@ describe('Netlify config generation (no CLI required)', () => {
     expect(toml).toContain('publish = ".pledge/static"');
   });
 
-  it('includes SSR redirect rule', () => {
+  it('sends nothing to a function: nothing in the build creates one', () => {
     const config = makeConfig();
     const toml = netlifyAdapter.generateConfig!(config);
-    expect(toml).toContain('from = "/*"');
-    expect(toml).toContain('to = "/.netlify/functions/ssr"');
-    expect(toml).toContain('status = 200');
+    expect(toml).not.toMatch(/functions|redirects/);
   });
 
   it('includes NODE_VERSION environment', () => {
     const config = makeConfig();
     const toml = netlifyAdapter.generateConfig!(config);
-    expect(toml).toContain('NODE_VERSION = "20"');
+    expect(toml).toContain('NODE_VERSION = "22"');
   });
 });
 

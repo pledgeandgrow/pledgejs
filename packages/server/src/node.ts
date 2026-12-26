@@ -20,6 +20,7 @@ import { isETagMatch } from './etag';
 import { notModifiedSince } from './http-range';
 import { createHealthCheck } from './health';
 import { createMetricsCollector, createMetricsMiddleware } from './metrics';
+import { createCountryGate } from './country-gate';
 import { createHostCheck, createHostLog, WRONG_HOST } from './dns-rebinding';
 import { isRemoteTrusted } from './trusted-proxy';
 import { requestOrigin, requestUrl, trustedOrigins } from './request-origin';
@@ -279,6 +280,13 @@ export function startNodeServer(options: NodeServerOptions) {
     return ok;
   };
 
+  // Who may come in by country. Through Tor nobody's proxy named one.
+  const countryGate = createCountryGate(config);
+  const countryRefusal = (req: IncomingMessage, viaOnion: boolean) => isDev ? null : countryGate(
+    (name) => String(req.headers[name] ?? ''),
+    !viaOnion && isRemoteTrusted(req.socket.remoteAddress, config.trustedProxies),
+  );
+
   // `viaOnion`: the request came through Tor (onion.ts): onion origin, per-circuit limits, fewer headers.
   const makeListener = (origin: string, viaOnion: boolean) => async (req: IncomingMessage, res: ServerResponse) => {
     // Track in-flight request for graceful shutdown
@@ -305,6 +313,13 @@ export function startNodeServer(options: NodeServerOptions) {
       // token-guarded metrics are asked for under any name.
       if (!answersTo(req.headers['host'], viaOnion) && (isDev || !HOST_EXEMPT.has(canonicalPath(url.pathname)))) {
         writeError(res, 421, isDev ? `${WRONG_HOST} Add it to allowedHosts in pledge.config.ts.` : WRONG_HOST);
+        return;
+      }
+
+      const refused = HOST_EXEMPT.has(canonicalPath(url.pathname)) ? null : countryRefusal(req, viaOnion);
+      if (refused) {
+        res.writeHead(refused.status, refused.headers);
+        res.end(req.method === 'HEAD' ? undefined : refused.body);
         return;
       }
 
@@ -693,6 +708,10 @@ export function startNodeServer(options: NodeServerOptions) {
     // repeated here (dev HMR sockets included).
     if (!answersTo(req.headers['host'], viaOnion)) {
       socket.end('HTTP/1.1 421 Misdirected Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
+    if (countryRefusal(req, viaOnion)) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }
     // PledgePack HMR

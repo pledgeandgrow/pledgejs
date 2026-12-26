@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
+import { existsSync, writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Mock child_process.execSync so deploy() doesn't actually run pledge build
@@ -61,8 +61,9 @@ describe('Deploy Adapters', () => {
       const config = makeConfig();
       const toml = cloudflareAdapter.generateConfig(config);
       expect(toml).toContain('compatibility_date');
-      expect(toml).toContain('.pledge/static');
-      expect(toml).toContain('pledge build');
+      expect(toml).toContain('pages_build_output_dir = ".pledge/static"');
+      // Pages reads no [build] table (its list of keys, 2026-12-26).
+      expect(toml).not.toContain('[build]');
     });
 
     it('dry run returns success without deploying', async () => {
@@ -90,6 +91,33 @@ describe('Deploy Adapters', () => {
       const parsed = JSON.parse(json);
       expect(parsed.buildCommand).toBe('pledge build');
       expect(parsed.outputDirectory).toContain('.pledge');
+      // A static site: no framework preset, no redirect to a function nothing creates.
+      expect(parsed).toMatchObject({ framework: null, cleanUrls: true });
+      expect(json).not.toContain('/api/ssr');
+    });
+
+    it('uploads the static files that were built here, pages under their addresses', async () => {
+      for (const [file, body] of Object.entries({ 'index.html': 'home', 'about.html': 'about', 'blog/a.html': 'a', 'docs/index.html': 'docs', '404.html': 'none', 'x.js': '1' })) {
+        mkdirSync(join(tmpDir, '.pledge/static', file, '..'), { recursive: true });
+        writeFileSync(join(tmpDir, '.pledge/static', file), body);
+      }
+      mkdirSync(join(tmpDir, '.vercel/output/static'), { recursive: true });
+      writeFileSync(join(tmpDir, '.vercel/output/static/old.html'), 'old');
+      const { execSync } = await import('node:child_process');
+      vi.mocked(execSync).mockClear();
+      expect((await vercelAdapter.deploy(makeConfig(), { project: 'shop' })).success).toBe(true);
+      expect(vi.mocked(execSync).mock.calls[0][0]).toBe('npx vercel deploy --prebuilt --prod --yes --project="shop" --create-if-missing');
+      expect(existsSync(join(tmpDir, '.vercel/output/static/old.html'))).toBe(false);
+      expect(readFileSync(join(tmpDir, '.vercel/output/static/blog/a.html'), 'utf-8')).toBe('a');
+      expect(JSON.parse(readFileSync(join(tmpDir, '.vercel/output/config.json'), 'utf-8'))).toEqual({
+        version: 3,
+        routes: [{ handle: 'filesystem' }, { src: '/.*', status: 404, dest: '/404.html' }],
+        overrides: { 'about.html': { path: 'about' }, 'blog/a.html': { path: 'blog/a' } },
+      });
+      // A folder linked to a project stays with it.
+      writeFileSync(join(tmpDir, '.vercel/project.json'), '{}');
+      await vercelAdapter.deploy(makeConfig(), {});
+      expect(vi.mocked(execSync).mock.calls[1][0]).toBe('npx vercel deploy --prebuilt --prod --yes');
     });
 
     it('dry run returns success', async () => {
@@ -109,6 +137,7 @@ describe('Deploy Adapters', () => {
       const toml = netlifyAdapter.generateConfig(makeConfig());
       expect(toml).toContain('pledge build');
       expect(toml).toContain('.pledge/static');
+      expect(toml).not.toContain('functions');
     });
 
     it('dry run returns success', async () => {

@@ -80,8 +80,10 @@ i18n configuration
 
 Type: `string`
 
-Not read: middleware is loaded from `middleware.ts` or `middleware.js`, in
-the app folder or beside it.
+The middleware file, relative to the project root (`'server/guard.ts'`).
+Only this file is loaded, and the build and the server stop when it does
+not exist. Default: `middleware.ts` or `middleware.js`, in the app folder
+or beside it.
 
 ## `plugins`
 
@@ -337,7 +339,13 @@ CDN cache purge — run after a successful `pledge build`, for the addresses in 
 
 Type: `GeoRestrictionSettings`
 
-Geo-restriction — block or allow requests by country. Not enforced by `pledge start`. In edge code, call `checkGeoRestriction()` from `pledgestack/adapters`
+Block or allow visitors by country. `pledge start` answers 403 to pages,
+files, server functions and WebSockets; `/health`, `/ready` and `/metrics`
+stay open, and `pledge dev` lets everyone in. The country comes from a
+header of your CDN or proxy (Cloudflare, Vercel and CloudFront are
+known), read only from a peer that `trustedProxies` trusts. Without one,
+`allow` refuses everyone and `block` nobody. Answers your CDN serves from
+its own cache never reach the server: restrict those at the CDN.
 
 ## `cors`
 

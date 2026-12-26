@@ -21,7 +21,7 @@ const REFUSES_WITH_401 = /\b401\b|unauthori[sz]ed/i;
 const IS_ACTION = /^\s*['"]use server['"]|\bserverAction\s*\(|\bcreateServerFn\s*\(/m;
 
 /** The app's own file an import names, or null for a package. */
-function resolveImport(from: string, spec: string, config: Pick<PledgeConfig, 'rootDir' | 'appDir'>): string | null {
+function resolveImport(from: string, spec: string, config: Pick<PledgeConfig, 'rootDir' | 'appDir' | 'middlewarePath'>): string | null {
   const alias = /^[@~]\/(.*)$/.exec(spec);
   const bases = spec.startsWith('.')
     ? [resolve(dirname(from), spec)]
@@ -36,7 +36,7 @@ function resolveImport(from: string, spec: string, config: Pick<PledgeConfig, 'r
 }
 
 export async function checkSignInGuards(
-  config: Pick<PledgeConfig, 'rootDir' | 'appDir' | 'authPaths' | 'i18n' | 'bruteForceProtection'>,
+  config: Pick<PledgeConfig, 'rootDir' | 'appDir' | 'middlewarePath' | 'authPaths' | 'i18n' | 'bruteForceProtection'>,
   diags: Diagnostic[],
 ): Promise<void> {
   const texts = new Map<string, string>();
@@ -45,7 +45,7 @@ export async function checkSignInGuards(
     if (text === undefined) texts.set(file, (text = withoutComments(readFileSync(file, 'utf8'))));
     return text;
   };
-  const sources = appSources(config.rootDir, config.appDir || 'app').map((file) => resolve(file));
+  const sources = appSources(config.rootDir, config.appDir || 'app', config.middlewarePath).map((file) => resolve(file));
   if (!sources.some((file) => CHECKS_PASSWORD.test(read(file)))) return;
 
   /** The code an entry runs: the file and all the app's files it imports. */

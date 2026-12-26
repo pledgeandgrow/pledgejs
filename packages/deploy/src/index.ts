@@ -1,7 +1,9 @@
 /**
- * Deploy adapters for PledgeStack.
+ * Deploy adapters for PledgeJS.
  *
- * One-command deploy to Cloudflare Pages, Vercel, or Netlify.
+ * One-command deploy of the static site (`<outDir>/static`) to Cloudflare
+ * Pages, Vercel, or Netlify. None of them runs the server part of an app:
+ * `routesWithoutFile` in the CLI refuses an app that needs one.
  * Wraps `pledge build` + platform-specific upload in a single `pledge deploy` call.
  *
  * Usage:
@@ -11,7 +13,7 @@
  *   pledge deploy --dry-run     # build only, don't upload
  */
 
-import { existsSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PledgeConfig } from 'pledgestack-shared';
 
@@ -34,7 +36,7 @@ export interface DeployOptions {
   verbose?: boolean;
   /**
    * Runs after the deploy build and before the upload, against the output
-   * that will actually ship (e.g. SBOM signature verification). Throwing
+   * that will actually ship (SBOM signature verification, pages that need a server). Throwing
    * aborts the deploy with `success: false`.
    */
   afterBuild?: () => void | Promise<void>;
@@ -102,13 +104,6 @@ export const cloudflareAdapter: DeployAdapter = {
     return `name = "${config.rootDir.split(/[\\/]/).pop() ?? 'pledgestack-app'}"
 compatibility_date = "2024-09-23"
 pages_build_output_dir = "${outDir}/static"
-
-[build]
-command = "pledge build"
-output_dir = "${outDir}/static"
-
-[vars]
-NODE_VERSION = "20"
 `;
   },
 
@@ -125,7 +120,6 @@ NODE_VERSION = "20"
     const wranglerPath = join(config.rootDir, 'wrangler.toml');
     if (!existsSync(wranglerPath)) {
       console.log('  → Generating wrangler.toml...');
-      const { writeFileSync } = await import('node:fs');
       writeFileSync(wranglerPath, this.generateConfig(config));
       console.log('  ✓ wrangler.toml generated');
     }
@@ -204,6 +198,27 @@ export function deployEnv(prefixes: string[], extra: Record<string, string | und
 // Vercel Adapter
 // ---------------------------------------------------------------------------
 
+/**
+ * Lays the static site out as Vercel's Build Output API wants it
+ * (`.vercel/output`), so `vercel deploy --prebuilt` uploads the files that
+ * were built and checked here instead of building the source again.
+ */
+export function writeVercelOutput(config: PledgeConfig): string {
+  const from = join(config.rootDir, config.outDir ?? '.pledge', 'static');
+  const output = join(config.rootDir, '.vercel', 'output');
+  rmSync(output, { recursive: true, force: true });
+  cpSync(from, join(output, 'static'), { recursive: true });
+  const pages = (readdirSync(from, { recursive: true }) as string[])
+    .map((file) => file.replace(/\\/g, '/'))
+    .filter((file) => file.endsWith('.html') && !/(^|\/)index\.html$/.test(file));
+  writeFileSync(join(output, 'config.json'), JSON.stringify({
+    version: 3,
+    routes: [{ handle: 'filesystem' }, ...(pages.includes('404.html') ? [{ src: '/.*', status: 404, dest: '/404.html' }] : [])],
+    overrides: Object.fromEntries(pages.filter((file) => file !== '404.html').map((file) => [file, { path: file.slice(0, -'.html'.length) }])),
+  }, null, 2));
+  return output;
+}
+
 export const vercelAdapter: DeployAdapter = {
   name: 'vercel',
 
@@ -219,8 +234,9 @@ export const vercelAdapter: DeployAdapter = {
     return JSON.stringify({
       buildCommand: 'pledge build',
       outputDirectory: `${outDir}/static`,
-      framework: 'pledgestack',
-      redirects: [{ source: '/(.*)', destination: '/api/ssr', permanent: false }],
+      framework: null,
+      // The build writes /about as about.html.
+      cleanUrls: true,
     }, null, 2);
   },
 
@@ -242,8 +258,11 @@ export const vercelAdapter: DeployAdapter = {
     try {
       const projectName = options.project ?? config.rootDir.split(/[\\/]/).pop() ?? 'pledgestack-app';
       console.log(`  → Deploying to Vercel (project: ${projectName})...`);
-      const projectFlag = `--name="${projectName}"`;
-      const output = execSync(`npx vercel --prod --yes ${projectFlag}`, {
+      writeVercelOutput(config);
+      // A folder linked to a project keeps it, unless --project names another.
+      const linked = !options.project && existsSync(join(config.rootDir, '.vercel', 'project.json'));
+      const projectFlag = linked ? '' : ` --project="${projectName}" --create-if-missing`;
+      const output = execSync(`npx vercel deploy --prebuilt --prod --yes${projectFlag}`, {
         cwd: config.rootDir,
         stdio: 'pipe',
         encoding: 'utf-8',
@@ -294,12 +313,7 @@ command = "pledge build"
 publish = "${outDir}/static"
 
 [build.environment]
-NODE_VERSION = "20"
-
-[[redirects]]
-from = "/*"
-to = "/.netlify/functions/ssr"
-status = 200
+NODE_VERSION = "22"
 `;
   },
 
@@ -321,9 +335,10 @@ status = 200
     try {
       const projectName = options.project ?? config.rootDir.split(/[\\/]/).pop() ?? 'pledgestack-app';
       console.log(`  → Deploying to Netlify (site: ${projectName})...`);
-      const siteFlag = `--site="${projectName}"`;
+      const linked = !options.project && existsSync(join(config.rootDir, '.netlify', 'state.json'));
+      const siteFlag = linked ? '' : ` --site="${projectName}"`;
       const dir = join(config.outDir ?? '.pledge', 'static').replace(/\\/g, '/');
-      const output = execSync(`npx netlify deploy --prod --dir="${dir}" ${siteFlag}`, {
+      const output = execSync(`npx netlify deploy --prod --no-build --dir="${dir}"${siteFlag}`, {
         cwd: config.rootDir,
         stdio: 'pipe',
         encoding: 'utf-8',

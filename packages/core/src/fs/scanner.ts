@@ -22,11 +22,14 @@ export async function scanAppDir(appDir: string): Promise<ScannedFile[]> {
 
   async function walk(dir: string) {
     const entries = await readdir(dir, { withFileTypes: true });
+    // `page.mdx` is the page only where no code file is: a `page.tsx` beside
+    // it may import it.
+    const hasCodeRoute = entries.some((e) => /^(page|route)\.(tsx|ts|jsx|js)$/.test(e.name));
     for (const entry of entries) {
       const fullPath = join(dir, entry.name);
       if (entry.isDirectory()) {
         await walk(fullPath);
-      } else if (entry.isFile() && isRouteFile(entry.name)) {
+      } else if (entry.isFile() && (isRouteFile(entry.name) || (entry.name === 'page.mdx' && !hasCodeRoute))) {
         const relativePath = relative(appDir, fullPath).split(sep).join('/');
         const convention = detectConvention(entry.name);
         const segments = relativePath.split('/').filter(Boolean);
@@ -56,7 +59,7 @@ function isRouteFile(filename: string): boolean {
  * e.g. "page.tsx" -> "page", "layout.tsx" -> "layout"
  */
 function detectConvention(filename: string): FileConvention | null {
-  const base = filename.replace(/\.(tsx|ts|jsx|js)$/, '');
+  const base = filename.replace(/\.(tsx|ts|jsx|js|mdx)$/, '');
   // Own keys only: a file named `constructor.ts` is not a convention.
   if (Object.hasOwn(FILE_CONVENTIONS, base)) {
     return base as FileConvention;
@@ -68,5 +71,5 @@ function detectConvention(filename: string): FileConvention | null {
  * Watches the app directory for changes (dev mode).
  */
 export function createWatcherPattern(): string {
-  return '**/*.{tsx,ts,jsx,js}';
+  return '**/*.{tsx,ts,jsx,js,mdx}';
 }
