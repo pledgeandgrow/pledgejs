@@ -7,6 +7,7 @@
     { "file": "packages/eslint-plugin-pledge/src/auth-boundary-lint.test.ts", "reason": "loads the repo's real ESLint config and lints packages/auth/src (~14 s)" },
     { "file": "packages/cli/src/commands/dev-route-types.test.ts", "reason": "watches app/ and typechecks route types after each change (~9 s)" },
     { "file": "packages/renderer-react/src/error-documents.test.ts", "reason": "renders every way to an error page in an app of its own (5 to 12 s)" },
-    { "file": "packages/create-pledge-app/src/starter-rules.test.ts", "reason": "loads the starters afresh for each rule, with a database (6 to 8 s)" }
+    { "file": "packages/create-pledge-app/src/starter-rules.test.ts", "reason": "loads the starters afresh for each rule, with a database (6 to 8 s)" },
+    { "file": "packages/create-pledge-app/src/starter-tenants.test.ts", "reason": "loads four starters afresh and renders every page and route of each (about 5 s)" }
   ]
 }
