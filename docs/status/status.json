@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-25",
+  "generatedAt": "2026-12-26",
   "commit": null,
   "packages": [
     {
@@ -53,10 +53,10 @@
     {
       "dir": "cli",
       "name": "pledgestack",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "private": false,
-      "sourceFiles": 90,
-      "testFiles": 60
+      "sourceFiles": 91,
+      "testFiles": 61
     },
     {
       "dir": "client",
@@ -79,13 +79,13 @@
       "name": "pledgestack-core",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 48,
-      "testFiles": 29
+      "sourceFiles": 49,
+      "testFiles": 30
     },
     {
       "dir": "create-pledge-app",
       "name": "create-pledge-app",
-      "version": "0.3.1",
+      "version": "0.4.0",
       "private": false,
       "sourceFiles": 2,
       "testFiles": 12

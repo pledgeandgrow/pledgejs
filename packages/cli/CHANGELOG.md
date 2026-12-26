@@ -1,5 +1,18 @@
 # pledgestack
 
+## 0.6.0
+
+### Minor Changes
+
+- **Security: `validate()` works with `pledgestack/kit` schemas.** A schema made with `defineSchema`, `f.*` or `defineSearchParams` never refused anything in `validate()`, `safeValidate()` or `defineApiRoute({ validate })`: the refusal was handed to the app as if it were the checked value. **Breaking** if you worked around it: `validate()` now returns the value itself, not `{ ok, value }`, and throws on bad input.
+- **Under `security: 'strict'`, raw request input is refused.** **Breaking** for strict apps: `req.params`, `req.query`, `req.cookies`, `params()`, `searchParams()`, `cookies()` and `headers()` throw and name the replacement, `validate(schema, req.input.x)`. `pledge build` stops and lists every such call. Without strict they still work, and `pledge dev` names each route that reads them. An app made from the `admin` starter before 0.6.0 is strict and has two of these calls: in `app/lib/app.ts` read `cookie('demo_role', f.enum(['admin', 'manager', 'viewer', 'operator']))`, in `app/lib/flash.ts` read `cookie(COOKIE, f.text({ max: 4000 }))`.
+- **Pages get checked input.** `export const input = { params, searchParams }` in a page: the component receives the checked, typed values (`PageInputProps<typeof input>`), refused params are a 404 and refused search params a 400, before the page runs.
+- **New: `cookie(name, schema)`** in `pledgestack/server` reads one cookie through a schema, and gives `undefined` when it is absent or refused.
+- **The ESLint plugin has a `recommended` set.** `pledge/no-unvalidated-input` now also follows form posts, JSON bodies, search params, cookies and page props to a schema. **Breaking** for apps that already use the rule: it reports more.
+- **An error late in a streamed page is in the log.** When a page failed after its loading fallback was sent, the visitor kept the fallback and nothing was logged. It is now, with the route.
+- **An upload over the size limit gets its answer.** The server closed the connection while the file was still arriving, so most such uploads ended in a network error instead of the 413 that names the limit.
+- **New apps have `npm run lint`.** Every starter uses the recommended rules without exceptions, and so does the code `pledge add` writes.
+
 ## 0.5.0
 
 ### Minor Changes

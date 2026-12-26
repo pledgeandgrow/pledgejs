@@ -7,7 +7,7 @@
 
 ## Summary
 
-Generated from commit `working tree` on 2026-12-25.
+Generated from commit `working tree` on 2026-12-26.
 
 **Goals:** 94 done · 6 partial · 0 open (of 100). SECURITY-100: 98 done · 1 partial · 1 open.
 
@@ -39,11 +39,11 @@ Generated from commit `working tree` on 2026-12-25.
 | `pledgestack-auth` | 0.2.0 | no | 35 | 44 | 90.34 | 81.56 |
 | `pledgestack-bundler-pledgepack` | 0.2.0 | no | 13 | 16 | 86.85 | 80.2 |
 | `pledgestack-bundler-vite` | 0.2.0 | no | 2 | 2 | 91.01 | 76.92 |
-| `pledgestack` | 0.5.0 | yes | 90 | 60 | 75.75 | 69.27 |
+| `pledgestack` | 0.6.0 | yes | 91 | 61 | 75.75 | 69.27 |
 | `pledgestack-client` | 0.2.0 | no | 33 | 31 | 94.59 | 82.11 |
 | `pledgestack-content` | 0.2.0 | no | 1 | 2 | 96.74 | 84.3 |
-| `pledgestack-core` | 0.2.0 | no | 48 | 29 | 51.88 | 43.66 |
-| `create-pledge-app` | 0.3.1 | yes | 2 | 12 | 95.56 | 90.19 |
+| `pledgestack-core` | 0.2.0 | no | 49 | 30 | 51.88 | 43.66 |
+| `create-pledge-app` | 0.4.0 | yes | 2 | 12 | 95.56 | 90.19 |
 | `pledgestack-deploy` | 0.2.0 | no | 1 | 3 | 82.91 | 56.25 |
 | `pledgestack-eslint-plugin` | 0.2.0 | no | 4 | 4 | 94.71 | 79.53 |
 | `pledgestack-font` | 0.2.0 | no | 1 | 4 | 97.18 | 87.69 |
@@ -65,7 +65,7 @@ Generated from commit `working tree` on 2026-12-25.
 | `@pledgestack/ui` | 0.2.0 | no | 3 | 2 | 93.51 | 82.22 |
 | `pledgestack-ws` | 0.2.0 | no | 2 | 2 | 50 | 42.11 |
 
-31 packages, 494 source files, 488 test files under packages/*/src.
+31 packages, 496 source files, 490 test files under packages/*/src.
 
 ## Coverage by package
 

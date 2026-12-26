@@ -1,5 +1,13 @@
 # create-pledge-app
 
+## 0.4.0
+
+### Minor Changes
+
+- **New apps have `npm run lint`.** It reports request input that no schema has checked, secrets in client code and `eval`. Every starter passes it without exceptions.
+- **Every starter checks what a visitor sends.** Pages export `input` schemas for their params and search params, routes read forms through a schema, and cookies are read with `cookie(name, schema)`.
+- **Needs PledgeJS 0.6.0**, which new apps install.
+
 ## 0.3.1
 
 ### Patch Changes

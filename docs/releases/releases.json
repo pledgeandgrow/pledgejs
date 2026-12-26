@@ -1,4 +1,5 @@
 [
+  { "version": "0.6.0", "date": "2026-12-26", "starter": "0.4.0", "summary": "Security fix: `validate()` accepted any input when the schema came from `pledgestack/kit`. Update if you use it. Pages can check their params and search params, strict mode refuses unchecked input, and new apps have a security lint." },
   { "version": "0.5.0", "date": "2026-12-25", "starter": "0.3.1", "summary": "Security: writes from other sites are refused at every entrance, and `pledge start` answers only to its own host names. Read \"What breaks\" if another site posts to your app or it has several names." },
   { "version": "0.4.1", "date": "2026-12-25", "starter": "0.3.1", "summary": "Security fix: many wrong passwords sent at once could avoid the lockout. Update if your app has a sign-in." },
   { "version": "0.4.0", "date": "2026-12-23", "starter": "0.3.0", "summary": "A server ready for production traffic, complete SEO, safer sign-in and roles, new components, and starters you can take live. Pages are served about six times faster. Needs pledgepack 0.6.0." },
