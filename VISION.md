@@ -103,7 +103,7 @@ is a summary; the checked table, with the test for each row, is in
 | SSRF | `createSafeFetch` / `serverFetch` | covered |
 | DNS rebinding | Host checks | covered (`dns-rebinding.ts`) |
 | Brute force | Lockout and rate limiting on auth | covered |
-| Tenant data leak | Tenant scope enforced on every query | partial |
+| Tenant data leak | Tenant scope enforced on every query | covered |
 | PII leak to logs/analytics | `@sensitive`-style marking + consent | not yet a row in the checked table |
 
 ## Anonymity and privacy defaults

@@ -136,7 +136,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 52,
-      "testFiles": 60
+      "testFiles": 61
     },
     {
       "dir": "mdx",

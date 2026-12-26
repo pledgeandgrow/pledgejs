@@ -61,13 +61,14 @@ What is not done yet, without softening:
   ([security-review-scope.md](security-review-scope.md)); no reviewer has
   been engaged and no findings are published (ROADMAP goal 100). Until
   then, treat every claim here as tested by us, not audited by anyone else.
-- **Tenant isolation is `partial`.** Queries, caches, jobs, files and links are
+- **Tenant isolation is `covered`, within limits.** Queries, caches, jobs, files and links are
   kept apart, and a test asks every page and route of four starters for another
   customer's rows
   ([`starter-tenants.test.ts`](../packages/create-pledge-app/src/starter-tenants.test.ts)).
-  The Postgres policies are not yet tested against a real server. The query
-  guard checks that a query names a tenant, not that it is the right one, and
-  does not look into views, functions or `db.exec()`
+  The query guard checks that a query names a tenant, not that it is the right
+  one, and does not look into views, functions or `db.exec()`. Postgres
+  row-level security closes those gaps, but only for tables that ask for it
+  (`rowSecurity: true`); SQLite has nothing like it
   ([details](security.md#one-customers-data-for-another)).
 - **Unvalidated input is `covered`, within limits.** Raw reads through the
   framework throw under `security: 'strict'`. A web handler's own `Request`

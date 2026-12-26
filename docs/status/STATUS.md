@@ -49,7 +49,7 @@ Generated from commit `working tree` on 2026-12-26.
 | `pledgestack-font` | 0.2.0 | no | 1 | 4 | 97.18 | 87.69 |
 | `pledgestack-html` | 0.2.0 | no | 8 | 5 | 95.65 | 84.74 |
 | `pledgestack-image` | 0.2.0 | no | 3 | 1 | 100 | 97.87 |
-| `@pledgestack/kit` | 0.2.0 | no | 52 | 60 | 94.72 | 85.54 |
+| `@pledgestack/kit` | 0.2.0 | no | 52 | 61 | 94.72 | 85.54 |
 | `pledgestack-mdx` | 0.2.0 | no | 1 | 2 | 84.78 | 70.21 |
 | `pledgestack-og` | 0.2.0 | no | 1 | 1 | 100 | 96.3 |
 | `pledgestack-overlay` | 0.2.0 | no | 7 | 1 | 46.78 | 49.55 |
@@ -65,7 +65,7 @@ Generated from commit `working tree` on 2026-12-26.
 | `@pledgestack/ui` | 0.2.0 | no | 3 | 2 | 93.51 | 82.22 |
 | `pledgestack-ws` | 0.2.0 | no | 2 | 2 | 50 | 42.11 |
 
-31 packages, 501 source files, 495 test files under packages/*/src.
+31 packages, 501 source files, 496 test files under packages/*/src.
 
 ## Coverage by package
 

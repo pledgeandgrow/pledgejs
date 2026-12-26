@@ -182,7 +182,7 @@ Proof: [`privacy-defaults.test.ts`](packages/server/src/privacy-defaults.test.ts
 
 Set `security: 'strict'` for regulated or high-risk deployments. It refuses every opt-out, refuses request input that no schema has checked, and tightens supply-chain, rate-limit and isolation defaults.
 
-**What isn't finished.** No framework removes every attack, and this one doesn't claim to. The [checked exploit-class table](docs/security.md#8-exploit-class-table) still marks tenant isolation as *partial*: queries, caches, jobs and files are kept apart per customer, but the extra lock inside Postgres hasn't been tested against a real server yet. [What is missing, and the limits of the rest,](docs/security-overview.md) are written down. An independent security review hasn't happened yet.
+**What isn't finished.** No framework removes every attack, and this one doesn't claim to. Every row of the [checked exploit-class table](docs/security.md#8-exploit-class-table) names the tests behind it, and [what is missing, with the limits of the rest,](docs/security-overview.md) is written down. An independent security review hasn't happened yet.
 
 More: [security overview](docs/security-overview.md) · [full security docs](docs/security.md) · [security register](docs/SECURITY-100.md) · [reporting a vulnerability](SECURITY.md)
 
@@ -378,7 +378,7 @@ Self-hosting comes first. `pledge build && pledge start` runs the Node server, a
 
 ## Status and roadmap
 
-PledgeJS is pre-1.0 and its API still changes. The current line is **0.4.x** ([what changed](docs/releases/0.4.0.md)). 0.3 was a breaking change from 0.2: React only, plain TypeScript, a smaller CLI, and the add-ons moved into `pledgestack` subpaths ([release notes](docs/releases/0.3.0.md)).
+PledgeJS is pre-1.0 and its API still changes. The current line is **0.6.x** ([what changed](docs/releases/0.6.0.md)). 0.3 was a breaking change from 0.2: React only, plain TypeScript, a smaller CLI, and the add-ons moved into `pledgestack` subpaths ([release notes](docs/releases/0.3.0.md)).
 
 **1.0 has no date.** It is released when its conditions are met, and [Roadmap 4](ROADMAP-4.md) lists them with their state: among them an outside security audit, upgrades tested on real apps, and security fixes for older versions.
 
@@ -386,7 +386,6 @@ PledgeJS is pre-1.0 and its API still changes. The current line is **0.4.x** ([w
 
 - Build speed: on the published benchmark, pledgepack is slower than esbuild and its output is larger. [docs/benchmarks.md](docs/benchmarks.md) has the numbers and the plan.
 - `render: 'html'` and sprouts are a preview.
-- The security item marked open [above](#secure-by-default).
 
 **Where to look.**
 
