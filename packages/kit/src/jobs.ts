@@ -6,7 +6,9 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { currentTraceparent, runWithTraceparent, traceSpan } from 'pledgestack-shared';
+import { currentTenants, currentTraceparent, runWithTraceparent, traceSpan } from 'pledgestack-shared';
+import type { TenantScope } from './tenancy';
+import { runForTenantId } from './tenant-run';
 
 export interface JobRecord {
   id: string;
@@ -22,11 +24,15 @@ export interface JobRecord {
   updatedAt?: number;
   /** W3C trace context of the code that enqueued it (ROADMAP-2 goal 183); the run continues that trace. */
   traceparent?: string;
+  /** The tenant it was enqueued for; the job runs as that tenant (`runAsTenant`). */
+  tenant?: string;
 }
 
 export interface JobListFilter {
   status?: readonly JobRecord['status'][];
   name?: string;
+  /** Only the jobs of this tenant (its id). */
+  tenant?: string;
   limit?: number;
 }
 
@@ -102,7 +108,7 @@ export function memoryJobBackend(): JobBackend & { readonly jobs: Map<string, Jo
     },
     async list(filter = {}) {
       return [...jobs.values()]
-        .filter((j) => (!filter.status || filter.status.includes(j.status)) && (!filter.name || j.name === filter.name))
+        .filter((j) => (!filter.status || filter.status.includes(j.status)) && (!filter.name || j.name === filter.name) && (filter.tenant === undefined || j.tenant === filter.tenant))
         .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
         .slice(0, filter.limit ?? 100)
         .map((j) => ({ ...j }));
@@ -139,9 +145,14 @@ export interface JobHandle<P> {
   readonly name: string;
   /**
    * `key` names the work (`invoice-42-mail`): while a job with that key is in
-   * the queue, enqueueing it again does nothing. The key becomes the job's id.
+   * the queue, enqueueing it again does nothing. Name and key become the job's
+   * id, with the tenant between them: two tenants may use the same key.
+   *
+   * `tenant`: whose job it is; the handler runs as that tenant. Left out, it is
+   * the tenant of the request that enqueues it, when there is exactly one.
+   * `null` says that the job belongs to no tenant.
    */
-  enqueue(payload: P, opts?: { delayMs?: number; key?: string }): Promise<string>;
+  enqueue(payload: P, opts?: { delayMs?: number; key?: string; tenant?: TenantScope | null }): Promise<string>;
 }
 
 export interface QueueOptions {
@@ -190,10 +201,10 @@ export function createQueue(options: QueueOptions = {}) {
     // Claimed once more than it may run: every earlier attempt took its instance down.
     if (job.attempts > job.maxAttempts) return gaveUp(job, 'the process stopped during every attempt');
     try {
-      await runWithTraceparent(job.traceparent, () =>
+      await runForTenantId(job.tenant, () => runWithTraceparent(job.traceparent, () =>
         traceSpan(`job ${job.name}`, { 'messaging.operation': 'process', 'pledge.job': job.name, 'pledge.job.attempt': job.attempts }, async () => {
           await h.fn(job.payload, job);
-        }));
+        })));
     } catch (e) {
       options.onError?.(job, e);
       const message = e instanceof Error ? e.message : String(e);
@@ -278,12 +289,15 @@ export function createQueue(options: QueueOptions = {}) {
         name,
         async enqueue(payload, opts = {}) {
           if (opts.key !== undefined && !/^[\w.:/@-]{1,200}$/.test(opts.key)) throw new Error(`invalid job key ${JSON.stringify(opts.key)}`);
-          const id = opts.key === undefined ? randomUUID() : `${name}:${opts.key}`;
+          const here = opts.tenant === undefined ? currentTenants() : [];
+          const tenant = opts.tenant?.tenantId ?? (here.length === 1 ? here[0] : undefined);
+          const id = opts.key === undefined ? randomUUID() : `${name}:${tenant === undefined ? '' : `${tenant}:`}${opts.key}`;
           const traceparent = currentTraceparent();
           await backend.push({
             id, name, payload, attempts: 0, maxAttempts: Math.max(1, policy.attempts ?? 5),
             runAt: now() + (opts.delayMs ?? 0), status: 'pending', createdAt: now(), updatedAt: now(),
             ...(traceparent ? { traceparent } : {}),
+            ...(tenant === undefined ? {} : { tenant }),
           });
           return id;
         },
@@ -298,11 +312,14 @@ export function createQueue(options: QueueOptions = {}) {
     /** Lists jobs, newest first (needs a backend with `list`). */
     async list(filter?: JobListFilter): Promise<JobRecord[]> {
       if (!backend.list) throw new Error('this job backend cannot list jobs');
-      return backend.list(filter);
+      const jobs = await backend.list(filter);
+      // A backend from before jobs had a tenant does not know the filter.
+      return filter?.tenant === undefined ? jobs : jobs.filter((j) => j.tenant === filter.tenant);
     },
-    /** Retries a dead-lettered job now; false when it is not in the failed state. */
-    async retry(id: string): Promise<boolean> {
+    /** Retries a dead-lettered job now; false when it is not in the failed state, or not a job of `tenant`. */
+    async retry(id: string, opts: { tenant?: TenantScope } = {}): Promise<boolean> {
       if (!backend.retry) throw new Error('this job backend cannot retry jobs');
+      if (opts.tenant && (await backend.get(id))?.tenant !== opts.tenant.tenantId) return false;
       return backend.retry(id, now());
     },
     /** Registered job names. */

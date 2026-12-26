@@ -20,8 +20,10 @@ the session cookie uses the `__Host-` prefix.
 
 Give every customer-owned schema a `tenantColumn` and query through
 `createRepository(db, schema)` with `tenantScope(user.orgId)`. A repository
-call without a tenant scope throws `TenantScopeError`; there is no unscoped
-query to forget.
+call without a tenant scope throws `TenantScopeError`, and a `sql` query on
+such a table that does not name the tenant is refused. On Postgres,
+`rowSecurity: true` next to `tenantColumn` lets the database refuse as well
+([how](../security.md#one-customers-data-for-another)).
 
 `create()` and `update()` check their input against the schema and throw a
 `ValidationError` when it does not fit. Actions and `apiRoute()` answer it with
@@ -31,7 +33,10 @@ status 422 and a reason per field, which `<Form>` shows next to the field.
 
 `createUploader` enforces a size limit and checks the real file type from its
 first bytes (a renamed `.exe` is not a PDF). Files are stored under validated
-storage keys that cannot leave the storage root, and downloads use `signDownloadUrl` links that expire.
+storage keys that cannot leave the storage root, and downloads use
+`signDownloadUrl` links that expire. Give the uploader, the link and
+`downloadHandler` the tenant: files then live in a folder of that customer, and
+a link passed on to someone at another customer does not open.
 
 ## Notifications
 

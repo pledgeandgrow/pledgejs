@@ -136,9 +136,9 @@ describe('client portal starter (ROADMAP goal 85)', () => {
     expect((await upload('logo.png', png, 'image/png')).status).toBe(303);
     const [stored] = (await files.list(acme.tenant, { filters: { project_id: project.id } })).rows;
     expect(stored.name).toBe('logo.png');
-    expect(stored.storage_key).toMatch(/^acme\/[a-z0-9]+\.png$/);
+    expect(stored.storage_key).toMatch(/^t[0-9a-f]{40}\/[a-z0-9]+\.png$/);
 
-    const url = signDownloadUrl(stored.storage_key, { secret: downloadSecret(), expiresInSeconds: 60 });
+    const url = signDownloadUrl(stored.storage_key, { secret: downloadSecret(), expiresInSeconds: 60, tenant: acme.tenant });
     const ok = await fileRoute.GET(new Request(`http://localhost${url}`));
     expect(ok.status).toBe(200);
     expect(ok.headers.get('x-content-type-options')).toBe('nosniff');

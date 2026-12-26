@@ -135,16 +135,15 @@ describe('serverCachedFetch', () => {
     expect(fetchCalls).toHaveLength(3);
   });
 
-  it('serverRevalidatePath matches against cache keys', async () => {
-    await serverCachedFetch(URL_A, { cache: 'force-cache', tags: ['t'] });
-    const key = createHash('sha256').update(`${URL_A}:GET:{}`).digest('hex');
-    // Keys are sha256 digests, so only a substring of the digest matches.
-    serverRevalidatePath('/a');
-    await serverCachedFetch(URL_A, { cache: 'force-cache', tags: ['t'] });
-    expect(fetchCalls).toHaveLength(1);
-    serverRevalidatePath(key.slice(0, 16));
-    await serverCachedFetch(URL_A, { cache: 'force-cache', tags: ['t'] });
+  it('serverRevalidatePath drops the entries whose address holds the path', async () => {
+    const both = async () => { for (const u of [URL_A, 'https://api.example/b']) await serverCachedFetch(u, { cache: 'force-cache', tags: ['t'] }); };
+    await both();
+    serverRevalidatePath('/nothing-here');
+    await both();
     expect(fetchCalls).toHaveLength(2);
+    serverRevalidatePath(new URL(URL_A).pathname);
+    await both();
+    expect(fetchCalls).toHaveLength(3);
   });
 
   it('evicts the oldest entries beyond 5000', async () => {

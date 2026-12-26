@@ -43,13 +43,13 @@ Generated from commit `working tree` on 2026-12-26.
 | `pledgestack-client` | 0.2.0 | no | 33 | 31 | 94.59 | 82.11 |
 | `pledgestack-content` | 0.2.0 | no | 1 | 2 | 96.74 | 84.3 |
 | `pledgestack-core` | 0.2.0 | no | 49 | 30 | 51.88 | 43.66 |
-| `create-pledge-app` | 0.4.0 | yes | 2 | 12 | 95.56 | 90.19 |
+| `create-pledge-app` | 0.4.0 | yes | 2 | 13 | 95.56 | 90.19 |
 | `pledgestack-deploy` | 0.2.0 | no | 1 | 3 | 82.91 | 56.25 |
 | `pledgestack-eslint-plugin` | 0.2.0 | no | 4 | 4 | 94.71 | 79.53 |
 | `pledgestack-font` | 0.2.0 | no | 1 | 4 | 97.18 | 87.69 |
 | `pledgestack-html` | 0.2.0 | no | 8 | 5 | 95.65 | 84.74 |
 | `pledgestack-image` | 0.2.0 | no | 3 | 1 | 100 | 97.87 |
-| `@pledgestack/kit` | 0.2.0 | no | 49 | 58 | 94.72 | 85.54 |
+| `@pledgestack/kit` | 0.2.0 | no | 52 | 60 | 94.72 | 85.54 |
 | `pledgestack-mdx` | 0.2.0 | no | 1 | 2 | 84.78 | 70.21 |
 | `pledgestack-og` | 0.2.0 | no | 1 | 1 | 100 | 96.3 |
 | `pledgestack-overlay` | 0.2.0 | no | 7 | 1 | 46.78 | 49.55 |
@@ -58,14 +58,14 @@ Generated from commit `working tree` on 2026-12-26.
 | `pledgestack-rss` | 0.2.0 | no | 1 | 2 | 76.06 | 76.84 |
 | `@pledgestack/secret` | 0.2.0 | no | 1 | 2 | 100 | 91.95 |
 | `pledgestack-seo` | 0.2.0 | no | 6 | 2 | 57.14 | 43.45 |
-| `pledgestack-server` | 0.2.0 | no | 84 | 127 | 90.97 | 81.88 |
-| `pledgestack-shared` | 0.2.0 | no | 38 | 29 | 90.84 | 83.43 |
+| `pledgestack-server` | 0.2.0 | no | 84 | 128 | 90.97 | 81.88 |
+| `pledgestack-shared` | 0.2.0 | no | 40 | 30 | 90.84 | 83.43 |
 | `pledgestack-sitemap` | 0.2.0 | no | 1 | 2 | 96.77 | 94.96 |
 | `pledgestack-state` | 0.2.0 | no | 10 | 6 | 62.42 | 52.91 |
 | `@pledgestack/ui` | 0.2.0 | no | 3 | 2 | 93.51 | 82.22 |
 | `pledgestack-ws` | 0.2.0 | no | 2 | 2 | 50 | 42.11 |
 
-31 packages, 496 source files, 490 test files under packages/*/src.
+31 packages, 501 source files, 495 test files under packages/*/src.
 
 ## Coverage by package
 

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { action, HttpError, sql, type ActionContext } from 'pledgestack/kit';
+import { acrossTenants, action, HttpError, sql, type ActionContext } from 'pledgestack/kit';
 import { auditLog, getDb, mailer, repos } from './app';
 import { demoMode } from './demo';
 import { permissions } from './permissions';
@@ -68,7 +68,10 @@ export const revokeInvite = action(
     const { rowsAffected } = await (await getDb()).execute(
       sql`DELETE FROM invites WHERE tenant_id = ${ctx.tenant!.tenantId} AND id = ${input.id} AND accepted_at IS NULL`,
     );
-    if (rowsAffected !== 1) throw new HttpError(409, 'This invite was already accepted or withdrawn');
+    if (rowsAffected !== 1) {
+      const invite = await (await repos()).invites.get(ctx.tenant!, input.id);
+      throw invite ? new HttpError(409, 'This invite was already accepted') : new HttpError(404, 'Invite not found. It may have been withdrawn already.');
+    }
     return { id: input.id };
   },
 );
@@ -82,7 +85,8 @@ export async function findInvite(token: string): Promise<InviteState> {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return { status: 'invalid' };
   const db = await getDb();
   const [row] = await db.query<InviteRow & { tenant_id: string }>(
-    sql`SELECT * FROM invites WHERE token_hash = ${hashInviteToken(token)}`,
+    // SAFETY: who holds the 256-bit token may see this one invite; it says which tenant they join
+    acrossTenants('an invite is found by its secret token', sql`SELECT * FROM invites WHERE token_hash = ${hashInviteToken(token)}`),
   );
   if (!row) return { status: 'invalid' };
   if (row.accepted_at) return { status: 'used' };
@@ -101,7 +105,7 @@ export async function acceptInvite(token: string): Promise<InviteState> {
   const now = new Date().toISOString();
   const { rowsAffected } = await (await getDb()).execute(
     sql`UPDATE invites SET accepted_at = ${now}
-        WHERE token_hash = ${hashInviteToken(token)} AND accepted_at IS NULL AND expires_at > ${now}`,
+        WHERE tenant_id = ${state.invite.tenant_id} AND token_hash = ${hashInviteToken(token)} AND accepted_at IS NULL AND expires_at > ${now}`,
   );
   if (rowsAffected !== 1) return { status: 'used' };
   await auditLog.record({

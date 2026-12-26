@@ -64,7 +64,7 @@ export default async function ProjectPage({ params, searchParams: list }: PageIn
             {rows.length === 0 && <tr><td colSpan={canDelete ? 5 : 4}>No files yet.</td></tr>}
             {rows.map((f) => (
               <tr key={f.id}>
-                <td>{canDownload ? <a href={signDownloadUrl(f.storage_key, { secret: downloadSecret(), expiresInSeconds: 300 })}>{f.name}</a> : f.name}</td>
+                <td>{canDownload ? <a href={signDownloadUrl(f.storage_key, { secret: downloadSecret(), expiresInSeconds: 300, tenant: ctx.tenant })}>{f.name}</a> : f.name}</td>
                 <td>{formatSize(f.size)}</td>
                 <td>{formatTime(f.uploaded_at)}</td>
                 <td>{f.uploaded_by}</td>

@@ -20,6 +20,8 @@
  * ```
  */
 
+import { registerRowSecurity, registerTenantTable } from 'pledgestack-shared/tenant';
+import { rowSecuritySql } from './row-security-sql';
 import { Money, MoneyError, parseMoney } from './money';
 import { defineSearchParams, sp, type SearchParamsDef, type SearchParam } from './search-params';
 
@@ -464,6 +466,12 @@ export interface SchemaOptions {
   /** Column holding the tenant id when the table is tenant-scoped (goal 76). */
   tenantColumn?: string;
   /**
+   * Postgres itself hides the rows of other tenants (row-level security).
+   * Needs a `tenantColumn` and, for a table that exists, a migration with
+   * `rowSecuritySql()`. No effect on SQLite.
+   */
+  rowSecurity?: boolean;
+  /**
    * Column holding the id of the user who owns the row — the data subject
    * for GDPR export/deletion (goal 61, `schemaDataCollector`). May be a
    * schema field or an extra column.
@@ -486,6 +494,12 @@ export class Schema<F extends Fields = Fields> {
     this.name = name;
     this.fields = fields;
     this.options = options;
+    // From here on a hand-written query on this table has to name the tenant.
+    if (options.tenantColumn) registerTenantTable(name, options.tenantColumn);
+    if (options.rowSecurity) {
+      if (!options.tenantColumn) throw new Error(`${name}: rowSecurity needs a tenantColumn`);
+      registerRowSecurity(name);
+    }
   }
 
   get fieldNames(): Array<keyof F & string> {
@@ -617,7 +631,10 @@ export class Schema<F extends Fields = Fields> {
       });
   }
 
-  /** `CREATE TABLE` statement for the schema (money as integer minor units). */
+  /**
+   * `CREATE TABLE` statement for the schema (money as integer minor units);
+   * on Postgres with the policy of `rowSecurity`.
+   */
   createTableSql(dialect: SqlDialect): string {
     const cols: string[] = [];
     if (this.options.tenantColumn) cols.push(`${quoteIdent(this.options.tenantColumn)} TEXT NOT NULL`);
@@ -640,7 +657,8 @@ export class Schema<F extends Fields = Fields> {
       const nullable = c.kind !== 'id' && !c.optional ? ' NOT NULL' : '';
       cols.push(`${quoteIdent(name)} ${type}${nullable}`);
     }
-    return `CREATE TABLE IF NOT EXISTS ${quoteIdent(this.name)} (${cols.join(', ')})`;
+    const table = `CREATE TABLE IF NOT EXISTS ${quoteIdent(this.name)} (${cols.join(', ')})`;
+    return this.options.rowSecurity && dialect === 'postgres' ? `${table};\n${rowSecuritySql(this.name, this.options.tenantColumn!)}` : table;
   }
 
   /** Converts a validated value to DB column values. */

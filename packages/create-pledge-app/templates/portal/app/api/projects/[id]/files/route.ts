@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     const chosen = safeValidate(isChosenFile, untrusted(form.get('file')));
     if (!chosen.ok) throw new HttpError(422, 'Choose a file');
     const file = chosen.value;
-    const stored = await uploaderFor(ctx.user.tenantId).accept(file);
+    const stored = await uploaderFor(ctx.tenant).accept(file);
     const row = await files.create(ctx.tenant, { project_id: project.id, name: file.name.slice(0, 200) || 'file', storage_key: stored.key, size: stored.size, uploaded_at: new Date().toISOString(), uploaded_by: ctx.user.id });
     await auditLog.record({ actor: ctx.user.id, tenant: ctx.user.tenantId, action: 'files.upload', target: `project_files/${row.id}`, outcome: 'success' });
     setFlash({ ok: 'The file was uploaded.' });

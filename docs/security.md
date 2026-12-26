@@ -288,7 +288,52 @@ the IDs must match the "Exploit classes" list in `SECURITY.md`.
 | `ssrf` | Server-side request forgery | `createSafeFetch`/`serverFetch` (private-address block, DNS pinning, per-hop re-validation) | `packages/auth/src/ssrf-fixes.test.ts` | covered |
 | `dns-rebinding` | DNS rebinding | `pledge start` and `pledge dev` answer only to `siteUrl`'s host, `allowedHosts`, `localhost` and IP addresses, pages and WebSockets alike; others get a 421. An app that sets neither is not checked in production, and is told so | `packages/server/src/host-check.test.ts`, `packages/server/src/dns-rebinding.test.ts` | covered |
 | `brute-force` | Brute force | Lockout on auth endpoints that counts guesses sent at once and by several servers; rate limiting on the action endpoint; `pledge doctor` names sign-ins outside the guard | `packages/server/src/rate-limiter.test.ts`, `packages/server/src/auth-bruteforce-wiring.test.ts`, `packages/auth/src/lockout.test.ts`, `packages/cli/src/commands/doctor-signin.test.ts` | covered |
-| `tenant-leak` | Tenant data leak | Tenant scope enforced on every query | — | open |
+| `tenant-leak` | Tenant data leak | Tenant scope in every repository call; raw queries on a tenant's table are refused unless they name the tenant or say `acrossTenants(reason, …)`; cache entries, jobs, files, links and webhooks belong to a tenant; Postgres row-level security with `rowSecurity: true` (not yet tested against a real server, hence `partial`) | `packages/kit/src/tenancy.property.test.ts`, `packages/shared/src/tenant-guard.test.ts`, `packages/server/src/tenant-cache.test.ts`, `packages/kit/src/tenant-separation.test.ts`, `packages/kit/src/row-security.test.ts`, `packages/create-pledge-app/src/starter-tenants.test.ts` | partial |
+
+### One customer's data for another
+
+A table made with `defineSchema(…, { tenantColumn: 'tenant_id' })` holds rows
+of several customers. What keeps them apart:
+
+| Where | What happens |
+| --- | --- |
+| `createRepository()` | Every call takes a `TenantScope`, made on the server from the session |
+| A `sql` query | Refused (`TenantQueryError`) before it runs, unless each such table is limited to a tenant in its conditions |
+| `cachedFetch`, `serverCachedFetch`, `unstable_cache` | The tenant of the request is part of the key. `shared: true` says that everyone gets the same answer |
+| `job.enqueue()` | The job remembers the tenant, and its handler runs as that tenant. The dashboard and Retry show a tenant only its own; `tenant: 'all'` is for the people who run the platform |
+| Uploads and signed links | `createUploader({ tenant })` stores in a folder of the tenant; a link to such a file is signed for that tenant, and `downloadHandler({ tenant })` refuses it to others |
+| Postgres | With `rowSecurity: true` the database hides the other rows by itself |
+
+```ts
+import { acrossTenants, createRepository, defineSchema, f, openSqlite, sql, tenantScope } from 'pledgestack/kit';
+
+const Note = defineSchema('notes', { id: f.id(), text: f.string() }, { tenantColumn: 'tenant_id' });
+const db = await openSqlite(':memory:');
+await db.exec(Note.createTableSql('sqlite'));
+const tenant = tenantScope('acme');  // in an app: from the session
+const { id } = await createRepository(db, Note).create(tenant, { text: 'hello' });
+
+await db.query(sql`SELECT * FROM notes WHERE id = ${id}`).catch((e) => console.log(e.name));  // TenantQueryError
+await db.query(sql`SELECT * FROM notes WHERE tenant_id = ${tenant.tenantId} AND id = ${id}`);
+// SAFETY: the platform's own monthly bill, behind the operator permission
+await db.query(acrossTenants('monthly bill', sql`SELECT tenant_id, COUNT(*) FROM notes GROUP BY tenant_id`));
+```
+
+The guard reads the text of the query. It asks that a tenant is named, not
+which one: take the id from the session, never from the request. It knows the
+tables whose schema module is loaded, and does not look into views, functions
+or `db.exec()`.
+
+**In Postgres too.** `rowSecurity: true` puts a policy into
+`createTableSql('postgres')`; for a table that exists, `rowSecuritySql(table,
+column)` gives the statements for a migration. The adapter then runs each query
+in a transaction that carries the tenant: that of the repository call, of
+`forTenant(db, scope)`, or of the request. A query without one is refused, and
+one for another tenant finds nothing. It costs three short round trips per
+query, or one per transaction when you group them. Superusers and roles with
+`BYPASSRLS` skip every policy: connect the app as another role, and add
+`assertRowSecurity(db)` to the readiness checks. Other database clients have to
+set `pledge.tenant` themselves.
 
 ### Checked request input
 
@@ -355,8 +400,8 @@ types and the rule in agreement.
 
 ### Escape hatches
 
-`unsafeHtml`, `unsafeSql`, `unsafeUrl`, `unsafePath` and `unsafeUnwrap`
-require a justification string. `pledge audit` lists them, together with
+`unsafeHtml`, `unsafeSql`, `unsafeUrl`, `unsafePath`, `unsafeUnwrap` and
+`acrossTenants` require a justification string. `pledge audit` lists them, together with
 `dangerouslySetInnerHTML`, raw SQL string queries, DOM HTML sinks, relaxed
 CSP sources, granted capabilities and config opt-outs, and exits 1 for any
 without a `// SAFETY: <reason>` comment on the same or the previous line.

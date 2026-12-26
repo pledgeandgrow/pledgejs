@@ -19,7 +19,9 @@
 
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createSafeFetch } from 'pledgestack-auth';
+import { currentTenants } from 'pledgestack-shared/tenant';
 import type { Queue, RetryPolicy } from './jobs';
+import { TENANT_ID_RE, TenantScopeError, tenantScope } from './tenancy';
 import { genericSignatureHeaders } from './webhooks';
 
 export interface WebhookEndpoint {
@@ -161,6 +163,13 @@ export function createWebhookSender(options: WebhookSenderOptions) {
     if (error) throw new Error(error);
   }, policy);
 
+  /** In a request that works for other tenants, an endpoint is as good as unknown. */
+  const mayUse = async (endpointId: string): Promise<boolean> => {
+    const here = currentTenants();
+    const endpoint = here.length ? await endpoints.get(endpointId) : null;
+    return !endpoint || here.includes(endpoint.tenantId);
+  };
+
   return {
     endpoints,
     log,
@@ -179,6 +188,7 @@ export function createWebhookSender(options: WebhookSenderOptions) {
     },
     /** Replaces an endpoint's secret (returned once). */
     async rotateSecret(endpointId: string): Promise<string> {
+      if (!(await mayUse(endpointId))) throw new TenantScopeError('this webhook endpoint belongs to another tenant');
       const secret = `whsec_${randomBytes(24).toString('base64url')}`;
       await endpoints.update(endpointId, { secret });
       return secret;
@@ -194,14 +204,14 @@ export function createWebhookSender(options: WebhookSenderOptions) {
       for (const e of targets) {
         const deliveryId = `wd_${randomUUID()}`;
         const body = JSON.stringify({ id: deliveryId, type, created: Math.floor(now() / 1000), data });
-        await deliver.enqueue({ deliveryId, endpointId: e.id, eventType: type, body });
+        await deliver.enqueue({ deliveryId, endpointId: e.id, eventType: type, body }, { tenant: TENANT_ID_RE.test(tenantId) ? tenantScope(tenantId) : null });
         ids.push(deliveryId);
       }
       return ids;
     },
     /** The delivery log of one endpoint, newest first. */
-    deliveries(endpointId: string, limit?: number): Promise<DeliveryAttempt[]> {
-      return log.list(endpointId, limit);
+    async deliveries(endpointId: string, limit?: number): Promise<DeliveryAttempt[]> {
+      return (await mayUse(endpointId)) ? log.list(endpointId, limit) : [];
     },
   };
 }

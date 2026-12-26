@@ -38,7 +38,7 @@ export {
 export { solvePow, checkPow } from './pow';
 export {
   sniffContentType, createUploader, localDiskStorage, memoryStorage, isValidStorageKey, findActiveContent,
-  signDownloadUrl, verifyDownloadUrl, downloadHandler, UploadError,
+  signDownloadUrl, verifyDownloadUrl, downloadHandler, UploadError, tenantFolder, tenantStorage,
   type SniffedType, type StorageDriver, type StoredObject, type UploadOptions, type IncomingFile, type ScanResult,
 } from './uploads';
 export {
@@ -54,7 +54,7 @@ export {
   type EmailMessage, type EmailTemplate, type EmailTransport, type SmtpClient, type MailerOptions,
 } from './email';
 export {
-  sql,
+  sql, acrossTenants, TenantQueryError,
   postgresAdapter, sqliteAdapter, openPostgres, openSqlite, pingDatabase, toSqlitePlaceholders, SqlQueryError, type PostgresOptions, type SqliteOptions,
   type SqlQuery, type Database, type PgQueryable, type PgPoolLike, type SqliteLike, type SqliteStatementLike,
 } from './db';
@@ -98,6 +98,8 @@ export {
   type Page, type PageInfo, type OffsetPageInfo, type CursorPageInfo, type PageRequest,
 } from './pagination';
 export { CursorError, type ListResult } from './tenancy';
+export { runAsTenant } from './tenant-run';
+export { assertRowSecurity, forTenant, RowSecurityError, rowSecuritySql } from './row-security';
 // ROADMAP-2 goals 169-179: app toolkit (notifications, schedules, jobs dashboard, email preview,
 // outbound webhooks, feature flags, i18n, tax/multi-currency, PDFs, SCIM). Charts: @pledgestack/kit/chart.
 export {
@@ -110,7 +112,7 @@ export { parseCsv, importCsv, CsvError, type CsvOptions, type CsvImport } from '
 export { sqlJobBackend, ensureJobTables, type SqlJobBackendOptions } from './sql-jobs';
 export type { JobListFilter } from './jobs';
 export { createScheduler, memoryScheduleStore, sqlScheduleStore, type ScheduleStore, type SchedulerOptions, type ScheduleInfo, type Scheduler } from './schedules';
-export { loadJobsDashboard, jobRetryAction, JobRetryInput, type DashboardJob, type JobsDashboardData } from './jobs-dashboard';
+export { loadJobsDashboard, jobRetryAction, JobRetryInput, type DashboardJob, type JobsDashboardData, type JobsOf } from './jobs-dashboard';
 export { renderEmailPreviews, emailPreviewRoute, type EmailPreview } from './email-preview';
 export {
   createWebhookSender, memoryWebhookEndpointStore, memoryDeliveryLog, validateEndpointUrl,

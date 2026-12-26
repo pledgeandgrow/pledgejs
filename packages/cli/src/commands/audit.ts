@@ -3,7 +3,7 @@
  * app and fails when one lacks a `// SAFETY: <reason>` justification.
  *
  * Escape hatches: `dangerouslySetInnerHTML`, `unsafeHtml(`/`unsafeSql(`/
- * `unsafeUrl(`/`unsafePath(`/`unsafeUnwrap(`, raw SQL string queries,
+ * `acrossTenants(`/`unsafeUrl(`/`unsafePath(`/`unsafeUnwrap(`, raw SQL string queries,
  * DOM HTML sinks (`innerHTML =`, `insertAdjacentHTML`, `document.write`),
  * relaxed CSP sources (`'unsafe-inline'`/`'unsafe-eval'`), granted
  * capabilities (`export const capabilities`), routes without the CSRF check
@@ -26,6 +26,7 @@ export type EscapeHatchKind =
   | 'dangerously-set-inner-html'
   | 'unsafe-html'
   | 'unsafe-sql'
+  | 'across-tenants'
   | 'raw-sql'
   | 'unsafe-typed-value'
   | 'dom-html-sink'
@@ -45,6 +46,7 @@ export const ESCAPE_HATCH_PATTERNS: readonly EscapeHatchPattern[] = [
   { kind: 'dangerously-set-inner-html', re: /\bdangerouslySetInnerHTML\b/, description: 'dangerouslySetInnerHTML' },
   { kind: 'unsafe-html', re: /\bunsafeHtml\s*\(/, description: 'unsafeHtml() trusts raw markup' },
   { kind: 'unsafe-sql', re: /\bunsafeSql\s*\(/, description: 'unsafeSql() trusts raw SQL text' },
+  { kind: 'across-tenants', re: /\bacrossTenants\s*\(/, description: 'acrossTenants() reads or writes the rows of every tenant' },
   {
     kind: 'raw-sql',
     re: /\$(?:queryRawUnsafe|executeRawUnsafe)\s*\(|\bsql\.raw\s*\(|\.(?:query|execute|exec|prepare|unsafe)\s*\(\s*['"`]\s*(?:select|insert|update|delete|with|create|drop|alter|truncate|replace|merge|pragma)\b/i,
@@ -312,6 +314,7 @@ const KIND_TITLE: Record<EscapeHatchKind, string> = {
   'unsafe-html': 'Unsafe sink',
   'unsafe-sql': 'Unsafe sink',
   'raw-sql': 'Unsafe sink',
+  'across-tenants': 'Queries that see every tenant',
   'unsafe-typed-value': 'Unsafe sink',
   'dom-html-sink': 'Unsafe sink',
   'relaxed-csp': 'Relaxed CSP',

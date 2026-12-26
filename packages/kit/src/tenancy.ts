@@ -11,7 +11,8 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { fromPlaceholders, type Database, type SqlQuery } from './db';
+import { noteTenant } from 'pledgestack-shared/tenant';
+import { forTenantId, fromPlaceholders, type Database, type SqlQuery } from './db';
 import { ValidationError } from './permissions';
 import { quoteIdent, type AnySchema, type InferInput, type InferRow } from './schema';
 import { decryptField, encryptField, type FieldKeyring } from './field-encryption';
@@ -34,13 +35,19 @@ export class TenantScopeError extends Error {
   }
 }
 
-const TENANT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+/** @internal */
+export const TENANT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** Creates a scope for `tenantId` — derive it from the authenticated session, never from input. */
+/**
+ * Creates a scope for `tenantId` — derive it from the authenticated session,
+ * never from input. The request that makes it works for this tenant from then
+ * on: what it caches is kept apart from other tenants'.
+ */
 export function tenantScope(tenantId: string): TenantScope {
   if (typeof tenantId !== 'string' || !TENANT_ID_RE.test(tenantId)) {
     throw new TenantScopeError(`invalid tenant id: ${JSON.stringify(tenantId)}`);
   }
+  noteTenant(tenantId);
   return Object.freeze({ tenantId, [TENANT_BRAND]: true as const });
 }
 
@@ -172,6 +179,8 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S, o
   const pk = schema.primaryKey;
   const fields = new Set<string>(schema.fieldNames);
 
+  // With `rowSecurity` Postgres hides the other tenants' rows too.
+  const dbOf = (scope: Scope): Database => (schema.options.rowSecurity && isTenantScope(scope) ? forTenantId(db, scope.tenantId) : db);
   const scopeClause = (scope: Scope, b: Builder): string[] => {
     if (tenantCol) {
       if (!isTenantScope(scope)) {
@@ -222,7 +231,7 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S, o
       countB.values.push(...b.values);
       const n = opts.count === false
         ? -1
-        : (await db.query<{ n: number | string | bigint }>(countB.q(`SELECT COUNT(*) AS n FROM ${table}${where(clauses)}`)))[0].n;
+        : (await dbOf(scope).query<{ n: number | string | bigint }>(countB.q(`SELECT COUNT(*) AS n FROM ${table}${where(clauses)}`)))[0].n;
       if (opts.cursor !== undefined) {
         // Keyset paging: ORDER BY sort NULLS FIRST (asc) / NULLS LAST (desc), then the key.
         const key = requirePk();
@@ -247,7 +256,7 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S, o
           ? ` ORDER BY ${K} ${dir.toUpperCase()}`
           : ` ORDER BY ${S} ${dir === 'asc' ? 'ASC NULLS FIRST' : 'DESC NULLS LAST'}, ${K} ${dir.toUpperCase()}`;
         const limit = b.add(pageSize + 1);
-        const raw = await db.query<Record<string, unknown>>(b.q(`SELECT ${columnList} FROM ${table}${where(clauses)}${order} LIMIT ${limit}`));
+        const raw = await dbOf(scope).query<Record<string, unknown>>(b.q(`SELECT ${columnList} FROM ${table}${where(clauses)}${order} LIMIT ${limit}`));
         const more = raw.length > pageSize;
         const rows = more ? raw.slice(0, pageSize) : raw;
         const last = rows.at(-1);
@@ -264,14 +273,14 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S, o
         : '';
       const limit = b.add(pageSize);
       const offset = b.add((page - 1) * pageSize);
-      const rows = await db.query<Record<string, unknown>>(b.q(`SELECT ${columnList} FROM ${table}${where(clauses)}${order} LIMIT ${limit} OFFSET ${offset}`));
+      const rows = await dbOf(scope).query<Record<string, unknown>>(b.q(`SELECT ${columnList} FROM ${table}${where(clauses)}${order} LIMIT ${limit} OFFSET ${offset}`));
       return { rows: await Promise.all(rows.map(fromDb)), total: Number(n), page, pageSize };
     },
     async get(scope, id) {
       const b = new Builder();
       const clauses = scopeClause(scope, b);
       clauses.push(`${quoteIdent(requirePk())} = ${b.add(id)}`);
-      const rows = await db.query<Record<string, unknown>>(b.q(`SELECT ${columnList} FROM ${table}${where(clauses)}`));
+      const rows = await dbOf(scope).query<Record<string, unknown>>(b.q(`SELECT ${columnList} FROM ${table}${where(clauses)}`));
       return rows[0] ? await fromDb(rows[0]) : null;
     },
     async create(scope, input) {
@@ -293,7 +302,7 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S, o
         cols.push(quoteIdent(k));
         phs.push(b.add(v));
       }
-      await db.execute(b.q(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${phs.join(', ')})`));
+      await dbOf(scope).execute(b.q(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${phs.join(', ')})`));
       return schema.fromRow(plainRow) as InferRow<S>;
     },
     async update(scope, id, patch) {
@@ -305,7 +314,7 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S, o
       const clauses = scopeClause(scope, b);
       clauses.push(`${quoteIdent(requirePk())} = ${b.add(id)}`);
       if (sets.length) {
-        const { rowsAffected } = await db.execute(b.q(`UPDATE ${table} SET ${sets.join(', ')}${where(clauses)}`));
+        const { rowsAffected } = await dbOf(scope).execute(b.q(`UPDATE ${table} SET ${sets.join(', ')}${where(clauses)}`));
         if (rowsAffected === 0) return null;
       }
       return repo.get(scope, id);
@@ -314,7 +323,7 @@ export function createRepository<S extends AnySchema>(db: Database, schema: S, o
       const b = new Builder();
       const clauses = scopeClause(scope, b);
       clauses.push(`${quoteIdent(requirePk())} = ${b.add(id)}`);
-      const { rowsAffected } = await db.execute(b.q(`DELETE FROM ${table}${where(clauses)}`));
+      const { rowsAffected } = await dbOf(scope).execute(b.q(`DELETE FROM ${table}${where(clauses)}`));
       return rowsAffected > 0;
     },
   };

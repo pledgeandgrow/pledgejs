@@ -50,6 +50,9 @@ export const refundOrder = action(
 | `createQueue` / `job()` | Retries with exponential backoff, durable backend interface |
 | `createMailer` | Typed templates, queueing, dev inbox, SMTP transport interface |
 | `tenantScope` / `createRepository` | Tenant-scoped queries — no query without a scope |
+| `acrossTenants` | A raw query that is meant to see every tenant, with the reason |
+| `runAsTenant` / `forTenant` | Work and raw queries for one tenant outside its requests |
+| `rowSecuritySql` / `assertRowSecurity` | Postgres row-level security per tenant, and a check that it is enforced |
 | `postgresAdapter` / `sqliteAdapter` / `runMigrations` | Parameterised data layer and checksummed migrations |
 | `createQueryClient` | Query cache with staleTime and action-driven invalidation |
 | `tableParams` / `loadTable` / `exportRows` | Server-side table state, CSV export and streamed CSV/XLSX export |

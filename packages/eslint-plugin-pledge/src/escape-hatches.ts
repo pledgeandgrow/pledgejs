@@ -17,6 +17,7 @@ export const ESCAPE_HATCH_PATTERNS: readonly EscapeHatchPattern[] = [
   { kind: 'dangerously-set-inner-html', re: /\bdangerouslySetInnerHTML\b/, description: 'dangerouslySetInnerHTML' },
   { kind: 'unsafe-html', re: /\bunsafeHtml\s*\(/, description: 'unsafeHtml() trusts raw markup' },
   { kind: 'unsafe-sql', re: /\bunsafeSql\s*\(/, description: 'unsafeSql() trusts raw SQL text' },
+  { kind: 'across-tenants', re: /\bacrossTenants\s*\(/, description: 'acrossTenants() reads or writes the rows of every tenant' },
   {
     kind: 'raw-sql',
     re: /\$(?:queryRawUnsafe|executeRawUnsafe)\s*\(|\bsql\.raw\s*\(|\.(?:query|execute|exec|prepare|unsafe)\s*\(\s*['"`]\s*(?:select|insert|update|delete|with|create|drop|alter|truncate|replace|merge|pragma)\b/i,

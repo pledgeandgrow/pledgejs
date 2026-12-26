@@ -17,7 +17,7 @@ export const input = { searchParams: defineSearchParams({ retried: sp.string({ m
 export default async function JobsPage({ searchParams }: PageInputProps<typeof input>) {
   const ctx = await requireContext();
   permissions.assert(ctx.user, 'jobs.read');
-  const data = await loadJobsDashboard(queue());
+  const data = await loadJobsDashboard(queue(), { tenant: 'all' });
   const canRetry = permissions.can(ctx.user, 'jobs.retry');
   return (
     <main id="main" tabIndex={-1} data-section="jobs">

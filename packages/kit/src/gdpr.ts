@@ -19,10 +19,11 @@
  * only, the user id is always a bind parameter.
  */
 
-import { sql } from 'pledgestack-shared';
+import { acrossTenants, sql, type SqlQuery } from 'pledgestack-shared';
 import { Money } from './money';
 import type { Database } from './db';
 import type { AnySchema } from './schema';
+import type { TenantScope } from './tenancy';
 import { decryptField, type FieldKeyring } from './field-encryption';
 
 /** Mirrors pledgestack-privacy's `UserDataRecord`. */
@@ -57,6 +58,8 @@ export interface SchemaDataCollectorOptions {
    * and throw at construction.
    */
   mode?: 'delete' | 'anonymize';
+  /** Only this tenant's rows, when the request comes from one tenant and not from the person (default: every tenant). */
+  tenant?: TenantScope;
   /** Keys for `.encrypted()` fields, so the export carries plaintext for the data subject (goal 150). */
   keyring?: FieldKeyring;
 }
@@ -81,6 +84,10 @@ export function schemaDataCollector(db: Database, schema: AnySchema, options: Sc
   }
   const table = sql.identifier(schema.name);
   const ownerCol = sql.identifier(owner);
+  const tenantCol = schema.options.tenantColumn;
+  if (options.tenant && !tenantCol) throw new Error(`${schema.name} is not tenant-scoped: { tenant } has nothing to filter`);
+  // SAFETY: without { tenant } these are one person's own rows, wherever they are: that is what they asked for.
+  const mine = (q: SqlQuery) => (options.tenant ? sql`${q} AND ${sql.identifier(tenantCol!)} = ${options.tenant.tenantId}` : acrossTenants('one person asks for their own data, in every tenant', q));
   const pk = schema.primaryKey;
   const encrypted = schema.encryptedFields;
   if (encrypted.length && !options.keyring) throw new Error(`${schema.name}: encrypted fields need { keyring } to export`);
@@ -90,7 +97,7 @@ export function schemaDataCollector(db: Database, schema: AnySchema, options: Sc
     canDelete: options.canDelete ?? true,
     retentionReason: options.retentionReason,
     async export(userId) {
-      const rows = await db.query(sql`SELECT * FROM ${table} WHERE ${ownerCol} = ${userId}`);
+      const rows = await db.query(mine(sql`SELECT * FROM ${table} WHERE ${ownerCol} = ${userId}`));
       const now = Date.now();
       return Promise.all(rows.map(async (row, i) => {
         const plain = { ...row };
@@ -106,9 +113,9 @@ export function schemaDataCollector(db: Database, schema: AnySchema, options: Sc
       if (mode === 'anonymize') {
         if (piiFields.length === 0) return 0;
         const sets = sql.join(piiFields.map((k) => sql`${sql.identifier(k)} = NULL`));
-        return (await db.execute(sql`UPDATE ${table} SET ${sets} WHERE ${ownerCol} = ${userId}`)).rowsAffected;
+        return (await db.execute(mine(sql`UPDATE ${table} SET ${sets} WHERE ${ownerCol} = ${userId}`))).rowsAffected;
       }
-      return (await db.execute(sql`DELETE FROM ${table} WHERE ${ownerCol} = ${userId}`)).rowsAffected;
+      return (await db.execute(mine(sql`DELETE FROM ${table} WHERE ${ownerCol} = ${userId}`))).rowsAffected;
     },
   };
 }

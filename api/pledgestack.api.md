@@ -354,6 +354,7 @@ interface FetchCacheOptions {
     revalidate?: number;
     tags?: string[];
     noStore?: boolean;
+    shared?: boolean;
 }
 
 // FieldSchema
@@ -1882,6 +1883,7 @@ type SqlPart = {
 // SqlQuery
 interface SqlQuery {
     readonly [SQL_QUERY]: true;
+    readonly [ACROSS_TENANTS]?: string;
     readonly parts: readonly SqlPart[];
     readonly text: string;
     readonly values: unknown[];
@@ -1937,6 +1939,11 @@ interface TemplateModule {
     default: ComponentType<{
         children: ReactNode;
     }>;
+}
+
+// TenantQueryError
+class TenantQueryError extends Error {
+    constructor(message: string);
 }
 
 // TitleTemplate
@@ -2052,6 +2059,9 @@ interface Viewport {
 // absoluteUrl
 function absoluteUrl(path: string, siteUrl: string | undefined): string;
 
+// acrossTenants
+function acrossTenants(reason: string, query: SqlQuery): SqlQuery;
+
 // addLocalePrefix
 function addLocalePrefix(pathname: string, locale: string, config: I18nConfig): string;
 
@@ -2066,6 +2076,9 @@ function assertSafeHtml(value: unknown, sink?: string): string;
 
 // assertSqlQuery
 function assertSqlQuery(value: unknown, sink?: string): SqlQuery;
+
+// assertTenantQuery
+function assertTenantQuery(q: SqlQuery): void;
 
 // auditEntryHash
 function auditEntryHash(entry: object): string;
@@ -2267,6 +2280,9 @@ function csrfHeaders(): Record<string, string>;
 
 // currentAccessChecks
 function currentAccessChecks(): AccessCheck[] | null;
+
+// currentTenants
+function currentTenants(): string[];
 
 // currentTraceparent
 function currentTraceparent(): string | null;
@@ -2506,6 +2522,9 @@ function installPageData(doc?: Document | undefined): void;
 // installRequestScope
 function installRequestScope(hook: RequestScopeHook): void;
 
+// installTenantRun
+function installTenantRun(current: () => Set<string> | undefined): void;
+
 // invalidateIsr
 function invalidateIsr(key?: string): void;
 
@@ -2521,6 +2540,9 @@ function ipForLog(ip: string | undefined, config?: {
         fullIpLogging?: true;
     };
 }): string | undefined;
+
+// isAcrossTenants
+function isAcrossTenants(query: SqlQuery): boolean;
 
 // isAssetSpecifier
 function isAssetSpecifier(specifier: string): boolean;
@@ -2638,6 +2660,9 @@ function mergeStructuredData(base: HeadMetadata['structuredData'], own: HeadMeta
 
 // noStoreResponse
 function noStoreResponse(body: string, contentType?: string): PledgeResponse;
+
+// noteTenant
+function noteTenant(tenantId: string): void;
 
 // onRawInput
 function onRawInput(policy: RawInputPolicy | undefined, what: string, instead: string, where?: string): void;
@@ -2768,6 +2793,12 @@ function registerISR(pattern: string, options: {
     tags?: string[];
     handler?: () => Promise<void>;
 }): void;
+
+// registerRowSecurity
+function registerRowSecurity(table: string): void;
+
+// registerTenantTable
+function registerTenantTable(table: string, column: string): void;
 
 // renderDynamicHoles
 function renderDynamicHoles(ctx: PPRContext): Promise<ReadableStream<Uint8Array>>;
@@ -2902,6 +2933,9 @@ function routePath(pattern: string, params?: Record<string, string>): string;
 // routeTreePath
 function routeTreePath(route: ResolvedRoute): string[];
 
+// rowSecurityTables
+function rowSecurityTables(): ReadonlySet<string>;
+
 // runRevalidationWorker
 function runRevalidationWorker(configPath: string): Promise<void>;
 
@@ -3012,6 +3046,15 @@ function swrResponse(body: string, options?: {
     tags?: string[];
     contentType?: string;
 }): PledgeResponse;
+
+// tenantCacheKey
+function tenantCacheKey(): string;
+
+// tenantRegistry
+const tenantRegistry: Registry;
+
+// tenantTables
+function tenantTables(): ReadonlyMap<string, string>;
 
 // timingSafeEqualStr
 function timingSafeEqualStr(a: string, b: string): boolean;
@@ -3533,6 +3576,7 @@ interface FetchCacheOptions {
     revalidate?: number;
     tags?: string[];
     noStore?: boolean;
+    shared?: boolean;
 }
 
 // FetchOptions
@@ -3540,6 +3584,7 @@ interface FetchOptions extends Omit<RequestInit, 'cache'> {
     cache?: FetchCacheOption;
     revalidate?: number;
     tags?: string[];
+    shared?: boolean;
 }
 
 // GenerateVexOptions
@@ -4556,6 +4601,7 @@ type SqlDialect = 'postgres' | 'sqlite' | 'mysql';
 // SqlQuery
 interface SqlQuery {
     readonly [SQL_QUERY]: true;
+    readonly [ACROSS_TENANTS]?: string;
     readonly parts: readonly SqlPart[];
     readonly text: string;
     readonly values: unknown[];
@@ -4586,6 +4632,11 @@ interface SsrfGuardOptions {
     allowHosts?: readonly string[];
     allowPrivate?: boolean;
     allowLoopback?: boolean;
+}
+
+// TenantQueryError
+class TenantQueryError extends Error {
+    constructor(message: string);
 }
 
 // Thenable
@@ -4700,6 +4751,9 @@ interface WriteVexResult {
 
 // accessEvidenceEnabled
 function accessEvidenceEnabled(isDev: boolean, env?: Record<string, string | undefined>): boolean;
+
+// acrossTenants
+function acrossTenants(reason: string, query: SqlQuery): SqlQuery;
 
 // actionForm
 function actionForm(action: (...args: never[]) => unknown, options: {
@@ -12491,6 +12545,7 @@ interface JobHandle<P> {
     enqueue(payload: P, opts?: {
         delayMs?: number;
         key?: string;
+        tenant?: TenantScope | null;
     }): Promise<string>;
 }
 
@@ -12498,6 +12553,7 @@ interface JobHandle<P> {
 interface JobListFilter {
     status?: readonly JobRecord['status'][];
     name?: string;
+    tenant?: string;
     limit?: number;
 }
 
@@ -12514,6 +12570,7 @@ interface JobRecord {
     createdAt?: number;
     updatedAt?: number;
     traceparent?: string;
+    tenant?: string;
 }
 
 // JobRetryInput
@@ -12536,6 +12593,9 @@ interface JobsDashboardData {
     recent: DashboardJob[];
     canRetry?: boolean;
 }
+
+// JobsOf
+type JobsOf = TenantScope | 'all';
 
 // KeyValueStore
 interface KeyValueStore {
@@ -13104,6 +13164,12 @@ interface RoundingRule {
     increment?: number;
 }
 
+// RowSecurityError
+class RowSecurityError extends Error {
+    readonly problems: readonly string[];
+    constructor(problems: readonly string[]);
+}
+
 // RunMigrationsOptions
 interface RunMigrationsOptions {
     now?: () => Date;
@@ -13194,12 +13260,14 @@ interface SchemaDataCollectorOptions {
     canDelete?: boolean;
     retentionReason?: string;
     mode?: 'delete' | 'anonymize';
+    tenant?: TenantScope;
     keyring?: FieldKeyring;
 }
 
 // SchemaOptions
 interface SchemaOptions {
     tenantColumn?: string;
+    rowSecurity?: boolean;
     ownerColumn?: string;
 }
 
@@ -13347,6 +13415,7 @@ type SniffedType = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | 'ap
 // SqlAuditLog
 interface SqlAuditLog extends AuditLog {
     list(filter?: {
+        tenant?: string;
         actor?: string;
         action?: string;
         target?: string;
@@ -13369,6 +13438,7 @@ interface SqlJobBackendOptions {
 // SqlQuery
 interface SqlQuery {
     readonly [SQL_QUERY]: true;
+    readonly [ACROSS_TENANTS]?: string;
     readonly parts: readonly SqlPart[];
     readonly text: string;
     readonly values: unknown[];
@@ -13472,6 +13542,11 @@ interface TaxTotals extends TaxAmounts {
     } & TaxAmounts>;
 }
 
+// TenantQueryError
+class TenantQueryError extends Error {
+    constructor(message: string);
+}
+
 // TenantScope
 interface TenantScope {
     readonly tenantId: string;
@@ -13544,6 +13619,7 @@ interface UploadFileOptions {
 // UploadOptions
 interface UploadOptions {
     storage: StorageDriver;
+    tenant?: TenantScope;
     maxBytes?: number;
     allow?: SniffedType[];
     prefix?: string;
@@ -13665,6 +13741,9 @@ interface WrappedKeyStore {
     put(id: string, wrappedB64: string): Promise<void> | void;
 }
 
+// acrossTenants
+function acrossTenants(reason: string, query: SqlQuery): SqlQuery;
+
 // action
 function action<S extends AnySchema | undefined, R, P extends string = string>(def: ActionDefinition<S, R, P>, handler: (input: ActionInput<S>, ctx: ActionContext) => Promise<R> | R): Action<S, R>;
 
@@ -13684,6 +13763,9 @@ function apiRoute<const P extends `/${string}`, B extends AnySchema | AnyField |
 
 // applyScimPatch
 function applyScimPatch(type: 'User' | 'Group', data: Json, body: Json): Json;
+
+// assertRowSecurity
+function assertRowSecurity(db: Database): Promise<true>;
 
 // auditDiff
 function auditDiff(before: Record<string, unknown> | null | undefined, after: Record<string, unknown> | null | undefined, pii?: readonly string[]): Record<string, {
@@ -13799,7 +13881,9 @@ function createQueue(options?: QueueOptions): {
     job<P>(name: string, handler: (payload: P, job: JobRecord) => Promise<void> | void, policy?: RetryPolicy): JobHandle<P>;
     tick(): Promise<number>;
     list(filter?: JobListFilter): Promise<JobRecord[]>;
-    retry(id: string): Promise<boolean>;
+    retry(id: string, opts?: {
+        tenant?: TenantScope;
+    }): Promise<boolean>;
     names(): string[];
     drain(): Promise<void>;
     start(): void;
@@ -13818,6 +13902,7 @@ function createResumableUploads(options: ResumableOptions): {
     store: ChunkStore;
     handle(request: Request, ctx: {
         owner: string;
+        tenant?: TenantScope;
     }): Promise<Response>;
 };
 
@@ -13844,7 +13929,9 @@ function createScimToken(): {
 
 // createUploader
 function createUploader(options: UploadOptions): {
-    accept(input: IncomingFile | Blob): Promise<StoredObject>;
+    accept(input: IncomingFile | Blob, of?: {
+        tenant?: TenantScope;
+    }): Promise<StoredObject>;
 };
 
 // createWebhookSender
@@ -13927,6 +14014,7 @@ function divRound(num: bigint, den: bigint, mode: RoundingMode): bigint;
 function downloadHandler(storage: StorageDriver, opts: {
     secret: string;
     basePath?: string;
+    tenant?: (request: Request) => TenantScope | null | Promise<TenantScope | null>;
 }): (request: Request) => Promise<Response>;
 
 // drawTable
@@ -14018,6 +14106,9 @@ function findActiveContent(bytes: Uint8Array, type: SniffedType): string | null;
 // fitText
 function fitText(text: string, width: number, size: number, font?: PdfFont): string;
 
+// forTenant
+function forTenant(db: Database, tenant: TenantScope): Database;
+
 // formResponse
 function formResponse<R>(result: ActionResult<R>, request: Request, opts?: {
     redirectTo?: string;
@@ -14097,6 +14188,7 @@ function jobRetryAction<P extends string>(options: {
     permissions: Permissions<P>;
     permission: P;
     audit?: AuditLog;
+    tenant?: 'all';
 }): Action<typeof JobRetryInput, {
     id: string;
     retried: true;
@@ -14113,6 +14205,7 @@ function kmsFieldKeyring(kms: KmsClient, store: WrappedKeyStore): FieldKeyring &
 // loadJobsDashboard
 function loadJobsDashboard(queue: Queue, opts?: {
     limit?: number;
+    tenant?: JobsOf;
 }): Promise<JobsDashboardData>;
 
 // loadMigrations
@@ -14286,6 +14379,7 @@ function pingDatabase(db: Database): Promise<true>;
 // postgresAdapter
 function postgresAdapter(client: PgQueryable | PgPoolLike, options?: {
     scriptTimeoutMs?: number;
+    onFirstTenant?: () => Promise<void>;
 }): Database;
 
 // quoteIdent
@@ -14325,6 +14419,12 @@ function roundMoney(money: Money, rule?: RoundingRule): Money;
 // roundingRule
 function roundingRule(currency: string): RoundingRule;
 
+// rowSecuritySql
+function rowSecuritySql(table: string, tenantColumn: string): string;
+
+// runAsTenant
+function runAsTenant<T>(tenant: TenantScope | null, fn: () => T): T;
+
 // runMigrations
 function runMigrations(db: Database, migrations: Migration[], opts?: RunMigrationsOptions): Promise<MigrationResult>;
 
@@ -14340,6 +14440,7 @@ function signDownloadUrl(key: string, opts: {
     expiresInSeconds?: number;
     basePath?: string;
     now?: number;
+    tenant?: TenantScope;
 }): string;
 
 // smtpTransport
@@ -14424,8 +14525,14 @@ function tableParams<const C extends readonly [
     pageSize: import("src/kit").SearchParam<number>;
 }>;
 
+// tenantFolder
+function tenantFolder(tenant: TenantScope): string;
+
 // tenantScope
 function tenantScope(tenantId: string): TenantScope;
+
+// tenantStorage
+function tenantStorage(storage: StorageDriver, tenant: TenantScope): StorageDriver;
 
 // textWidth
 function textWidth(text: string, size: number, font?: PdfFont): number;
@@ -14481,6 +14588,7 @@ function verifyDownloadUrl(url: string | URL, opts: {
     secret: string;
     basePath?: string;
     now?: number;
+    tenant?: TenantScope;
 }): string | null;
 
 // visibleColumns

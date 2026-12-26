@@ -15,6 +15,7 @@
  */
 
 const SQL_QUERY: unique symbol = Symbol.for('pledgestack.SqlQuery');
+const ACROSS_TENANTS: unique symbol = Symbol.for('pledgestack.SqlQuery.acrossTenants');
 
 export type SqlDialect = 'postgres' | 'sqlite' | 'mysql';
 
@@ -32,6 +33,8 @@ export type SqlPart =
 /** A parameterized SQL query or fragment built with `sql\`\``. */
 export interface SqlQuery {
   readonly [SQL_QUERY]: true;
+  /** @internal Set by `acrossTenants()`: why the query may see every tenant. */
+  readonly [ACROSS_TENANTS]?: string;
   /** @internal Flattened parts. */
   readonly parts: readonly SqlPart[];
   /** Postgres text with `$1..$n` placeholders. */
@@ -66,10 +69,11 @@ function compileParts(parts: readonly SqlPart[], dialect: SqlDialect): CompiledS
   return { text, values };
 }
 
-function mint(parts: readonly SqlPart[]): SqlQuery {
+function mint(parts: readonly SqlPart[], across?: string): SqlQuery {
   const frozen = Object.freeze(parts.slice());
   return Object.freeze({
     [SQL_QUERY]: true as const,
+    ...(across === undefined ? {} : { [ACROSS_TENANTS]: across }),
     parts: frozen,
     get text() {
       return compileParts(frozen, 'postgres').text;
@@ -182,4 +186,26 @@ export function unsafeSql(raw: string, justification: string): SqlQuery {
     throw new TypeError('unsafeSql: a non-empty justification is required');
   }
   return build([raw], []);
+}
+
+/**
+ * Escape hatch: this query may read or write the rows of every tenant.
+ *
+ * A query on a table whose schema has a `tenantColumn` is refused when it does
+ * not filter by that column. Where that is what you want (a cleanup job, a
+ * lookup by a secret token), wrap the finished query and say why. Listed by
+ * `pledge audit`, which asks for a `// SAFETY:` comment like for `unsafeSql`.
+ *
+ * @example
+ * // SAFETY: the token is a 256-bit secret; it is what says which tenant this is
+ * await db.query(acrossTenants('the invite is found by its secret token', sql`SELECT * FROM invites WHERE token_hash = ${hash}`));
+ */
+export function acrossTenants(reason: string, query: SqlQuery): SqlQuery {
+  if (typeof reason !== 'string' || reason.trim().length === 0) throw new TypeError('acrossTenants: say why the query has to see every tenant');
+  return mint(assertSqlQuery(query, 'acrossTenants()').parts, reason.trim());
+}
+
+/** True when `query` was wrapped in `acrossTenants()`. */
+export function isAcrossTenants(query: SqlQuery): boolean {
+  return query[ACROSS_TENANTS] !== undefined;
 }

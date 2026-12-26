@@ -50,9 +50,9 @@ const AFTER_RESTART = {
   async ecommerce({ anon }) {
     await open(anon, '/', 200, ['Oak Table']);
   },
-  async portal({ first, anon, kept }) {
+  async portal({ first, kept }) {
     await open(first, kept.project, 200, ['Übersicht.png']);
-    const file = await anon.get(kept.link);
+    const file = await first.get(kept.link);
     ok('the uploaded file is still there', file.status === 200 && (await file.arrayBuffer()).byteLength === 2 * 1024 * 1024 + 8, `status ${file.status}`);
   },
   async admin({ first, signedIn, kept }) {
@@ -102,12 +102,14 @@ const CHECKS = {
     };
     ok('a file of 2 MB is accepted', (await upload('Übersicht.png', 2)).status === 303);
     const link = /href="(\/files\/[^"]+)"/.exec(await open(first, project, 200, ['Übersicht.png', 'The file was uploaded']))[1].replaceAll('&amp;', '&');
-    const file = await anon.get(link);
+    ok('its link opens nothing for a visitor', (await anon.get(link)).status === 403);
+    const file = await first.get(link);
     ok('it is downloaded under its own name', file.status === 200 && /filename\*=UTF-8''%C3%9Cbersicht\.png/.test(file.headers.get('content-disposition')), `${file.status} ${file.headers.get('content-disposition')}`);
     ok('a file of 10.5 MB is refused', (await upload('large.png', 10.5)).status === 303);
     await open(first, project, 200, ['This file is larger than 10 MB']);
     const globex = await account('globex@example.com', 'client_admin', 'globex');
     await open(globex, '/projects', 200, [], ['New website']);
+    ok('nor for another customer', (await globex.get(link)).status === 403);
     await open(globex, project, 404);
     return { project, link };
   },

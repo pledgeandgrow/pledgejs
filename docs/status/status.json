@@ -88,7 +88,7 @@
       "version": "0.4.0",
       "private": false,
       "sourceFiles": 2,
-      "testFiles": 12
+      "testFiles": 13
     },
     {
       "dir": "deploy",
@@ -135,8 +135,8 @@
       "name": "@pledgestack/kit",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 49,
-      "testFiles": 58
+      "sourceFiles": 52,
+      "testFiles": 60
     },
     {
       "dir": "mdx",
@@ -208,15 +208,15 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 84,
-      "testFiles": 127
+      "testFiles": 128
     },
     {
       "dir": "shared",
       "name": "pledgestack-shared",
       "version": "0.2.0",
       "private": true,
-      "sourceFiles": 38,
-      "testFiles": 29
+      "sourceFiles": 40,
+      "testFiles": 30
     },
     {
       "dir": "sitemap",

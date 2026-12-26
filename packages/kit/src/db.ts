@@ -19,10 +19,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { dirname } from 'node:path';
 import type { SqlDialect } from './schema';
-import { isSqlQuery, sql, traceSpan, type SqlQuery } from 'pledgestack-shared';
+import { acrossTenants, assertTenantQuery, isAcrossTenants, isSqlQuery, sql, TenantQueryError, traceSpan, type SqlQuery } from 'pledgestack-shared';
+import { currentTenants, rowSecurityTables } from 'pledgestack-shared/tenant';
 import { ensureFolder, withWriteAccess } from './write-access';
 
-export { sql, type SqlQuery };
+export { acrossTenants, sql, TenantQueryError, type SqlQuery };
 
 export interface Database {
   readonly dialect: SqlDialect;
@@ -60,11 +61,13 @@ function assertQuery(q: SqlQuery): void {
     if (n < 1 || n > q.values.length) throw new SqlQueryError(`placeholder $${n} has no value`);
   }
   if (used.size !== q.values.length) throw new SqlQueryError(`query has ${q.values.length} values but ${used.size} placeholders`);
+  // A table with a `tenantColumn` is only reached through a tenant (ROADMAP-5 goal 528).
+  assertTenantQuery(q);
 }
 
 /**
  * ROADMAP-2 goal 183: each query is a CLIENT span carrying the statement
- * text with its `$n` placeholders â€” never the bound values, which is where
+ * text with its `$n` placeholders — never the bound values, which is where
  * personal data lives.
  */
 function dbSpan<T>(system: SqlDialect, op: 'query' | 'execute', q: SqlQuery, fn: () => Promise<T>): Promise<T> {
@@ -98,6 +101,8 @@ interface Scope {
   readonly root: Scope;
   /** What the code that opened it was running in, on any connection of the adapter. */
   readonly outer: Scope | undefined;
+  /** On the root: what `pledge.tenant` was last set to in this transaction. */
+  tenant?: string;
   /** The savepoints directly inside, one after the other: they form a stack. */
   queue: Promise<unknown>;
   committed: Array<() => void>;
@@ -172,8 +177,9 @@ function assertOpen(scope: Scope | undefined): void {
 }
 
 const OPEN_SCOPE = Symbol('pledgestack.openTransaction');
+const FOR_TENANT = Symbol('pledgestack.forTenant');
 /** What the adapters return: a `Database` that knows its transaction. */
-type ScopedDatabase = Database & { [OPEN_SCOPE](): Scope | undefined };
+type ScopedDatabase = Database & { [OPEN_SCOPE](): Scope | undefined; [FOR_TENANT]?(tenantId: string): Database };
 
 /**
  * @internal The transaction a statement on `db` would run in now, or undefined.
@@ -185,15 +191,43 @@ export function openTransaction(db: Database): { readonly root: object; onCommit
   return scope && { root: scope.root, onCommit: (fn) => { scope.committed.push(fn); } };
 }
 
+// ── Row-level security (ROADMAP-4 goal 339, see ./row-security.ts) ──────────
+
+/** @internal `db` with every statement run for `tenantId`, where the database can enforce it. */
+export function forTenantId(db: Database, tenantId: string): Database {
+  return (db as Partial<ScopedDatabase>)[FOR_TENANT]?.(tenantId) ?? db;
+}
+
+/**
+ * What `pledge.tenant` has to be for `q`: a tenant, `*` for all of them, or
+ * undefined when no table of the query is under row-level security.
+ */
+function tenantSetting(q: SqlQuery, bound: string | undefined): string | undefined {
+  const secured = rowSecurityTables();
+  if (secured.size === 0) return undefined;
+  const text = q.text.toLowerCase();
+  const named = [...secured].filter((t) => text.includes(t));
+  if (named.length === 0) return undefined;
+  if (isAcrossTenants(q)) return '*';
+  if (bound !== undefined) return bound;
+  const ids = currentTenants();
+  if (ids.length === 1) return ids[0];
+  // The name may be a column's: such a query runs, and the policy hides what it must.
+  const table = named.find((t) => new RegExp(`\\b(?:from|join|into|update|only)\\s+(?:[\\w"]+\\s*\\.\\s*)?"?${t}(?!\\w)`).test(text));
+  if (table === undefined) return undefined;
+  throw new TenantQueryError(`"${table}" has row-level security, and ${ids.length ? `this request works for ${ids.length} tenants` : 'nothing here says which tenant this is for'}. Say it with forTenant(db, scope).query(…), or with runAsTenant(scope, …) around the work.`);
+}
+
 /** @internal Creates tables on first use: once per process, again after a failure or a rollback. */
-export function createOnce(db: Database, script: string): () => Promise<void> {
+export function createOnce(db: Database, script: string | (() => Promise<void>)): () => Promise<void> {
+  const create = typeof script === 'string' ? () => db.exec(script) : script;
   let done = false;
   let running: Promise<void> | undefined;
   return async () => {
     if (done) return;
     const tx = openTransaction(db);
-    if (!tx) return (running ??= db.exec(script).then(() => { done = true; }).finally(() => { running = undefined; }));
-    await db.exec(script);
+    if (!tx) return (running ??= create().then(() => { done = true; }).finally(() => { running = undefined; }));
+    await create();
     tx.onCommit(() => { done = true; });
   };
 }
@@ -269,7 +303,7 @@ export interface PgPoolLike extends PgQueryable {
 }
 
 /** `scriptTimeoutMs`: for `exec` (migrations), where the driver's own query timeout would be too short. */
-export function postgresAdapter(client: PgQueryable | PgPoolLike, options: { scriptTimeoutMs?: number } = {}): Database {
+export function postgresAdapter(client: PgQueryable | PgPoolLike, options: { scriptTimeoutMs?: number; /** @internal */ onFirstTenant?: () => Promise<void> } = {}): Database {
   // `pg` emits 'error' when an idle connection drops (a restarted database).
   // Without a listener Node ends the process; the pool replaces the connection.
   const events = client as { on?: (event: 'error', fn: (err: Error) => void) => unknown; listenerCount?: (event: string) => number };
@@ -277,18 +311,70 @@ export function postgresAdapter(client: PgQueryable | PgPoolLike, options: { scr
     events.on('error', (err) => console.error(`[pledgestack] lost an idle database connection: ${err.message}`));
   }
   const transactions = new Transactions();
-  const make = (c: PgQueryable, own?: Scope): ScopedDatabase => {
+  let checked = false;
+  /** Sets the tenant for the transaction. The driver runs both in the order they are sent. */
+  const inTenant = async (c: PgQueryable, root: Scope, wanted: string | undefined, q: SqlQuery) => {
+    // A query that says nothing must not get what the one before it was allowed to see.
+    const tenant = wanted ?? (root.tenant ? '' : undefined);
+    if (tenant === undefined || root.tenant === tenant) return c.query(q.text, [...q.values]);
+    root.tenant = tenant;
+    const [, result] = await Promise.all([c.query("SELECT set_config('pledge.tenant', $1, true)", [tenant]), c.query(q.text, [...q.values])]);
+    return result;
+  };
+  const begin = async <T>(c: PgQueryable, fn: (tc: PgQueryable, scope: Scope) => Promise<T>): Promise<T> => {
+    const pool = c as PgPoolLike;
+    const conn = typeof pool.connect === 'function' ? await pool.connect() : null;
+    const tc = conn ?? c;
+    // Set when ROLLBACK itself fails: the connection's state is unknown,
+    // so it is destroyed rather than handed back to the pool mid-transaction.
+    let broken: Error | null = null;
+    const rollback = async () => {
+      try {
+        await tc.query('ROLLBACK');
+      } catch (rollbackErr) {
+        // Never let a ROLLBACK failure mask the original error.
+        broken = rollbackErr instanceof Error ? rollbackErr : new Error(String(rollbackErr));
+      }
+    };
+    try {
+      return await transactions.run((scope) => fn(tc, scope), {
+        // Inside the try so a failed BEGIN still releases the connection.
+        begin: () => tc.query('BEGIN').catch(async (e: unknown) => { await rollback(); throw e; }),
+        commit: () => tc.query('COMMIT'),
+        rollback,
+      });
+    } finally {
+      if (conn) {
+        if (broken) conn.release(broken);
+        else conn.release();
+      }
+    }
+  };
+  const make = (c: PgQueryable, own?: Scope, bound?: string): ScopedDatabase => {
     const root = own?.root;
+    const run = async (q: SqlQuery) => {
+      assertOpen(own);
+      const tenant = tenantSetting(q, bound);
+      if (root) return inTenant(c, root, tenant, q);
+      if (tenant === undefined) return c.query(q.text, [...q.values]);
+      if (options.onFirstTenant && !checked) {
+        checked = true;
+        await options.onFirstTenant();
+      }
+      // The setting ends with its transaction, so the connection goes back to the pool without it.
+      return begin(c, (tc, scope) => inTenant(tc, scope.root, tenant, q));
+    };
     return {
     dialect: 'postgres',
+    [FOR_TENANT]: (id: string) => make(c, own, id),
     [OPEN_SCOPE]: () => (root ? transactions.innermost(root) : undefined),
     async query<T>(q: SqlQuery) {
       assertQuery(q);
-      return dbSpan('postgres', 'query', q, async () => { assertOpen(own); return (await c.query(q.text, [...q.values])).rows as T[]; });
+      return dbSpan('postgres', 'query', q, async () => (await run(q)).rows as T[]);
     },
     async execute(q) {
       assertQuery(q);
-      return dbSpan('postgres', 'execute', q, async () => { assertOpen(own); return { rowsAffected: (await c.query(q.text, [...q.values])).rowCount ?? 0 }; });
+      return dbSpan('postgres', 'execute', q, async () => ({ rowsAffected: (await run(q)).rowCount ?? 0 }));
     },
     async exec(script) {
       assertOpen(own);
@@ -297,34 +383,14 @@ export function postgresAdapter(client: PgQueryable | PgPoolLike, options: { scr
     },
     async transaction(fn) {
       assertOpen(own);
-      if (root) return transactions.nested(transactions.innermost(root) ?? root, (text) => c.query(text), (inner) => fn(make(c, inner)));
-      const pool = c as PgPoolLike;
-      const conn = typeof pool.connect === 'function' ? await pool.connect() : null;
-      const tc = conn ?? c;
-      // Set when ROLLBACK itself fails: the connection's state is unknown,
-      // so it is destroyed rather than handed back to the pool mid-transaction.
-      let broken: Error | null = null;
-      const rollback = async () => {
-        try {
-          await tc.query('ROLLBACK');
-        } catch (rollbackErr) {
-          // Never let a ROLLBACK failure mask the original error.
-          broken = rollbackErr instanceof Error ? rollbackErr : new Error(String(rollbackErr));
-        }
-      };
-      try {
-        return await transactions.run((scope) => fn(make(tc, scope)), {
-          // Inside the try so a failed BEGIN still releases the connection.
-          begin: () => tc.query('BEGIN').catch(async (e: unknown) => { await rollback(); throw e; }),
-          commit: () => tc.query('COMMIT'),
-          rollback,
-        });
-      } finally {
-        if (conn) {
-          if (broken) conn.release(broken);
-          else conn.release();
-        }
+      if (root) {
+        return transactions.nested(transactions.innermost(root) ?? root, (text) => {
+          // A savepoint that is rolled back takes the setting back with it.
+          if (text.startsWith('ROLLBACK')) root.tenant = undefined;
+          return c.query(text);
+        }, (inner) => fn(make(c, inner, bound)));
       }
+      return begin(c, (tc, scope) => fn(make(tc, scope, bound)));
     },
     async close() {
       if (!root) await (c as PgPoolLike).end?.();
@@ -358,12 +424,20 @@ export async function openPostgres(connectionString: string, options: PostgresOp
   const Pool = pg.Pool ?? pg.default?.Pool;
   if (!Pool) throw new Error('openPostgres: the "pg" package is not installed');
   const queryTimeoutMs = options.queryTimeoutMs ?? 30_000;
-  return postgresAdapter(new Pool({
+  const db: Database = postgresAdapter(new Pool({
     connectionString,
     max: options.max ?? 10,
     connectionTimeoutMillis: options.connectTimeoutMs ?? 5000,
     ...(queryTimeoutMs > 0 ? { query_timeout: queryTimeoutMs } : {}),
-  }), { scriptTimeoutMs: NO_LIMIT_MS });
+  }), {
+    scriptTimeoutMs: NO_LIMIT_MS,
+    // Policies that a superuser skips look exactly like policies that work.
+    onFirstTenant: async () => {
+      const { assertRowSecurity } = await import('./row-security');
+      await assertRowSecurity(db).catch((e: unknown) => console.warn(`[pledgestack] ${e instanceof Error ? e.message : String(e)}`));
+    },
+  });
+  return db;
 }
 
 /** True when the database answers: `addReadinessCheck('database', () => pingDatabase(db))`. */

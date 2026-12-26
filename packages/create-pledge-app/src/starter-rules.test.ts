@@ -209,7 +209,7 @@ describe('shop: what a payment event does to its order', () => {
     await s.send('checkout.session.completed', session(discounted, nothing));
     expect(await s.order(discounted)).toMatchObject({ status: 'processing', problem: expect.stringContaining('Received $0.00, but the order costs $79.98.') });
     const free = await s.place(1);
-    await (await s.app.getDb()).execute(sql`UPDATE orders SET total = ${Money.zero('USD').minor} WHERE id = ${free}`);
+    await (await s.app.getDb()).execute(sql`UPDATE orders SET total = ${Money.zero('USD').minor} WHERE tenant_id = 'shop' AND id = ${free}`);
     await s.send('checkout.session.completed', session(free, nothing));
     expect(await s.order(free)).toMatchObject({ status: 'paid', problem: undefined });
     // Without a payment there is nothing to refund.
@@ -427,10 +427,10 @@ describe('portal: files, lists and invites', () => {
     const { app, ctx, repos } = await load();
     const { signDownloadUrl } = await import('pledgestack/kit');
     const { GET } = await import('../templates/portal/app/files/[...key]/route');
-    const stored = await app.uploaderFor('acme').accept(new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1])], 'x.png', { type: 'image/png' }));
+    const stored = await app.uploaderFor(ctx.tenant).accept(new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1])], 'x.png', { type: 'image/png' }));
     const name = 'Übersicht "Q3"\r\nx: y; 100%.png';
     await repos.files.create(ctx.tenant, { project_id: 'p', name, storage_key: stored.key, size: 9, uploaded_at: 'now', uploaded_by: 'u' });
-    const res = await GET(new Request(`http://localhost${signDownloadUrl(stored.key, { secret: app.downloadSecret() })}`));
+    const res = await GET(new Request(`http://localhost${signDownloadUrl(stored.key, { secret: app.downloadSecret(), tenant: ctx.tenant })}`));
     expect(res.headers.get('content-disposition')).toBe(
       "inline; filename=\"_bersicht _Q3___x: y; 100_.png\"; filename*=UTF-8''%C3%9Cbersicht%20%22Q3%22__x%3A%20y%3B%20100%25.png",
     );
@@ -495,8 +495,8 @@ describe('portal: files, lists and invites', () => {
 describe('what production starts with', () => {
   it.each(['production', 'staging'])('has no sample rows and nobody signed in (%s)', async (env) => {
     const rows = async (db: { query(q: never): Promise<unknown[]> }, table: string) => {
-      const { sql } = await import('pledgestack/kit');
-      return (await db.query(sql`SELECT * FROM ${sql.identifier(table)}` as never)).length;
+      const { acrossTenants, sql } = await import('pledgestack/kit');
+      return (await db.query(acrossTenants('no tenant may have a row', sql`SELECT * FROM ${sql.identifier(table)}`) as never)).length;
     };
     for (const [template, tables] of [['dashboard', ['orders']], ['ecommerce', ['products', 'orders']], ['portal', ['projects', 'project_files', 'invites']], ['admin', ['members', 'tenants', 'settings']]] as const) {
       vi.stubEnv('NODE_ENV', env);

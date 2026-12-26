@@ -56,6 +56,7 @@ function typecheck(root: string, files: string[]): string[] {
       'pledgestack-shared/safe-html': [join(REPO, 'packages/shared/src/safe-html.ts')],
       'pledgestack-shared/pledge': [join(REPO, 'packages/shared/src/pledge.ts')],
       'pledgestack-shared/access-evidence': [join(REPO, 'packages/shared/src/access-evidence.ts')],
+      'pledgestack-shared/tenant': [join(REPO, 'packages/shared/src/tenant.ts')],
       'pledgestack-shared/limited-body': [join(REPO, 'packages/shared/src/limited-body.ts')],
       'pledgestack/auth': [join(REPO, 'packages/auth/src/index.ts')],
       'pledgestack/server': [stub],

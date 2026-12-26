@@ -1,4 +1,4 @@
-import { action, HttpError } from 'pledgestack/kit';
+import { action, HttpError, tenantStorage } from 'pledgestack/kit';
 import { auditLog, repos, storage } from './app';
 import { permissions } from './permissions';
 import { FileRef, Project, ProjectUpdate } from './schema';
@@ -26,7 +26,7 @@ export const deleteFile = action(
     const { files } = await repos();
     const file = await files.get(ctx.tenant!, input.id);
     if (!file) throw new HttpError(404, 'File not found');
-    await storage.delete(file.storage_key);
+    await tenantStorage(storage, ctx.tenant!).delete(file.storage_key);
     await files.remove(ctx.tenant!, file.id);
     return { project_id: file.project_id };
   },

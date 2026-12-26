@@ -135,7 +135,7 @@ What was slow before: a package that is not installed was searched for on every 
 
 337. [ ] **MySQL and MariaDB.** The kit speaks Postgres and SQLite only (read). *Done when:* the kit's database tests pass on both.
 338. [ ] **Use your existing ORM.** *Done when:* permissions, tenancy and the audit log work with Drizzle and Prisma, each shown by a tested example.
-339. [ ] **Tenants separated by the database too.** Isolation lives in the query layer only (read). *Done when:* migrations can add Postgres row-level security, and a raw query for another tenant returns nothing.
+339. [ ] **Tenants separated by the database too.** Isolation lived in the query layer only. Built: `rowSecurity: true`, `rowSecuritySql()` for migrations, `forTenant()`, `assertRowSecurity()`; `packages/kit/src/row-security.test.ts` checks what the adapter sends. *Done when:* a test against a real Postgres shows that a raw query for another tenant returns nothing.
 340. [ ] **Files on S3.** Uploads can go to memory or local disk only (read). *Done when:* a driver works with S3-compatible storage, tested against a local server, including signed and resumable uploads.
 341. [ ] **Search.** None in the kit (read). *Done when:* `search()` works on Postgres and SQLite, respects permissions and tenants, and ignores encrypted fields.
 342. [~] **Import from CSV and Excel.** Export exists, import does not (read). *Done when:* a user can upload, map columns, see errors per row and undo the import.

@@ -172,6 +172,13 @@ describe('schedules', () => {
 it('the job tables stay usable by an instance of the previous version', async () => {
   const db = await openSqlite();
   await ensureJobTables(db);
-  const columns = await db.query<{ name: string }>(sql`SELECT name FROM pragma_table_info('pledge_jobs')`);
-  expect(columns.map((c) => c.name)).toEqual(['id', 'name', 'payload', 'attempts', 'max_attempts', 'run_at', 'status', 'last_error', 'created_at', 'updated_at']);
+  // What the versions before 0.7.0 send: they know nothing of `tenant`.
+  await db.execute(sql`INSERT INTO pledge_jobs (id, name, payload, attempts, max_attempts, run_at, status, last_error, created_at, updated_at)
+    VALUES ('old', 'x', 'null', 0, 1, 0, 'pending', NULL, 0, 0)`);
+  const columns = await db.query<{ name: string; notnull: number }>(sql`SELECT name, "notnull" FROM pragma_table_info('pledge_jobs')`);
+  const known = ['id', 'name', 'payload', 'attempts', 'max_attempts', 'run_at', 'status', 'last_error', 'created_at', 'updated_at'];
+  expect(columns.map((c) => c.name).slice(0, known.length)).toEqual(known);
+  // A column that is new since may be left out by an older instance.
+  expect(columns.slice(known.length).map((c) => [c.name, Number(c.notnull)])).toEqual([['tenant', 0]]);
+  expect((await sqlJobBackend(db).claimDue(1, 1)).map((j) => j.id)).toEqual(['old']);
 });

@@ -27,6 +27,7 @@ export {
 } from 'pledgestack-core';
 
 import { createHash } from 'node:crypto';
+import { tenantCacheKey } from 'pledgestack-shared';
 import { clearCache as clearCoreCache, revalidateTag as coreRevalidateTag, revalidatePath as coreRevalidatePath } from 'pledgestack-core';
 import { kvOpen, kvSet, kvGet, kvKeys } from 'pledgestack-core';
 
@@ -38,9 +39,12 @@ export interface FetchOptions extends Omit<RequestInit, 'cache'> {
   cache?: FetchCacheOption;
   revalidate?: number;
   tags?: string[];
+  /** One entry for every tenant (default: an entry belongs to the tenant of the request that made it). */
+  shared?: boolean;
 }
 
 interface ServerCacheEntry {
+  url?: string;
   response: Response;
   timestamp: number;
   revalidate?: number;
@@ -147,6 +151,7 @@ export async function serverCachedFetch(url: string | URL, options: FetchOptions
   }
 
   const entry: ServerCacheEntry = {
+    url: urlStr,
     response: response.clone(),
     timestamp: Date.now(),
     revalidate: cacheMode === 'isr' ? revalidate : undefined,
@@ -179,6 +184,14 @@ export function serverRevalidateTag(tag: string): void {
   serverTagIndex.delete(tag);
 }
 
+function pathOf(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Revalidates server-cached responses for a specific path.
  * Also delegates to the core cache's revalidatePath.
@@ -186,7 +199,8 @@ export function serverRevalidateTag(tag: string): void {
 export function serverRevalidatePath(path: string): void {
   coreRevalidatePath(path);
   for (const [key, entry] of serverCache) {
-    if (key.includes(path)) {
+    // The key is a digest: the address is kept beside it.
+    if (entry.url && (entry.url.startsWith(path) || pathOf(entry.url).includes(path))) {
       serverCache.delete(key);
       for (const tag of entry.tags) {
         serverTagIndex.get(tag)?.delete(key);
@@ -206,7 +220,7 @@ export function clearFetchCache(): void {
 }
 
 function stripPledgeOptions(options: FetchOptions): RequestInit {
-  const { cache: _cache, revalidate: _revalidate, tags: _tags, ...init } = options;
+  const { cache: _cache, revalidate: _revalidate, tags: _tags, shared: _shared, ...init } = options;
   return init;
 }
 
@@ -226,7 +240,8 @@ function isPrivateCacheControl(value: string | null): boolean {
 }
 
 function computeCacheKey(url: string, options: FetchOptions): string {
-  const data = `${url}:${options.method ?? 'GET'}:${JSON.stringify(options.headers ?? {})}`;
+  // Through `Headers`: JSON.stringify() of a Headers object is `{}`, and two users would share an entry.
+  const data = `${url}:${options.method ?? 'GET'}:${JSON.stringify(Object.fromEntries(new Headers(options.headers)))}${options.shared ? '' : tenantCacheKey()}`;
   return createHash('sha256').update(data).digest('hex');
 }
 
@@ -244,6 +259,7 @@ async function revalidateInBackground(
       return;
     }
     serverCache.set(cacheKey, {
+      url,
       response: response.clone(),
       timestamp: Date.now(),
       revalidate,

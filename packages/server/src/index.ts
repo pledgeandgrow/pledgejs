@@ -55,7 +55,7 @@ export {
   safeUrl, trySafeUrl, unsafeUrl, isSafeUrlValue, toLocation, UnsafeUrlError,
   type SafeUrl, type SafeUrlOptions, type SameOriginPath, type RedirectTarget,
   route, type RouteHref, type RouteParams, type ValidHref,
-  sql, unsafeSql, isSqlQuery, assertSqlQuery, type SqlQuery, type SqlDialect, type CompiledSql,
+  sql, unsafeSql, acrossTenants, TenantQueryError, isSqlQuery, assertSqlQuery, type SqlQuery, type SqlDialect, type CompiledSql,
   safePath, trySafePath, unsafePath, PathEscapeError, type SafePath,
   untrusted, validate, safeValidate, unsafeUnwrap, isUntrusted, requestInput, InputValidationError, RawInputError,
   type Untrusted, type RequestInput, type UntrustedRequest, type InputSchema, type SchemaOutput, type ValidationOutcome, type PageInputSpec, type PageInputProps,

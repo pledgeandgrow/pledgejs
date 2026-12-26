@@ -182,7 +182,7 @@ Proof: [`privacy-defaults.test.ts`](packages/server/src/privacy-defaults.test.ts
 
 Set `security: 'strict'` for regulated or high-risk deployments. It refuses every opt-out, refuses request input that no schema has checked, and tightens supply-chain, rate-limit and isolation defaults.
 
-**What isn't finished.** No framework removes every attack, and this one doesn't claim to. The [checked exploit-class table](docs/security.md#8-exploit-class-table) still marks tenant isolation as *open*: the kit's queries are scoped to a tenant, but nothing yet proves that every query is. [What is missing, and the limits of the rest,](docs/security-overview.md) are written down. An independent security review hasn't happened yet.
+**What isn't finished.** No framework removes every attack, and this one doesn't claim to. The [checked exploit-class table](docs/security.md#8-exploit-class-table) still marks tenant isolation as *partial*: queries, caches, jobs and files are kept apart per customer, but the extra lock inside Postgres hasn't been tested against a real server yet. [What is missing, and the limits of the rest,](docs/security-overview.md) are written down. An independent security review hasn't happened yet.
 
 More: [security overview](docs/security-overview.md) · [full security docs](docs/security.md) · [security register](docs/SECURITY-100.md) · [reporting a vulnerability](SECURITY.md)
 

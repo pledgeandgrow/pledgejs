@@ -95,6 +95,10 @@ await queue.drain();
 
 - `key` puts the same work in the queue once. When the job is done, the key is
   free again.
+- A job belongs to the tenant of the request that adds it, or to `{ tenant }`.
+  Its handler runs as that tenant, and two tenants may use the same `key`.
+  `loadJobsDashboard()` shows a tenant its own jobs; the page of the people who
+  run the platform passes `{ tenant: 'all' }`.
 - A job may run longer than its lease; the claim is renewed meanwhile. If the
   process stops, another instance takes the job over, so make handlers safe to
   repeat.

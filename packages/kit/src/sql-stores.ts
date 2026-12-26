@@ -117,7 +117,7 @@ export function sqlFlagStore(db: Database): FlagStore {
 
 export interface SqlAuditLog extends AuditLog {
   /** Newest first; `before` is the `seq` to continue from. */
-  list(filter?: { actor?: string; action?: string; target?: string; outcome?: AuditEvent['outcome']; before?: number; limit?: number }): Promise<AuditEvent[]>;
+  list(filter?: { tenant?: string; actor?: string; action?: string; target?: string; outcome?: AuditEvent['outcome']; before?: number; limit?: number }): Promise<AuditEvent[]>;
   /** Checks the whole stored chain: an entry changed, removed or reordered breaks it. */
   verify(): Promise<AuditChainResult>;
 }
@@ -153,6 +153,7 @@ CREATE INDEX IF NOT EXISTS "pledge_audit_target_idx" ON "pledge_audit" ("target"
     async list(filter = {}) {
       await init();
       const conditions = [sql`1 = 1`];
+      if (filter.tenant !== undefined) conditions.push(db.dialect === 'postgres' ? sql`entry::json->>'tenant' = ${filter.tenant}` : sql`json_extract(entry, '$.tenant') = ${filter.tenant}`);
       if (filter.actor !== undefined) conditions.push(sql`actor = ${filter.actor}`);
       if (filter.action !== undefined) conditions.push(sql`action = ${filter.action}`);
       if (filter.target !== undefined) conditions.push(sql`target = ${filter.target}`);

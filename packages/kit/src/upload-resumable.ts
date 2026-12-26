@@ -18,6 +18,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import type { TenantScope } from './tenancy';
 import { UploadError, type createUploader, type StoredObject } from './uploads';
 
 export interface UploadSession {
@@ -107,6 +108,8 @@ function empty(status: number, headers: Record<string, string> = {}): Response {
 /**
  * Returns a request handler for the protocol above. `owner` identifies the
  * signed-in user or session (required: uploads are never anonymous-shared).
+ * With `tenant` the file goes to the tenant's folder, and the same person in
+ * another tenant does not find the upload.
  */
 export function createResumableUploads(options: ResumableOptions) {
   const store = options.store ?? memoryChunkStore();
@@ -156,8 +159,9 @@ export function createResumableUploads(options: ResumableOptions) {
 
   return {
     store,
-    async handle(request: Request, ctx: { owner: string }): Promise<Response> {
+    async handle(request: Request, ctx: { owner: string; tenant?: TenantScope }): Promise<Response> {
       if (!ctx.owner) return json(401, { error: 'Sign in to upload' });
+      const owner = ctx.tenant ? `${ctx.tenant.tenantId}#${ctx.owner}` : ctx.owner;
       const url = new URL(request.url);
       if (url.pathname !== base && !url.pathname.startsWith(`${base}/`)) return json(404, { error: 'Not found' });
       const id = url.pathname.slice(base.length + 1);
@@ -175,7 +179,7 @@ export function createResumableUploads(options: ResumableOptions) {
         if (size > maxBytes) return json(413, { error: `file exceeds ${maxBytes} bytes` });
         const s: UploadSession = {
           id: randomBytes(16).toString('hex'),
-          owner: ctx.owner,
+          owner,
           size,
           name: typeof body.name === 'string' ? body.name.slice(0, 255) : undefined,
           type: typeof body.type === 'string' ? body.type.slice(0, 100) : undefined,
@@ -186,7 +190,7 @@ export function createResumableUploads(options: ResumableOptions) {
         return json(201, { id: s.id, offset: 0, chunkSize }, { location: `${base}/${s.id}` });
       }
 
-      const s = await session(id, ctx.owner);
+      const s = await session(id, owner);
       if (!s) return json(404, { error: 'Unknown or expired upload' });
       const offsetHeader = { 'upload-offset': String(s.offset), 'upload-length': String(s.size) };
 
@@ -210,7 +214,7 @@ export function createResumableUploads(options: ResumableOptions) {
       await store.delete(s.id);
       let object: StoredObject;
       try {
-        object = await options.uploader.accept({ name: s.name, type: s.type, bytes });
+        object = await options.uploader.accept({ name: s.name, type: s.type, bytes }, ctx.tenant ? { tenant: ctx.tenant } : {});
       } catch (err) {
         if (err instanceof UploadError) return json(err.status, { error: err.message, code: err.code });
         throw err;

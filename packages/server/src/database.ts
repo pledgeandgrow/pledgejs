@@ -11,11 +11,12 @@
  * runtime `TypeError` for JavaScript callers).
  */
 
-import { assertSqlQuery, type SqlQuery, type SqlDialect } from 'pledgestack-shared';
+import { assertSqlQuery, assertTenantQuery, type SqlQuery, type SqlDialect } from 'pledgestack-shared';
 
 /** Compiles a `SqlQuery` for a dialect, refusing raw strings. */
 function compileFor(q: SqlQuery, dialect: SqlDialect): { text: string; values: unknown[] } {
-  return assertSqlQuery(q, 'DatabaseAdapter.query()').compile(dialect);
+  assertTenantQuery(assertSqlQuery(q, 'DatabaseAdapter.query()'));
+  return q.compile(dialect);
 }
 
 function dialectOfUrl(url: string | undefined): SqlDialect {

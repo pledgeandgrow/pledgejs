@@ -280,6 +280,7 @@ export async function runMigrations(db: Database, migrations: Migration[], opts:
     if (findings.length) throw new UnsafeMigrationError(findings);
   }
   const lockTimeoutMs = Math.max(0, Math.floor(opts.lockTimeoutMs ?? 5000));
+  const secured = db.dialect === 'postgres' && sorted.some((m) => /ROW\s+LEVEL\s+SECURITY/i.test(m.sql));
   const result: MigrationResult = { applied: [], skipped: [] };
   for (const m of sorted) {
     if (applied.has(m.id)) {
@@ -292,6 +293,8 @@ export async function runMigrations(db: Database, migrations: Migration[], opts:
     await db.transaction(async (tx) => {
       // Fail fast instead of queueing every query behind a lock wait.
       if (db.dialect === 'postgres' && lockTimeoutMs > 0) await tx.exec(`SET LOCAL lock_timeout = '${lockTimeoutMs}ms'`);
+      // Row-level security hides every row from a migration too, unless it says it is for all tenants.
+      if (secured) await tx.exec("SET LOCAL pledge.tenant = '*'");
       await tx.exec(m.sql);
       await tx.execute(sql`INSERT INTO ${sql.identifier(MIGRATIONS_TABLE)} (id, checksum, applied_at) VALUES (${m.id}, ${migrationChecksum(m.sql)}, ${now().toISOString()})`);
     });

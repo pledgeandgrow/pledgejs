@@ -43,9 +43,9 @@ export function downloadSecret(): string {
   return 'development-only-download-secret-change-me';
 }
 
-export function uploaderFor(tenant: string) {
-  // Images and PDFs, content-sniffed, 10 MiB max, keyed under the tenant.
-  return createUploader({ storage, maxBytes: 10 * 1024 * 1024, allow: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'], prefix: tenant.toLowerCase().replace(/[^a-z0-9]/g, '') || 'files' });
+export function uploaderFor(tenant: TenantScope) {
+  // Images and PDFs, content-sniffed, 10 MiB max, in a folder of the tenant.
+  return createUploader({ storage, maxBytes: 10 * 1024 * 1024, allow: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'], tenant });
 }
 
 /** Dev inbox at /dev-inbox; use smtpTransport(...) in production. */

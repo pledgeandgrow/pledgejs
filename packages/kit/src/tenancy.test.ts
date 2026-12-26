@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { action } from './action';
 import { apiRoute } from './api-route';
-import { fromPlaceholders, openSqlite, postgresAdapter } from './db';
+import { acrossTenants, fromPlaceholders, openSqlite, postgresAdapter } from './db';
 import { Money } from './money';
 import { HttpError, httpErrorResponse, ValidationError } from './permissions';
 import { defineSchema, f } from './schema';
@@ -55,7 +55,7 @@ describe('multi-tenancy (ROADMAP goal 76)', () => {
   it('the tenant id cannot be smuggled in through input', async () => {
     const { db, invoices } = await setup();
     await invoices.create(acme, { customer: 'Ada', total: Money.of('1', 'EUR'), tenant_id: 'globex' } as never);
-    const rows = await db.query<{ tenant_id: string }>(fromPlaceholders('SELECT tenant_id FROM invoices', []));
+    const rows = await db.query<{ tenant_id: string }>(acrossTenants('the test looks for a row in another tenant', fromPlaceholders('SELECT tenant_id FROM invoices', [])));
     expect(rows).toEqual([{ tenant_id: 'acme' }]);
   });
 

@@ -16,6 +16,8 @@ export * from './safe-html';
 export * from './safe-url';
 export * from './route-href';
 export * from './sql';
+export { assertTenantQuery, TenantQueryError } from './tenant-guard';
+export * from './tenant';
 export * from './untrusted';
 export * from './page-input';
 export * from './safe-path';

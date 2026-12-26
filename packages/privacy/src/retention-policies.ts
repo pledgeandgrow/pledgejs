@@ -20,7 +20,7 @@
  * `createQueue()` fit), so this package does not depend on kit.
  */
 
-import { sql, type SqlQuery } from 'pledgestack-shared';
+import { acrossTenants, sql, type SqlQuery } from 'pledgestack-shared';
 
 /** The part of a database adapter retention needs (`pledgestack/kit`'s `Database` fits). */
 export interface RetentionDatabase {
@@ -154,7 +154,8 @@ export async function runRetention(
   const errors: string[] = [];
   for (const p of policies) {
     try {
-      const { rowsAffected } = await db.execute(retentionStatement(p, now));
+      // SAFETY: the age of a row decides, whoever it belongs to
+      const { rowsAffected } = await db.execute(acrossTenants('retention applies to every tenant', retentionStatement(p, now)));
       results.push({ table: p.table, action: p.action, rows: rowsAffected, cutoff: new Date(now - p.keepMs).toISOString() });
     } catch (e) {
       errors.push(`${p.table}: ${e instanceof Error ? e.message : String(e)}`);

@@ -15,9 +15,10 @@
  * separate quarantine store when one is given, and deleted from it after.
  */
 
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
+import { TenantScopeError, type TenantScope } from './tenancy';
 import { withWriteAccess } from './write-access';
 
 export type SniffedType = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | 'application/pdf';
@@ -164,13 +165,48 @@ export function localDiskStorage(root: string): StorageDriver & { pathFor(key: s
   };
 }
 
+// ── One folder per tenant (ROADMAP-5 goal 530) ──────────────────────────────
+
+const TENANT_FOLDER = /^t[0-9a-f]{40}(?=\/)/;
+
+/** The folder that holds the files of a tenant: a digest, so a key does not name the customer. */
+export function tenantFolder(tenant: TenantScope): string {
+  return `t${createHash('sha256').update(tenant.tenantId).digest('hex').slice(0, 40)}`;
+}
+
+/** Whether `key` may be used by `tenant`: a key in another tenant's folder, or in nobody's, may not. */
+function belongsTo(key: string, tenant: TenantScope): boolean {
+  return key.startsWith(`${tenantFolder(tenant)}/`);
+}
+
+/**
+ * The files of one tenant: a view of `storage` that finds, writes and deletes
+ * nothing outside its folder. The keys are those of `createUploader({ tenant })`.
+ */
+export function tenantStorage(storage: StorageDriver, tenant: TenantScope): StorageDriver {
+  return {
+    async put(key, bytes, meta) {
+      if (!belongsTo(key, tenant)) throw new TenantScopeError('this storage key is not in the folder of the tenant');
+      await storage.put(key, bytes, meta);
+    },
+    async get(key) {
+      return belongsTo(key, tenant) ? storage.get(key) : null;
+    },
+    async delete(key) {
+      if (belongsTo(key, tenant)) await storage.delete(key);
+    },
+  };
+}
+
 export interface UploadOptions {
   storage: StorageDriver;
+  /** Whose files these are: they are stored in the tenant's own folder. `accept(file, { tenant })` says it per file. */
+  tenant?: TenantScope;
   /** Maximum size in bytes (default 5 MiB). */
   maxBytes?: number;
   /** Allowed sniffed types (default: all supported image types, no PDF). */
   allow?: SniffedType[];
-  /** Key prefix, e.g. a tenant or resource folder (`[a-z0-9]` segments). */
+  /** Key prefix, e.g. a folder per kind of file (`[a-z0-9]` segments). For tenants use `tenant`. */
   prefix?: string;
   /** Accept PDFs with JavaScript, launch actions or embedded files (default: refused). */
   allowActivePdf?: boolean;
@@ -209,7 +245,7 @@ export function createUploader(options: UploadOptions) {
   }
   return {
     /** Validates and stores a file; throws `UploadError` on rejection. */
-    async accept(input: IncomingFile | Blob): Promise<StoredObject> {
+    async accept(input: IncomingFile | Blob, of: { tenant?: TenantScope } = {}): Promise<StoredObject> {
       if (typeof Blob !== 'undefined' && input instanceof Blob && input.size > maxBytes) {
         throw new UploadError('too_large', `file exceeds ${maxBytes} bytes`);
       }
@@ -229,7 +265,8 @@ export function createUploader(options: UploadOptions) {
       }
       const active = sniffed === 'application/pdf' && options.allowActivePdf ? null : findActiveContent(file.bytes, sniffed);
       if (active) throw new UploadError('active_content', active);
-      const key = `${options.prefix ? `${options.prefix}/` : ''}${randomBytes(16).toString('hex')}.${EXTENSIONS[sniffed][0]}`;
+      const tenant = of.tenant ?? options.tenant;
+      const key = `${tenant ? `${tenantFolder(tenant)}/` : ''}${options.prefix ? `${options.prefix}/` : ''}${randomBytes(16).toString('hex')}.${EXTENSIONS[sniffed][0]}`;
       if (options.scan) {
         const qKey = `quarantine/${key}`;
         if (options.quarantine) await options.quarantine.put(qKey, file.bytes, { contentType: sniffed });
@@ -250,28 +287,34 @@ export function createUploader(options: UploadOptions) {
 
 // ── Signed download URLs ────────────────────────────────────────────────────
 
-function sign(secret: string, key: string, exp: number): string {
-  return createHmac('sha256', secret).update(`pledge-download|${key}|${exp}`).digest('base64url');
+function sign(secret: string, key: string, exp: number, tenant?: TenantScope): string {
+  return createHmac('sha256', secret).update(`pledge-download|${key}|${exp}${tenant ? `|${tenant.tenantId}` : ''}`).digest('base64url');
 }
 
 /**
  * `/files/<key>?exp=<unix>&sig=<hmac>` — valid until `exp`; any change to
- * the key or expiry invalidates the signature.
+ * the key or expiry invalidates the signature. With `tenant` the link works
+ * only for people of that tenant (`downloadHandler({ tenant })`): passed on to
+ * another customer, it opens nothing. A file in a tenant's folder is only
+ * signed for that tenant.
  */
 export function signDownloadUrl(
   key: string,
-  opts: { secret: string; expiresInSeconds?: number; basePath?: string; now?: number },
+  opts: { secret: string; expiresInSeconds?: number; basePath?: string; now?: number; tenant?: TenantScope },
 ): string {
   if (!isValidStorageKey(key)) throw new Error('invalid storage key');
+  if (TENANT_FOLDER.test(key) && !(opts.tenant && belongsTo(key, opts.tenant))) {
+    throw new TenantScopeError(opts.tenant ? 'this file belongs to another tenant' : 'this file belongs to a tenant: pass { tenant } to sign a link for it');
+  }
   if (!opts.secret || opts.secret.length < 32) throw new Error('download URL secret must be at least 32 characters');
   const now = Math.floor((opts.now ?? Date.now()) / 1000);
   const exp = now + (opts.expiresInSeconds ?? 300);
   const base = (opts.basePath ?? '/files').replace(/\/+$/, '');
-  return `${base}/${key}?exp=${exp}&sig=${sign(opts.secret, key, exp)}`;
+  return `${base}/${key}?exp=${exp}&sig=${sign(opts.secret, key, exp, opts.tenant)}`;
 }
 
 /** Returns the storage key when `url` carries a valid, unexpired signature. */
-export function verifyDownloadUrl(url: string | URL, opts: { secret: string; basePath?: string; now?: number }): string | null {
+export function verifyDownloadUrl(url: string | URL, opts: { secret: string; basePath?: string; now?: number; tenant?: TenantScope }): string | null {
   const u = typeof url === 'string' ? new URL(url, 'http://local.invalid') : url;
   const base = (opts.basePath ?? '/files').replace(/\/+$/, '');
   if (!u.pathname.startsWith(`${base}/`)) return null;
@@ -279,17 +322,23 @@ export function verifyDownloadUrl(url: string | URL, opts: { secret: string; bas
   const exp = Number(u.searchParams.get('exp'));
   const sig = u.searchParams.get('sig') ?? '';
   if (!isValidStorageKey(key) || !Number.isSafeInteger(exp)) return null;
+  if (TENANT_FOLDER.test(key) && !(opts.tenant && belongsTo(key, opts.tenant))) return null;
   if (exp < Math.floor((opts.now ?? Date.now()) / 1000)) return null;
-  const expected = Buffer.from(sign(opts.secret, key, exp));
+  const expected = Buffer.from(sign(opts.secret, key, exp, opts.tenant));
   const given = Buffer.from(sig);
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
   return key;
 }
 
-/** Request handler serving signed downloads with safe headers. */
-export function downloadHandler(storage: StorageDriver, opts: { secret: string; basePath?: string }) {
+/**
+ * Request handler serving signed downloads with safe headers. `tenant` is the
+ * tenant of the person who opens the link, from the session (null: signed out).
+ */
+export function downloadHandler(storage: StorageDriver, opts: { secret: string; basePath?: string; tenant?: (request: Request) => TenantScope | null | Promise<TenantScope | null> }) {
   return async (request: Request): Promise<Response> => {
-    const key = verifyDownloadUrl(new URL(request.url), opts);
+    const tenant = await opts.tenant?.(request);
+    if (opts.tenant && !tenant) return new Response('Forbidden', { status: 403 });
+    const key = verifyDownloadUrl(new URL(request.url), { secret: opts.secret, basePath: opts.basePath, ...(tenant ? { tenant } : {}) });
     if (!key) return new Response('Forbidden', { status: 403 });
     const obj = await storage.get(key);
     if (!obj) return new Response('Not Found', { status: 404 });

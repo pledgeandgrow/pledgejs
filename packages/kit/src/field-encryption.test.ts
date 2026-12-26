@@ -27,7 +27,7 @@ describe('field-level encryption', () => {
     const created = await repo.create(clinic, { name: 'Ada', ssn: '123-45-6789', notes: 'allergic to penicillin', owner_id: 'u1' });
     expect(created.ssn).toBe('123-45-6789');
 
-    const [raw] = await db.query<Record<string, string>>(sql`SELECT * FROM patients`);
+    const [raw] = await db.query<Record<string, string>>(sql`SELECT * FROM patients WHERE tenant_id = ${clinic.tenantId}`);
     expect(raw.name).toBe('Ada');
     expect(raw.ssn).toMatch(/^pfe1\.k1\./);
     expect(fieldKeyId(raw.ssn)).toBe('k1');
@@ -73,7 +73,7 @@ describe('field-level encryption', () => {
     const old = await createRepository(db, Patient, { keyring: staticFieldKeyring({ k1 }, 'k1') }).create(clinic, { name: 'A', ssn: 'one', owner_id: 'u' });
     const repo = createRepository(db, Patient, { keyring: staticFieldKeyring({ k1, k2 }, 'k2') });
     const fresh = await repo.create(clinic, { name: 'B', ssn: 'two', owner_id: 'u' });
-    const raws = await db.query<{ id: string; ssn: string }>(sql`SELECT id, ssn FROM patients`);
+    const raws = await db.query<{ id: string; ssn: string }>(sql`SELECT id, ssn FROM patients WHERE tenant_id = ${clinic.tenantId}`);
     expect(fieldKeyId(raws.find((r) => r.id === fresh.id)!.ssn)).toBe('k2');
     expect((await repo.get(clinic, old.id))?.ssn).toBe('one');
   });

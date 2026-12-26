@@ -9,9 +9,12 @@
  * - Tag-based revalidation (revalidateTag)
  * - On-demand revalidation (revalidatePath)
  * - Request-level deduplication (same URL returns same promise)
+ * - One entry per tenant: inside a request that works for a tenant
+ *   (`tenantScope()`), an entry is only found by requests of that tenant.
+ *   `shared: true` says that the answer is the same for everyone.
  */
 
-import { canonicalPath } from 'pledgestack-shared';
+import { canonicalPath, tenantCacheKey } from 'pledgestack-shared';
 import { createHash } from 'node:crypto';
 
 export interface CacheEntry {
@@ -28,6 +31,12 @@ export interface FetchCacheOptions {
   tags?: string[];
   /** Force no-cache */
   noStore?: boolean;
+  /**
+   * One entry for every tenant. Say so only for data that no tenant can
+   * change or tell apart, such as a public price list (default: an entry
+   * belongs to the tenant of the request that made it).
+   */
+  shared?: boolean;
 }
 
 /**
@@ -35,8 +44,8 @@ export interface FetchCacheOptions {
  * the response (non-GET method, body, credentials) gets a digest suffix, so
  * e.g. two users' Authorization headers never share one cached entry.
  */
-function computeCacheKey(url: string | URL, options: RequestInit): string {
-  const base = typeof url === 'string' ? url : url.toString();
+function computeCacheKey(url: string | URL, options: RequestInit & { next?: FetchCacheOptions }): string {
+  const base = (typeof url === 'string' ? url : url.toString()) + (options.next?.shared ? '' : tenantCacheKey());
   const method = (options.method ?? 'GET').toUpperCase();
   const headers = new Headers(options.headers);
   const auth = headers.get('authorization') ?? '';
@@ -278,6 +287,15 @@ export function getCacheStats(): { size: number; tags: number; inflight: number 
   };
 }
 
+const warnedLate = new Set<string>();
+
+function warnLateTenant(keyParts: string[]): void {
+  const name = keyParts.join(':');
+  if (process.env.NODE_ENV === 'production' || warnedLate.has(name)) return;
+  warnedLate.add(name);
+  console.warn(`[pledgestack] unstable_cache(${JSON.stringify(name)}) was not cached: the function made a tenantScope() itself. Read the session first and pass the tenant in, so that the entry belongs to it.`);
+}
+
 /**
  * React cache() wrapper — deduplicates identical function calls within
  * a single request. Used for automatic data fetching deduplication.
@@ -288,7 +306,8 @@ export function unstable_cache<T extends (...args: never[]) => Promise<unknown>>
   options: FetchCacheOptions = {},
 ): T {
   const cachedFn = async (...args: never[]) => {
-    const cacheKey = keyParts.join(':') + ':' + JSON.stringify(args);
+    const tenant = options.shared ? '' : tenantCacheKey();
+    const cacheKey = keyParts.join(':') + tenant + ':' + JSON.stringify(args);
     const now = Date.now();
     const cached = cache.get(cacheKey);
 
@@ -300,6 +319,12 @@ export function unstable_cache<T extends (...args: never[]) => Promise<unknown>>
     }
 
     const data = await fn(...args);
+    // `fn` found out for which tenant it works (it read the session): the key
+    // was made without, so another tenant would find this entry.
+    if (!options.shared && tenantCacheKey() !== tenant) {
+      warnLateTenant(keyParts);
+      return data;
+    }
     cache.set(cacheKey, {
       data,
       timestamp: now,
@@ -458,7 +483,7 @@ export async function cachedFetchWithCookies(
     variantCookies?: string[];
   } = {},
 ): Promise<Response> {
-  const cacheKey = typeof url === 'string' ? url : url.toString();
+  const cacheKey = (typeof url === 'string' ? url : url.toString()) + (options.next?.shared ? '' : tenantCacheKey());
   const cookies = options.cookies ?? {};
   const variantCookies = options.variantCookies ?? [];
   // Credential headers (Authorization et al.) also personalize the response
