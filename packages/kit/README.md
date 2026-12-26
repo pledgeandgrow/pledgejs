@@ -1,8 +1,8 @@
 # pledgestack/kit
 
-The PledgeStack app toolkit: schema, permissions, actions, forms, tables, audit log, uploads, webhooks, jobs, email, multi-tenancy and a data layer for dashboards, client portals and shops.
+The PledgeJS app toolkit: schema, permissions, actions, forms, tables, audit log, uploads, webhooks, jobs, email, multi-tenancy and a data layer for dashboards, client portals and shops.
 
-> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/kit`.
+> Internal package of [PledgeJS](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/kit`.
 
 ## Install
 
@@ -41,21 +41,23 @@ export const refundOrder = action(
 | --- | --- |
 | `defineSchema` / `f` | One schema → DB table, row/input types, API + form validation, form fields, URL filter params |
 | `Money` | Exact decimal money (bigint minor units + ISO currency); floats rejected |
-| `definePermissions` | `can('orders.refund')`, `guard()` for load/action (403), grants for the client |
-| `action()` | Server action: CSRF, double-submit guard, permission, validation, audit, `revalidate` tags |
-| `createAuditLog` | Who changed what, PII redacted, pluggable sinks |
+| `definePermissions` | `can(user, 'orders.refund')`, `guard()` for load/action (401/403), grants for the client |
+| `action()` | Server action: CSRF, double-submit guard, permission, validation, audit, `revalidate` tags; options `protect` (hardened form), `replay` (one-time tokens), `stepUp` and `confirm` |
+| `createAuditLog` | Who changed what, PII redacted, hash-chained, pluggable sinks (`jsonlAuditSink`, `sqlAuditLog`) |
 | `defineSearchParams` / `sp` | Typed, validated URL state (invalid → default) |
-| `createUploader` | Size limit, magic-byte sniffing, storage drivers, signed download URLs |
+| `createUploader` | Size limit, magic-byte sniffing, storage drivers, signed download URLs, files per tenant (`tenantStorage`) |
 | `webhook()` | Stripe/generic HMAC signatures, replay window, idempotency store |
-| `createQueue` / `job()` | Retries with exponential backoff, durable backend interface |
+| `createQueue` / `job()` | Retries with exponential backoff, durable backend (`sqlJobBackend`) |
 | `createMailer` | Typed templates, queueing, dev inbox, SMTP transport interface |
 | `tenantScope` / `createRepository` | Tenant-scoped queries — no query without a scope |
 | `acrossTenants` | A raw query that is meant to see every tenant, with the reason |
 | `runAsTenant` / `forTenant` | Work and raw queries for one tenant outside its requests |
 | `rowSecuritySql` / `assertRowSecurity` | Postgres row-level security per tenant, and a check that it is enforced |
 | `postgresAdapter` / `sqliteAdapter` / `runMigrations` | Parameterised data layer and checksummed migrations |
+| `sqlKeyValueStore` / `sqlIdempotencyStore` / `withIdempotency` | Shared stores in the app's database, and work that runs once per key |
 | `createQueryClient` | Query cache with staleTime and action-driven invalidation |
 | `tableParams` / `loadTable` / `exportRows` | Server-side table state, CSV export and streamed CSV/XLSX export |
+| `parseCsv` / `importCsv` | CSV import with validation per row |
 | `paginate` / `pageParams` / `cursorParams` | Offset and cursor pagination |
 | `apiRoute` / `createApiClient` / `openApiDocument` | Typed API routes with a matching client and OpenAPI document |
 | `createRealtime` / `connectRealtime` | Permission-checked realtime channels |
@@ -63,6 +65,8 @@ export const refundOrder = action(
 | `encryptField` / `kmsFieldKeyring` / `awsKms` / `gcpKms` / `azureKeyVault` | Field-level encryption with static or KMS-wrapped keys |
 | `schemaDataCollector` | Collects a user's records across schemas for data-subject requests |
 | `createScheduler` / `sqlScheduleStore` | Cron schedules that enqueue jobs |
+| `loadJobsDashboard` / `jobRetryAction` | Data and retry action for `<JobsDashboard>` |
+| `renderEmailPreviews` / `emailPreviewRoute` | Preview of email templates |
 | `createWebhookSender` | Outgoing signed webhooks with per-tenant endpoints and a delivery log |
 | `createNotifications` / `defineEmail` / `notificationEmail` | In-app and email notifications |
 | `defineFlags` | Feature flags with a pluggable store |
@@ -71,13 +75,15 @@ export const refundOrder = action(
 | `computeTax` / `addTax` / `extractTax` / `convert` / `exchangeRates` | Tax, rounding and currency conversion on `Money` |
 | `renderInvoicePdf` / `renderReportPdf` / `PdfDocument` | Dependency-free PDF output |
 
-React components and hooks live in `pledgestack/kit/react`: `Form`, `DataTable`, `VirtualList`, `ConfirmAction`, `DropZone`, `Can`, `PermissionsProvider`, `QueryClientProvider`, `useQuery`, `defineLoader`, `useLoader`, `useOptimisticMutation`, `useSearchParams`, `useUpload`, `useFieldArray`, `useCan`, `JobsDashboard`, `NotificationBell`.
+React components and hooks live in `pledgestack/kit/react`: `Form`, `DataTable`, `VirtualList`, `ConfirmAction`, `DropZone`, `Can`, `PermissionsProvider`, `GuardFields`, `QueryClientProvider`, `useQueryClient`, `useQuery`, `defineLoader`, `useLoader`, `useOptimisticMutation`, `useSearchParams`, `useUpload`, `useFieldArray`, `useCan`, `JobsDashboard`, `NotificationBell`.
 
 `pledgestack/kit/chart` exports an accessible SVG `Chart` (`kind: 'bar' | 'line'`) with `chartSeries` and `chartSummary`.
 
+`pledgestack/kit/guard-fields` has the guard of a hardened form for a plain HTML `<form>`, without React: `vanillaSprout('GuardFields', guardFields)`. See [hardened forms](../../docs/guides/hardened-forms.md).
+
 ## Notes
 
-Database drivers (`pg`, `better-sqlite3`) are optional and never installed by this package. SQLite uses Node's built-in `node:sqlite` when it is available.
+Database drivers (`pg`, `better-sqlite3`) are optional and never installed by this package. SQLite uses Node's built-in `node:sqlite` (Node 22.13 or later) and falls back to `better-sqlite3` when that is installed.
 
 ## License
 

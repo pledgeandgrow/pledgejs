@@ -6,7 +6,7 @@ budget (`PP-BUD-001`).
 
 ## What is counted
 
-With pledgepack 0.5 (CONTRACT-V3) a budget counts the **brotli** size of every
+With pledgepack 0.5 or later (CONTRACT-V3) a budget counts the **brotli** size of every
 file the page loads: the runtime entry, the page's route entry or its islands,
 and the shared and vendor chunks they import (`routes[].js_transfer` in
 `__pledge_ps_manifest.json`). The build report shows the raw and gzip sizes

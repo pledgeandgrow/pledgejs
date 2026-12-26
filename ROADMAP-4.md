@@ -1,4 +1,4 @@
-# PledgeStack Roadmap 4: goals 301–400
+# PledgeJS Roadmap 4: goals 301–400
 
 Ready to compete, ready for production, ready to sell. Continues
 [ROADMAP.md](./ROADMAP.md) (1–100), [ROADMAP-2.md](./ROADMAP-2.md) (101–200)
@@ -35,7 +35,7 @@ and [ROADMAP-3.md](./ROADMAP-3.md) (201–300).
 ## Unfinished goals this list depends on
 
 Not counted again here. A serious buyer will ask about each one:
-independent security review (100), signed npm releases (97), release channels
+independent security review (100), release channels
 (87), SAML library (54), container scan (181), cross-browser tests (193),
 load and soak tests (196, 197), 1.0 review (200).
 
@@ -53,12 +53,14 @@ load and soak tests (196, 197), 1.0 review (200).
 
 ## A. First impression and trust (301–312)
 
-301. [ ] **The site describes the real product.** pledgejs.org shows the 0.1 product: four UI frameworks, native addons, edge runtime (seen). Publish `site/` from this repository in its place. *Done when:* the live home page is built from `main`, and a scheduled check compares it with the current version. **Owner** (hosting account)
-302. [ ] **No tracking on our own site.** It loads Google Tag Manager and allows inline scripts (seen). *Done when:* a browser test of the live site records no third-party request, and its CSP has no `unsafe-inline` for scripts.
-303. [~] **Honest dates.** The site promises a stable 1.0 for December 2026 (seen). *Done when:* the date is gone, or replaced by the conditions for 1.0 and their live state.
-    *So far:* the README says 1.0 has no date and names its conditions. The live site still shows the date: it is not published from this repository (301). **Owner**
+301. [~] **The site describes the real product.** pledgejs.org shows the 0.1 product: four UI frameworks, native addons, edge runtime (seen). Publish `site/` from this repository in its place. *Done when:* the live home page is built from `main`, and a scheduled check compares it with the current version. **Owner** (hosting account)
+    *So far:* the live site describes the product of today, without the removed frameworks and runtimes (read 2026-12-26; it says 0.4.0). It is built from its own repository, not from `main` here, and nothing compares the versions. **Owner**
+302. [~] **No tracking on our own site.** It loads Google Tag Manager and allows inline scripts (seen). *Done when:* a browser test of the live site records no third-party request, and its CSP has no `unsafe-inline` for scripts.
+    *So far:* no page of the live site loads Google Tag Manager or another third-party script (read 2026-12-26). Its CSP still has `unsafe-inline` for scripts, and no test watches it.
+303. [x] **Honest dates.** The site promises a stable 1.0 for December 2026 (seen). *Done when:* the date is gone, or replaced by the conditions for 1.0 and their live state.
+    The README says 1.0 has no date and names its conditions, and none of the 39 pages of the live site promises one (read 2026-12-26).
 304. [~] **Old bug reports answered.** Five are open here and five in pledgepack, the oldest from July (seen). At least two no longer happen: nested layouts keep the root head, and API routes need no default export (seen). *Done when:* each has a reply and a regression test, or is fixed, and none waits over 7 days for a first answer.
-    *So far:* all ten were tried on the published version. Path aliases were still broken in `pledge dev` and are fixed, with tests. The replies are written and wait for the maintainer.
+    *So far:* all ten were tried on the published version and have an answer (2026-12-23). Path aliases were still broken in `pledge dev` and are fixed, with tests. Open: closing the five in pledgepack and number 6 here, and a regression test for each.
 305. [x] **A repository people can join.** No contributing guide, code of conduct, issue forms or pull request template (seen). *Done when:* GitHub's community profile shows 100%.
     *Done:* all four are on `main`, and the community profile shows 100%.
 306. [ ] **`main` is protected.** No branch protection (seen). *Done when:* force-pushes are blocked and required checks are listed, while direct pushes by the maintainer still work. **Owner**
@@ -82,7 +84,7 @@ load and soak tests (196, 197), 1.0 review (200).
 316. [ ] **Protections with a known price.** Hashing, CSP, tokens and the permission model all cost time. *Done when:* a benchmark shows each one's cost per request, and none takes over 5% of a page.
 317. [~] **Speed cannot slip back.** The load test only fails above 250 ms at p99, which hides today's gap (read). *Done when:* CI compares requests per second with plain React on the same runner and fails when the ratio drops 10%.
     *So far:* the load test takes turns with plain React and reports the share (14.4% on the laptop, starter home page). It fails under `LOAD_MIN_RATIO`, which CI does not set yet: the limit has to come from results on the CI machine.
-318. [ ] **Fair comparison with others.** *Done when:* one script runs the same small app on PledgeStack, Next.js, React Router and TanStack Start, and the published results include the ones we lose.
+318. [ ] **Fair comparison with others.** *Done when:* one script runs the same small app on PledgeJS, Next.js, React Router and TanStack Start, and the published results include the ones we lose.
 319. [ ] **Uses every core.** *Done when:* `--workers auto` gives at least 3 times the throughput on 4 cores, and sessions and rate limits hold.
 320. [ ] **Small in memory.** *Done when:* the idle and loaded memory of the admin starter is published, and CI fails above 150 MB idle.
 321. [ ] **Fast cold start.** *Done when:* a built app answers its first request within 500 ms on a small container.
@@ -194,7 +196,7 @@ What was slow before: a package that is not installed was searched for on every 
 381. [ ] **Admin from the schema.** *Done when:* one line gives list, detail, edit and bulk actions for a schema, with permissions and audit, and any part can be replaced.
 382. [ ] **Move from Next.js, proven.** `pledge init` converts routes, untested on real apps (read). *Done when:* three open-source Next.js apps are migrated in CI, with a report of what needs hand work.
 383. [ ] **Move from React Router.** *Done when:* loaders, actions and routes convert, with one real app as proof.
-384. [ ] **Adopt it one page at a time.** *Done when:* a guide and test run PledgeStack beside an existing app with a shared session.
+384. [ ] **Adopt it one page at a time.** *Done when:* a guide and test run PledgeJS beside an existing app with a shared session.
 385. [ ] **Editor support.** *Done when:* a VS Code extension shows policy errors, routes and permissions as you type, with tests.
 386. [ ] **Errors that teach.** *Done when:* every error code has a page with cause, fix and example, linked from the terminal and the overlay.
 387. [ ] **First app in ten minutes.** *Done when:* five people who never used it reach a deployed app with a login, and the median time is published. **Owner**
@@ -208,7 +210,7 @@ What was slow before: a package that is not installed was searched for on every 
 392. [ ] **A company behind it.** *Done when:* the seller, VAT, terms, privacy policy, refund rules and data agreement exist, checked by a lawyer. **Owner**
 393. [ ] **Rights are clear.** *Done when:* contributors sign off their work, the names and logos are checked for conflicts, and every shipped dependency's license is listed. **Owner**
 394. [ ] **Delivery of paid code.** *Done when:* buyers get private access, updates and an offline license that never calls home and never stops a running app.
-395. [ ] **Buying works.** *Done when:* a test purchase gives an invoice with the right VAT and access within a minute, on a shop built with PledgeStack. **Owner** (payment account)
+395. [ ] **Buying works.** *Done when:* a test purchase gives an invoice with the right VAT and access within a minute, on a shop built with PledgeJS. **Owner** (payment account)
 396. [ ] **Support with a promise.** *Done when:* plans state response times that one month of measured replies shows we can keep. **Owner**
 397. [ ] **Hosting partners.** *Done when:* two European hosts have a tested one-click template. **Owner**
 398. [ ] **Three public references.** *Done when:* three organizations outside our own allow their name and a short case study. **Owner**

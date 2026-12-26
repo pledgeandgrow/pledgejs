@@ -2,7 +2,8 @@
 
 Every problem `pledge build` and `pledge dev` report has a code. The dev
 overlay links each item to its section here; `pledge build` prints the same
-code with `file:line:column`, a code frame and a fix hint.
+code with a fix hint and, when the position is known, `file:line:column` and
+a code frame. An error stops `pledge build` with exit code 3.
 
 In `pledge dev`, pledgepack reruns the policy checks on every save and pushes
 the result (`pledge:diagnostics`, CONTRACT-V3 §6), so a violation shows up in
@@ -13,8 +14,10 @@ the overlay while you type, not only at build time.
 A module reaches a capability (`net`, `fs`, `env`, `process`, `eval`, `db`)
 that is not granted. Grant it in the route with
 `export const capabilities = [...]`, or in `pledge.config.ts` under
-`capabilities.modules` / `capabilities.packages`. Packages get no capability
-by default: adding a package that uses the network fails until you grant it.
+`capabilities.modules` / `capabilities.packages`. App code has `db`, `env` and
+`net` by default (`capabilities.defaultApp`), and nothing under
+`security: 'strict'`. Packages get no capability by default: adding a package
+that uses the network fails until you grant it.
 
 ## PP-SEC-001
 
@@ -24,7 +27,7 @@ Read secrets in server modules, actions or route handlers only.
 ## PP-SEC-002
 
 Client code reads an environment variable without the `PUBLIC_` prefix. Only
-`PUBLIC_*` variables may reach the browser.
+`PUBLIC_*` variables and `NODE_ENV` may reach the browser.
 
 ## PP-SEC-003
 
@@ -34,8 +37,11 @@ client code and rotate the key.
 
 ## PP-BND-001
 
-A server-only module (`*.server.ts`, `actions.ts`, `server-only`) is reachable
-from a client entry. Call it through a server action or an API route.
+A server-only module (`*.server.ts`, `actions.ts` in `app/`, or one that
+imports `pledgestack/server` or `pledgestack/server-only`) is reachable from a
+client entry. Call it through a server action or an API route. A page that
+needs no script of its own can export `hydration = 'none'`, with sprouts for
+the interactive parts.
 
 ## PP-BND-002
 
@@ -44,7 +50,8 @@ an action or API route instead.
 
 ## PP-BUD-001
 
-A route ships more JavaScript (brotli bytes) than its budget. Split it into
+A route ships more JavaScript (brotli bytes) than its budget, 100 000 by
+default. A warning, and an error under `security: 'strict'`. Split it into
 islands, lazy-load heavy widgets, or raise `jsBudgets` deliberately. See
 [guides/js-budgets.md](./guides/js-budgets.md).
 
@@ -60,12 +67,12 @@ The build policy is invalid. This is a framework bug or a hand-edited
 
 ## PP-INT-001
 
-An installed package does not match the lockfile. Reinstall from the lockfile
+An installed package does not match the lockfile. This is a warning. Reinstall from the lockfile
 (`pnpm install --frozen-lockfile`) and check the package for tampering.
 
 ## PP-ENT-001
 
-A build entry is malformed or its file is missing. Rebuild so pledgestack
+A build entry is malformed or its file is missing. Rebuild so PledgeJS
 regenerates `.pledge/gen/`.
 
 ## Build errors

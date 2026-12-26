@@ -1,6 +1,6 @@
 # Security Model, Threat Model & Cryptographic Policy
 
-This document is the security reference for PledgeStack: what the framework
+This document is the security reference for PledgeJS: what the framework
 defends against by default, which primitives are implemented in-house and
 why, and how to run a high-security (`security: 'strict'`) deployment.
 
@@ -13,14 +13,16 @@ The following are **on by default** for every app — no config required:
 | Protection | Where | Default |
 | --- | --- | --- |
 | Security headers (nosniff, frame-deny, Referrer-Policy, Permissions-Policy, COOP/CORP, HSTS on HTTPS, …) | `packages/server/src/security-headers.ts` | `securityHeaders: true` |
-| Content-Security-Policy | same — nonce-based `script-src 'self' 'nonce-…' 'strict-dynamic'` when the handler stamps a nonce; restrictive fallback for ISR-cached HTML | built-in policy |
-| Same-origin CSRF checks on state-changing requests; double-submit token for no-JS form posts in a `__Host-pledge_csrf` cookie on Secure requests (`__pledge_csrf` on plain-HTTP dev; on a Secure request only the `__Host-` name is read), issued by `csrfToken()` from `pledgestack/server` | `packages/server` handler + `pledgestack-auth/csrf` (`csrf.test.ts`) | `csrf: true` |
+| Content-Security-Policy | same — nonce-based `script-src 'self' 'nonce-…' 'strict-dynamic'` when the handler stamps a nonce; `'sha256-…'` hashes of the inline scripts for cached HTML (`'unsafe-inline'` only when neither is available); Trusted Types enforced | built-in policy |
+| Same-origin CSRF checks on state-changing requests; double-submit token for no-JS form posts in a `__Host-pledge_csrf` cookie on Secure requests (`__pledge_csrf` on plain-HTTP dev; on a Secure request only the `__Host-` name is read), issued by `csrfToken()` from `pledgestack/server` | `packages/server` handler + `pledgestack/auth` (`csrf.test.ts`) | `csrf: true` |
 | Brute-force protection on auth endpoints (`/login`, `/sign-in`, `/auth/*`, `/signup`, `/reset*`, …, also under `/api`) | server wiring (`auth-bruteforce-wiring.test.ts`) | `bruteForceProtection: true` |
 | Server-action RPC endpoint rate limiting | `packages/server/src/rate-limiter.ts` | always on unless `rateLimit: false`; `pledge start` refuses the per-process store in production unless `rateLimit.store` is shared (`redisRateLimitStore`) or `rateLimit.allowPerProcessStore: true` declares one instance (`rate-limit-store.ts`) |
 | Trusted-proxy-aware client IP (`X-Forwarded-*` only honored from trusted peers) | `trustedProxies` config | private/loopback peers only |
 | Host names: only the app's own get an answer, others a 421 (DNS rebinding) | `dns-rebinding.ts` (`host-check.test.ts`) | in `pledge dev`; in `pledge start` once `siteUrl` or `allowedHosts` is set |
 | Dotfile/`..` static-serving block; `/.well-known/` stays public | `packages/server/src/node.ts` | always |
-| BREACH mitigation: responses setting cookies skip compression | `compression` config docs | always |
+| BREACH mitigation: CSRF tokens are masked with fresh bytes in every response; a request with cookies that another site may have started stays uncompressed when its response sets a credential cookie | `compression-policy.ts` | always (`compression: false` turns compression off) |
+| SSRF guard on the server's `fetch`, and Node's permission model | `runtime-security.ts` (`runtime-security.test.ts`) | in `pledge start`; off with `unsafe.ssrfGuard: false` or `unsafe.nodePermission: false` |
+| Egress allowlist: server code reaches only the hosts it declares | `egressDecision` in `runtime-security.ts` | in `pledge start` when every network grant names a host, or with `egress.enforce: true`. The bare `net` grant app code has outside `strict` leaves it off |
 | `redirect()` open-redirect allowlist | `allowedRedirects` config | relative/same-origin only |
 | Isolation headers: COOP `same-origin-allow-popups`, CORP `same-origin`, restrictive `Permissions-Policy`; COEP `credentialless` under `security: 'strict'` | `isolationDefaults` in `security-headers.ts` (`isolation-headers.test.ts`) | **opt-out per header**: `isolationHeaders: { coop, corp, coep, permissionsPolicy }`, each a value or `false`. COEP is off in `standard` because it breaks third-party iframes (payment widgets) that do not send CORP/COEP. |
 | CSP / Trusted Types violation reports at `/__pledge__/csp-report` (rate-limited, query strings stripped, grouped) | `csp-reports.ts`; summary in `<outDir>/csp-reports.json`, shown by `pledge doctor` | always |
@@ -72,16 +74,16 @@ warning to scroll past.
 - **Request forgery** — CSRF same-origin checks + tokens, SSRF via
   `isSafeUrl`/`createSafeFetch`, open redirects via `allowedRedirects` /
   `validateRedirect`.
-- **Transport/header attacks** — security headers, HSTS, DNS-rebinding
-  guards on dev, host-header handling, BREACH (compression skipped on
-  credential responses).
+- **Transport/header attacks** — security headers, HSTS, host-name checks
+  against DNS rebinding (in `pledge start` once the app names its hosts),
+  BREACH (masked tokens, compression policy).
 - **Prototype pollution / NoSQL injection** — key sanitizers drop
   `__proto__`/`constructor`/`prototype`.
 - **Resource exhaustion** — bounded LRU caches, pruned rate-limit buckets,
   request timeouts, ReDoS guards (`redos.ts`).
 - **Supply chain (framework itself)** — checksum-verified binary install
-  (fail-closed), cosign keyless signing on release artifacts, npm
-  `--provenance`, SBOM generation, `deny.toml` in the `pledgepack` repo.
+  (fail-closed), cosign keyless signing on pledgepack's release artifacts,
+  npm provenance configured in the release workflow, SBOM generation, `deny.toml` in the `pledgepack` repo.
 - **Observability for security** — `AuditLogger`, request IDs, metrics
   (Prometheus labels escaped).
 
@@ -99,7 +101,8 @@ warning to scroll past.
   are L7 application limits.
 - **Compromised dependencies** — `supplyChain` scans patterns/licenses;
   it is not a vuln DB. Run `pnpm audit` (or your package manager's
-  equivalent) in CI.
+  equivalent) in CI; `pledge upgrade --security` installs fixes for known
+  advisories.
 
 ## 4. Cryptographic policy
 
@@ -107,20 +110,20 @@ warning to scroll past.
 
 | Purpose | Primitive | Notes |
 | --- | --- | --- |
-| Password hashing | scrypt N=2^15, r=8, p=1, 64-byte key | self-describing `scrypt$N$r$p$salt$hash` format; argon2/bcryptjs via optional integrations |
+| Password hashing | scrypt N=2^15, r=8, p=1, 64-byte key | self-describing `scrypt$N$r$p$salt$hash` format |
 | Session integrity | HMAC-SHA256, purpose-bound | `timingSafeEqual` compare; secrets of 32+ characters (boot refuses shorter) |
-| Session confidentiality (opt-in) | AES-256-GCM, key via scrypt(secret, fixed salt) | `encrypt: true`; `e1.` token format |
+| Session confidentiality (opt-in) | AES-256-GCM, key via scrypt(secret, fixed salt), N=2^14, r=8, p=1 | `encrypt: true`; `e1.` token format |
 | Session revocation (opt-in) | server-side `jti` record in `SecurityKeyValueStore` | see §5 |
-| Signing-key rotation | `previousSecrets[]` | verify-any / sign-primary |
+| Signing-key rotation | `previousSecrets[]`, or a `keyring` | verify-any / sign-primary |
 | API keys | hashed storage + rotation manager | `api-key*.ts` |
-| JWT | ES256 (+ JWKS; refresh tokens refused unless `tokenType: 'refresh'`) | `jwt.ts` |
+| JWT | RS256 or ES256 (+ JWKS; the 384 and 512 variants must be allowed explicitly; refresh tokens refused unless `tokenType: 'refresh'`) | `jwt.ts` |
 | WebAuthn | own CBOR parser, UV flag enforced | `webauthn*.ts` |
 | SAML | RSA verify over C14N-subset canonicalized XML | fail-closed; see limitations |
 | CSRF/OAuth/verification tokens | HMAC-signed `base64url.signature` or `randomBytes` | each MAC covers a purpose label (`token-purpose.ts`), so one kind of token never verifies as another |
 
 ### Policy on in-house crypto
 
-PledgeStack implements some cryptographic *constructions* in-house
+PledgeJS implements some cryptographic *constructions* in-house
 (token formats, SAML verification, WebAuthn CBOR) on top of `node:crypto`
 primitives. The rules:
 
@@ -131,10 +134,10 @@ primitives. The rules:
    it cannot positively verify (SAML, JWT `typ`, TOTP replay, geo).
 3. **Constant-time compares** everywhere a secret-derived value is checked.
 4. **Prefer audited libraries at the highest assurance level** — for SAML
-   specifically, use `createXmlCryptoVerifier()` (delegates to
-   `@node-saml/xml-crypto`) in production; the built-in verifier implements
-   a C14N subset.
-5. **External audit** — the `pledgestack-auth` surface is a roadmap item
+   specifically, use `await createXmlCryptoVerifier()` in production. It
+   delegates to `@node-saml/xml-crypto`, which you install yourself; the
+   built-in verifier implements a C14N subset.
+5. **External audit** — the `pledgestack/auth` surface is a roadmap item
    for an independent review before 1.0; treat that as the bar for
    "cybersecurity-grade" claims in marketing.
 
@@ -157,7 +160,7 @@ export default defineConfig({
 });
 
 // app/auth.ts
-import { createSessionManager } from 'pledgestack-auth';
+import { createSessionManager } from 'pledgestack/auth';
 export const sessions = await createSessionManager(config.session);
 ```
 
@@ -184,7 +187,7 @@ const sessions = new SessionManager({
     get: (k) => redis.get(k),
     set: async (k, v, ttl) => { await redis.set(k, v, 'PX', ttl ?? 0); },
     delete: async (k) => { await redis.del(k); },
-    // Failed sign-ins on several servers all count (INCREMENT_LUA is in pledgestack-auth).
+    // Failed sign-ins on several servers all count (INCREMENT_LUA is in pledgestack/auth).
     increment: async (k, ttl, extend) => Number(await redis.eval(INCREMENT_LUA, 1, k, ttl, extend ? 1 : 0)),
   }),
 });
@@ -203,7 +206,7 @@ compatibility but do NOT touch the store. With a store configured, use the
 
 ### Account-takeover protections
 
-`pledgestack-auth` ships three defences (ROADMAP-2 goal 154,
+`pledgestack/auth` ships three defences (ROADMAP-2 goal 154,
 `packages/auth/src/account-takeover.test.ts`):
 
 - **Credential stuffing**: `CredentialStuffingDetector` blocks a source
@@ -252,15 +255,17 @@ lockouts, and refuses fields outside the form. See
       automatically)
 - [ ] `pledge build` run with `supplyChain: 'strict'` in CI
 - [ ] HTTPS termination + HSTS (auto when the request is HTTPS)
-- [ ] External audit / pentest scheduled for `pledgestack-auth` surface
+- [ ] External audit / pentest scheduled for the `pledgestack/auth` surface
 
 ## 7. Known residual risks
 
 See [`docs/status/STATUS.md`](status/STATUS.md#known-limitations) (known
 limitations). Among them: the built-in SAML C14N is a subset (use the
 `@node-saml/xml-crypto` verifier at highest assurance), the Linux seccomp
-profile is recorded but not enforced, and npm provenance has not yet been
-exercised by an actual publish run.
+filter is loaded only through bubblewrap (not `landrun`) and no CI job runs a
+server under it yet, and pledgestack 0.3.0 and create-pledge-app 0.2.0 were
+published without a provenance attestation. The release workflow was corrected
+since; `npm audit signatures` shows what your installed version carries.
 
 ## 8. Exploit-class table
 

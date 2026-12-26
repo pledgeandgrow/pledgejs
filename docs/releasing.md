@@ -1,6 +1,6 @@
 # Releases and support windows (ROADMAP goal 87)
 
-PledgeStack is pre-1.0. Two packages are published from this repository:
+PledgeJS is pre-1.0. Two packages are published from this repository:
 `pledgestack`, which bundles every other workspace package and exposes the
 app-facing ones as subpaths (`pledgestack/kit`, `pledgestack/ui`, ...), and
 `create-pledge-app`, which versions independently on its own npm line. Every
@@ -9,6 +9,10 @@ other package is `"private": true`, and a changeset may only name those two
 released from its own repository.
 
 ## Channels
+
+Only `stable` (`latest`) exists today, without a fixed cadence, and security
+fixes go to the latest 0.x line only ([SECURITY.md](../SECURITY.md)). The table
+is the policy to reach; see [Status](#status).
 
 | Channel | npm dist-tag | Cadence | Who it is for | Support window |
 |---|---|---|---|---|
@@ -22,14 +26,16 @@ Rules:
   time, with an advisory (see [SECURITY.md](../SECURITY.md)).
 - Every breaking change ships a codemod that `pledge upgrade` applies, with a
   fixture test (`packages/cli/src/commands/codemod-fixtures.test.ts`).
-- Every package is published with npm provenance (`NPM_CONFIG_PROVENANCE` in
-  `.github/workflows/release.yml`), so `npm audit signatures` can verify the
+- Every package is published with npm provenance (`PNPM_CONFIG_PROVENANCE` in
+  `.github/workflows/release.yml`, which pnpm 11 reads), so `npm audit signatures` can verify the
   tarball was built by this repository's CI.
 
 ## Cutting a release
 
 1. `pnpm version-packages` bumps the versions and folds the waiting changesets
-   into each `CHANGELOG.md`.
+   into each `CHANGELOG.md`. It also updates `PLEDGE_VERSION`, the lockfile, the
+   status page and the release notes (`docs/releases/`). Write the one-line
+   summary of the release in `docs/releases/releases.json`.
 2. Commit and push to `main`.
 3. `.github/workflows/release.yml` runs the full gate, publishes the versions
    npm does not have yet, pushes the tags and creates the GitHub releases.
@@ -39,7 +45,6 @@ nothing and says so in its run summary. It needs the `NPM_TOKEN` secret.
 
 ## Status
 
-The channel policy above is decided; running it needs published releases,
-which are made by maintainers from CI, not from a development checkout.
-Remaining: support selecting a channel in `pledge upgrade`, create the `canary` and `lts` dist-tags on the first publish and
-schedule the weekly canary workflow.
+The channel policy above is decided but not running. Releases go out from CI
+under `latest`. Remaining: choosing a channel in `pledge upgrade`, the `canary`
+and `lts` dist-tags, and the weekly canary workflow.

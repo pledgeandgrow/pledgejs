@@ -1,8 +1,8 @@
 # pledgestack-bundler-vite
 
-Vite bundler adapter for PledgeStack, kept as a dev-only fallback for machines that cannot run the native PledgePack binary.
+Vite bundler adapter for PledgeJS, kept as a dev-only fallback for machines that cannot run the native PledgePack binary.
 
-> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. It ships inside [`pledgestack`](https://www.npmjs.com/package/pledgestack), which is what apps install.
+> Internal package of [PledgeJS](https://github.com/pledgeandgrow/pledgejs), not published to npm. It ships inside [`pledgestack`](https://www.npmjs.com/package/pledgestack), which is what apps install.
 
 Vite support ends on 2027-06-30. After that date the adapter may be removed. PledgePack is the only production bundler.
 
@@ -14,21 +14,14 @@ Not installed on its own: it ships inside [`pledgestack`](https://www.npmjs.com/
 
 ```ts
 // pledge.config.ts
-import { defineConfig } from 'pledgestack';
+import { defineConfig } from 'pledgestack/config';
 
 export default defineConfig({
   bundler: 'vite',
 });
 ```
 
-The CLI loads the adapter by name. You can also call it directly:
-
-```ts
-import { viteAdapter } from 'pledgestack-bundler-vite';
-
-const result = await viteAdapter.build(config);
-if (!result.success) console.error(result.error);
-```
+Install `vite` (5 or later) in the app as well; `pledgestack` does not include it. The CLI loads the adapter by name.
 
 ## API
 

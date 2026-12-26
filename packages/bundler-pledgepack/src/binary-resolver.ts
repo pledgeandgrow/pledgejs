@@ -12,8 +12,8 @@ const require = createRequire(import.meta.url);
  * package version the npm-resolved binary may come from. 0.5.0 is the first
  * release that speaks CONTRACT-V3 (policy v2, manifest v3, per-route and
  * island entries, server bundles). Older releases are refused rather than
- * silently run. 0.5.0 is not on npm yet: point `PLEDGEPACK_BINARY` at a
- * local `pledgepack/target/release/pledge[.exe]` (or the handoff binary).
+ * silently run. `PLEDGEPACK_BINARY` points at a local build instead, such as
+ * `pledgepack/target/release/pledge[.exe]`.
  */
 export const MIN_PLEDGEPACK_VERSION = '0.5.0';
 

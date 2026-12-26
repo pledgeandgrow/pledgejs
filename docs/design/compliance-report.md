@@ -1,6 +1,14 @@
 # The compliance report (`pledge report`)
 
-**Status:** design sketch, December 2026. Steps 1 to 3 are done: `pledge report access` (`packages/cli/src/commands/access-inventory.ts`), and `pledge report` assembling every section into `pledge-report/v1` with the terminal summary and `--strict` (`compliance-report.ts`), and `report.md` / `report.html` with the report digest on the sign-off block (`compliance-report-render.ts`), and `--diff <ref>` with the pull-request comment (`compliance-report-diff.ts`), and attestation: `--against <signed report.json>`, `pledge report attest` and `pledge report verify <dir>` (`attestation.ts`). All six steps are done.
+**Status:** built, December 2026. All six steps of the plan are done, in `packages/cli/src/commands/`:
+
+- `pledge report access`: `access-inventory.ts`;
+- `pledge report`, the terminal summary and `--strict`: `compliance-report.ts`;
+- `report.md` and `report.html`, with the report digest on the sign-off block: `compliance-report-render.ts`;
+- `--diff <ref>` with the pull-request comment: `compliance-report-diff.ts`;
+- `--against <signed report.json>`, `pledge report attest` and `pledge report verify`: `attestation.ts`.
+
+This page keeps the reasoning. Where a section below was designed wider than what is built, it says so. How to use the report: [security.md](../security.md#the-compliance-report).
 
 ## The idea
 
@@ -12,7 +20,7 @@ A security reviewer or a data protection officer (DPO) asks the same questions a
 - Which security rules hold, and where are the exceptions?
 - Is the deployed build the one that was reviewed?
 
-Today, teams answer these with spreadsheets and interviews, and the answers drift from the code the day they are written. PledgeStack already *enforces* most of the answers: permissions are part of an action's definition, PII and retention are part of the schema, egress is an allowlist, escape hatches need a `// SAFETY:` reason. So the framework can *print* the answers, generated from the code, at every build.
+Today, teams answer these with spreadsheets and interviews, and the answers drift from the code the day they are written. PledgeJS already *enforces* most of the answers: permissions are part of an action's definition, PII and retention are part of the schema, egress is an allowlist, escape hatches need a `// SAFETY:` reason. So the framework can *print* the answers, generated from the code, at every build.
 
 `pledge report` turns that into one document a reviewer can read and sign. No other framework can produce it, because no other framework knows these facts.
 
@@ -23,27 +31,26 @@ Today, teams answer these with spreadsheets and interviews, and the answers drif
 ```
 $ pledge report
 
-  PledgeStack compliance report: acme-ops 2.3.1 (commit 4f1c2e9, build 2026-12-15)
+  PledgeJS compliance report: acme-ops 2.3.1 (commit 4f1c2e9)
 
-  Access control     41 actions, 38 routes          ✓ every write has a permission
-  Personal data      12 PII fields in 5 tables      ⚠ 1 field without a retention period
-  Data flows         PII reaches 2 sinks            ✓ none reach logs or analytics
-  Network            4 outbound hosts               ✓ egress enforced
-  Dependencies       212 packages                   ⚠ 1 new capability since v2.3.0
-  Security rules     58 rules                       ✓ 58 pass
-  Exceptions         3 escape hatches               ✓ all justified
-  Build              reproducible                   ✓ matches the deployed build
-
-  2 warnings. Full report: .pledge/report/index.html (also report.json, report.md)
+  Access control  41 actions, 38 route methods, 22 pages  ✓ every write has a guard
+  Personal data   12 personal fields in 5 tables          ⚠ 1 field without a retention period
+  Data flows      PII can reach email, exports            ✓ every flow protected or expected
+  Network         4 outbound hosts                        ✓ egress enforced: the list is complete
+  Dependencies    212 packages and modules                ⚠ 1 capability change since the lock
+  Security rules  pledgestack 0.6.0                       – qualified by the framework release
+  Exceptions      3 escape hatches                        ✓ all justified
+  Runtime         security profile strict, CSP enforced   ✓ every default protection on
+  Build           built 2026-12-15 09:12 UTC              – not compared: run `pledge verify`
 ```
 
-Every warning links to the section that explains it. With `--strict` (for CI), a warning is a failure.
+The errors and warnings follow the summary; the full report is in `.pledge/report/` (`report.json`, `report.md`, `report.html`). With `--strict` (for CI), a warning is a failure.
 
 ## The sections
 
-### 1. Access control (new)
+### 1. Access control (`pledge report access`)
 
-The one part that does not exist yet. Every server action, API route and page, with how it is protected:
+Every server action, query, API route and page, with how it is protected. As designed:
 
 | Entry | Kind | Permission | Tenant-scoped | CSRF | Rate limit | Audited |
 |---|---|---|---|---|---|---|
@@ -60,11 +67,13 @@ viewer    can: orders.read
 admin     can: everything (*)
 ```
 
-Findings: a write with no permission, a route outside every middleware matcher, a permission no role grants, a role granting `*`.
+As built, each entry shows the permission, the sign-in or signature check found in its code, the middleware that covers it, tenant scoping, audit, and the evidence for each. CSRF and rate limiting are reported once for the app, not per entry.
 
-### 2. Personal data (exists: `pledge privacy`)
+Findings: a write with no guard, an action that declares no permission, a permission no role grants or nothing requires, a role granting `*`, `csrf: false` (for the app or one route), `audit: false`. A write that is open on purpose says so in a `// PUBLIC: <reason>` comment.
 
-Every field marked `.pii()` or `.encrypted()`: table, field, purposes, legal basis, retention, encryption, and whether crypto-shredding covers it.
+### 2. Personal data (`pledge privacy`)
+
+Every field marked `.pii()`: table, field, purposes, retention and encryption. The legal basis and crypto-shredding shown here were designed but are not in the report:
 
 ```
 customers.email      purposes: billing, support (contract)   keep 3 years   encrypted   shreddable
@@ -72,11 +81,11 @@ customers.phone      purposes: support (consent)             keep 1 year    encr
 orders.ship_address  purposes: billing (contract)            ⚠ no retention set
 ```
 
-Also: GPC honoured or not, IP logging on or off, analytics provider, the data subject request (DSAR) endpoints and what an export contains.
+Also: GPC honoured or not, full IP logging on or off, analytics configured or not. The data subject request (DSAR) endpoints and what an export contains are not in the report.
 
-### 3. Data flows (exists: `pledge qualify` PII flow)
+### 3. Data flows (`pii-flow.ts`)
 
-[data-flow-guarantees.md](data-flow-guarantees.md) designs the enforced version: purposes that allow sinks, and a build that fails on any other flow.
+[data-flow-guarantees.md](data-flow-guarantees.md) designs the enforced version (not built): purposes that allow sinks, and a build that fails on any other flow.
 
 Where each PII field *can* go: logs, analytics, email, exports, the audit log, outbound requests. It is a static, conservative analysis ("can reach", not "did reach").
 
@@ -85,29 +94,29 @@ customers.email  →  email (receipt.ts:14), export (dsar.ts)
 customers.phone  →  export (dsar.ts)
 ```
 
-### 4. Network (exists: privacy manifest hosts, `docs/network.md`)
+### 4. Network (privacy manifest hosts, `docs/network.md`)
 
 Every host the app may contact, from `net:<host>` capabilities and `egress.allow`, with whether egress is enforced at run time (which makes the list complete).
 
-### 5. Dependencies (exists: `pledge audit capabilities`, SBOM, VEX)
+### 5. Dependencies (`pledge audit capabilities`)
 
-What each dependency can do (`fs`, `net:<host>`, `env`, `process`, …), what changed since the last release, the SBOM, and the vulnerability statements (VEX): which known CVEs do not affect the app, and why.
+What each dependency can do (`fs`, `net:<host>`, `env`, `process`, …) and what changed against the committed `pledge-capabilities.lock.json`. The SBOM and the vulnerability statements (VEX) are files of their own, not part of the report.
 
-### 6. Security rules (exists: `pledge qualify`)
+### 6. Security rules (`pledge qualify`)
 
-One row per exploit class from `docs/security.md`, with the tests that prove it and their result. Missing or failing rules are findings.
+One row per exploit class from `docs/security.md`, with the tests that prove it and their result. Missing or failing rules are findings. This runs in the framework repository only; in an app the section names the framework version and is skipped.
 
-### 7. Exceptions (exists: `pledge audit`)
+### 7. Exceptions (`pledge audit`)
 
 Every escape hatch (`unsafeHtml`, raw SQL, relaxed CSP, granted capabilities, security opt-outs in the config) with its `// SAFETY:` reason and location. An unjustified one is a finding.
 
-### 8. Runtime posture (partly exists)
+### 8. Runtime posture
 
-The settings that matter on the day: CSP mode and recent violation reports (`csp-reports.json`), the Node permission-model paths and seccomp filter used by `pledge start`, session secret strength, `siteUrl`, `/metrics` protection, trusted proxies.
+The settings that matter on the day: security profile, CSP mode, CSRF, rate limiting, brute-force protection, egress, Node's permission model, `siteUrl`, and every opt-out in the config. Designed but not in the report: recent CSP violations (`pledge doctor` shows them), the permission-model paths and seccomp filter, session secret strength, `/metrics` protection and trusted proxies.
 
-### 9. Build integrity (exists: `pledge verify`)
+### 9. Build integrity
 
-The commit, the build hash, whether the build is reproducible, and (with `--against <url or dir>`) whether the deployed build is byte-identical to this one.
+When the last build was made. The proofs are commands of their own: `pledge verify` rebuilds and compares byte for byte, `pledge report attest` ties the report to the build and the commit, and `pledge report verify <dir>` or `--url <site>` checks a deployed copy.
 
 ## Outputs
 
@@ -116,7 +125,9 @@ The commit, the build hash, whether the build is reproducible, and (with `--agai
 - **`report.md`**: the same content for a pull request or a wiki.
 - **`report.json`**: versioned schema (`pledge-report/v1`) for tools, dashboards and diffing.
 - **`--diff <git ref>`**: only what changed: a new action without a permission, a new PII field, a new outbound host, a dependency gaining `net`. This is what a pull-request check posts as a comment.
-- **Attestation**: the JSON's hash, recorded with the build. A reviewer signs that hash, so a later report shows whether anything moved since sign-off.
+- **`--sarif <file>`**: the findings for code scanning.
+- **`pledge report access --openapi <file>`**: the attack surface as OpenAPI 3.1, for security scanners.
+- **Attestation**: the JSON's hash, recorded with the build. A reviewer signs that hash, so a later report (`--against`) shows whether anything moved since sign-off.
 
 ## In CI
 
@@ -129,28 +140,26 @@ The diff is the point: reviewers stop re-reading the whole app and review only t
 
 ## Sources
 
-| Section | Data comes from | State |
-|---|---|---|
-| Access control | action definitions (`action()` in `pledgestack/kit`), route files, layouts, `middleware.ts` matchers, `definePermissions`, CSRF and rate-limit config | done: `pledge report access` |
-| Personal data | `purposeSummary`, `fieldRetentionSummary`, `unboundPiiFields` (kit), `pledge privacy` | exists |
-| Data flows | `cli/src/commands/pii-flow.ts` | exists |
-| Network | `privacy-manifest.ts`, `egress.allow`, `docs/network.md` | exists |
-| Dependencies | `capability-diff.ts`, PledgePack `capabilities_report`, SBOM, `writeVex` | exists |
-| Security rules | `qualify.ts`, `docs/security.md` | exists |
-| Exceptions | `audit.ts` (`ESCAPE_HATCH_PATTERNS`, `listSecurityOptOuts`) | exists |
-| Runtime posture | config, `readCspReportSummary`, `dependencyReadPaths`, seccomp filter | partly: needs collecting in one place |
-| Build integrity | `verify.ts`, PledgePack `verify-dist` | exists |
+| Section | Data comes from |
+|---|---|
+| Access control | action definitions (`action()` in `pledgestack/kit`), route files, layouts, `middleware.ts` matchers, `definePermissions`, CSRF and rate-limit config |
+| Personal data | `buildPrivacyManifest` (`privacy-manifest.ts`) |
+| Data flows | `pii-flow.ts`, through the privacy manifest |
+| Network | `privacy-manifest.ts`, `egress.allow`, `net:` capabilities |
+| Dependencies | `capability-diff.ts`, PledgePack `capabilities_report` |
+| Security rules | `qualify.ts`, `docs/security.md` |
+| Exceptions | `audit.ts` (`ESCAPE_HATCH_PATTERNS`), `listSecurityOptOuts` |
+| Runtime posture | `pledge.config`, `listSecurityOptOuts` |
+| Build integrity | `.pledge/`; `attestation.ts` and `verify.ts` for the proofs |
 
-## Plan
+## Plan (all done)
 
-1. **Access-control inventory**, the one missing piece: static analysis of action definitions, route files and middleware matchers, with tests on the dashboard starter. It is also useful alone (`pledge report access`).
+1. **Access-control inventory**, the one piece that was missing: static analysis of action definitions, route files and middleware matchers, with tests on the dashboard starter. It is also useful alone (`pledge report access`).
 2. **`report.json` schema v1**, assembled from the existing commands' data; each keeps working on its own.
 3. **Terminal summary and `--strict`.**
 4. **HTML and Markdown renderers.**
 5. **`--diff <ref>`** and the pull-request comment.
-6. **Attestation**: hash recorded with the build, `--against` for the deployed copy.
-
-Steps 1 to 3 already give a CI gate and a selling point; 4 to 6 make it the document companies hand to their auditors.
+6. **Attestation**: hash recorded with the build, `--against` for a signed report, `pledge report verify` for the deployed copy.
 
 ## Not in scope
 

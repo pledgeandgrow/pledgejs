@@ -1,12 +1,12 @@
 # Data-flow guarantees (`pledge check flows`)
 
-**Status:** design, December 2026. Nothing below is built yet. It builds on four things that are: the `pii()` box (`packages/shared/src/pii.ts`), `Secret` (`pledgestack/secret`), the PII flow report (`packages/cli/src/commands/pii-flow.ts`), and the compliance report ([compliance-report.md](compliance-report.md)).
+**Status:** design, December 2026. Nothing below is built yet: there is no `pledge check` command, no `privacy.flows` setting and no `reveal(value, purpose)`. It builds on four things that are: the `pii()` box (`packages/shared/src/pii.ts`), `Secret` (`pledgestack/secret`), the PII flow report (`packages/cli/src/commands/pii-flow.ts`), and the compliance report ([compliance-report.md](compliance-report.md)).
 
 ## The promise
 
 > **Personal data and secrets go only where your schema says they may. If they could go anywhere else, the build fails.**
 
-Every framework can redact a log line. None can tell you, before deploy, that no code path sends a customer's email address to an analytics endpoint, a log, a third-party API or the browser of someone who should not see it. PledgeStack can, because it owns all four pieces this needs: the schema (which fields are personal data and what they are for), the server (every sink: logger, audit log, mailer, `fetch` behind the egress allowlist), the renderer (what reaches the browser) and the bundler (the whole app's module graph).
+Every framework can redact a log line. None can tell you, before deploy, that no code path sends a customer's email address to an analytics endpoint, a log, a third-party API or the browser of someone who should not see it. PledgeJS can, because it owns all four pieces this needs: the schema (which fields are personal data and what they are for), the server (every sink: logger, audit log, mailer, `fetch` behind the egress allowlist), the renderer (what reaches the browser) and the bundler (the whole app's module graph).
 
 The compliance report already *describes* where data can go. This design makes the framework *enforce* it, and changes the report's data-flow section from "can reach" to "reaches, here, for this declared purpose".
 

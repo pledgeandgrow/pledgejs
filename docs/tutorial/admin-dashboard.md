@@ -2,7 +2,7 @@
 
 You will build an internal admin app with real sign-in, a role-protected
 orders page with a data table, a validated form, and an audit log. After
-each step, a short **"Secured for you"** note lists what PledgeStack did
+each step, a short **"Secured for you"** note lists what PledgeJS did
 without you writing it, and links the test that proves it.
 
 What you need: Node.js 22.13 or newer (the app uses `node:sqlite`, and
@@ -244,7 +244,7 @@ and update, and `viewer` read only. The "New order" link is only rendered
 for roles that may create, and the server checks again on every request.
 
 > **Typed routes.** The generated page reads `searchParams` as a plain
-> `Record<string, string>`, validated by `ordersTable.parse()`. PledgeStack
+> `Record<string, string>`, validated by `ordersTable.parse()`. PledgeJS
 > also has typed routes: a page written with `definePage()` from
 > `pledgestack/client` declares its search schema once, receives typed
 > values, and links to it are checked by the compiler (see
@@ -451,7 +451,7 @@ CI.
 
 ## What you still own
 
-PledgeStack does not do everything, and this tutorial takes shortcuts:
+PledgeJS does not do everything, and this tutorial takes shortcuts:
 
 - **Migrations** run through your own script; there is no `pledge migrate`.
 - **Sessions** live in memory: restarting the server signs everyone out,
@@ -461,10 +461,10 @@ PledgeStack does not do everything, and this tutorial takes shortcuts:
   the starter config). Run more than one instance and you need Redis.
 - **MFA and passkeys** are turned on in `app/lib/auth.ts`, but no
   enrolment screens are generated yet.
-- **The starter's own data** (members, tenants, settings, jobs) is demo
-  data in an in-memory database; your orders and users are in
-  `data/app.db`.
-- **Authorization policy** is yours: PledgeStack enforces the permissions
+- **The audit log, jobs, notifications and feature flags** of the starter
+  are in memory and empty again after a restart. Users, members, tenants,
+  settings and orders are in `data/app.db`.
+- **Authorization policy** is yours: PledgeJS enforces the permissions
   you declare, it cannot tell whether they are the right ones.
 
 Next: the [dashboards guide](../guides/dashboards.md), the

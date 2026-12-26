@@ -1,6 +1,6 @@
 # Running as a Tor onion service
 
-PledgeStack can serve an app as a Tor onion service, either alone or next to
+PledgeJS can serve an app as a Tor onion service, either alone or next to
 its clearnet site. Onion mode fixes the things that usually go wrong when a web
 app is put behind Tor.
 
@@ -78,7 +78,7 @@ relay, and outside Tor Browser it can reveal the visitor's own address. With
   load from the clearnet.
 
 **Works without JavaScript.** Tor Browser's "Safest" level turns JavaScript
-off. PledgeStack renders on the server, and forms post to actions without
+off. PledgeJS renders on the server, and forms post to actions without
 JavaScript. `pledge qualify --no-js --url <running app>` fetches every page
 and fails on:
 

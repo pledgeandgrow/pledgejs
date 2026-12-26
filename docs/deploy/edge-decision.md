@@ -6,7 +6,7 @@
 
 ## The question
 
-Should PledgeStack 1.0 run on edge runtimes (Cloudflare Workers, Vercel Edge,
+Should PledgeJS 1.0 run on edge runtimes (Cloudflare Workers, Vercel Edge,
 Deno Deploy, Netlify Edge) with the same security guarantees as the Node
 server, or be documented as "Node only"?
 
@@ -31,7 +31,7 @@ process and have no edge equivalent:
 | Node permission model (`--permission`, fs/child-process limits) | `pledge start` | no such model; the platform isolates instead |
 | OS sandbox (Landlock / seccomp, `pledge start --sandbox`) | Linux | not applicable |
 | Runtime egress allowlist from capabilities | global `fetch` guard | possible per handler, not process-wide |
-| Revocable sessions, shared rate limits, job queue | Redis / SQL stores | needs a platform KV per vendor; no job runner |
+| Revocable sessions, shared rate limits, job queue | Redis / SQL stores | rate limits have stores for Cloudflare, Deno KV and Upstash; sessions need a platform KV per vendor; no job runner |
 | Graceful shutdown, `/ready`, maintenance mode (goals 182, 190) | yes | the platform owns the lifecycle |
 | SQLite (`node:sqlite`), `pledgestack/kit` jobs and schedules | yes | no |
 | `pledge verify` / build-integrity check at startup | yes | the platform's deploy owns the files |

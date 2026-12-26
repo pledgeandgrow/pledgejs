@@ -1,6 +1,6 @@
 # Guides (ROADMAP goal 90)
 
-PledgeStack is for apps with a login: admin dashboards, client portals and
+PledgeJS is for apps with a login: admin dashboards, client portals and
 shops. Each guide starts from a starter that `create-pledge-app` scaffolds and
 that is tested in this repository.
 

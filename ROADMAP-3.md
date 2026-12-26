@@ -1,4 +1,4 @@
-# PledgeStack Roadmap 3: goals 201–300
+# PledgeJS Roadmap 3: goals 201–300
 
 Being found, being shared, being fast, staying safe: SEO, AI search, social
 images, icons, speed and security. Continues [ROADMAP.md](./ROADMAP.md) (1–100)
@@ -72,7 +72,8 @@ the SSRF guard.
     *Done:* `packages/shared/src/metadata.test.ts`.
 223. [x] **More structured data types.** Software, event, course, video, job posting, local business, review, how-to, dataset. *Done when:* each has a typed helper and a validated example.
     *Done:* `packages/seo/src/more-schemas.test.ts`.
-224. [ ] **Structured data checked at build.** Missing required fields are reported with file and line. *Done when:* a fixture with an incomplete Product warns, and fails in strict mode.
+224. [~] **Structured data checked at build.** Missing required fields are reported with file and line. *Done when:* a fixture with an incomplete Product warns, and fails in strict mode.
+    *So far:* `checkStructuredData()` names missing fields, and `pledge seo` reports them per page. Not by the build, not with file and line.
 225. [~] **Breadcrumbs from the route tree.** Names come from page titles. *Done when:* a nested page has a visible trail and matching JSON-LD from one source.
     *So far:* `Breadcrumbs` and `breadcrumbData` show a trail and its JSON-LD from one list. The list is written by hand, not read from the route tree.
 226. [x] **`pledge seo` audit.** Missing or duplicate titles and descriptions, no `h1`, broken links, pages nobody links to, missing alt text, redirect chains. *Done when:* a seeded app shows each finding, with `--json` for CI.
@@ -81,7 +82,8 @@ the SSRF guard.
 228. [x] **`noindex` outside production.** Preview and staging deployments send `X-Robots-Tag: noindex`. *Done when:* a test covers production, preview and an explicit override.
     *Done:* `packages/server/src/seo-files.test.ts`.
 229. [ ] **Real status codes under streaming.** A page that calls `notFound()` or redirects after the first bytes still tells crawlers so. *Done when:* tests cover both, before and after the shell is sent.
-230. [ ] **Site verification tags.** Typed fields for Google, Bing, Yandex, Pinterest and Facebook. *Done when:* a golden file pins them.
+230. [~] **Site verification tags.** Typed fields for Google, Bing, Yandex, Pinterest and Facebook. *Done when:* a golden file pins them.
+    *So far:* `metadata.verification` writes the tags for all five. No golden file pins them.
 
 ## C. Crawling and indexing (231–240)
 
@@ -91,7 +93,8 @@ the SSRF guard.
     *So far:* `app/sitemap.ts` works, async included. The list is held in memory.
 233. [~] **Sitemap index.** Split at 50,000 addresses or 50 MB. *Done when:* a test crosses both limits.
     *So far:* Split at 50,000 addresses, with a test. The 50 MB limit is not checked.
-234. [ ] **Image, video and news sitemaps.** *Done when:* each output passes its schema.
+234. [~] **Image, video and news sitemaps.** *Done when:* each output passes its schema.
+    *So far:* `app/sitemap.ts` entries can list images. Video and news are missing, and no test checks a schema.
 235. [x] **Only useful sitemap fields.** Drop `changefreq` and `priority` by default; Google ignores both. *Done when:* they appear only when set by hand.
     *Done:* `packages/server/src/seo-files.test.ts`.
 236. [ ] **IndexNow.** Tell Bing and others about changed pages after a deploy, off by default. *Done when:* a test server receives only the changed addresses.
@@ -159,7 +162,8 @@ the SSRF guard.
 ## H. Speed (280–290)
 
 280. [ ] **Static pages skip the renderer.** Serve the finished HTML with an ETag and precompressed brotli. *Done when:* the load test shows at least 10× the requests per second of a rendered page.
-281. [ ] **Brotli or zstd for HTML, off the main thread.** Pages use gzip through a blocking call (read). *Done when:* p99 latency under load falls and HTML is smaller. The BREACH rules stay.
+281. [~] **Brotli or zstd for HTML, off the main thread.** Pages use gzip through a blocking call (read). *Done when:* p99 latency under load falls and HTML is smaller. The BREACH rules stay.
+    *So far:* Pages are sent as brotli, gzip or plain, as the client asks. Compressing still blocks the main thread.
 282. [ ] **Early hints.** Send styles and preloads as a 103 answer while the page renders. *Done when:* a trace shows styles requested before the HTML arrives.
 283. [ ] **Instant next page.** Speculation rules for safe links only: never sign-out, forms or pages with side effects. *Done when:* a browser test sees the prerender and the CSP allows it.
 284. [ ] **Back button is instant.** Public pages qualify for the browser's back/forward cache; private ones do not stay after sign-out. *Done when:* browser tests prove both.

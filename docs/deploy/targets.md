@@ -2,8 +2,9 @@
 
 Self-hosting comes first (VISION.md). `pledge deploy init --target <t>` writes
 a template for each target; all of them start the same Node server
-(`pledge start`), point liveness at `/health` and readiness at `/ready`, stop
-with SIGTERM and allow 30 s for the graceful shutdown.
+(`pledge start`), which stops cleanly on SIGTERM. Where the platform has such
+settings, the template points liveness at `/health` and readiness at `/ready`,
+and allows 30 s for the graceful shutdown.
 
 | Target | Files | Smoke test (`scripts/deploy-targets-smoke.mjs`) |
 |---|---|---|

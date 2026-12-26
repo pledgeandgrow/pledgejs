@@ -48,7 +48,7 @@ Requires Node.js >= 20. React and React DOM (>= 19) are peer dependencies. The p
 `pledge.config.ts` in the project root:
 
 ```ts
-import { defineConfig } from 'pledgestack';
+import { defineConfig } from 'pledgestack/config';
 
 export default defineConfig({
   rsc: true,
@@ -56,6 +56,9 @@ export default defineConfig({
   bundler: 'pledgepack',
   // App code may use the database and env; outbound fetch needs net:<host>.
   capabilities: { defaultApp: ['db', 'env'] },
+  // `pledge start` refuses to run without a shared rate-limit store, unless
+  // you say the app is a single instance.
+  rateLimit: { maxTokens: 60, refillRate: 5, methods: ['POST', 'PUT', 'PATCH', 'DELETE'], allowPerProcessStore: true },
 });
 ```
 
@@ -84,27 +87,34 @@ The binary is `pledge`. `pledge --help` lists these commands:
 |---------|--------------|
 | `pledge init` | Adds PledgeJS to an existing project (detects Next.js, Vite, CRA). `--force`, `--skip-install`. |
 | `pledge dev` | Starts the development server. `-p, --port`, `-H, --hostname`, `--https` (self-signed certificate made at startup). |
-| `pledge build` | Builds for production with PledgePack and writes an integrity record of the output. |
-| `pledge start` | Starts the production Node server. `--verify` refuses to serve a changed build; `--sandbox` runs it under Landlock (Linux). |
-| `pledge add` | `add list` prints the add-on catalog: every `pledgestack/<subpath>` by category, and the generators. Runs generators: `add resource <name> [field:type...]`, `add auth [role...]`, `add payments [stripe\|generic]`. Never overwrites existing files. `--dry-run`, `--force`. |
-| `pledge verify` | Rebuilds into a sibling directory and compares the result byte for byte with the build output. |
-| `pledge doctor` | Diagnoses common issues. `--production` adds production checks; `--fix` applies safe fixes. |
-| `pledge upgrade` | Checks for a newer version, updates `package.json`, applies config codemods and installs. `--check`, `--skip-codemods`, `--skip-install`. |
+| `pledge build` | Builds for production with PledgePack and writes an integrity record of the output. `--release` builds into a fresh release folder and switches to it once the build succeeds. |
+| `pledge start` | Starts the production Node server. `-p, --port`, `-H, --hostname`. `--verify` refuses to serve a changed build; `--sandbox` runs it under Landlock (Linux); `--reload [--workers <n>]` switches to each new release without dropping a request; `--profile [--seconds <n>]` writes a flame graph. |
+| `pledge release` | `status`, `rollback` or `prune` for releases made with `build --release`. |
+| `pledge egress` | Lists the hosts `pledge dev` saw the app reach that the config does not allow. `--write` approves them in `pledge.egress.json`; `--json`. |
+| `pledge add` | `add list` prints the add-on catalog: every `pledgestack/<subpath>` by category, and the generators. Runs generators: `add resource <name> [field:type...]`, `add auth [role...]`, `add payments [stripe\|generic]`. Keeps existing files unless you pass `--force`. `--dry-run`. |
+| `pledge verify` | Rebuilds into a sibling directory and compares the result byte for byte with the build output. `--dist <dir>` compares another directory; `--keep` keeps the rebuild. |
+| `pledge routes` | Lists every page, API route and layout with its file and params. `--json`. |
+| `pledge seo` | Checks a running copy of the site as a search engine would. `--url`, `--remote`, `--strict`, `--json`. |
+| `pledge doctor` | Diagnoses common issues. `--production` adds production checks; `--fix` applies safe fixes; `--json`. |
+| `pledge support` | Writes `pledge-support.json`, a file about the project to attach to a bug report, without values of settings or environment variables. `-o, --output`. |
+| `pledge upgrade` | Checks for a newer version, updates `package.json`, applies config codemods and installs. `--check`, `--skip-codemods`, `--skip-install`, `--force`. `--security` installs fixes for known advisories. |
 | `pledge deploy` | Deploys to an optional managed platform. `--target cloudflare\|vercel\|netlify`, `--dry-run`. `pledge deploy init --target node\|docker\|procfile\|render\|fly\|helm` writes self-hosting templates. |
 | `pledge docker` | Generates a `Dockerfile`. `pledge docker compose` and `pledge docker ignore` generate `docker-compose.yml` and `.dockerignore`; `pledge docker check` runs static hardening checks on them. |
 | `pledge auth rotate-secret` | Generates a new session secret and prints a rotation recipe. `--revoke-all`. |
 | `pledge sessions revoke` | Incident response: revokes sessions in the shared store. `--all` or `--user <id>`. |
 | `pledge maintenance` | Incident response: `on [--message <text>]`, `off`, `status` for a 503 maintenance page on every instance. |
 | `pledge codemod <name> [path]` | Runs a code transformation. Run without a name to list them. `--dry-run`. |
-| `pledge clean` | Removes generated artifacts (`.pledge`, `.pledge-cache`). |
+| `pledge clean` | Removes generated files (`.pledge`, `.pledge-cache`) and tool caches, including pledgepack's cache shared by all your projects. |
 | `pledge typecheck` | Runs `tsc --noEmit`. |
 | `pledge typegen` | Writes the typed-routes declaration (`.pledge/__pledge_route_types.d.ts`) without building. See `docs/guides/typed-routes.md`. |
-| `pledge audit` | Lists security escape hatches and exits 1 if any lacks a `// SAFETY:` comment. `--json`; `--diff <ref> [--markdown]` shows only what changed since a git ref. `audit verify-log <file>` checks an audit log hash chain. |
-| `pledge qualify` | Prints JSON evidence that each security rule holds. `--run` executes the tests. |
+| `pledge audit` | Lists security escape hatches and exits 1 if any lacks a `// SAFETY:` comment. `--json`; `--diff <ref> [--markdown]` shows only what changed since a git ref. `audit capabilities` shows what your dependencies can do (`--check` for CI); `audit verify-log <file>` checks an audit log hash chain. |
+| `pledge qualify` | Prints JSON evidence that each security rule holds. `--run` executes the tests. `--no-js [--url <address>]` checks that every page of a running app works without JavaScript. |
+| `pledge probe` | Attacks a running copy of your own app (sign-in, CSRF, redirects, file access, SSRF, headers) and reports what gives way. `--url`, `--remote`, `--only <checks>`, `--json`, `--sarif <file>`. |
+| `pledge onion` | `torrc` prints the Tor configuration for an onion service; `check` fails when a page loads anything from a clearnet host. See `docs/onion.md`. |
 | `pledge report` | Writes the compliance report: access control, personal data, data flows, network, dependencies and the build. `--strict`, `--diff <ref>`, `report attest`, `report verify`; `report build` writes the build report (client JS per route, the files each route loads, size history across builds). |
 | `pledge privacy` | Writes the privacy manifest: every personal field and every host the app may contact. `--check` fails on gaps. |
 
-Global options: `--version`, `-h, --help`, `-v, --verbose`, `-c, --check` (report only, for `upgrade` and `codemod`).
+Global options: `--version`, `-h, --help`, `-v, --verbose`. `pledge <command> --help` lists every option of one command; the [CLI reference](https://github.com/pledgeandgrow/pledgejs/blob/main/docs/cli.md) has them all.
 
 Codemods include `next-to-pledge` and the other Next.js migrations, `react-only-config`, and `retire-vite`.
 
@@ -114,7 +124,7 @@ Codemods include `next-to-pledge` and the other Next.js migrations, `react-only-
 |--------|----------|
 | `pledgestack` | `defineConfig`, config loading, core router and shared types |
 | `pledgestack/config` | `defineConfig` and config types only, without loading the CLI (safe to import from app code) |
-| `pledgestack/html` | The page renderer for `render: 'html'` (re-exports `pledgestack-html`); `pledgestack/html/jsx-runtime` and `pledgestack/html/jsx-dev-runtime` are its JSX runtimes |
+| `pledgestack/html` | The page renderer for `render: 'html'`; `pledgestack/html/jsx-runtime` and `pledgestack/html/jsx-dev-runtime` are its JSX runtimes |
 | `pledgestack/server` | Server runtime |
 | `pledgestack/client` | Client runtime and hydration; `sprout()` for React sprouts |
 | `pledgestack/sprout` | Sprouts without React: `vanillaSprout()`, `registerSproutAdapter()`, `html` |
@@ -144,7 +154,7 @@ Codemods include `next-to-pledge` and the other Next.js migrations, `react-only-
 
 ## Notes
 
-- `render` selects how pages render on the server: `'react'` (default; React SSR, optionally with Server Components via `rsc`) or `'html'` (PledgeJS's own renderer, `pledgestack-html`: pages ship no JavaScript of their own and only sprouts, React or plain DOM code, run in the browser; implies `rsc: false`). `framework` accepts only `'react'`.
+- `render` selects how pages render on the server: `'react'` (default; React SSR, optionally with Server Components via `rsc`) or `'html'` (PledgeJS's own renderer: pages ship no JavaScript of their own and only sprouts, React or plain DOM code, run in the browser; implies `rsc: false`). `framework` accepts only `'react'`.
 - `bundler` accepts `'pledgepack'` or `'vite'`. PledgePack is the only production bundler. Vite is a dev-only fallback until 2027-06-30: `pledge build` refuses it. Run `pledge codemod retire-vite` to move off it ([guide](https://github.com/pledgeandgrow/pledgejs/blob/main/docs/guides/retire-vite.md)).
 - Node (`pledge start`) and Docker (`pledge docker`) are the first-class deploy targets. Cloudflare, Vercel and Netlify are optional `pledge deploy` targets.
 - `pledgestack` is the only framework package on npm (with `create-pledge-app` and the `pledgepack` bundler): everything above ships inside it, so there is nothing else to install.

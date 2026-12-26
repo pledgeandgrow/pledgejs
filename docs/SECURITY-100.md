@@ -1,4 +1,4 @@
-# SECURITY-100 — PledgeJS (PledgeStack) Security Roadmap
+# SECURITY-100 — PledgeJS Security Roadmap
 
 100 hardening goals for the framework layer. This file is the **sibling of
 `pledgepack/docs/SECURITY-100.md`** — the two are meant to be read and
@@ -11,8 +11,14 @@ the pledgepack document.
 
 Legend: `[ ]` open · `[~]` partial · `[x]` done.
 
-**Baseline** (verified in `AUDIT-STATUS.md`, not re-listed as goals): scrypt
-auth, PKCE, fail-closed SAML subset, ES256/JWKS JWT, TOTP replay guard,
+Paths are inside `packages/` (`auth/src/oauth.ts` is
+`packages/auth/src/oauth.ts`). Entries describe the code when the goal was
+closed. The `rust-*`, `hybrid-ssr` and `psx` files, the Vue, Svelte and Solid
+renderers, `cli/playground.ts` and `integrations-fallback.ts` named below were
+removed in 0.3.
+
+**Baseline** (verified in [`AUDIT-STATUS.md`](../AUDIT-STATUS.md), not re-listed as goals): scrypt
+auth, PKCE, fail-closed SAML subset, RS256/ES256/JWKS JWT, TOTP replay guard,
 account lockout, CSRF fail-closed on actions, action-token gate, content-type
 allowlist + `deepSanitize` on action args, right-to-left XFF resolution,
 NoSQL/SQL sanitizers, rate limiting, WS auth, metrics Bearer gate, dns-rebinding
@@ -91,7 +97,7 @@ in bootstrap scripts, metrics/Prometheus escaping, JSON-LD escaping.
    cache `tags.join()`, `revalidate` — all now `escapeHtml`'d.
    Test: `client/src/client-audit.test.ts`.
 10. [x] **OG-image text handling.** Audited `server/src/og-layout.ts` +
-    `core/src/render/og-image.ts`: every text node and attribute goes through
+    `server/src/og-image.ts`: every text node and attribute goes through
     `esc()`; colors are validated by `safeColor`; `fontFamily` is character-
     allowlisted; inline-SVG tag names are allowlisted (script/foreignObject/
     use/image dropped) with `on*`/`*href*` attr names dropped; `img` src is
@@ -202,11 +208,11 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     HTTP, and on a Secure request only the `__Host-` name is read
     (`auth/src/csrf.test.ts` "on https reads only __Host-pledge_csrf …",
     ROADMAP goal 53).
-24. [x] **`requireEmailVerified` default-on.** OAuth login now requires a
-    verified `email_verified` claim by default; opt-out via provider
-    `emailVerified: 'optional'` (or `OAuthConfig.requireEmailVerified: false`)
-    for providers that don't return the claim. `auth/src/oauth.ts`, tests
-    updated in `oauth-email-verified.test.ts`.
+24. [x] **`requireEmailVerified` default-on.** An OAuth login
+    is refused when the provider answers `email_verified: false`; opt out with
+    `requireEmailVerified: false` on the provider or on `OAuthManager`. A
+    provider that omits the claim passes: check it yourself.
+    `auth/src/oauth.ts`, tests updated in `oauth-email-verified.test.ts`.
 25. [x] **Session secret rotation runbook + CLI.** `pledge auth rotate-secret`
     generates a fresh 256-bit secret and prints the zero-downtime recipe;
     `PLEDGE_SESSION_PREVIOUS_SECRETS` (comma-separated) merges into
@@ -216,8 +222,8 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     secret).
 26. [x] **AES-GCM key derivation hygiene.** Pinned `scrypt(N=2^14, r=8, p=1)`
     constants for session `ENC_KEY_SALT` + OAuth PKCE state derivation;
-    `encrypt: true` refuses secrets < 32 chars at boot (HMAC-only sessions
-    unaffected); `SessionManager#destroy()` zeroizes derived key buffers.
+    secrets under 32 characters are refused at boot, for encrypted and
+    HMAC-only sessions alike; `SessionManager#destroy()` zeroizes derived key buffers.
     `auth/src/index.ts`, `auth/src/oauth.ts`, tests in `session.test.ts`.
 27. [x] **WebAuthn extension allowlist.** `REQUESTED_EXTENSIONS` is empty —
     the options builders request no extensions, and any
@@ -273,8 +279,9 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
 35. [x] **Forwarded/`x-forwarded-host` discipline.** No code reads
     `x-forwarded-host` (the Netlify adapter's `x-forwarded-host` host
     fallback was removed); the node server builds request URLs from its
-    bind address, and its `Host` header is only consumed by dev-mode
-    DNS-rebinding validation (`validateHost` allowlist).
+    bind address, and its `Host` header is only consumed by DNS-rebinding
+    validation (`validateHost` allowlist): in dev, and in `pledge start` once
+    `siteUrl` or `allowedHosts` is set.
     Test: `server/src/request-pipeline-audit.test.ts`.
 36. [x] **Content-type confusion in middleware.** Audit: the single
     content-type gate (action endpoint) lowercases the header then checks
@@ -396,7 +403,7 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     `http:`/`https:` — `javascript:`/`data:`/`file:`/`vbscript:` and
     scheme-relative oddities are rejected at the boundary. Corpus tests
     in `client-security.test.ts`.
-57. [x] **Service worker — documented.** PledgeStack emits no service
+57. [x] **Service worker — documented.** PledgeJS emits no service
     worker today (`offline-hooks.ts` provides opt-in messaging hooks for
     apps that register their own). No SW surface to contain.
     Test: `client/src/client-audit.test.ts`.
@@ -424,7 +431,7 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     trailing dots/spaces and Windows device names (⇄ PP-67 rule mirrored).
     Test: `create-pledge-app/src/index.test.ts`.
 62. [x] **Shell-spawn elimination.** No `shell: true`/`execSync`/`exec()`
-    left in cli + create-pledge-app. `pmCommand()` resolves the binary
+    left in cli + create-pledge-app. `pmInvocation()` resolves the binary
     (`npm.cmd` etc. on Windows — `spawn('npm')` can't exec .cmd shims);
     `init.ts`/`upgrade.ts` spawn/execFile fixed argv, `playground.ts` uses
     `execFile` (cmd /c start only to reach the builtin), `doctor.ts` +
@@ -436,7 +443,7 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     unmanifested files before `cpSync`, warns-and-proceeds only when the
     manifest is absent (unbuilt dev checkout).
     Test: `create-pledge-app/src/index.test.ts`.
-64. [x] **`PLEDGEPACK_BINARY` trust.** `resolvePledgePackBinary` warns that
+64. [x] **`PLEDGEPACK_BINARY` trust.** `resolveBinary` warns that
     the override bypasses npm verification; `PLEDGEPACK_BINARY_SHA256`
     pins the binary — mismatch is a hard error, so the escape hatch can't
     silently swap binaries.
@@ -579,7 +586,7 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     HS-confusion are impossible in the allowlist.
     Test: `adapters/src/edge-security.test.ts`.
 86. [x] **Multi-instance rate limiting — documented.** The token-bucket
-    limiters (`ws/auth.ts`, `safety-net.ts`) are per-instance in-memory —
+    limiters (`ws/src/auth.ts`, `server/src/safety-net.ts`) are per-instance in-memory —
     each edge POP/region enforces its own count, so effective global
     throughput is `limit × POPs`. For real global limiting the lockout
     counter is store-pluggable via `setBruteForceStore` /
@@ -590,7 +597,7 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     in production unless `rateLimit.allowPerProcessStore: true` declares a
     single instance (`server/src/rate-limit-store.test.ts`).
     Test: `server/src/safety-net.test.ts` (shared-store lockout plumbing).
-87. [x] **Lambda cold-start secret handling — audit.** `adapters/lambda.ts`
+87. [x] **Lambda cold-start secret handling — audit.** `adapters/src/lambda.ts`
     reads no env and stores no secrets — decryption/secrets-manager
     integration is the operator's side (Lambda env, SSM, Secrets Manager);
     nothing in the adapter writes secrets into layer config, stage config,
@@ -638,8 +645,11 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
     `puppeteer` (browser download). Every other postinstall is gated off.
     Test: `shared/src/repo-invariants.test.ts`.
 94. [x] **Publish provenance.** `release.yml` publishes with
-    `NPM_CONFIG_PROVENANCE: "true"` on the changesets publish step — npm
-    emits sigstore provenance attestations per package (⇄ PP-81/82).
+    `PNPM_CONFIG_PROVENANCE: "true"` on the changesets publish step, so each
+    package gets a sigstore provenance attestation (⇄ PP-81/82). The first
+    releases (pledgestack 0.3.0, create-pledge-app 0.2.0) have none: pnpm 11
+    ignores `NPM_CONFIG_PROVENANCE`, which was set then. Later releases carry one (checked on npm for
+    pledgestack 0.6.0 and create-pledge-app 0.4.0).
     Test: `shared/src/repo-invariants.test.ts`.
 95. [x] **Coverage floors.** `scripts/check-coverage-floors.mjs` rolls
     `coverage-summary.json` up per package and enforces aggregate floors
@@ -652,12 +662,12 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
 96. [x] **Security e2e suite.** `security-e2e.test.ts` drives the real
     `createRequestHandler` through all four named classes: forged
     `x-pledge-*`/`x-middleware-*` headers (stripped; can't smuggle trust),
-    cookie-bearing cross-origin POST (403; same-origin and cookie-free
-    pass), action POST without `pledge_at` (401/403 before dispatch), and
+    cross-origin POST (403 from another site; same-origin passes, and so does
+    a client that is not a browser and sends no cookies), action POST without `pledge_at` (401/403 before dispatch), and
     XFF spoofing (ignored from untrusted peers, honored only via
     configured `trustedProxies`).
 97. [x] **Dependency hygiene CI.** `minimumReleaseAge: 1440` + the
-    `pledgepack@0.4.2` exclusion hold in `pnpm-workspace.yaml`;
+    `pledgepack@0.6.1` exclusion hold in `pnpm-workspace.yaml`;
     `pnpm audit --audit-level=high` runs as its own job in
     `.github/workflows/audit.yml` on every push/PR (plus weekly) —
     branch-protection "required" is a repo setting, but the check exists
@@ -677,10 +687,10 @@ sanitization, method lock, per-action buckets, audit hook, marker eval) and
 100. [~] **External review.** Independent security review of `auth/` +
     `server/handler.ts` + RSC serialization before the 1.0 security claims
     (⇄ PP-100 — ideally one engagement covering both repos).
-
----
     2026-12-11: scope written in `docs/security-review-scope.md`; remaining:
     engaging an independent reviewer and publishing findings.
+
+---
 
 ## Sync contract with pledgepack
 

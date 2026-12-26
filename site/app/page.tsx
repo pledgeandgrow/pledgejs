@@ -16,7 +16,7 @@ export default function Home() {
   return (
     <div className="home">
       <section className="hero prose">
-        <h1>PledgeStack</h1>
+        <h1>PledgeJS</h1>
         <Blocks blocks={VISION.oneSentence} />
       </section>
       <section className="cards" aria-label="Start here">

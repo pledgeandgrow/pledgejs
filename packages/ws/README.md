@@ -1,8 +1,8 @@
 # pledgestack-ws
 
-WebSocket route handlers for PledgeStack, with broadcast, topic pub/sub, per-connection authentication and rate limiting.
+WebSocket route handlers for PledgeJS, with broadcast, topic pub/sub, per-connection authentication and rate limiting.
 
-> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/ws`.
+> Internal package of [PledgeJS](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/ws`.
 
 ## Install
 
@@ -46,7 +46,7 @@ A route file under `app/ws/` whose default export has `onOpen`, `onMessage`, `on
 
 ## Notes
 
-The Node server resolves `app/ws/<name>/route.ts` on upgrade for `/ws/*` paths; the `wsRoutes` option of `startNodeServer` registers extra routes by pathname. The `ws` package (an optional peer of `pledgestack-server`) must be installed. `websocketPlugin()` is exported but does nothing yet.
+The Node server resolves `app/ws/<name>/route.ts` on upgrade for `/ws/*` paths; the `wsRoutes` option of `startNodeServer` registers extra routes by pathname. The `ws` package is bundled in `pledgestack`, so there is nothing else to install. A browser on another origin is refused unless that origin is in `cors.origins`. `websocketPlugin()` is exported but does nothing yet.
 
 ## License
 

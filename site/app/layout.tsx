@@ -3,7 +3,7 @@ import { REPO_URL, SITE_NAME } from '../lib/site';
 
 export const metadata = {
   title: SITE_NAME,
-  description: 'Documentation for PledgeStack, the framework for apps that handle money, people and private data.',
+  description: 'Documentation for PledgeJS, the framework for apps that handle money, people and private data.',
 };
 
 /**
@@ -31,7 +31,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <a className="skip" href="#content">Skip to content</a>
         <header className="site-header">
-          <a className="brand" href="/">PledgeStack <span>docs</span></a>
+          <a className="brand" href="/">PledgeJS <span>docs</span></a>
           <nav aria-label="Main">
             <ul>
               <li><a href="/tutorial">Tutorial</a></li>
@@ -45,8 +45,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <main id="content">{children}</main>
         <footer className="site-footer">
           <p>
-            Built with PledgeStack itself: a static export under the strict security profile, no JavaScript, every
-            page generated from the Markdown in the repository. A docs site is not what PledgeStack is for; this one
+            Built with PledgeJS itself: a static export under the strict security profile, no JavaScript, every
+            page generated from the Markdown in the repository. A docs site is not what PledgeJS is for; this one
             exists to dogfood the build.
           </p>
         </footer>

@@ -25,7 +25,7 @@
 | [`sessions`](#pledge-sessions) | Incident: sign people out |
 | [`maintenance`](#pledge-maintenance) | Incident: show a maintenance page on every instance |
 | [`codemod`](#pledge-codemod) | Run a code transformation |
-| [`clean`](#pledge-clean) | Remove generated files (.pledge, .pledge-cache) |
+| [`clean`](#pledge-clean) | Remove generated files and caches |
 | [`typecheck`](#pledge-typecheck) | Run the TypeScript checker |
 | [`typegen`](#pledge-typegen) | Write the types of routes, params and search params |
 | [`audit`](#pledge-audit) | List security escape hatches, and what dependencies can do |
@@ -269,8 +269,8 @@ Examples:
 ```text
 Usage: pledge docker [compose | ignore | check] [options]
 
-Generate Dockerfile, .dockerignore, docker-compose.yml (first-class
-self-hosting)
+Write a Dockerfile (for a pnpm project), .dockerignore or docker-compose.yml,
+or check the ones you have
 
 Options:
   -p, --port <value>    Port to use (default 3000)
@@ -347,7 +347,8 @@ Examples:
 ```text
 Usage: pledge clean
 
-Remove generated artifacts (.pledge, .pledge-cache)
+Remove the output folder, .pledge-cache, TypeScript, ESLint and Vite caches,
+and the PledgePack cache of this user, which all projects share
 ```
 
 ## pledge typecheck
@@ -370,7 +371,7 @@ routes, params and page search params
 ## pledge audit
 
 ```text
-Usage: pledge audit [capabilities | verify-log <file>] [options]
+Usage: pledge audit [folder | capabilities | verify-log <file>] [options]
 
 List security escape hatches; fails on any without a // SAFETY: comment
 (--json). audit --diff <ref> [--markdown] shows only what changed since a git

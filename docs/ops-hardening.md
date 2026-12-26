@@ -1,6 +1,6 @@
 # Ops hardening: self-hosting checklist (ROADMAP goal 99)
 
-PledgeStack's first-class targets are `pledge start` (Node) and Docker
+PledgeJS's first-class targets are `pledge start` (Node) and Docker
 (`pledge docker`). Managed platforms are optional. Work through this list
 before you put an app that has a login on the internet.
 
@@ -15,20 +15,23 @@ before you put an app that has a login on the internet.
       CI so `pledge build` writes `bom.cdx.json.sig` and `bom.cdx.json.pub`
       next to the CycloneDX SBOM (`bom.cdx.json`).
 - [ ] Run `pledge doctor` and `pledge audit` on the release commit; every
-      escape hatch must carry a `// SAFETY:` reason.
+      escape hatch must carry a `// SAFETY:` reason. `pledge audit capabilities --check`
+      fails when a dependency can do more than the committed lock file records.
 
 ## 2. Headers and TLS
 
 - [ ] Terminate TLS in front of the app (Caddy, nginx, a load balancer) with
-      TLS 1.2+; redirect HTTP to HTTPS. HSTS is sent by default.
+      TLS 1.2+; redirect HTTP to HTTPS. HSTS is sent by default
+      on HTTPS responses.
 - [ ] Keep the default security headers: CSP with `default-src 'self'`,
       script hashes from the build manifest, Trusted Types
       (`require-trusted-types-for 'script'`), `Referrer-Policy: no-referrer`,
       no `X-Powered-By` or version headers. `pledge start` logs a warning for
       every `unsafe.*` key that weakens them, and `security: 'strict'` refuses
       them.
-- [ ] If you serve an onion service, set `onionLocation` so browsers learn the
-      `.onion` address.
+- [ ] If you serve an onion service, configure `onion` ([onion.md](onion.md)).
+      Setting only `onionLocation` tells Tor Browser the `.onion` address and
+      changes nothing else.
 - [ ] Set `trustedProxies` only to the proxy addresses you actually run, so
       client IPs and `X-Forwarded-*` headers cannot be spoofed.
 
@@ -44,8 +47,9 @@ before you put an app that has a login on the internet.
       revocable; the default is a stateless signed cookie, and
       `security: 'strict'` refuses a session block without a shared store.
 - [ ] Use a shared rate-limit store in production
-      (`rateLimit: { store: redisRateLimitStore({ client }) }`). `pledge start`
-      refuses to run with the per-process store unless
+      (`rateLimit: { store: redisRateLimitStore({ client }) }`, or
+      `sqlRateLimitStore` for the app's own database). `pledge start` refuses to
+      run with the per-process store, also when `rateLimit` is not set, unless
       `rateLimit.allowPerProcessStore: true` says the app is a single instance;
       the starters set that opt-in, so remove it before you run more than one.
 
@@ -53,8 +57,11 @@ before you put an app that has a login on the internet.
 
 - [ ] Declare each route's capabilities (`export const capabilities = ['db'] as const`).
       `pledge start` derives the egress allowlist and Node's `--permission`
-      flags from them: the process can read only the app directory, write
-      only declared paths, and reach only declared hosts. Keep the files the app
+      flags from them: the process can read only the app directory, its
+      dependencies and the temp directory, and write only declared paths. It can
+      reach only declared hosts when every network grant names one
+      (`net:<host>`) or `egress.enforce` is `true`; a bare `net` grant, the
+      default for app code outside `security: 'strict'`, turns that off. Keep the files the app
       writes in one folder ([writing files](guides/data-and-jobs.md#writing-files-in-production)).
 - [ ] Run as an unprivileged user; the Docker image built by `pledge docker`
       does this.
@@ -75,7 +82,8 @@ before you put an app that has a login on the internet.
 ## 6. Keep it current
 
 - [ ] Follow a supported release channel ([releasing.md](releasing.md)); apply
-      `pledge upgrade` with its codemods.
+      `pledge upgrade` with its codemods. `pledge upgrade --security` installs
+      fixes for known advisories.
 - [ ] Subscribe to security advisories ([SECURITY.md](../SECURITY.md)).
 
 ## 7. Deploy and operate (ROADMAP-2 goals 181–190)
@@ -84,7 +92,9 @@ before you put an app that has a login on the internet.
       ([deploy/targets.md](deploy/targets.md)). `pledge docker` images are
       distroless and non-root; run them read-only (`pledge docker check`).
 - [ ] Point liveness at `/health` and readiness at `/ready`; give SIGTERM
-      30 s (in-flight requests and jobs finish, `PLEDGE_SHUTDOWN_DRAIN_MS`).
+      30 s (in-flight requests and jobs finish). `PLEDGE_SHUTDOWN_DRAIN_MS` keeps
+      the server answering that many milliseconds while `/ready` already says
+      503, so the load balancer can stop sending traffic (default 0).
       Register what the app cannot work without, in `app/instrumentation.ts`:
       `addReadinessCheck('database', () => pingDatabase(db))`
       ([data and jobs](guides/data-and-jobs.md)).
@@ -94,12 +104,16 @@ before you put an app that has a login on the internet.
 - [ ] Scrape `/metrics` with Prometheus. It exists in production only with
       `PLEDGE_METRICS_TOKEN`, sent as a bearer token.
 - [ ] Run `pledge doctor --production` before the first launch: address, icon,
-      error pages, security contact, Node version.
+      error pages, security contact, Node version. Then run `pledge probe`
+      against the running copy: it tries sign-in, CSRF, redirects, file access
+      and headers on every route.
 - [ ] More than one instance? Set `instances` (or `PLEDGE_INSTANCES`) and
       run `pledge doctor`: it fails when sessions, rate limits, caches or jobs
       live in process memory.
 - [ ] Release with expand/contract migrations
-      ([deploy/zero-downtime.md](deploy/zero-downtime.md)).
+      ([deploy/zero-downtime.md](deploy/zero-downtime.md)). On one server,
+      `pledge build --release` with `pledge start --reload` switches to a new
+      build without dropping a request.
 - [ ] Back up and run the restore drill ([deploy/backups.md](deploy/backups.md)).
 - [ ] Turn on tracing: set `OTEL_EXPORTER_OTLP_ENDPOINT` (and
       `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_HEADERS`,
@@ -107,7 +121,9 @@ before you put an app that has a login on the internet.
       queries and jobs share one trace; values are scrubbed. The collector
       needs no egress or SSRF exception.
 - [ ] Know the incident commands: `pledge sessions revoke --all`,
-      `pledge auth rotate-secret --revoke-all`, `pledge maintenance on`.
+      `pledge auth rotate-secret --revoke-all`, `pledge maintenance on`. In a
+      read-only container, set `PLEDGE_MAINTENANCE_FILE` to a path on a writable
+      volume.
 
 ## Verify the deployed build at startup (`pledge start --verify`)
 

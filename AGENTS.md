@@ -4,7 +4,7 @@ Guidance for agentic coding tools working in this repo.
 
 ## Repo layout
 
-`pledgestack` is a pnpm monorepo for a React-only full-stack framework
+PledgeJS (npm name `pledgestack`) is a pnpm monorepo for a React-only full-stack framework
 (file-based routing, SSR/SSG/ISR, RSC, API routes, server actions). Pages
 render with React on the server (`render: 'react'`, the default) or with the
 framework's own TSX-to-HTML renderer (`render: 'html'`, `pledgestack-html`),
@@ -16,27 +16,30 @@ TypeScript; the only native piece is the external PledgePack bundler binary.
   The workspace packages it needs are bundled into it via esbuild
   (`packages/cli/scripts/build.mjs`), so it works on its own. esbuild and
   Vite are not runtime dependencies: both stay external, and the CLI must
-  start without them (the `vite` adapter loads Vite from the app, its peer
-  dependency). `pnpm check:release` fails when a shipped file imports an
+  start without them (the `vite` adapter loads Vite from the app, which has
+  to install it). `pnpm check:release` fails when a shipped file imports an
   undeclared package at load time.
 - `packages/*` — the library packages (server, core, client, shared, bundlers,
-  renderer-react, html, the `pledgestack/kit` / `pledgestack/ui` /
-  `pledgestack/secret` packages, integrations, eslint plugin,
-  `create-pledge-app`). Every
-  package is public; the core ones
-  are released together at one version (see "Versioning & releasing"). Each library's `build`
+  renderer-react, html, kit, ui, secret, integrations, eslint plugin). They
+  are all `"private": true` and never published: apps import the add-ons as
+  subpaths of `pledgestack`, such as `pledgestack/kit`. Only `pledgestack` and
+  `create-pledge-app` go to npm (see "Versioning & releasing"). Each library's `build`
   is `tsc --build` (declarations only) + `scripts/bundle-package.mjs` (esbuild ESM).
 - `packages/create-pledge-app/templates/` — the 9 scaffolded React app
   templates (`TEMPLATES` in `create-pledge-app/src/index.ts`); there is currently no top-level
   `apps/` directory (the `apps/*` pnpm-workspace glob exists for when one is
   added).
+- `examples/ops-console` — the case-study app; `site/` — the documentation
+  site, built from the Markdown in `docs/`.
 - `scripts/` — repo tooling (e.g. `typecheck-workspace.mjs`).
+- `api/` — the committed public API report. After changing a public function
+  or type, run `node scripts/api-report.mjs --update`.
 - `types/optional-deps.d.ts` — ambient module declarations for optional runtime
   integrations (see "Optional dependencies" below).
 
 ## Verified commands
 
-Run from the repo root. Requires Node >= 20 and pnpm 11.13.1 (Corepack:
+Run from the repo root. Requires Node >= 22.13 (pnpm 11 needs it) and pnpm 11.13.1 (Corepack:
 `corepack enable && corepack prepare pnpm@11.13.1 --activate`).
 
 | Command | What it does |
@@ -60,8 +63,7 @@ pnpm test
 ```
 
 `pnpm build` shells out to `packages/cli/dist/bin.js`,
-so it needs `pnpm build:packages` (or a prior `pnpm install` that built it via a
-prepare step) to have run first.
+so it needs `pnpm build:packages` to have run first.
 
 ## Linting
 
@@ -81,26 +83,29 @@ weakening the config.
 Versioning uses [Changesets](https://github.com/changesets/changesets)
 (`@changesets/cli` is a root devDep, config in `.changeset/config.json`).
 
-**Policy:** the core public packages share one version (a Changesets `fixed`
-group in `.changeset/config.json`) — never hand-bump versions, never add a public
-package to `ignore`, and add any new core package to the `fixed` group.
-`create-pledge-app` is the exception: it versions independently on its own
-npm line (currently `0.1.x`) since scaffolds release on their own cadence —
-it must stay out of the `fixed` group and is exempted in
-`scripts/check-release.mjs` (`INDEPENDENT`).
+**Policy:** two packages are published from here, `pledgestack` (`0.6.x`) and
+`create-pledge-app` (`0.4.x`). Each has its own version line (`fixed` in
+`.changeset/config.json` is empty; `scripts/check-release.mjs` lists
+`create-pledge-app` as `INDEPENDENT`). Never hand-bump versions, and never add
+either package to `ignore`. A new package is `"private": true` and reaches apps
+as a `pledgestack` subpath. A changeset may only name the two published
+packages: a change in `packages/kit` is a `pledgestack` change.
 The repo is in normal (non-prerelease) mode: versions are `0.x.y`, published
 under the `latest` dist-tag. `pnpm check:release`
-(`scripts/check-release.mjs`) enforces metadata, versions, READMEs/CHANGELOGs,
+(`scripts/check-release.mjs`) enforces that nothing else is public, metadata, versions, READMEs/CHANGELOGs,
 declared workspace dependencies and (with `--dist`) that built entry points exist
 and that shipped files import no undeclared package at load time (React is a
 known, listed exception for now).
 
 Release flow:
 
-1. Add a changeset describing your change: `pnpm changeset`.
+1. Add a changeset describing your change: `pnpm changeset`. Start with
+   `**Breaking:**` when it can break an app: the release notes are made from
+   these files.
 2. Push to `main`: `.github/workflows/release.yml` runs the full gate. While
    changesets are waiting it publishes nothing.
-3. To release, run `pnpm version-packages`, commit and push to `main`: the
+3. To release, run `pnpm version-packages` (it also rewrites the status page and
+   the release notes), commit and push to `main`: the
    workflow publishes the new versions to npm (`pnpm release`). There is no
    version PR. Agents must not run `npm publish` / `changeset publish` locally,
    and push a version bump only when the maintainer asks for a release.
@@ -108,17 +113,19 @@ Release flow:
 ## Optional runtime dependencies
 
 Some features use optional packages (`sharp` for OG/image rasterization, DB
-drivers, `redis`/`ioredis` for shared session stores). They are intentionally
+drivers, `redis`/`ioredis` for shared session stores). `sharp` is an
+`optionalDependencies` entry of `pledgestack`. The others are intentionally
 NOT declared as dependencies/peer deps — declaring them (even as
 `peerDependenciesMeta optional`) makes pnpm auto-install heavy natives.
-Instead they are dynamically `import()`ed only when the feature is used, and
+All are dynamically `import()`ed only when the feature is used, and
 `types/optional-deps.d.ts` provides ambient `declare module` declarations so
 `pnpm typecheck` passes without them installed.
 
 ## PledgePack integration
 
 `pledgestack-bundler-pledgepack` adapts the external `pledgepack` bundler binary.
-Contract: `pledgepack/docs/CONNECTION.md` (in the sibling pledgepack repo).
+Contract: `docs/CONTRACT.md` and `docs/CONNECTION.md` in the sibling pledgepack
+repo, extended by `../CONTRACT-V3.md`.
 
 - The dev-server transform fetch uses the configured host
   (`config.pledgepack.devServer.host`), not hardcoded `localhost` — this is what
@@ -191,12 +198,8 @@ path. Full reasoning: `VISION.md`, `ROADMAP.md`, `../CONTRACT-V3.md`.
 
 ## Docker
 
-Both Dockerfiles at the root are multi-stage `node:20-alpine` builds.
-`Dockerfile.test` builds this workspace: it enables Corepack, installs from
-the workspace manifests, runs `pnpm build:packages` and
-`node packages/cli/dist/bin.js build`, installs production deps and runs
-`node .pledge/server.js` on port 8080. `Dockerfile` is the app-style image
-(`pnpm install`, `pledge build`, `npx pledge start` on port 3000, healthcheck
-on `/health`). `.dockerignore` keeps `node_modules`, `.git`, caches, and build
-output out of the build context. Apps get a hardened Dockerfile from
+Do not build from the two Dockerfiles at the root: they are leftovers of an
+early version. They start from Node 20, while pnpm 11 needs 22.13, and
+`Dockerfile.test` runs `.pledge/server.js`, a file `pledge build` does not
+write. No CI job uses them. Apps get a hardened Dockerfile from
 `pledge docker`.

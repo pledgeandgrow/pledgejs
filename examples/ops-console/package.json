@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "PledgeStack case study: an internal operations console (staff sign-in, customers with PII, refunds with a two-person rule, flags, audit log, health).",
+  "description": "PledgeJS case study: an internal operations console (staff sign-in, customers with PII, refunds with a two-person rule, flags, audit log, health).",
   "scripts": {
     "dev": "pledge dev",
     "build": "pledge build",

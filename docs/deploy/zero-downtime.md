@@ -18,7 +18,8 @@ hammering the balancer the whole time sees no failed request.
 | `PLEDGE_SHUTDOWN_DRAIN_MS`: how long `/ready` is 503 before the listener closes | env |
 | Expand/contract migration check and a Postgres `lock_timeout` | `runMigrations` in `pledgestack/kit` (goal 185) |
 | A multi-instance check of sessions, rate limits, caches and jobs | `pledge doctor` with `instances` or `PLEDGE_INSTANCES` (goal 184) |
-| Templates that wire all of the above | `pledge deploy init --target <t>` (goal 188) |
+| Several releases on one machine: `pledge build --release`, then `pledge start --reload [--workers <n>]` switches to each new verified release without dropping a request; `pledge release status`, `rollback` and `prune` | CLI |
+| Templates that wire probes, the drain delay and the shutdown time | `pledge deploy init --target <t>` (goal 188) |
 
 ## The procedure
 
@@ -64,6 +65,7 @@ hammering the balancer the whole time sees no failed request.
 
 ## Rolling back
 
-Roll back to the previous image; the expand-only schema is still compatible
+Roll back to the previous image, or on one machine with `pledge release
+rollback`; the expand-only schema is still compatible
 with it. Never roll back a contract migration — restore from backup instead
 ([backups.md](backups.md)).

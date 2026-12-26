@@ -3,56 +3,56 @@
     "name": "install",
     "command": "pnpm install",
     "exitCode": 0,
-    "summary": "Done in 796ms using pnpm v11.13.1",
-    "seconds": 2
+    "summary": "Done in 1.6s using pnpm v11.13.1",
+    "seconds": 3
   },
   {
     "name": "build",
     "command": "pnpm build:packages",
     "exitCode": 0,
     "summary": "all packages built",
-    "seconds": 21
+    "seconds": 32
   },
   {
     "name": "typecheck",
     "command": "pnpm typecheck",
     "exitCode": 0,
     "summary": "✓ No type errors found across the workspace.",
-    "seconds": 56
+    "seconds": 54
   },
   {
     "name": "lint",
     "command": "pnpm lint --max-warnings 0",
     "exitCode": 0,
     "summary": "0 errors, 0 warnings",
-    "seconds": 21
+    "seconds": 23
   },
   {
     "name": "test",
     "command": "pnpm test",
-    "exitCode": 0,
-    "summary": "Test Files 230 passed (230); Tests 1849 passed | 5 skipped (1854)",
-    "seconds": 78
+    "exitCode": 1,
+    "summary": "Test Files 489 passed (489); Tests 4058 passed | 7 skipped | 2 todo (4067); some files took over 5 s on this machine",
+    "seconds": 174
   },
   {
     "name": "coverage",
     "command": "pnpm test:coverage",
     "exitCode": 0,
-    "summary": "Tests 1849 passed | 5 skipped (1854); All files | 57.19 | 54.75 | 57.25 | 58.46 |",
-    "seconds": 93
+    "summary": "Tests 4248 passed | 7 skipped | 2 todo (4257); All files | 82.45 | 76.83 | 84.75 | 84.31 |",
+    "seconds": 252
   },
   {
     "name": "security-tests",
     "command": "node scripts/check-security-tests.mjs",
     "exitCode": 0,
-    "summary": "✓ 95 implemented goals name an existing regression test; 0 audit/doc goals carry the exemption marker",
+    "summary": "✓ regression corpus: 51 SECURITY.md entries, each names an existing test",
     "seconds": 0
   },
   {
     "name": "exploit-table",
     "command": "node scripts/check-exploit-table.mjs",
     "exitCode": 0,
-    "summary": "✓ exploit-class table: 12 classes (7 covered), SECURITY.md in sync",
+    "summary": "✓ exploit-class table: 12 classes (12 covered), SECURITY.md in sync",
     "seconds": 0
   },
   {
@@ -60,13 +60,13 @@
     "command": "node scripts/e2e-smoke.mjs",
     "exitCode": 0,
     "summary": "✓ E2E smoke passed — scaffold → install → build → start → dev all serve real responses",
-    "seconds": 28
+    "seconds": 66
   },
   {
     "name": "contract-e2e",
     "command": "node scripts/contract-e2e.mjs",
     "exitCode": 0,
     "summary": "✓ contract e2e passed",
-    "seconds": 2
+    "seconds": 26
   }
 ]

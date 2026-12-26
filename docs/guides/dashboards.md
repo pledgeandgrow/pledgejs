@@ -14,7 +14,8 @@ your own resources.
 `defineSchema` from `pledgestack/kit` describes a table once. The same
 definition gives the database row type, form fields, server validation, the
 API type and the URL filters. Mark personal data with `.pii()`: it is redacted
-in logs and the audit log, and covered by GDPR export and deletion.
+in logs and the audit log, and `schemaDataCollector` uses the mark for GDPR
+export and deletion.
 
 ```ts
 export const Order = defineSchema('orders', {
@@ -27,8 +28,9 @@ export const Order = defineSchema('orders', {
 ```
 
 `f.money` stores integer minor units through the `Money` type; floats are
-rejected. `tenantColumn` makes every query carry a tenant scope: a query
-without one throws, so a cross-tenant read cannot happen by omission.
+rejected. `tenantColumn` makes every repository call carry a tenant scope: a
+call without one throws, and a `sql` query on the table that does not name the
+tenant is refused, so a cross-tenant read cannot happen by omission.
 
 ## 2. Permissions, checked on the server
 

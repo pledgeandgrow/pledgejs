@@ -5,7 +5,7 @@
  * automatically applied to every HTTP response:
  * - X-Content-Type-Options: nosniff
  * - X-Frame-Options: DENY
- * - X-XSS-Protection: 1; mode=block
+ * - X-XSS-Protection: 0 (the old browser filter was itself a hole)
  * - Referrer-Policy: no-referrer
  * - X-DNS-Prefetch-Control: off
  * - Strict-Transport-Security: max-age=31536000; includeSubDomains (HTTPS only)

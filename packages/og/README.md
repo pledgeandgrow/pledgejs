@@ -1,8 +1,8 @@
 # pledgestack-og
 
-Generates OpenGraph images from a JSX tree in PledgeStack routes, plus OG and Twitter Card meta tags.
+Generates OpenGraph images from a JSX tree in PledgeJS routes, plus OG and Twitter Card meta tags.
 
-> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/og`.
+> Internal package of [PledgeJS](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/og`.
 
 ## Install
 
@@ -20,7 +20,7 @@ import { ImageResponse } from 'pledgestack/og';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const title = searchParams.get('title') ?? 'PledgeStack';
+  const title = searchParams.get('title') ?? 'PledgeJS';
 
   return new ImageResponse(
     (
@@ -46,13 +46,13 @@ export async function GET(request: Request) {
 
 ## API
 
-- `new ImageResponse(element, options?)`: a `Response` subclass that carries the serialized JSX tree. The PledgeStack server renders it to a PNG: a built-in flexbox subset lays the tree out as SVG, and `sharp`, an optional dependency of `pledgestack`, rasterizes it. Without it the server answers `501` with an actionable message. Function components are called with their props (no hooks); only inline `data:` images are drawn; custom font bytes are not embedded.
+- `new ImageResponse(element, options?)`: a `Response` subclass that carries the serialized JSX tree. The PledgeJS server renders it to a PNG: a built-in flexbox subset lays the tree out as SVG, and `sharp`, an optional dependency of `pledgestack`, rasterizes it. Without it the server answers `501` with an actionable message. Margins, positioning, gradients, shadows, `flexWrap` and transforms are ignored. Function components are called with their props (no hooks); only inline `data:` images are drawn; custom font bytes are not embedded.
   Options: `width` (default 1200), `height` (default 630), `cacheTtl` in seconds (default 86400), `status`, `headers`, `fonts`.
 - `ogMetaTags({ title, description?, url?, image?, siteName?, twitterCard? })`: returns OG and Twitter Card `<meta>` tag strings, with values HTML-escaped.
 
 ## Notes
 
-The `ImageResponse` body is serialized JSON marked `X-Pledge-OG-Rendered: false`. Only the PledgeStack server turns it into a PNG. Outside the server, such as in a unit test, check that header instead of expecting PNG bytes.
+The `ImageResponse` body is serialized JSON marked `X-Pledge-OG-Rendered: false`. Only the PledgeJS server turns it into a PNG. Outside the server, such as in a unit test, check that header instead of expecting PNG bytes.
 
 ## License
 

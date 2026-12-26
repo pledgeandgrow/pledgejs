@@ -1,8 +1,8 @@
-# PledgeStack Vision
+# PledgeJS Vision
 
 > Status: adopted direction (December 2026). This document sets the
-> direction for PledgeStack and PledgePack. It replaces the earlier
-> "framework-agnostic" positioning; from 0.3 PledgeStack is React only,
+> direction for PledgeJS and PledgePack. It replaces the earlier
+> "framework-agnostic" positioning; from 0.3 PledgeJS is React only,
 > without PSX. Parts of it describe goals, not shipped code: the
 > [ROADMAP](ROADMAP.md) and [docs/security.md](docs/security.md) say what
 > exists.
@@ -10,7 +10,7 @@
 ## In one sentence
 
 **The framework for apps that handle money, people and private data. You
-write business logic; PledgeStack handles security, auth, forms, permissions
+write business logic; PledgeJS handles security, auth, forms, permissions
 and the backend plumbing.**
 
 ## Who it is for
@@ -26,7 +26,7 @@ and the backend plumbing.**
 **Not for:** blogs, marketing sites and documentation. Astro already does
 those well. Our positioning is simple:
 
-> *Astro for content. PledgeStack for anything with a login.*
+> *Astro for content. PledgeJS for anything with a login.*
 
 ## What we take from each
 
@@ -65,9 +65,9 @@ more than the code does is a bug.
 
 ## Security model (inspired by Fid)
 
-Each row maps a Fid mechanism (from `fid/p-lang`) to its PledgeStack form.
+Each row maps a Fid mechanism (from `fid/p-lang`) to its PledgeJS form.
 
-| Fid idea | What it does in Fid | PledgeStack version |
+| Fid idea | What it does in Fid | PledgeJS version |
 |---|---|---|
 | **Typed strings** (`SQLString`, `HTMLString`, `ShellString`, `PathString`) | Dangerous sinks (database, shell, HTML output) refuse a plain `str`; passing one is a compile error. | Branded types: `SafeHtml`, `SafeUrl`, a `sql` tagged template, `SafePath`. Rendering, redirects, DB adapters and `Response` builders accept only these. In the browser, enforce with CSP `require-trusted-types-for 'script'`. Removes XSS, SQL injection and open redirects as a class. |
 | **Capabilities on imports** (`use logger with { FS }`) | A module touches IO, network or files only if its import grants it. | A capability list per route or module (`export const capabilities = ['db', 'net:api.stripe.com']`, or `capabilities.modules` / `capabilities.packages` in `pledge.config.ts`). PledgePack holds the module graph and **fails the build** when an ungranted module reaches `node:fs`, `child_process` or `fetch`. npm dependencies get nothing by default (supply-chain defence). Backed at runtime by the Node permission model and an outbound-network allowlist. |
@@ -77,8 +77,8 @@ Each row maps a Fid mechanism (from `fid/p-lang`) to its PledgeStack form.
 | **Effects in signatures** (`!IO`, `!{}`) | Side effects are checked across the whole call graph. | A hard server/client boundary: a client component that reaches a server-only effect is a build error. |
 | **Checks that stay on** | Bounds and overflow checks run in every build, not only debug. | No security feature is dev-only or silently switchable. Disabling one needs an explicit, logged `unsafe`-style opt-out. |
 | **`unsafe` + `// SAFETY:` + `fid audit`** | Every escape hatch is visible and justified. | `pledge audit` lists every `dangerouslySetInnerHTML`, raw SQL, relaxed CSP and granted capability; lint fails without a justification comment. |
-| **21 safety rules, each with a failing test, + `fid qualify`** | Machine-readable evidence that each promise holds. | `pledge qualify` emits JSON evidence for customers' compliance teams. `scripts/check-security-tests.mjs` becomes this, runs in CI, and must pass. |
-| **`os_sandbox.fd`** (seccomp, Landlock, Windows job objects) | Confines the process at the OS level. | `pledge start` runs under Node's `--permission` model by default: the filesystem is read-only except declared paths. On Linux, `pledge start --sandbox` adds a Landlock profile (the seccomp profile is planned). PledgePack's signed, sandboxed WASM plugins already follow this model. |
+| **21 safety rules, each with a failing test, + `fid qualify`** | Machine-readable evidence that each promise holds. | `pledge qualify` emits JSON evidence for customers' compliance teams. `scripts/check-security-tests.mjs` checks the same promises in CI and must pass. |
+| **`os_sandbox.fd`** (seccomp, Landlock, Windows job objects) | Confines the process at the OS level. | `pledge start` runs under Node's `--permission` model by default: the filesystem is read-only except declared paths. On Linux, `pledge start --sandbox` adds a Landlock profile through `landrun` or bubblewrap, and with bubblewrap a seccomp filter. No CI job has run it on a real kernel yet. PledgePack's signed, sandboxed WASM plugins already follow this model. |
 | **Byte-identical fixpoint, pinned stage 0, SHA256SUMS** | Reproducible, verifiable builds. | Reproducible PledgePack output and `pledge verify`, which checks that a deployed bundle matches a build from source. Extends the existing signed dist manifests and SBOM. |
 | **`fid fuzz`, translation validation** | Hostile-input testing. | Fuzz the router, cookie, multipart, header and manifest parsers: where frameworks actually get exploited. |
 
@@ -109,7 +109,8 @@ is a summary; the checked table, with the test for each row, is in
 ## Anonymity and privacy defaults
 
 - **No third-party requests:** CSP `default-src 'self'`; fonts and images
-  self-hosted (`packages/font`, `packages/image`); no CDN required.
+  served from your own server (`pledgestack/font`, `pledgestack/image`); no CDN
+  required. A Google Fonts `src` is the exception: it loads from Google.
 - **No identifying headers:** `Referrer-Policy: no-referrer`, no
   `X-Powered-By`.
 - **Minimal logging:** IP addresses truncated or not logged; no analytics by
@@ -119,24 +120,25 @@ is a summary; the checked table, with the test for each row, is in
 - **Tor-friendly:** an `Onion-Location` header, and nothing that breaks when
   served over `.onion`.
 - **GDPR built in:** data export, deletion and consent from
-  `packages/privacy`.
+  `pledgestack/privacy`.
 
 ## Handling the annoying details
 
-This is the main selling point. Each item is one line of config, or none.
+This is the main selling point. Each item is a short call to the toolkit
+(`pledgestack/kit`, `pledgestack/auth`) or a generator, not something to build.
 
-| Developers normally fight with… | PledgeStack gives them |
+| Developers normally fight with… | PledgeJS gives them |
 |---|---|
-| Auth, sessions, MFA, passkeys, password reset | `auth: { providers, mfa: true }`; revocable sessions |
+| Auth, sessions, MFA, passkeys, password reset | `pledge add auth` writes the sign-in; TOTP, passkeys, OAuth and revocable sessions are in `pledgestack/auth` |
 | Roles and permissions everywhere | `can('orders.refund')`, checked on the server; the UI hides what the user cannot do |
 | Forms: validation, errors, CSRF, double submits | One schema gives a typed form, server validation and pending/error states |
-| Data tables: server pagination, sort, filter, export | `<DataTable source={orders} />`, state kept in the URL |
-| File uploads: size, real file type, storage, signed URLs | `upload: { types: ['pdf'], maxMb: 10 }` |
-| Audit trail ("who changed what") | Automatic for every server action |
-| Webhooks (Stripe and others): signatures, replays | `webhook('stripe', handler)`, verified and idempotent |
+| Data tables: server pagination, sort, filter, export | `<DataTable>`, state kept in the URL |
+| File uploads: size, real file type, storage, signed URLs | `createUploader({ storage, allow: ['application/pdf'], maxBytes })`, signed links with `signDownloadUrl()` |
+| Audit trail ("who changed what") | Part of every `action()`: it writes to the audit log you give it |
+| Webhooks (Stripe and others): signatures, replays | `webhook('stripe', handler, { secret })`, verified and idempotent |
 | Money, tax, currency rounding | A `Money` type, never floats (Fid's `money` / `@conserve` idea) |
-| Background jobs, emails, retries | `job()` and `email()` with a built-in queue |
-| Multi-tenancy | Tenant isolation enforced on every query |
+| Background jobs, emails, retries | `job()` and `defineEmail()` with a built-in queue |
+| Multi-tenancy | Tenant isolation enforced on queries, caches, jobs and files, with row-level security on Postgres |
 | Secrets and environment variables | `Secret<T>`; the build fails if one reaches the browser |
 | GDPR: export, delete, consent | Built in |
 
@@ -186,7 +188,7 @@ enforced.
 - **CLI tools:** `pledge doctor`, `pledge audit` (escape hatches),
   `pledge qualify` (security evidence as JSON), `pledge verify`
   (reproducible builds).
-- **Release channels:**
+- **Release channels** (planned; today there is only the `latest` line):
   - `canary`, weekly;
   - `stable`, monthly, with automatic codemods via `pledge upgrade`;
   - `lts`, for sensitive-data customers who value stability over novelty.
@@ -195,7 +197,7 @@ enforced.
 
 - **One UI runtime: React**, for interactive components. Pages render on the server,
   either with React (`render: 'react'`, the default today, with Server
-  Components) or with PledgeStack's own TSX-to-HTML renderer
+  Components) or with PledgeJS's own TSX-to-HTML renderer
   (`render: 'html'`, planned as the 1.0 default), where React runs only in
   sprouts, the interactive parts. See
   [docs/design/html-renderer-and-sprouts.md](docs/design/html-renderer-and-sprouts.md).
@@ -203,14 +205,14 @@ enforced.
   capability, secret and server/client-boundary checks run.
 - **Self-hosting first.** Node server, Docker image, on-prem friendly. Edge
   and managed hosting are optional targets, never requirements.
-- **A versioned contract** between PledgeStack and PledgePack (the
+- **A versioned contract** between PledgeJS and PledgePack (the
   `schema_version` manifest), tested in a shared cross-repo CI.
 
 ## What happens to the current code
 
-On the PledgeStack side the cuts in the middle column ship in 0.3 (React
-only, no PSX). Removing PledgePack's other framework adapters is tracked in
-the pledgepack repo.
+The cuts in the middle column are done: PledgeJS is React only and without
+PSX since 0.3, and PledgePack has one framework adapter left, the one for
+PledgeJS.
 
 | Keep and promote | Cut | Build |
 |---|---|---|
@@ -222,7 +224,11 @@ the pledgepack repo.
 
 ## Roadmap
 
-1. **Foundation (now):** cut the agnostic surface; fix the open findings
+This is the order the work was planned in. Steps 1 to 4 are built; in step 5,
+release channels are not running yet. The [ROADMAP](ROADMAP.md) files have the
+state of each goal.
+
+1. **Foundation:** cut the agnostic surface; fix the open findings
    from the December 2026 analysis (coverage-run timeout, the 56 security
    goals without tests, the scaffold Tailwind error, PledgePack's HTML
    injection bug and failing default test run); write the exploit-class

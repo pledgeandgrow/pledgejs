@@ -1,6 +1,6 @@
 # Security overview
 
-PledgeStack is a framework for apps that handle money, people and private
+PledgeJS is a framework for apps that handle money, people and private
 data, so its security claims have to hold up. This page is the short
 version: what is protected by default, what you turn on, the threat model,
 the exploit classes with the test behind each one, what is still missing,
@@ -9,7 +9,7 @@ and how to report a vulnerability.
 The rule we hold ourselves to, from the [vision](../VISION.md#honesty-rule):
 
 <!-- include: ../VISION.md#honesty-rule -->
-No framework eliminates every attack vector. PledgeStack eliminates exploit
+No framework eliminates every attack vector. PledgeJS eliminates exploit
 classes one at a time, by construction, and proves each with a test that
 must fail if the protection regresses. Every claim below links that test.
 
@@ -19,8 +19,9 @@ must fail if the protection regresses. Every claim below links that test.
 The table of default protections, each with the test that fails if it
 regresses, is in the [README](../README.md#secure-by-default).
 
-Turning one of these off takes an explicit `unsafe` key in
-`pledge.config.ts`, is logged at startup, and is listed by `pledge audit`.
+Turning one of these off takes an explicit setting in `pledge.config.ts`: an
+`unsafe` key, or a switch such as `csrf: false`, `securityHeaders: false` or
+`rateLimit: false`. It is logged at startup and listed by `pledge audit`.
 Under `security: 'strict'`, switching off a protection is a configuration
 error instead.
 
@@ -108,8 +109,10 @@ What is not done yet, without softening:
   with `rateLimit.allowPerProcessStore: true` for a single instance. An app
   without a shared store or that opt-in does not start in production
   (ROADMAP goal 77).
-- **Release signing and npm provenance** are configured but have only run
-  in rehearsal; nothing has been published from them yet (ROADMAP goal 97).
+- **npm provenance** is configured, but pledgestack 0.3.0 and
+  create-pledge-app 0.2.0 were published without an attestation: pnpm 11
+  ignored the setting. The release workflow was corrected since; check your
+  installed version with `npm audit signatures`.
 
 The full list of unfinished goals, generated from the roadmap, is in
 [STATUS.md](status/STATUS.md#known-limitations). The build engine has its

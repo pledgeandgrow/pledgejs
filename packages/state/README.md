@@ -2,7 +2,7 @@
 
 State management hooks for React: a tiny store with selectors, URL state, cross-tab sync, form state, optimistic updates, derived state, persistence (local/session storage), a global error boundary and devtools.
 
-> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/state`.
+> Internal package of [PledgeJS](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/state`.
 
 ## Install
 

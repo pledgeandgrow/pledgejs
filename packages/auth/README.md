@@ -1,8 +1,8 @@
 # pledgestack-auth
 
-Authentication and request-security helpers for PledgeStack: sessions, passwords, JWT, OAuth, WebAuthn, TOTP, SAML, access control, and HTTP security headers.
+Authentication and request-security helpers for PledgeJS: sessions, passwords, JWT, OAuth, WebAuthn, TOTP, SAML, access control, and HTTP security headers.
 
-> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/auth`.
+> Internal package of [PledgeJS](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/auth`.
 
 ## Install
 
@@ -14,15 +14,15 @@ Then import from `pledgestack/auth`. Requires Node.js >= 20.
 
 ## Usage
 
-`SessionManager` signs session data into a cookie. Add a `store` to make sessions revocable, `encrypt` to hide the payload, and `previousSecrets` to rotate the signing key.
+`SessionManager` signs session data into a cookie. Add a `store` to make sessions revocable, `encrypt` to hide the payload, and `previousSecrets` to rotate the signing key. A `keyring` (such as `RotatingSecret.keyring()` from `pledgestack/secret`) replaces both secrets and rotates without a restart.
 
 ```ts
 import { SessionManager, InMemorySecurityStore } from 'pledgestack/auth';
 
 const auth = new SessionManager({
-  secret: process.env.AUTH_SECRET!,
+  secret: process.env.AUTH_SECRET!, // at least 32 characters, or the constructor throws
   previousSecrets: [],              // old secrets, accepted for verification only
-  encrypt: true,                    // AES-256-GCM payload; secret must be >= 32 chars
+  encrypt: true,                    // AES-256-GCM payload
   store: new InMemorySecurityStore(), // use a shared store (Redis/KV) across instances
   ttl: 7 * 24 * 60 * 60,            // seconds
 });
@@ -37,11 +37,11 @@ await auth.onPermissionsChanged('123');                    // roles changed; nee
 
 The sync helpers (`createSession`, `verifySession`, `getSession`, `sessionCookie`, `regenerateSession`) do not consult the store. With a store configured, use `issueSession`, `issueSessionCookie`, `verifySessionAsync`, `getSessionAsync`, and `regenerateSessionAsync`, or revocation is not honored.
 
-To build a store from your own backend, pass `{ get, set, delete }` functions to `createSecurityStore`. `createSessionManager(options)` builds a `SessionManager` from a config block, reads `PLEDGE_SESSION_SECRET` when no secret is given, and accepts `store: 'memory' | 'redis' | { url } | SecurityKeyValueStore`.
+To build a store from your own backend, pass `{ get, set, delete }` functions to `createSecurityStore`. `createSessionManager(options)` builds a `SessionManager` from a config block, reads `PLEDGE_SESSION_SECRET` when no secret is given, adds the retired secrets in `PLEDGE_SESSION_PREVIOUS_SECRETS` (comma-separated), and accepts `store: 'memory' | 'redis' | { url, keyPrefix } | SecurityKeyValueStore`. It returns a promise. The Redis stores need `ioredis` or `redis` installed in the app.
 
 ## API
 
-All exports come from the package root (`pledgestack-auth`). There are no subpath exports.
+All exports come from `pledgestack/auth`. There are no subpaths.
 
 **Sessions and passwords**
 
@@ -62,7 +62,7 @@ All exports come from the package root (`pledgestack-auth`). There are no subpat
 - Signed state helper: `createOAuthState(redirect, secret)` / `verifyOAuthState(state, secret, maxAgeSeconds?)`
 - WebAuthn: `generateChallenge`, `generateRegistrationOptions(config, options)`, `verifyRegistrationResponse(response, expectedChallenge, config)`, `generateAuthenticationOptions`, `verifyAuthenticationResponse(response, expectedChallenge, credential, config)`, `getConditionalUIOptions`, `isWebAuthnSupported`, `isConditionalUISupported`
 - TOTP: `generateTOTPSecret`, `generateTOTPCode`, `verifyTOTP(secret, token)`, `generateTOTPURI`, `enrollTOTP(issuer, account)`, `generateBackupCodes`, `verifyBackupCode`, `consumeBackupCode`, `TotpReplayGuard`
-- SAML: `generateSPMetadata(config)`, `generateAuthnRequest`, `parseSAMLResponse(samlResponse, config)`, `verifySAMLSignature(samlResponse, config)`, `generateLogoutRequest`, `createXmlCryptoVerifier`
+- SAML: `generateSPMetadata(config)`, `generateAuthnRequest`, `parseSAMLResponse(samlResponse, config)`, `verifySAMLSignature(samlResponse, config)`, `generateLogoutRequest`, `createXmlCryptoVerifier` (needs `@node-saml/xml-crypto` and `@xmldom/xmldom` installed)
 
 ```ts
 import { enrollTOTP, TotpReplayGuard } from 'pledgestack/auth';
@@ -76,7 +76,7 @@ const ok = await guard.verify(secret, codeFromUser);
 
 **Access control and API keys**
 
-- RBAC: `RBACManager` (`defineRole`, `defineRoles`, `hasPermission`, `hasRole`, `canAccessRoute`, `createMiddleware`), `COMMON_ROLES`, `createUsePermissions`
+- RBAC: `RBACManager` (`defineRole`, `defineRoles`, `configureRoutes`, `hasPermission`, `hasRole`, `canAccessRoute`, `createMiddleware`), `COMMON_ROLES`, `createUsePermissions`
 - ABAC: `ABACEvaluator` (`addPolicy`, `evaluate`, `isAllowed`, `createMiddleware`), `createPolicy`, `allowRule`, `denyRule`, `conditions`
 - `ApiKeyManager(hashSecret)`: `create`, `validate`, `canAccess`, `rotate`, `revoke`
 - `ApiKeyRotationManager`, `generateApiKey`, `hashApiKey`, `verifyApiKey`
@@ -91,6 +91,8 @@ rbac.defineRoles([
 ]);
 rbac.hasPermission({ roles: ['admin'], permissions: [] }, 'read'); // true
 ```
+
+Give `configureRoutes` the rule of each path (`{ '/admin/*': { roles: ['admin'] } }`). A path no rule matches is allowed, unless you create the manager with `{ defaultDeny: true }`.
 
 `canAccessRoute` judges an address as the router does: percent-encoded or not. With languages in the path you must pass them, `new RBACManager({ locales: ['de', 'fr'] })`: only then does `/de/admin` follow the rule of `/admin`. A rule may also name a locale (`/de/admin`, `/[locale]/admin`); when both kinds match, both must allow the visitor. `/*` does not count as naming a locale, so a public `/login` stays public at `/de/login`; `/[slug]` does also match `/de`.
 
@@ -119,9 +121,9 @@ rbac.hasPermission({ roles: ['admin'], permissions: [] }, 'read'); // true
 
 ## Notes
 
-- `csrfProtection` requires a matching cookie and header token on non-GET requests. When `Sec-Fetch-Site` is missing or cross-site, it falls back to the Origin check, which only rejects requests when `allowedOrigins` is set.
+- `csrfProtection` requires a matching cookie and header token on every request except GET, HEAD and OPTIONS. When `Sec-Fetch-Site` is missing or cross-site, it falls back to the Origin check, which only rejects requests when `allowedOrigins` is set.
 - `sanitizeHtml` escapes HTML special characters. It does not parse or allow-list markup.
-- This package does not export CORS helpers.
+- This package does not export CORS helpers. They are in `pledgestack/server` (`corsMiddleware`, `generateCorsHeaders`).
 
 ## License
 

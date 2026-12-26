@@ -1,4 +1,4 @@
-# Ops Console (PledgeStack case study)
+# Ops Console (PledgeJS case study)
 
 An internal operations console for staff:
 
@@ -11,7 +11,7 @@ It runs on SQLite. See [CASE-STUDY.md](CASE-STUDY.md) for what it shows and the 
 
 ## Run it locally
 
-Run from the repository root, with `PLEDGEPACK_BINARY` set or the `pledgepack` package installed:
+Run from the repository root, where `pnpm install` also installs `pledgepack` (set `PLEDGEPACK_BINARY` to use another binary):
 
 ```sh
 pnpm install --offline
@@ -69,13 +69,13 @@ Nothing was deployed for the case study; deployment was out of scope. These are 
 4. **TLS.** Terminate TLS in front of the app and set `trustedProxies` in `pledge.config.ts` to the proxy's address so client IPs and `Secure` cookies are correct.
 5. **Probes.**
    - Liveness: `GET /health`.
-   - Readiness: `GET /api/readyz`. It checks the database; the framework's `/ready` only reports draining.
+   - Readiness: `GET /api/readyz`. It checks the database. The framework's `/ready` reports draining, and any check added with `addReadinessCheck()`; this app adds none.
    - On `SIGTERM` the server drains for `PLEDGE_SHUTDOWN_DRAIN_MS`. The app then stops its timers, flushes traces and closes the database. Keep `stop_grace_period` at or above the drain time.
 6. **Backups.** Run `node scripts/backup.mjs create --out /backups` on a schedule. It takes an online `VACUUM INTO` snapshot encrypted with AES-256-GCM, plus a `.sha256` file. Copy the files off the host. Run `node scripts/restore-drill.mjs` regularly. To restore, stop the app and run `node scripts/backup.mjs restore <file.plb>`. The restore refuses modified or corrupt files.
 7. **Tracing.**
    - Set `OTEL_EXPORTER_OTLP_ENDPOINT` (OTLP/HTTP, for example `http://otel-collector:4318/v1/traces`) and optionally `OTEL_SERVICE_NAME`.
    - `pledge.config.ts` then allows that host through the egress allowlist and the SSRF guard. It must be set at **build and start**.
-   - Only database spans are exported today (FRICTION.md F-08).
+   - `pledge start` reads the same variables and exports the request spans itself (FRICTION.md F-08), but it adds `/v1/traces` to `OTEL_EXPORTER_OTLP_ENDPOINT`, while this app uses the address as it is. Set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to the full address as well: `pledge start` prefers it.
 8. **Retention.** It runs every `OPS_RETENTION_EVERY_MS` (default 6 h). The audit log keeps `OPS_AUDIT_KEEP_DAYS` (default 730) and is then pruned behind a verifiable anchor.
 9. **Incidents.**
    - To revoke every session, delete the `pledge:session:%` rows from `kv_store`, or rotate `PLEDGE_SESSION_SECRET`. `pledge sessions revoke` does not see app-defined stores (F-21).

@@ -1,8 +1,8 @@
 # pledgestack-mdx
 
-PledgeStack plugin that passes MDX options (frontmatter, remark and rehype plugins, provider) to the PledgePack MDX transform, plus small MDX helpers.
+Small MDX helpers (frontmatter, file check) and a config plugin that records MDX options.
 
-> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/mdx`.
+> Internal package of [PledgeJS](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/mdx`.
 
 ## Install
 
@@ -12,38 +12,34 @@ pnpm add pledgestack
 
 Then import from `pledgestack/mdx`. Requires Node.js >= 20.
 
+Experimental: `pledge add` lists it as such.
+
 ## Usage
 
 ```ts
-// pledge.config.ts
-import { defineConfig } from 'pledgestack';
-import { mdxPlugin } from 'pledgestack/mdx';
+import { readFile } from 'node:fs/promises';
+import { extractFrontmatter, isMDXFile } from 'pledgestack/mdx';
 
-export default defineConfig({
-  plugins: [mdxPlugin({ frontmatter: true })],
-});
+const file = 'content/hello.mdx';
+if (isMDXFile(file)) {
+  const { frontmatter, content } = extractFrontmatter(await readFile(file, 'utf-8'));
+  console.log(frontmatter.title, content.length);
+}
 ```
 
-```mdx
----
-title: My First Post
----
-
-# Hello World
-
-This is **MDX** with <Callout /> support.
-```
+To load and render a folder of Markdown or MDX files, use `pledgestack/content`.
 
 ## API
 
-- `mdxPlugin(options?)`: a `PledgePlugin`. It writes `frontmatter` (default `true`), `remarkPlugins` and `rehypePlugins` to `config.mdx`, and injects `provider` into the client bundle. `extensions` (default `['.mdx', '.md']`) is used by `isMDXFile`.
-- `extractFrontmatter(source)`: returns `{ frontmatter, content }`. This is a simple parser; PledgePack does the full parse.
-- `isMDXFile(path, extensions?)`: checks the file extension.
+- `extractFrontmatter(source)`: returns `{ frontmatter, content }`. This is a simple parser for `key: value` lines, not full YAML.
+- `isMDXFile(path, extensions?)`: checks the file extension (default `['.mdx', '.md']`).
+- `mdxPlugin(options?)`: a `PledgePlugin` that writes `frontmatter` (default `true`), `remarkPlugins` and `rehypePlugins` to `config.mdx`.
 - Types: `MDXPluginOptions`, `MDXPageProps`, `MDXPageMeta`.
 
-## Notes
+## Limits
 
-`remarkPlugins` and `rehypePlugins` take effect only when PledgePack compiles the file. The JavaScript fallback pipeline does not run them. In production builds, `.mdx` routes are compiled to plain JS under `.pledge/gen/server/`.
+- The route scanner reads `.tsx`, `.ts`, `.jsx` and `.js` files only, so an `app/**/page.mdx` file does not become a page.
+- PledgeJS compiles MDX with its own small compiler (`compileMDX`). It does not run remark or rehype plugins, and nothing reads the options in `config.mdx` or the `provider` option yet.
 
 ## License
 

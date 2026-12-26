@@ -48,7 +48,7 @@ Sessions, roles, forms, tables, uploads, jobs, email, multi-tenancy, encrypted p
 
 **The build says no**
 
-A secret in client code, a dependency opening a socket it wasn't granted, or a page over its JavaScript budget fails `pledge build`.
+A secret in client code, a dependency opening a socket it wasn't granted, or, with `security: 'strict'`, a page over its JavaScript budget fails `pledge build`.
 
 </td>
 </tr>
@@ -88,7 +88,7 @@ Then open `http://localhost:3000`.
 | `admin` | Back office: users, roles, tenants, audit log, settings, jobs, notifications |
 | `portal` | Client portal: per-client projects, invites, uploads, signed downloads |
 | `ecommerce` | Shop: catalogue, cart, checkout, payment webhooks, admin |
-| `api` · `saas` · `default` | REST API with CRUD routes, a landing page, a single page |
+| `api` · `saas` · `default` | REST API with CRUD routes; a landing page with sessions; pages, a small blog and an API route |
 | `blog` · `portfolio` | Content starters (for content-only sites, Astro is the better fit). `blog` uses the HTML renderer and a sprout (see [How it works](#how-it-works)) |
 
 `dashboard`, `admin`, `portal` and `ecommerce` ship with `pledgestack/kit` already wired up (they open SQLite through `node:sqlite`, so they need Node 22.13 or newer).
@@ -171,6 +171,7 @@ Each row links to the test that fails if the protection regresses.
 | Routes declare capabilities (`db`, `net`, `fs`, `env`), enforced at build and at run time | [`contract.test.ts`](packages/bundler-pledgepack/src/contract.test.ts) · [`runtime-security.test.ts`](packages/server/src/runtime-security.test.ts) |
 | CSRF on every action; forms work without JavaScript | [`forms-without-js.test.ts`](packages/server/src/forms-without-js.test.ts) |
 | Guarded forms (`protect`): a signed single-use token, a honeypot, a minimum fill time, proof of work with no third party, and limits per IP and account | [`form-guard.test.ts`](packages/kit/src/form-guard.test.ts) · [guide](docs/guides/hardened-forms.md) |
+| Tenants kept apart: a raw query on a tenant table must name its tenant, and caches, jobs and files belong to one | [`tenancy.test.ts`](packages/kit/src/tenancy.test.ts) · [`tenant-separation.test.ts`](packages/kit/src/tenant-separation.test.ts) · [`tenant-cache.test.ts`](packages/server/src/tenant-cache.test.ts) |
 | Server-side, revocable sessions | [`session-factory.test.ts`](packages/auth/src/session-factory.test.ts) |
 | Turning a protection off takes an explicit `unsafe` key, and it's logged at startup | [`runtime-security.test.ts`](packages/server/src/runtime-security.test.ts) |
 | Reproducible builds you can check with `pledge verify` | [`verify.test.ts`](packages/cli/src/commands/verify.test.ts) · [`contract-e2e.mjs`](scripts/contract-e2e.mjs) |
@@ -197,7 +198,7 @@ More: [security overview](docs/security-overview.md) · [full security docs](doc
 **Data**
 - One schema for table, form, API and URL
 - Postgres and SQLite, with migrations
-- Multi-tenancy
+- Multi-tenancy, with row-level security on Postgres
 - `Money`, pagination, CSV and XLSX export
 
 </td>
@@ -268,18 +269,25 @@ Design and rules: [docs/design/html-renderer-and-sprouts.md](docs/design/html-re
 | Command | What it does |
 |---|---|
 | `pledge dev` · `build` · `start` | Develop, build and serve. `build` exits with code 3 on a security diagnostic |
+| `pledge build --release` · `release` · `start --reload` | Build into a new release folder, switch to it without dropping a request, roll back |
 | `pledge init` | Add PledgeJS to an existing Next.js, Vite or CRA project |
-| `pledge add resource <name>` · `add auth` · `add payments` | Generate schema, pages, form, API route, permissions and migration |
+| `pledge add resource <name>` · `add auth` · `add payments` | Generate schema, pages, form, API route, permissions and migration. `add list` shows every add-on |
+| `pledge routes` | List every page, API route and layout |
 | `pledge audit` | List every escape hatch; fails on any without a `// SAFETY:` reason. `--diff <ref>` shows what a pull request changed |
 | `pledge qualify` | JSON evidence: each security rule, its test and its result |
 | `pledge report` | The compliance report: access control, personal data, data flows, network, dependencies and the build in one document. `--strict` fails on warnings; `--diff <ref>` shows what a pull request changed |
 | `pledge privacy` | The privacy manifest: every personal field (retention, purposes, encryption) and every host the app may contact. `--check` fails on gaps |
 | `pledge audit capabilities` | Record what each dependency can do (`fs`, `net`, `env`…); `--check` fails when an update gains a capability |
 | `pledge verify` | Rebuild from source and compare byte for byte |
+| `pledge probe` | Attack a running copy of the app and report what gives way |
+| `pledge egress` | Outbound hosts the app reached that the config does not allow |
+| `pledge seo` | Check a running copy of the site as a search engine would |
 | `pledge doctor` | Check capabilities, secrets, CSP, sessions and the pledgepack version (`--fix` applies safe fixes) |
+| `pledge support` | Write a file about the project to attach to a bug report |
 | `pledge typegen` · `typecheck` | Write the typed-routes declaration; run `tsc --noEmit` |
-| `pledge upgrade` · `codemod` | Upgrade, with codemods for breaking changes |
+| `pledge upgrade` · `codemod` | Upgrade, with codemods for breaking changes. `upgrade --security` installs fixes for known advisories |
 | `pledge docker` · `deploy` | Self-host with Node or Docker; Cloudflare, Vercel and Netlify are optional |
+| `pledge onion` | Set up and check a Tor onion service |
 | `pledge sessions revoke` · `maintenance on\|off` | Incident response: revoke sessions in the shared store, put every instance in maintenance mode |
 | `pledge auth rotate-secret` · `clean` | Maintenance |
 
@@ -322,7 +330,7 @@ export default defineConfig({
   hydration: 'islands',                        // 'full' | 'islands' | 'none'
   capabilities: { defaultApp: ['db', 'env', 'net:api.stripe.com'] },
   jsBudgets: { default: 90_000, routes: { '/orders': 130_000 } },
-  session: { /* store: revocable server-side sessions */ },
+  session: { store: 'redis' },                 // revocable; needs PLEDGE_SESSION_SECRET
   siteUrl: 'https://example.com',
 });
 ```
@@ -339,11 +347,12 @@ app/
 ├── loading.tsx             Suspense fallback
 ├── error.tsx               error boundary for the segment
 ├── not-found.tsx           404
+├── global-error.tsx        full page shown when the root layout fails
 ├── orders/
 │   ├── page.tsx            /orders
 │   ├── [id]/page.tsx       /orders/:id
 │   ├── Table.island.tsx    hydrated on its own with hydration: 'islands'
-│   └── Filters.sprout.tsx  render: 'html' interactive part (runs in the browser)
+│   └── Filters.sprout.tsx  interactive part for either renderer
 ├── api/orders/route.ts     /api/orders (GET, POST, …)
 ├── opengraph-image.tsx     OG image for /
 └── middleware.ts           runs before every route
@@ -360,7 +369,7 @@ Self-hosting comes first. `pledge build && pledge start` runs the Node server, a
 
 ## Requirements
 
-- **Node.js ≥ 20.** `pledge start` uses Node's permission model on 22.13 and later, and the tutorial needs 22.13 for `node:sqlite`.
+- **Node.js ≥ 20.** `pledge start` runs under Node's permission model, which is experimental before 22.13. The tutorial and the starters with a database need 22.13 for `node:sqlite`.
 - **React 19.**
 - **pledgepack 0.6** for production builds (contract v3). It's a dependency of `pledgestack`, so installing one installs the other. `PLEDGEPACK_BINARY` points at a local build instead.
 - Vite works as a dev-only fallback (`bundler: 'vite'`) until 2027-06-30. `pledge build` refuses it. The CLI does not ship Vite or esbuild: install `vite` in the app to use it.
@@ -401,7 +410,7 @@ pnpm build:packages
 pnpm typecheck && pnpm lint && pnpm test
 ```
 
-You need Node ≥ 20 and pnpm 11 (`corepack enable`). Build before you typecheck: packages resolve each other through their built declarations.
+You need Node ≥ 22.13, which pnpm 11 requires, and pnpm 11 (`corepack enable`). Build before you typecheck: packages resolve each other through their built declarations.
 
 Production builds use the pledgepack 0.6 binary that `pnpm install` downloads. To test against a local build, build [pledgepack](https://github.com/pledgeandgrow/pledgepack#building-from-source) and point `PLEDGEPACK_BINARY` at the result.
 

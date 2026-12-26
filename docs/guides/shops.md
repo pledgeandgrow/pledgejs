@@ -2,7 +2,6 @@
 
 ```sh
 npx create-pledge-app my-shop --template ecommerce
-pledge add payments
 ```
 
 A shop takes money, so the starter is built around three rules: prices are
@@ -19,17 +18,25 @@ browser is never trusted.
 
 ## Payments
 
-`pledge add payments` scaffolds a provider-agnostic checkout action and a
-webhook route. `webhook('stripe', handler)` verifies the signature
+The starter has a checkout, a test payment provider and a webhook route.
+Connect your provider in `app/lib/payments.ts` and set
+`PAYMENTS_WEBHOOK_SECRET`; the test checkout refuses to run in production. In
+another app, `pledge add payments` scaffolds a provider-agnostic checkout and
+the webhook route (not in the starter, which has them already).
+
+`webhook('stripe', handler, { secret })` verifies the signature
 (`stripeScheme`, or `genericHmacScheme` for other providers), rejects events
 outside the timestamp tolerance, and processes each event id once through an
-idempotency store.
+idempotency store. That store is in memory by default: with several instances,
+pass a shared one (`sqlIdempotencyStore(db)`).
 
 ## Catalogue and search
 
-Product pages are server-rendered; interactive pieces (cart, filters) are
-islands (sprouts in a `render: 'html'` app), and `pledge build` reports each page's JavaScript against its budget.
-`seo` and `sitemap` generate metadata and the sitemap.
+Every page is server-rendered, and the cart is a plain form post, so the starter
+sends no JavaScript. Put a piece that needs the browser in a `*.sprout.tsx`
+file; `pledge build` reports each page's JavaScript against its budget.
+Pages set their tags with `metadata`, and `/sitemap.xml` is built in once
+`siteUrl` is set: see [search and social](search-and-social.md).
 
 ## Customer data
 

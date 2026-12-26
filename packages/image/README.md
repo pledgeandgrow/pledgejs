@@ -1,8 +1,8 @@
 # pledgestack-image
 
-React `<Image>` component for PledgeStack with responsive `srcset`, AVIF/WebP sources, blur placeholders and fixed dimensions to prevent layout shift.
+React `<Image>` component for PledgeJS with responsive `srcset`, AVIF/WebP sources, blur placeholders and fixed dimensions to prevent layout shift.
 
-> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/image`.
+> Internal package of [PledgeJS](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/image`.
 
 ## Install
 
@@ -39,7 +39,7 @@ export function Hero() {
 
 ## Notes
 
-Image URLs point at `/_pledge/image?src=...&w=...&q=...&f=...`, which `pledgestack-server` serves: it resizes and converts with [sharp](https://sharp.pixelplumbing.com), an optional dependency of `pledgestack`, and serves the original file where sharp cannot be installed. Images are never enlarged. Sources are read from `public/` only.
+Image URLs point at `/_pledge/image?src=...&w=...&q=...&f=...`, which the PledgeJS server serves: it resizes and converts with [sharp](https://sharp.pixelplumbing.com), an optional dependency of `pledgestack`, and serves the original file where sharp cannot be installed. Images are never enlarged. Sources are read from `public/` only.
 
 In a build, each address also carries a hash of the file (`v=...`) and is cached for a year; replacing the file changes the address. Without the hash, or with an old one, browsers ask again each time.
 

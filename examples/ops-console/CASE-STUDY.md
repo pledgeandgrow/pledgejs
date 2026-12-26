@@ -1,6 +1,6 @@
-# Case study: an internal operations console on PledgeStack
+# Case study: an internal operations console on PledgeJS
 
-`examples/ops-console` is the kind of tool a support or finance team uses every day. It handles personal data, moves money (refunds) and must leave a trail. I built it to test PledgeStack's security claims on real features rather than demos. This report covers:
+`examples/ops-console` is the kind of tool a support or finance team uses every day. It handles personal data, moves money (refunds) and must leave a trail. I built it to test PledgeJS's security claims on real features rather than demos. This report covers:
 
 - what the app does;
 - what the framework secured without app code, and what I had to write;
@@ -25,7 +25,7 @@ All numbers come from one Windows 11 machine (AMD Ryzen 7 250, 16 threads, 34 GB
 
 The code is about 2,250 lines of TypeScript under `app/` (17 lib modules, 11 pages, 12 route handlers), two SQL migrations, and 800 lines of tests. Every page renders on the server with **zero client JavaScript**. All forms are plain HTML posts with a 303 redirect afterwards (Post/Redirect/Get), so the app works with JavaScript off.
 
-## What PledgeStack secured vs what I wrote
+## What PledgeJS secured vs what I wrote
 
 **From the framework, without app code** (each item verified by a test or e2e step listed in brackets):
 
@@ -90,21 +90,21 @@ Tests:
 | Restore drill (real server, encrypted backup, tamper refusal, restore, re-serve) | 12 checks | about 15 s |
 | Framework tests added with the fixes | 7 (TOTP replay 4, sandbox dependency paths 1, page `HttpError` status 2) | |
 
-Commands that pass: `pledge audit` ("No escape hatches found"), `pledge docker check`, `pledge doctor` (no errors), and `pledge qualify` from the repository root (11 rules pass; `tenant-leak` was already recorded as open coverage, F-22). CI runs everything through `node scripts/ops-console-e2e.mjs` (job `ops-console` in `.github/workflows/ci.yml`).
+Commands that pass: `pledge audit` ("No escape hatches found"), `pledge docker check`, `pledge doctor` (no errors), and `pledge qualify` from the repository root (11 rules passed; `tenant-leak` was then recorded as open coverage, F-22, and is covered now). CI runs everything through `node scripts/ops-console-e2e.mjs` (job `ops-console` in `.github/workflows/ci.yml`).
 
 Not measured or not verified: concurrency and throughput under load, Linux or containers, the Docker image (never built, because that would download base images), and an OTLP collector beyond a local receiver.
 
 ## Friction summary
 
-I recorded 28 items in [FRICTION.md](FRICTION.md): 4 high, 12 medium (one security-relevant), 11 low, and 1 group of docs gaps. Four are fixed in this branch with tests: F-01, F-02, F-05 and F-06. The ones that shaped the work most:
+I recorded 28 items in [FRICTION.md](FRICTION.md): 4 high, 12 medium (one security-relevant), 11 low, and 1 group of docs gaps. Four were fixed with the case study, with tests: F-01, F-02, F-05 and F-06. Many of the others were fixed later: the table in FRICTION.md has the present status. The ones that shaped the work most, as they were then:
 
 1. **F-01 (fixed):** `pledge start` crashed for any app inside the pnpm workspace because the permission sandbox could not read dependencies. The repo's own e2e scripts had been switching the sandbox off.
 2. **F-02 (fixed):** the documented `permissions.assert()` and `HttpError` pattern produced a 500 on pages, including the portal starter's 404.
-3. **F-04 (workaround):** the workspace resolves two React versions, so kit components with hooks (`<ConfirmAction>`) crash during SSR.
+3. **F-04 (workaround, fixed since):** the workspace resolves two React versions, so kit components with hooks (`<ConfirmAction>`) crash during SSR.
 4. **F-03 (workaround):** `pledge docker` cannot build a monorepo app and has no story for stateful apps.
 5. **F-05 (fixed, security):** the TOTP replay guard accepted an older code after a newer one.
-6. **F-08 (open):** tracing from app code exports DB spans but no request spans, contrary to the ops checklist.
-7. **F-11 (workaround):** SQL apps must hand-write their session, flag and audit stores.
+6. **F-08 (open, fixed in 0.4):** tracing from app code exports DB spans but no request spans, contrary to the ops checklist.
+7. **F-11 (workaround, fixed in 0.4):** SQL apps had to hand-write their session, flag and audit stores. Now `sqlKeyValueStore`, `sqlFlagStore` and `sqlAuditLog` from `pledgestack/kit` do it.
 
 ## Deployment
 

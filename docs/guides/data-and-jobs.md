@@ -134,13 +134,13 @@ from the session: a key belongs to one caller. With several instances use
 
 Each creates its table on first use.
 
-Account lockout, the list of a person's sessions and one-time codes read a value
-and then write it, one request after the other within one `AccountLockoutManager`,
-`SessionManager` or `TotpReplayGuard`: create each once per process, as
-`defineAuth` does, and not once per request. With several
-instances on Postgres two requests at the same moment can overlap: two failed
-sign-ins may count as one, and a one-time code sent to two instances at once
-may pass on both.
+Failed sign-ins are counted in one step in the database, so none is lost when
+several arrive at once, on one instance or on several. The list of a person's
+sessions and one-time codes are read and then written, one request after the
+other within one `SessionManager` or `TotpReplayGuard`: create each once per
+process, as `defineAuth` does, and not once per request. With several instances
+on Postgres two requests at the same moment can overlap: a one-time code sent to
+two instances at once may pass on both.
 
 ## Importing CSV
 

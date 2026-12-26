@@ -26,11 +26,11 @@ pledgejs/
 │   ├── a11y/            # Accessibility (focus, keyboard, RTL, audit)
 │   ├── overlay/         # Dev overlay (error, devtools, inspectors)
 │   ├── content/         # Content collections (schema validation, markdown) (experimental)
-│   ├── kit/             # App toolkit (schema, permissions, Form, DataTable, audit log, uploads, jobs)
+│   ├── kit/             # App toolkit (schema, permissions, Form, DataTable, audit log, uploads, jobs, tenants)
 │   ├── secret/          # Secret<T> (refuses serialization; fails the build in a client bundle)
 │   ├── adapters/        # Edge bundle config (Cloudflare/Vercel/Deno/Lambda/Netlify)
 │   ├── deploy/          # Optional managed-platform deploy (Cloudflare/Vercel/Netlify)
-│   ├── cli/             # CLI entrypoint (init, dev, build, start, verify, deploy, …)
+│   ├── cli/             # The published `pledgestack` package and the `pledge` command
 │   ├── renderer-react/  # React 19 renderer (SSR/RSC/streaming/PPR), render: 'react'
 │   ├── html/            # Own TSX → HTML page renderer + sprout rendering, render: 'html'
 │   ├── ui/              # pledgestack/ui: zero-JS components + ui.css for html pages
@@ -39,9 +39,16 @@ pledgejs/
 │   ├── create-pledge-app/   # Project scaffolding
 │   └── eslint-plugin-pledge/ # ESLint rules
 ├── docs/                # This documentation
+├── site/                # The documentation site, built from docs/
+├── examples/            # The ops-console case-study app
+├── api/                 # Public API report, checked in CI
 ├── scripts/             # Build/typecheck scripts
 └── .github/workflows/   # CI, release, audit workflows
 ```
+
+Only `cli` (as `pledgestack`) and `create-pledge-app` are published to npm. The
+other packages are private; apps import the add-ons as `pledgestack/kit`,
+`pledgestack/auth` and so on.
 
 ## Package Dependency Graph
 
@@ -76,7 +83,7 @@ the published CLI. The root `tsconfig.json` provides path aliases that resolve
 renderer from `config.render`: `'react'` (default) uses `renderer-react`,
 `'html'` uses `pledgestack-html`'s `HtmlRendererAdapter`. The diagram below is
 the React path. The HTML path renders the page, its template and layouts with
-`renderToHtml()` (async components are awaited, no RSC, no streaming yet) and
+`renderToHtml()` (async components are awaited, no RSC, no PPR, no streaming yet) and
 wraps each sprout's server HTML in `<pledge-sprout>`; the page loads only its
 sprouts' entries. See [design/html-renderer-and-sprouts.md](design/html-renderer-and-sprouts.md).
 
@@ -138,7 +145,8 @@ and its layouts.
 
 The framework runtime is plain TypeScript on Node (and the edge adapters).
 There is no native addon layer: compression uses Node's zlib, rate limiting
-is a token bucket (in-process, or shared through `redisRateLimitStore`), the ISR/fetch-cache persistence is a Map with
+is a token bucket (in-process, or shared through `sqlRateLimitStore`,
+`redisRateLimitStore` and others), the ISR/fetch-cache persistence is a Map with
 an atomic JSON snapshot, and images are resized and drawn with `sharp`,
 an optional dependency that runs outside the sandboxed server process (see
 [security.md](security.md)). The other native component is the PledgePack
@@ -164,9 +172,10 @@ app/
 
 ### Route Specificity
 
-Routes are scored by segment type: static (3) > dynamic `:slug` (2) >
-catch-all `*rest` (1). The highest-scoring match wins, so `/blog/:slug`
-beats `/blog/*rest` deterministically.
+Each segment has a rank: static (3) > dynamic `:slug` (2) > catch-all `*rest`
+(1). Patterns are compared segment by segment from the left, and the first
+difference decides: `/blog/:slug` beats `/blog/*rest`, and `/shop/*path` beats
+`/:a/:b/:c`.
 
 ### Special Files
 
@@ -177,6 +186,7 @@ beats `/blog/*rest` deterministically.
 | `loading.tsx` | Suspense fallback |
 | `error.tsx` | Error boundary |
 | `not-found.tsx` | 404 component |
+| `global-error.tsx` | Whole-page error, without layouts (root of `app/` only) |
 | `head.tsx` | Head metadata |
 | `template.tsx` | Template wrapper (re-mounts on navigation) |
 | `route.ts` | API or WebSocket route |
@@ -247,13 +257,13 @@ Two bundler adapters exist (`bundler` in `pledge.config.ts`):
 
 | Workflow | Purpose |
 |----------|---------|
-| `ci.yml` | Security-test check, build, typecheck, lint, `pnpm check:release`, security docs, generated-status check; tests with coverage floors; parser fuzzing; dev-startup and test-loop time budgets; `pledge audit --diff` |
+| `ci.yml` | Security-test check, build, typecheck, lint, `pnpm check:release`, security docs, generated-status and release-notes checks; tests with coverage floors on Linux, Windows and macOS; parser fuzzing; dev-startup and test-loop time budgets; Playwright security suite; e2e smoke test; docs site and tutorial; ops console; `pledge audit --diff` on pull requests |
 | `release.yml` | On push to `main`: build → typecheck → lint → test → `pnpm check:release` → publish to npm when no changeset is waiting |
 | `audit.yml` | Dependency audit (`pnpm audit --audit-level=high`) |
-| `contract.yml` | Cross-repo contract check against the sibling `pledgepack` repo |
+| `contract.yml` | Cross-repo contract check against the sibling `pledgepack` repo, sign-in in the starters, and a new app from each starter (dev, build, start) |
 | `quality.yml` | Cross-browser Playwright suite (security, a11y, client, uploads, perf), mutation score, docs examples, public API report, web vitals and load test |
 | `restore-drill.yml` | Weekly backup/restore drill (`scripts/restore-drill.mjs`, [deploy/backups.md](deploy/backups.md)) |
-| `soak.yml` | Weekly long-running load test with flat-memory check (`scripts/load-test.mjs --soak`) |
+| `soak.yml` | Weekly long load test (5.5 h) with flat-memory check (`scripts/load-test.mjs --soak`) |
 
 ### Release Flow
 
@@ -264,16 +274,16 @@ Two bundler adapters exist (`bundler` in `pledge.config.ts`):
    `main`. With no changeset left, the workflow publishes every version npm does
    not have yet (`pnpm release` = build all
    packages → `scripts/check-release.mjs --dist` → `changeset publish`).
-4. Core packages share one version (Changesets `fixed` group); experimental ones are released outside it
-   while `create-pledge-app` versions independently on its own npm line;
-   versions are `0.x.y`, published under the `latest` dist-tag. Library packages ship esbuild-bundled ESM
-   (`scripts/bundle-package.mjs`) plus `tsc` declarations; the CLI bundles
-   everything it needs so it works on its own.
+4. `pledgestack` and `create-pledge-app` each have their own version line;
+   versions are `0.x.y`, published under the `latest` dist-tag. The private
+   library packages build to ESM (`scripts/bundle-package.mjs`) plus `tsc`
+   declarations for use inside the workspace; the CLI bundles their source, so
+   the published package works on its own.
 
 ## Testing
 
 - **Framework:** Vitest 4.1.11
 - **Scope:** current counts in [status/STATUS.md](status/STATUS.md) (generated)
 - **Environment:** Node; DOM/React tests (a11y, overlay) opt into jsdom with a `// @vitest-environment jsdom` docblock
-- **Coverage:** v8 provider, includes all `packages/*/src/**/*.ts`; global thresholds are enforced in `vitest.config.ts`
+- **Coverage:** v8 provider, includes all `packages/*/src/**/*.ts`; global thresholds are enforced in `vitest.config.ts`, floors for server, auth, api, client, kit and secret in `scripts/check-coverage-floors.mjs`
 - **Timeout:** 15s default (`testTimeout` in `vitest.config.ts`)

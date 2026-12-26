@@ -1,8 +1,8 @@
 # pledgestack-font
 
-Builds font loading markup for PledgeStack: Google Fonts links or local `@font-face` rules, `font-display`, preload tags and size-adjusted fallbacks.
+Builds font loading markup for PledgeJS: Google Fonts links or local `@font-face` rules, `font-display`, preload tags and size-adjusted fallbacks.
 
-> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/font`.
+> Internal package of [PledgeJS](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/font`.
 
 ## Install
 
@@ -26,8 +26,8 @@ inter.fontFamily;   // "'Inter', system-ui, sans-serif"
 ## API
 
 - `resolveFont(config)` returns `{ fontFamily, preloadLinks, fontFaceCSS, fallbackStack }`. `preloadLinks` are HTML strings.
-- `FontConfig`: `family`, `src`, `weights` (default `[400, 700]`), `styles` (default `['normal']`), `display` (default `'swap'`), `subsets` (default `['latin']`), `preload` (default `true`), `fallback` (default `['system-ui', 'sans-serif']`), `fallbackMetrics`.
-- `generateOptimizedFontCSS(config, metrics?)`, `calculateSizeAdjust(metrics, fallbackName)`, `getFontMetrics(family)`: fallback `@font-face` rules with `size-adjust` to reduce layout shift.
+- `FontConfig`: `family`, `src`, `weights` (default `[400, 700]`), `styles` (default `['normal']`), `display` (default `'swap'`), `subsets` (default `['latin']`; accepted but not used in the output yet), `preload` (default `true`), `fallback` (default `['system-ui', 'sans-serif']`), `fallbackMetrics`.
+- `generateOptimizedFontCSS(config, metrics?)`, `calculateSizeAdjust(metrics, fallbackName)`, `getFontMetrics(family)` (built-in numbers for common system fonts such as Arial and Georgia, otherwise `undefined`): fallback `@font-face` rules with `size-adjust` to reduce layout shift.
 - `fontVarName(family)`: a CSS custom property name for a family.
 
 ## Notes

@@ -15,7 +15,7 @@ days for confirmed vulnerabilities, coordinated with the reporter.
 
 ## Safe harbour
 
-We want people to look for security problems in PledgeStack, and we will not
+We want people to look for security problems in PledgeJS, and we will not
 take legal action against anyone who does so in good faith. Research that
 follows this policy is authorised by us. If someone else brings a claim
 against you for it, we will say that you acted within this policy.
@@ -49,19 +49,20 @@ The framework is pre-1.0: security fixes land on the latest 0.x line only.
 
 ## Security posture
 
-PledgeStack is built as a secure-by-default framework. Highlights:
+PledgeJS is built as a secure-by-default framework. Highlights:
 
 - Security headers, CSP, same-origin CSRF checks, brute-force protection,
-  and request-body limits are **on by default**, not opt-in.
+  request-body limits and the SSRF guard on server `fetch` are **on by
+  default**, not opt-in.
 - `security: 'strict'` in `pledge.config.ts` turns explicit weakening of any
   protection into a hard config error and closes the Vite-build escape
   hatch — see `docs/security.md`.
-- The `pledgestack-auth` package provides scrypt password hashing, TOTP,
+- `pledgestack/auth` provides scrypt password hashing, TOTP,
   WebAuthn, OAuth/PKCE, JWT (ES256/JWKS), SAML, RBAC/ABAC, API keys, session
   management with optional server-side revocation and key rotation, CSRF,
   SSRF/XSS/path-traversal/prototype-pollution guards, rate limiting, and
   audit logging.
-- The framework runtime is plain TypeScript: PledgeStack ships no native
+- The framework runtime is plain TypeScript: PledgeJS ships no native
   code that runs inside Node.
 - The production bundler (`pledgepack`) is a native Rust and Zig binary,
   run by the CLI as a separate process, distributed with

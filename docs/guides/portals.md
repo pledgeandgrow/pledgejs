@@ -10,7 +10,7 @@ starter is built on tenant scoping.
 
 ## Sign-in
 
-`defineAuth` from `pledgestack-auth` turns configuration into the auth stack:
+`defineAuth` from `pledgestack/auth` turns configuration into the auth stack:
 OAuth providers from `OAUTH_PRESETS`, passkeys, MFA (TOTP) and password reset
 tokens. Sessions become server-side and revocable once you set `session.store`
 (`'redis'` or your own store; `security: 'strict'` requires one). Over HTTPS

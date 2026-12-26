@@ -1,4 +1,4 @@
-# Contributing to PledgeStack
+# Contributing to PledgeJS
 
 Thank you for helping. Bug reports, documentation fixes and code are all welcome.
 
@@ -10,7 +10,7 @@ Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Set up
 
-You need [Node.js](https://nodejs.org/) 22 or newer and pnpm 11.13.1.
+You need [Node.js](https://nodejs.org/) 22.13 or newer and pnpm 11.13.1.
 
 ```bash
 corepack enable
@@ -60,7 +60,8 @@ A few things we do not take, so nobody works for nothing: other UI libraries tha
 | `packages/server`, `packages/core` | The server, routing and rendering |
 | `packages/kit`, `packages/ui`, `packages/auth` … | Add-ons, published inside `pledgestack` |
 | `packages/create-pledge-app` | The starter templates |
-| `docs` | The documentation |
+| `examples/ops-console` | A complete example app |
+| `docs`, `site` | The documentation, and the site built from it |
 
 The bundler is a separate project: [pledgepack](https://github.com/pledgeandgrow/pledgepack). Coding tools and agents should also read [AGENTS.md](AGENTS.md).
 

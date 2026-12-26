@@ -1,6 +1,6 @@
 # Benchmarks: pledgepack, esbuild and Vite
 
-PledgeStack builds with pledgepack, its own Rust build engine. This page
+PledgeJS builds with pledgepack, its own Rust build engine. This page
 publishes how pledgepack compares with esbuild and Vite on build time and
 output size. **On these numbers pledgepack loses**: it is much slower than
 esbuild, and its output is two to three times larger than both. This page
@@ -38,7 +38,7 @@ file.
 Caveats, from the run notes: other builds were running on the machine, so
 treat differences under about 20% as noise. rolldown and rspack were not
 installed and did not run. The fixture is a synthetic TypeScript project
-(300 and 2,000 modules), not a PledgeStack app: it has no JSX, no CSS and
+(300 and 2,000 modules), not a PledgeJS app: it has no JSX, no CSS and
 no dev server. "Warm" means each tool's persistent cache was kept; tools
 without one show warm close to cold.
 
@@ -94,7 +94,7 @@ imports split, source maps written) came out the same for all three tools.
   measurement on this fixture at 2,000 modules, taken the way the harness
   measures, is 15.4 KB brotli hoisted against 30.6 KB before (esbuild 13.7 KB); it is not a committed run of this
   harness, so the tables above still show the registry output. On the
-  PledgeStack starters the gain is under 1%, because their client JS is React,
+  PledgeJS starters the gain is under 1%, because their client JS is React,
   which is CommonJS.
 - **Parallelism.** On pledgepack's own 1,000-route, 10,000-module fixture,
   eight threads give a 1.64 times speedup, because the dependency scans and
@@ -103,20 +103,22 @@ imports split, source maps written) came out the same for all three tools.
   [scaling table](https://github.com/pledgeandgrow/pledgepack/blob/main/docs/benchmarks/scaling-windows.md)).
 - **More and fairer benchmarks.** A weekly CI job is set up to run all five
   tools (pledgepack, esbuild, rolldown, rspack, Vite); it has not run yet.
-  Still missing: rolldown and rspack results, PledgeStack's default
+  Still missing: rolldown and rspack results, PledgeJS's default
   template and two large npm apps as fixtures, and a regression threshold
   (pledgepack ROADMAP goal 66, ROADMAP-2 goal 125).
 
-## What PledgeStack does about JavaScript size today
+## What PledgeJS does about JavaScript size today
 
 The bundler's output format is one part of what a user downloads; how
-much code a page ships is the other. PledgeStack pages render on the server
-and ship no JavaScript unless they hydrate an island, and every route has
+much code a page ships is the other. PledgeJS pages render on the server.
+With `hydration: 'islands'`, as in the starters, or `render: 'html'`, a page ships
+no JavaScript unless it has an island or a sprout (the default, `hydration:
+'full'`, hydrates the whole page). Every route has
 a brotli budget: over it, a strict build fails and a standard one warns (see
 [JS budgets](guides/js-budgets.md)). In the admin starter, six of seven
-screens ship 0 kB of JavaScript and the overview page, with its chart
-island, must stay under 100 kB brotli; `scripts/admin-e2e.mjs` checks both.
+screens ship 0 kB of JavaScript and the overview page, with its chart,
+must stay under 100 kB brotli; `scripts/admin-e2e.mjs` checks both.
 This documentation site ships no JavaScript at all.
 
-PledgePack makes no speed claim, and neither does PledgeStack. Rerun the
+PledgePack makes no speed claim, and neither does PledgeJS. Rerun the
 harness on your own machine before you rely on any of these numbers.

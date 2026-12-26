@@ -59,7 +59,7 @@ the command then reads them back from npm and tells you what it uses.
 | `--install` / `--no-install` | Install dependencies without asking, or skip it |
 | `--list` | Print the starters and exit |
 | `--dry-run` | List the files that would be created, and create nothing |
-| `--git` / `--no-git` | Don't initialise a git repository (default: `git init` plus a first commit, skipped inside an existing repository) |
+| `--git` / `--no-git` | Create a git repository with a first commit (the default, skipped inside an existing repository), or don't |
 | `-y, --yes` | Use the defaults for everything not given. Also the behaviour without an interactive terminal (CI) |
 | `-f, --framework react` | Accepted for compatibility; React is the only framework |
 | `-v, --version` / `-h, --help` | Print the version / the help |
@@ -103,6 +103,7 @@ and store data with `node:sqlite`, so they need Node 22.13 or newer.
   for (`npm_config_registry`), with an 8 s timeout.
 - `tests/app.test.mjs`: starts the app and checks its pages; run it with
   `npm test`. `npm run typecheck` checks types, routes and links.
+- `eslint.config.mjs`: the PledgeJS lint rules, run with `npm run lint`
 - `tsconfig.json`, `.gitignore`
 - `README.md`: where things are, what to try, and what to do before going live
 - `AGENTS.md`: the same for coding assistants, with the commands to run
@@ -123,7 +124,7 @@ before they are copied; a modified template aborts scaffolding.
 ## React only
 
 React is PledgeJS's only UI framework: pages render with React by default,
-or as plain HTML through `pledgestack-html` (`render: 'html'`, used by the
+or as plain HTML through `pledgestack/html` (`render: 'html'`, used by the
 `blog` template) with React only in sprouts. The Vue, Solid and Svelte starters and the
 `pledge` template (React + Rust backend via `.psx`) were removed in 0.3;
 `--framework vue|solid|svelte` and `--template pledge` exit with a migration

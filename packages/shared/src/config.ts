@@ -24,7 +24,7 @@ export interface PledgeConfig {
   /**
    * How pages and layouts render on the server (docs/design/html-renderer-and-sprouts.md):
    * - `'react'` (default): React on the server, optionally with Server Components (`rsc`).
-   * - `'html'`: PledgeStack's own renderer (`pledgestack-html`). Pages ship no
+   * - `'html'`: PledgeJS's own renderer (`pledgestack/html`). Pages ship no
    *   JavaScript; interactive parts are sprouts (`*.sprout.tsx`), the only
    *   place React runs. Implies `rsc: false` and sprout-only hydration.
    */
@@ -37,14 +37,17 @@ export interface PledgeConfig {
   output: OutputMode;
   /** i18n configuration */
   i18n?: I18nConfig;
-  /** Custom middleware path */
+  /**
+   * Not read: middleware is loaded from `middleware.ts` or `middleware.js`, in
+   * the app folder or beside it.
+   */
   middlewarePath?: string;
   /** Plugins to extend the framework */
   plugins?: PledgePlugin[];
   /** PledgePack build/bundler configuration */
   pledgepack?: PledgePackConfig;
   /**
-   * MDX pipeline options — populated by the pledgestack-mdx plugin's
+   * MDX pipeline options — filled in by the `pledgestack/mdx` plugin's
    * configResolved hook from MDXPluginOptions, giving PledgePack's MDX
    * transform (and the JS fallback pipeline) a channel to receive them.
    */
@@ -58,7 +61,7 @@ export interface PledgeConfig {
   };
   /** TypeScript path aliases (#231) — maps alias prefix to directory */
   alias?: Record<string, string>;
-  /** Which bundler to use (default: 'pledgepack'). 'vite' is the pure-JS fallback for environments where the native PledgePack binary can't be installed. */
+  /** Which bundler to use (default: 'pledgepack'). 'vite' is a pure-JS fallback for `pledge dev` where the native PledgePack binary can't be installed; it goes away on 2027-06-30, and `pledge build` refuses it unless `PLEDGE_ALLOW_VITE_BUILD` is set. */
   bundler?: 'pledgepack' | 'vite';
   /** Site URL for SEO (sitemap, robots.txt, canonical URLs) */
   siteUrl?: string;
@@ -113,8 +116,10 @@ export interface PledgeConfig {
    *
    * 'strict' is the high-security profile: it fails config resolution if any
    * protection is explicitly disabled (securityHeaders, csrf,
-   * bruteForceProtection, supplyChain: 'off', cspReportOnly), forces
-   * `supplyChain: 'strict'`, enables request rate limiting when unset, and —
+   * bruteForceProtection, rateLimit, supplyChain: 'off', cspReportOnly,
+   * allowedHosts: ['*'], any `unsafe` key) or if a session has no secret or
+   * no shared store. It forces `supplyChain: 'strict'`, limits requests that
+   * change something when `rateLimit` is unset, and —
    * at `pledge build` — refuses the `PLEDGE_ALLOW_VITE_BUILD` escape hatch,
    * so a Vite production build cannot be forced by environment alone.
    * Reading request input that no schema has checked (`req.params`,
@@ -125,7 +130,7 @@ export interface PledgeConfig {
   security?: 'standard' | 'strict';
   /**
    * Framework session configuration — consumed by
-   * `createSessionManager` from `pledgestack-auth`, which builds a
+   * `createSessionManager` from `pledgestack/auth`, which builds a
    * `SessionManager` wired to these options. `store` is what turns
    * stateless HMAC cookies into revocable server-side sessions
    * (logout-all-devices, compromise response).
@@ -186,7 +191,7 @@ export interface PledgeConfig {
     methods?: string[];
     /**
      * Shared limiter store (ROADMAP goal 77) — e.g. `redisRateLimitStore`
-     * from pledgestack-server. Without one, limits are per process.
+     * from `pledgestack/server`. Without one, limits are per process.
      */
     store?: RateLimitStoreLike;
     /**
@@ -221,9 +226,9 @@ export interface PledgeConfig {
    * fails the build on findings; 'off' disables the scan.
    */
   supplyChain?: 'off' | 'warn' | 'strict';
-  /** CDN cache purge — run after a successful `pledge build` if configured */
+  /** CDN cache purge — run after a successful `pledge build`, for the addresses in `paths`; without `paths` it is skipped with a warning */
   cdn?: CdnConfig;
-  /** Geo-restriction — block or allow requests by country at the edge (Cloudflare/Vercel/Deno adapters) */
+  /** Geo-restriction — block or allow requests by country. Not enforced by `pledge start`. In edge code, call `checkGeoRestriction()` from `pledgestack/adapters` */
   geoRestriction?: GeoRestrictionSettings;
   /** CORS configuration for API routes. Omit to leave CORS unenforced. */
   cors?: PledgeCorsConfig;
@@ -295,7 +300,7 @@ export interface PledgeConfig {
     /** npm-package default (default: [] — supply-chain defence). */
     defaultPackage?: string[];
   };
-  /** Per-route client JS budgets in bytes (ROADMAP goal 79, PP-BUD-001). */
+  /** Per-route client JS budgets, in bytes after brotli (ROADMAP goal 79, PP-BUD-001). */
   jsBudgets?: { default?: number; routes?: Record<string, number> };
   /**
    * Runtime outbound-network allowlist (ROADMAP goal 46). Hosts from route
@@ -498,7 +503,7 @@ export interface CdnConfig {
  * PledgePack build/bundler configuration.
  *
  * These fields are passed to PledgePack's Rust binary via CLI flags
- * or a JSON config file. PledgeStack reads them from pledge.config.ts
+ * or a JSON config file. PledgeJS reads them from pledge.config.ts
  * and forwards them to `pledge build` / `pledge serve`.
  */
 export interface PledgePackConfig {
@@ -900,7 +905,7 @@ export function knownConfigKeys(): string[] {
   return Object.keys(CONFIG_KEYS);
 }
 
-/** Settings in the config file that PledgeStack does not have: a typo there silently does nothing. */
+/** Settings in the config file that PledgeJS does not have: a typo there silently does nothing. */
 export function unknownConfigKeys(config: object): string[] {
   return Object.keys(config).filter((key) => !Object.hasOwn(CONFIG_KEYS, key));
 }

@@ -1,11 +1,12 @@
 # Design: our own HTML renderer, Sprouts and `pledgestack/ui`
 
 Status: accepted 2026-12-14. Phase 1 is on `main`: `render: 'html'` is an
-opt-in (the `blog` starter uses it); phases 2 and 3 are not done.
+opt-in (the `blog` starter uses it). Of phase 2, more `pledgestack/ui`
+components are done; the rest of phase 2 and phase 3 are not.
 
 ## Why
 
-PledgeStack is the full-stack React framework for apps that handle other
+PledgeJS is the full-stack React framework for apps that handle other
 people's data. Two things follow from that:
 
 - **Less code on the server that we don't control.** The worst React
@@ -223,9 +224,7 @@ export default vanillaSprout('Counter', {
   from `pledgestack/sprout`: the sprout file is also bundled for the browser,
   and `pledgestack/html` (the server renderer) would bring React's server
   renderer with it.
-- When React renders the page (a `render: 'react'` app, or today's
-  pledgepack production builds, which compile pages for React until
-  pledgepack reads `jsxImportSource`), the vanilla sprout writes the same
+- When React renders the page (a `render: 'react'` app), the vanilla sprout writes the same
   wrapper through the `createElement` the React side registers
   (`setSproutCreateElement` in `pledgestack-shared`); `render` must then
   return an `html` template result or a string. Without
@@ -250,13 +249,21 @@ properties for theming, light and dark).
   `Checkbox` (each with label, hint and error wired with `aria-*`), `Table`
   (with caption and empty state), `Pagination` (links, `paginationWindow`),
   `Nav`, `SkipLink`, `VisuallyHidden`, `Disclosure` (`<details>`), and `cx`.
-- Phase 2, sprouts: `Dialog`, `Menu`, `Tabs`, `Toast`, `Combobox`,
-  `DataTable` (sorting and filtering in the browser).
+- Added since, also zero JavaScript (`packages/ui/src/more.tsx`): `Dialog`
+  (with `DialogOpen` and `DialogClose`), `Menu`, `Tabs`, `Breadcrumbs`,
+  `RadioGroup`, `CheckboxGroup`, `ErrorSummary`, `EmptyState`, `Facts`,
+  `Stat` and `Progress`.
+- Not built, sprouts: `Toast`, `Combobox`, `DataTable` (sorting and filtering
+  in the browser).
 
 Native elements first (`<dialog>`, `<details>`, `<form>`): many "interactive"
 widgets need no JavaScript at all.
 
 ## Changes by package
+
+The `pledgestack-*` names and `@pledgestack/ui` are packages inside this repository. Apps install
+`pledgestack` and import `pledgestack/html`, `pledgestack/sprout`,
+`pledgestack/client` and `pledgestack/ui`.
 
 | Package | Change |
 | --- | --- |
@@ -266,7 +273,7 @@ widgets need no JavaScript at all.
 | `pledgestack-core` | `initRenderer` loads the HTML adapter when `render: 'html'` |
 | `pledgestack-bundler-pledgepack` | `*.sprout.tsx` entries (as islands); `render: 'html'` pages default to sprout-only hydration |
 | `pledgestack` (cli) | `pledgestack/html` export (+ `jsx-runtime`, `jsx-dev-runtime`), `pledgestack/sprout` |
-| new `pledgestack/ui` | components and `ui.css` |
+| new `@pledgestack/ui` | components and `ui.css` |
 | `create-pledge-app` | starters move to `render: 'html'` one at a time (the scaffolded tsconfig sets `jsxImportSource` for them) |
 
 ## Migration of existing apps and starters
@@ -287,8 +294,10 @@ widgets need no JavaScript at all.
    `mountSprout()`, config switch and adapter, sprout entries, first
    `pledgestack/ui` components, the `blog` starter ported.
 2. Streaming (`renderToReadableStream` flushing the shell first), per-sprout JS
-   budget, interactive UI components, `definePage` from `pledgestack/html`
-   once typed routes land, remaining starters.
+   budget, the UI components that need the browser, `definePage` from
+   `pledgestack/html`, remaining starters. Typed routes exist now, but
+   `definePage()` from `pledgestack/client` makes React elements, so it does
+   not work in a `render: 'html'` app.
 3. 1.0: `render: 'html'` becomes the default; `render: 'react'` and RSC stay
    available as opt-ins.
 
@@ -300,11 +309,9 @@ endpoint and the Vite path pass it for every file except `*.sprout.*`);
 sprouts carry a `/** @jsxImportSource react */` pragma, which every compiler
 honours.
 
-**pledgepack follow-up:** pledgepack picks the JSX runtime from
-`config.framework` only (`crates/core/src/transform/js.rs`,
-`jsx_import_source`). Production builds of `render: 'html'` apps need it to
-read `jsxImportSource` from tsconfig (and the per-file pragma) before this
-ships as more than a preview.
+Production builds do the same: since 0.5.1 pledgepack reads the per-file
+pragma, then `jsxImportSource` from tsconfig
+(`crates/core/src/transform/js.rs`, `jsx_import_source_for`).
 
 ## Open questions
 

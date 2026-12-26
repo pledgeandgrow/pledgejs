@@ -252,8 +252,8 @@
     }
   ],
   "roadmap": {
-    "done": 94,
-    "partial": 6,
+    "done": 95,
+    "partial": 5,
     "open": 0,
     "total": 100,
     "partialIds": [
@@ -261,7 +261,6 @@
       54,
       87,
       90,
-      97,
       100
     ],
     "openIds": []
@@ -673,11 +672,11 @@
     "measuredAt": "3b6afe5"
   },
   "tests": {
-    "files": 316,
-    "passed": 2373,
+    "files": 497,
+    "passed": 4248,
     "failed": 0,
-    "skipped": 6,
-    "total": 2379,
+    "skipped": 9,
+    "total": 4257,
     "success": true
   },
   "coverage": {
@@ -694,13 +693,13 @@
       "functions": 51.35
     },
     "api": {
-      "lines": 79.98,
+      "lines": 79.88,
       "branches": 71.41,
-      "statements": 77.99,
+      "statements": 78.01,
       "functions": 69.93
     },
     "auth": {
-      "lines": 90.34,
+      "lines": 90.35,
       "branches": 81.56,
       "statements": 87.47,
       "functions": 90.45
@@ -718,14 +717,14 @@
       "functions": 100
     },
     "cli": {
-      "lines": 75.75,
-      "branches": 69.27,
-      "statements": 75.47,
-      "functions": 86.63
+      "lines": 75.77,
+      "branches": 69.39,
+      "statements": 75.5,
+      "functions": 86.8
     },
     "client": {
       "lines": 94.59,
-      "branches": 82.11,
+      "branches": 82.07,
       "statements": 91.55,
       "functions": 89.16
     },
@@ -736,15 +735,15 @@
       "functions": 98.18
     },
     "core": {
-      "lines": 51.88,
-      "branches": 43.66,
-      "statements": 51.03,
-      "functions": 44.11
+      "lines": 55.38,
+      "branches": 47.12,
+      "statements": 54.54,
+      "functions": 48.89
     },
     "create-pledge-app": {
-      "lines": 95.56,
-      "branches": 90.19,
-      "statements": 95.02,
+      "lines": 95.58,
+      "branches": 90.48,
+      "statements": 95.04,
       "functions": 95.56
     },
     "deploy": {
@@ -754,10 +753,10 @@
       "functions": 100
     },
     "eslint-plugin-pledge": {
-      "lines": 94.71,
-      "branches": 79.53,
-      "statements": 90.87,
-      "functions": 97.92
+      "lines": 95.39,
+      "branches": 81.13,
+      "statements": 92.2,
+      "functions": 100
     },
     "font": {
       "lines": 97.18,
@@ -767,7 +766,7 @@
     },
     "html": {
       "lines": 95.65,
-      "branches": 84.74,
+      "branches": 84.62,
       "statements": 90.49,
       "functions": 90.91
     },
@@ -778,10 +777,10 @@
       "functions": 100
     },
     "kit": {
-      "lines": 94.72,
-      "branches": 85.54,
-      "statements": 91.57,
-      "functions": 92.83
+      "lines": 94.73,
+      "branches": 85.95,
+      "statements": 91.66,
+      "functions": 92.89
     },
     "mdx": {
       "lines": 84.78,
@@ -802,15 +801,15 @@
       "functions": 41.58
     },
     "privacy": {
-      "lines": 73.72,
+      "lines": 73.62,
       "branches": 65.45,
-      "statements": 72.14,
+      "statements": 72.06,
       "functions": 67.77
     },
     "renderer-react": {
-      "lines": 66.78,
-      "branches": 55.72,
-      "statements": 64.58,
+      "lines": 66.67,
+      "branches": 54.55,
+      "statements": 64.48,
       "functions": 71.23
     },
     "rss": {
@@ -832,16 +831,16 @@
       "functions": 91.67
     },
     "server": {
-      "lines": 90.97,
-      "branches": 81.88,
-      "statements": 88.36,
-      "functions": 90.5
+      "lines": 91.33,
+      "branches": 82.37,
+      "statements": 88.75,
+      "functions": 90.76
     },
     "shared": {
-      "lines": 90.84,
-      "branches": 83.43,
-      "statements": 88.32,
-      "functions": 91.72
+      "lines": 91.91,
+      "branches": 84.81,
+      "statements": 89.28,
+      "functions": 92.82
     },
     "sitemap": {
       "lines": 96.77,
@@ -868,10 +867,10 @@
       "functions": 39.29
     },
     "total": {
-      "lines": 83.73,
-      "branches": 76.15,
-      "statements": 81.86,
-      "functions": 84.04
+      "lines": 84.31,
+      "branches": 76.83,
+      "statements": 82.45,
+      "functions": 84.75
     }
   },
   "commands": [
@@ -879,56 +878,56 @@
       "name": "install",
       "command": "pnpm install",
       "exitCode": 0,
-      "summary": "Done in 796ms using pnpm v11.13.1",
-      "seconds": 2
+      "summary": "Done in 1.6s using pnpm v11.13.1",
+      "seconds": 3
     },
     {
       "name": "build",
       "command": "pnpm build:packages",
       "exitCode": 0,
       "summary": "all packages built",
-      "seconds": 21
+      "seconds": 32
     },
     {
       "name": "typecheck",
       "command": "pnpm typecheck",
       "exitCode": 0,
       "summary": "✓ No type errors found across the workspace.",
-      "seconds": 56
+      "seconds": 54
     },
     {
       "name": "lint",
       "command": "pnpm lint --max-warnings 0",
       "exitCode": 0,
       "summary": "0 errors, 0 warnings",
-      "seconds": 21
+      "seconds": 23
     },
     {
       "name": "test",
       "command": "pnpm test",
-      "exitCode": 0,
-      "summary": "Test Files 230 passed (230); Tests 1849 passed | 5 skipped (1854)",
-      "seconds": 78
+      "exitCode": 1,
+      "summary": "Test Files 489 passed (489); Tests 4058 passed | 7 skipped | 2 todo (4067); some files took over 5 s on this machine",
+      "seconds": 174
     },
     {
       "name": "coverage",
       "command": "pnpm test:coverage",
       "exitCode": 0,
-      "summary": "Tests 1849 passed | 5 skipped (1854); All files | 57.19 | 54.75 | 57.25 | 58.46 |",
-      "seconds": 93
+      "summary": "Tests 4248 passed | 7 skipped | 2 todo (4257); All files | 82.45 | 76.83 | 84.75 | 84.31 |",
+      "seconds": 252
     },
     {
       "name": "security-tests",
       "command": "node scripts/check-security-tests.mjs",
       "exitCode": 0,
-      "summary": "✓ 95 implemented goals name an existing regression test; 0 audit/doc goals carry the exemption marker",
+      "summary": "✓ regression corpus: 51 SECURITY.md entries, each names an existing test",
       "seconds": 0
     },
     {
       "name": "exploit-table",
       "command": "node scripts/check-exploit-table.mjs",
       "exitCode": 0,
-      "summary": "✓ exploit-class table: 12 classes (7 covered), SECURITY.md in sync",
+      "summary": "✓ exploit-class table: 12 classes (12 covered), SECURITY.md in sync",
       "seconds": 0
     },
     {
@@ -936,14 +935,14 @@
       "command": "node scripts/e2e-smoke.mjs",
       "exitCode": 0,
       "summary": "✓ E2E smoke passed — scaffold → install → build → start → dev all serve real responses",
-      "seconds": 28
+      "seconds": 66
     },
     {
       "name": "contract-e2e",
       "command": "node scripts/contract-e2e.mjs",
       "exitCode": 0,
       "summary": "✓ contract e2e passed",
-      "seconds": 2
+      "seconds": 26
     }
   ]
 }

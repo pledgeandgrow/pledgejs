@@ -38,7 +38,7 @@ steps with the commands below.
      `runMigrations` is a no-op;
    - row counts and a sample of rows match the source at the backup point;
    - the audit log's hash chain verifies (`pledge audit verify-log <file>`
-     for file sinks);
+     for file sinks, `verify()` of `sqlAuditLog(db)` for the database);
    - the app serves it: `/health`, `/ready` and a page that reads data.
 
 ## What the drill checks

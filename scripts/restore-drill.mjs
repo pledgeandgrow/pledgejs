@@ -68,7 +68,7 @@ function encrypt(plain, key) {
 }
 
 function decrypt(blob, key) {
-  if (blob.subarray(0, 4).toString() !== 'PLB1') throw new Error('not a PledgeStack backup (bad magic)');
+  if (blob.subarray(0, 4).toString() !== 'PLB1') throw new Error('not a PledgeJS backup (bad magic)');
   const d = createDecipheriv('aes-256-gcm', key, blob.subarray(4, 16));
   d.setAuthTag(blob.subarray(16, 32));
   return Buffer.concat([d.update(blob.subarray(32)), d.final()]);

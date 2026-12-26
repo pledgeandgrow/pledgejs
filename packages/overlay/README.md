@@ -1,8 +1,8 @@
 # pledgestack-overlay
 
-Development-time UI for PledgeStack: error overlay with structured stack frames, devtools panel (routes, cache, timings), cache inspector and a React component inspector/element picker.
+Development-time UI for PledgeJS: error overlay with structured stack frames, devtools panel (routes, cache, timings), cache inspector and a React component inspector/element picker.
 
-> Internal package of [PledgeStack](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/overlay`.
+> Internal package of [PledgeJS](https://github.com/pledgeandgrow/pledgejs), not published to npm. Apps install [`pledgestack`](https://www.npmjs.com/package/pledgestack) and import it from `pledgestack/overlay`.
 
 ## Install
 

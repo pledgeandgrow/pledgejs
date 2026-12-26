@@ -48,7 +48,7 @@ Type: `'react' | 'html'`
 
 How pages and layouts render on the server (docs/design/html-renderer-and-sprouts.md):
 - `'react'` (default): React on the server, optionally with Server Components (`rsc`).
-- `'html'`: PledgeStack's own renderer (`pledgestack-html`). Pages ship no
+- `'html'`: PledgeJS's own renderer (`pledgestack/html`). Pages ship no
   JavaScript; interactive parts are sprouts (`*.sprout.tsx`), the only
   place React runs. Implies `rsc: false` and sprout-only hydration.
 
@@ -80,7 +80,8 @@ i18n configuration
 
 Type: `string`
 
-Custom middleware path
+Not read: middleware is loaded from `middleware.ts` or `middleware.js`, in
+the app folder or beside it.
 
 ## `plugins`
 
@@ -98,7 +99,7 @@ PledgePack build/bundler configuration
 
 Type: `{ frontmatter?: boolean; remarkPlugins?: string[]; rehypePlugins?: string[]; }`
 
-MDX pipeline options — populated by the pledgestack-mdx plugin's
+MDX pipeline options — filled in by the `pledgestack/mdx` plugin's
 configResolved hook from MDXPluginOptions, giving PledgePack's MDX
 transform (and the JS fallback pipeline) a channel to receive them.
 
@@ -116,7 +117,7 @@ TypeScript path aliases  — maps alias prefix to directory
 
 Type: `'pledgepack' | 'vite'`
 
-Which bundler to use (default: 'pledgepack'). 'vite' is the pure-JS fallback for environments where the native PledgePack binary can't be installed.
+Which bundler to use (default: 'pledgepack'). 'vite' is a pure-JS fallback for `pledge dev` where the native PledgePack binary can't be installed; it goes away on 2027-06-30, and `pledge build` refuses it unless `PLEDGE_ALLOW_VITE_BUILD` is set.
 
 ## `siteUrl`
 
@@ -203,8 +204,10 @@ Security posture profile (default: 'standard').
 
 'strict' is the high-security profile: it fails config resolution if any
 protection is explicitly disabled (securityHeaders, csrf,
-bruteForceProtection, supplyChain: 'off', cspReportOnly), forces
-`supplyChain: 'strict'`, enables request rate limiting when unset, and —
+bruteForceProtection, rateLimit, supplyChain: 'off', cspReportOnly,
+allowedHosts: ['*'], any `unsafe` key) or if a session has no secret or
+no shared store. It forces `supplyChain: 'strict'`, limits requests that
+change something when `rateLimit` is unset, and —
 at `pledge build` — refuses the `PLEDGE_ALLOW_VITE_BUILD` escape hatch,
 so a Vite production build cannot be forced by environment alone.
 Reading request input that no schema has checked (`req.params`,
@@ -217,7 +220,7 @@ defaults or fix the flagged config rather than working around them.
 Type: `PledgeSessionConfig`
 
 Framework session configuration — consumed by
-`createSessionManager` from `pledgestack-auth`, which builds a
+`createSessionManager` from `pledgestack/auth`, which builds a
 `SessionManager` wired to these options. `store` is what turns
 stateless HMAC cookies into revocable server-side sessions
 (logout-all-devices, compromise response).
@@ -287,7 +290,7 @@ client) unless `rateLimit: false` disables that too.
 - `maxTokens`: `number`
 - `refillRate`: `number`
 - `methods`: Limit only these HTTP methods (e.g. `['POST','PUT','PATCH','DELETE']`). Omit to limit every request. Mutation-scoped limiting protects state-changing endpoints without throttling page views and asset fetches — `security: 'strict'` uses this by default.
-- `store`: Shared limiter store  — e.g. `redisRateLimitStore` from pledgestack-server. Without one, limits are per process.
+- `store`: Shared limiter store  — e.g. `redisRateLimitStore` from `pledgestack/server`. Without one, limits are per process.
 - `allowPerProcessStore`: Accept the per-process memory store in production deliberately (single-instance deployments; `PLEDGE_ALLOW_PROCESS_RATE_LIMIT=1` does the same). Otherwise `pledge start` refuses it in production under every security profile; with it, `pledge start` only warns.
 
 ## `actionAudit`
@@ -328,13 +331,13 @@ fails the build on findings; 'off' disables the scan.
 
 Type: `CdnConfig`
 
-CDN cache purge — run after a successful `pledge build` if configured
+CDN cache purge — run after a successful `pledge build`, for the addresses in `paths`; without `paths` it is skipped with a warning
 
 ## `geoRestriction`
 
 Type: `GeoRestrictionSettings`
 
-Geo-restriction — block or allow requests by country at the edge (Cloudflare/Vercel/Deno adapters)
+Geo-restriction — block or allow requests by country. Not enforced by `pledge start`. In edge code, call `checkGeoRestriction()` from `pledgestack/adapters`
 
 ## `cors`
 
@@ -428,7 +431,7 @@ the egress allowlist and Node's permission model.
 
 Type: `{ default?: number; routes?: Record<string, number> }`
 
-Per-route client JS budgets in bytes (ROADMAP goal 79, PP-BUD-001).
+Per-route client JS budgets, in bytes after brotli (ROADMAP goal 79, PP-BUD-001).
 
 - `default`: `number`
 - `routes`: `Record<string, number>`

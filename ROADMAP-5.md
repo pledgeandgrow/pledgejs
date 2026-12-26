@@ -1,4 +1,4 @@
-# PledgeStack Roadmap 5: goals 401–531
+# PledgeJS Roadmap 5: goals 401–531
 
 What 0.4 gained after its version was set. Continues [ROADMAP.md](./ROADMAP.md)
 (1–100), [ROADMAP-2.md](./ROADMAP-2.md) (101–200), [ROADMAP-3.md](./ROADMAP-3.md)
