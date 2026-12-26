@@ -18,6 +18,7 @@ import type { RouteMatch, ResolvedRoute, PledgeConfig, RenderSecurity } from 'pl
 import { MANIFEST_SCRIPT_ID, type PledgeManifest, pageDataScript, isControlFlowError, pageProps, routeDataScript, resolveRouteHead } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, HeadMetadata, TemplateModule } from '../router/types';
 import { getLayoutChain } from '../router/router';
+import { logStreamError } from './stream-error';
 import type { RouteTree } from '../router/types';
 import { renderHeadTags, renderViewportTags, mergeMetadata } from './head-tags';
 import { applyScriptSecurity, scriptSecurityAttrs, pledgeAssetUrl, escapeJsonForScript } from './security';
@@ -326,6 +327,8 @@ export async function renderDynamicHoles(ctx: PPRContext): Promise<ReadableStrea
         if (!shellReady || (isControlFlowError(error) && !resolved)) {
           resolved = true;
           reject(error);
+        } else {
+          logStreamError(error, match);
         }
       },
     });

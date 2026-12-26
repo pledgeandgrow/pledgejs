@@ -327,7 +327,8 @@ the params as text.
 `params()`, `searchParams()`, `cookies()` and `headers()` helpers still
 return plain values by default, and are deprecated: `pledge dev` names each
 route that reads them, once. With `security: 'strict'` reading them throws a
-`RawInputError` that names the `validate()` call to use. Setting a cookie
+`RawInputError` that names the `validate()` call to use, and `pledge build`
+stops with a list of the helper calls it finds. Setting a cookie
 with `cookies((jar) => …)` works in both.
 
 **What strict mode does not see.** A web handler's own `Request` is the

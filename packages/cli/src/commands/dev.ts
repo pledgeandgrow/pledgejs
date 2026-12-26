@@ -76,6 +76,10 @@ export async function devCommand(options: { port?: number; hostname?: string; ht
     process.exit(1);
   }
 
+  const { findStrictRawInput, strictRawInputMessage } = await import('./strict-input');
+  const rawInput = findStrictRawInput(config);
+  if (rawInput.length > 0) console.error(strictRawInputMessage(rawInput));
+
   // Dev-only surfaces (e.g. the kit dev inbox) are enabled by an explicit
   // NODE_ENV=development rather than by "anything but production".
   process.env.NODE_ENV ??= 'development';

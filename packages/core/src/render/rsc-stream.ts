@@ -13,6 +13,7 @@ import type { RouteMatch, ResolvedRoute, PledgeConfig, AnyGenericModule, RenderS
 import { MANIFEST_SCRIPT_ID, progressiveDocument, pageProps, routeDataScript, resolveRouteHead, type PledgeManifest } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, TemplateModule } from '../router/types';
 import { getLayoutChain } from '../router/router';
+import { logStreamError } from './stream-error';
 import type { RouteTree } from '../router/types';
 import { renderHeadTags, renderViewportTags, mergeMetadata } from './head-tags';
 import { applyScriptSecurity, escapeJsonForScript, pledgeAssetUrl } from './security';
@@ -221,9 +222,8 @@ export async function renderRSCStream(ctx: RSCStreamContext): Promise<ReadableSt
         reject(error);
       },
       onError(error) {
-        if (!shellReady) {
-          reject(error);
-        }
+        if (shellReady) logStreamError(error, match);
+        else reject(error);
       },
     });
 

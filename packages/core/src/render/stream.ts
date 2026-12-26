@@ -5,6 +5,7 @@ import type { RouteMatch, ResolvedRoute, PledgeConfig, Viewport, AnyGenericModul
 import { MANIFEST_SCRIPT_ID, type PledgeManifest, pageProps, splitDocumentMarkup, pledgeAssetUrl, escapeJsonForScript, resolveRouteHead } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule, TemplateModule } from '../router/types';
 import { getLayoutChain } from '../router/router';
+import { logStreamError } from './stream-error';
 import type { RouteTree } from '../router/types';
 import { renderHeadTags, renderViewportTags, mergeMetadata } from './head-tags';
 
@@ -213,9 +214,8 @@ export async function renderSSRStream(ctx: StreamSSRContext): Promise<string> {
         settle(() => reject(error));
       },
       onError(error) {
-        if (!shellReady) {
-          settle(() => reject(error));
-        }
+        if (shellReady) logStreamError(error, match);
+        else settle(() => reject(error));
       },
     });
 

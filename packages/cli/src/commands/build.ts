@@ -41,6 +41,14 @@ export async function buildCommand(): Promise<void> {
     process.exit(1);
   }
 
+  // Before any work: these reads throw on every request of a strict app.
+  const { findStrictRawInput, strictRawInputMessage } = await import('./strict-input');
+  const rawInput = findStrictRawInput(config);
+  if (rawInput.length > 0) {
+    console.error(strictRawInputMessage(rawInput));
+    process.exit(1);
+  }
+
   loadEnv(config.rootDir, 'production');
 
   // CONTRACT §7: reproducible output. Timestamps come from SOURCE_DATE_EPOCH;

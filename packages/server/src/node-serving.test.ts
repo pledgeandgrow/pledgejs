@@ -162,6 +162,33 @@ describe('limits', () => {
     expect((await site.send('/api/echo', { method: 'POST', body: 'ok' })).text).toBe('{"size":2}');
   });
 
+  it('a refused upload that is still being sent gets the whole answer, and no reset', async () => {
+    process.env.PLEDGE_MAX_BODY_SIZE = '2000';
+    const { port } = site;
+    const socket = connect(port, '127.0.0.1');
+    let answer = '';
+    let failed: Error | undefined;
+    let hungUp = false;
+    socket.on('end', () => { hungUp = true; });
+    socket.on('data', (d) => { answer += d.toString(); });
+    socket.on('error', (e) => { failed = e; });
+    const closed = new Promise((r) => socket.once('close', r));
+    const part = Buffer.alloc(20_000, 'x');
+    socket.write(`POST /api/echo HTTP/1.1\r\nhost: localhost:${port}\r\ncontent-length: ${part.length * 10}\r\n\r\n`);
+    for (let i = 0; i < 10; i++) {
+      socket.write(part);
+      await new Promise((r) => setTimeout(r, 30));
+      // The reason is there long before the upload ends, and the server still
+      // listens: hanging up here is what resets a fast upload.
+      if (i === 5) {
+        expect(answer).toMatch(/^HTTP\/1\.1 413[\s\S]*2000 bytes/);
+        expect(hungUp).toBe(false);
+      }
+    }
+    await closed;
+    expect(failed).toBeUndefined();
+  });
+
   it('over the in-flight limit the excess gets 503 at once; probes still answer, and it recovers', async () => {
     process.env.PLEDGE_MAX_INFLIGHT = '3';
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

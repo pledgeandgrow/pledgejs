@@ -140,17 +140,35 @@ function writeError(
 const REFUSED_BODY_MS = 2000;
 
 /**
- * 413 for a body over the limit. The rest of the upload is read and thrown
- * away for a moment: closing at once resets the connection, and the client
- * shows a network error instead of the reason.
+ * 413 for a body over the limit. The whole answer goes out at once, and the
+ * rest of the upload is read and thrown away for a moment before it is ended:
+ * Node closes the connection when a `Connection: close` answer ends, and
+ * closing with the upload still arriving resets it, so the client shows a
+ * network error instead of the reason.
  */
 function refuseBody(req: IncomingMessage, res: ServerResponse, limit: number): void {
-  writeError(res, 413, `Request body too large: the limit is ${limit} bytes (PLEDGE_MAX_BODY_SIZE)`, 'text/plain', { Connection: 'close' });
-  req.on('error', () => {});
-  req.resume();
-  const timer = setTimeout(() => req.destroy(), REFUSED_BODY_MS);
+  const body = `Request body too large: the limit is ${limit} bytes (PLEDGE_MAX_BODY_SIZE)`;
+  res.writeHead(413, {
+    'Content-Type': 'text/plain',
+    'Content-Length': Buffer.byteLength(body),
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
+    Connection: 'close',
+  });
+  res.write(body);
+  const finish = () => {
+    clearTimeout(timer);
+    res.end();
+  };
+  const timer = setTimeout(() => {
+    finish();
+    req.destroy();
+  }, REFUSED_BODY_MS);
   timer.unref();
-  req.once('close', () => clearTimeout(timer));
+  req.on('error', () => {});
+  req.once('end', finish);
+  req.once('close', finish);
+  req.resume();
 }
 
 const gracefulShutdowns = new WeakMap<Server, (signal: string) => Promise<void>>();
