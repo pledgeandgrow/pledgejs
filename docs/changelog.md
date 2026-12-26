@@ -6,6 +6,7 @@ Each release has a page: what breaks, how to upgrade and what changed.
 
 | pledgestack | Released | create-pledge-app | In short |
 | --- | --- | --- | --- |
+| [0.7.0](./releases/0.7.0.md) | 2026-12-26 | 0.5.0 | Security: the data of each tenant is kept apart in queries, caches, jobs, files and Postgres, and `geoRestriction` and `middlewarePath` take effect. Read "What breaks" if your app has tenants or uses one of these settings. |
 | [0.6.0](./releases/0.6.0.md) | 2026-12-26 | 0.4.0 | Security fix: `validate()` accepted any input when the schema came from `pledgestack/kit`. Update if you use it. Pages can check their params and search params, strict mode refuses unchecked input, and new apps have a security lint. |
 | [0.5.0](./releases/0.5.0.md) | 2026-12-25 | 0.3.1 | Security: writes from other sites are refused at every entrance, and `pledge start` answers only to its own host names. Read "What breaks" if another site posts to your app or it has several names. |
 | [0.4.1](./releases/0.4.1.md) | 2026-12-25 | 0.3.1 | Security fix: many wrong passwords sent at once could avoid the lockout. Update if your app has a sign-in. |

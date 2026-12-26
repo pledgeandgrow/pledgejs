@@ -42,8 +42,8 @@ servers: for those, follow their own policy.
 
 | Version | Supported |
 | ------- | --------- |
-| 0.6.x   | Yes       |
-| < 0.6   | No        |
+| 0.7.x   | Yes       |
+| < 0.7   | No        |
 
 The framework is pre-1.0: security fixes land on the latest 0.x line only.
 

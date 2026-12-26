@@ -1,5 +1,13 @@
 # create-pledge-app
 
+## 0.5.0
+
+### Minor Changes
+
+- **Security: files in the `portal` starter belong to one customer.** A download link passed on to someone of another customer does not open, and customers such as `a-b` and `ab` no longer share a folder. Portal apps made earlier need the change by hand: copy `files/[...key]/route.ts` and `uploaderFor()` from a new app.
+- **The `portal` and `admin` starters name the tenant** in raw queries, caches and jobs.
+- **Needs PledgeJS 0.7.0**, which new apps install.
+
 ## 0.4.0
 
 ### Minor Changes

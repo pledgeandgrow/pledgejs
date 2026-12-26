@@ -83,8 +83,8 @@ weakening the config.
 Versioning uses [Changesets](https://github.com/changesets/changesets)
 (`@changesets/cli` is a root devDep, config in `.changeset/config.json`).
 
-**Policy:** two packages are published from here, `pledgestack` (`0.6.x`) and
-`create-pledge-app` (`0.4.x`). Each has its own version line (`fixed` in
+**Policy:** two packages are published from here, `pledgestack` (`0.7.x`) and
+`create-pledge-app` (`0.5.x`). Each has its own version line (`fixed` in
 `.changeset/config.json` is empty; `scripts/check-release.mjs` lists
 `create-pledge-app` as `INDEPENDENT`). Never hand-bump versions, and never add
 either package to `ignore`. A new package is `"private": true` and reaches apps

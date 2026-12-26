@@ -387,7 +387,7 @@ Self-hosting comes first. `pledge build && pledge start` runs the Node server, a
 
 ## Status and roadmap
 
-PledgeJS is pre-1.0 and its API still changes. The current line is **0.6.x** ([what changed](docs/releases/0.6.0.md)). 0.3 was a breaking change from 0.2: React only, plain TypeScript, a smaller CLI, and the add-ons moved into `pledgestack` subpaths ([release notes](docs/releases/0.3.0.md)).
+PledgeJS is pre-1.0 and its API still changes. The current line is **0.7.x** ([what changed](docs/releases/0.7.0.md)). 0.3 was a breaking change from 0.2: React only, plain TypeScript, a smaller CLI, and the add-ons moved into `pledgestack` subpaths ([release notes](docs/releases/0.3.0.md)).
 
 **1.0 has no date.** It is released when its conditions are met, and [Roadmap 4](ROADMAP-4.md) lists them with their state: among them an outside security audit, upgrades tested on real apps, and security fixes for older versions.
 
