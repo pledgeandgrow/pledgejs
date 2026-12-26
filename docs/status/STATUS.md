@@ -42,7 +42,7 @@ Generated from commit `working tree` on 2026-12-26.
 | `pledgestack` | 0.6.0 | yes | 91 | 61 | 75.75 | 69.27 |
 | `pledgestack-client` | 0.2.0 | no | 33 | 31 | 94.59 | 82.11 |
 | `pledgestack-content` | 0.2.0 | no | 1 | 2 | 96.74 | 84.3 |
-| `pledgestack-core` | 0.2.0 | no | 49 | 30 | 51.88 | 43.66 |
+| `pledgestack-core` | 0.2.0 | no | 49 | 31 | 51.88 | 43.66 |
 | `create-pledge-app` | 0.4.0 | yes | 2 | 13 | 95.56 | 90.19 |
 | `pledgestack-deploy` | 0.2.0 | no | 1 | 3 | 82.91 | 56.25 |
 | `pledgestack-eslint-plugin` | 0.2.0 | no | 4 | 4 | 94.71 | 79.53 |
@@ -65,7 +65,7 @@ Generated from commit `working tree` on 2026-12-26.
 | `@pledgestack/ui` | 0.2.0 | no | 3 | 2 | 93.51 | 82.22 |
 | `pledgestack-ws` | 0.2.0 | no | 2 | 2 | 50 | 42.11 |
 
-31 packages, 501 source files, 496 test files under packages/*/src.
+31 packages, 501 source files, 497 test files under packages/*/src.
 
 ## Coverage by package
 

@@ -33,6 +33,8 @@ let flushChain: Promise<void> = Promise.resolve();
 
 const FLUSH_DEBOUNCE_MS = 50;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
+/** A full disk is reported once, and again after a write that worked. */
+let flushFailed = false;
 
 /** Flushes to disk atomically (temp file + rename). */
 async function flush(): Promise<void> {
@@ -57,7 +59,15 @@ function scheduleFlush(): void {
   if (flushTimer) return;
   flushTimer = setTimeout(() => {
     flushTimer = null;
-    void flush();
+    // Nobody waits for this write: unhandled, its error would end the process.
+    // The entries are still in memory; only the snapshot is old.
+    flush().then(
+      () => { flushFailed = false; },
+      (e: unknown) => {
+        if (!flushFailed) console.warn(`[pledgestack] could not save the cache to disk, going on without: ${e instanceof Error ? e.message : String(e)}`);
+        flushFailed = true;
+      },
+    );
   }, FLUSH_DEBOUNCE_MS);
 }
 

@@ -80,7 +80,7 @@
       "version": "0.2.0",
       "private": true,
       "sourceFiles": 49,
-      "testFiles": 30
+      "testFiles": 31
     },
     {
       "dir": "create-pledge-app",
