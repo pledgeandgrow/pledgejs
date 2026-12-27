@@ -55,6 +55,12 @@ export interface ManifestV3 extends Omit<ManifestV2, 'schema_version' | 'routes'
   assets?: Array<{ file: string; integrity: string; bytes: number; routes: string[] }>;
   lazy?: Record<string, string>;
   licenses_file?: string;
+  /** CONTRACT-V3 §4 / ROADMAP-2 goal 123: import map for stable chunk hashes.
+   * `@pp-chunk/<name>` → `client/<name>.<hash>.js` plus per-file integrity. */
+  import_map?: {
+    imports: Record<string, string>;
+    integrity: Record<string, string>;
+  };
 }
 
 /** CONTRACT §5 additions over v1. */
@@ -199,6 +205,34 @@ function checkV3Fields(m: Record<string, unknown>, errors: string[]): void {
   if (lazy !== undefined) {
     if (typeof lazy !== 'object' || lazy === null) errors.push('"lazy" must be an object');
     else for (const [f, h] of Object.entries(lazy)) if (!isSafeManifestFile(f) || typeof h !== 'string' || !SRI_RE.test(h)) errors.push('"lazy" must map safe paths to SRI hashes');
+  }
+  const im = m.import_map;
+  if (im !== undefined) {
+    if (typeof im !== 'object' || im === null || Array.isArray(im)) {
+      errors.push('"import_map" must be an object');
+    } else {
+      const imports = im.imports as Record<string, unknown> | undefined;
+      if (imports !== undefined) {
+        if (typeof imports !== 'object' || imports === null || Array.isArray(imports)) {
+          errors.push('"import_map".imports must be an object');
+        } else {
+          for (const [spec, url] of Object.entries(imports)) {
+            if (typeof spec !== 'string' || !spec.startsWith('@pp-chunk/')) errors.push(`"import_map".imports key ${JSON.stringify(spec)} must start with @pp-chunk/`);
+            if (typeof url !== 'string' || !isSafeManifestFile(url)) errors.push(`"import_map".imports[${JSON.stringify(spec)}] must be a safe relative path`);
+          }
+        }
+      }
+      const integrity = im.integrity as Record<string, unknown> | undefined;
+      if (integrity !== undefined) {
+        if (typeof integrity !== 'object' || integrity === null || Array.isArray(integrity)) {
+          errors.push('"import_map".integrity must be an object');
+        } else {
+          for (const [url, h] of Object.entries(integrity)) {
+            if (!isSafeManifestFile(url) || typeof h !== 'string' || !SRI_RE.test(h)) errors.push(`"import_map".integrity key ${JSON.stringify(url)} must map to an SRI hash`);
+          }
+        }
+      }
+    }
   }
 }
 

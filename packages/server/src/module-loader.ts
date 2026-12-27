@@ -6,7 +6,7 @@ import type { PledgeConfig, BundlerAdapter } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, RouteHandlerModule, MiddlewareModule, LoadingModule, ErrorModule, NotFoundModule, HeadModule } from 'pledgestack-core';
 import type { ResolvedRoute } from 'pledgestack-shared';
 import { transformFile } from './transform';
-import { bumpDevSsrGeneration, devSsrModuleUrl, installDevSsrLoader } from './dev-ssr-loader';
+import { bumpDevSsrGeneration, bumpDevSsrGenerationFor, devSsrModuleUrl, installDevSsrLoader } from './dev-ssr-loader';
 
 const DEV_HOOK_EXTS = new Set(['.ts', '.tsx', '.jsx', '.mts', '.js', '.mjs']);
 
@@ -130,14 +130,13 @@ export function createModuleLoader(
   }
 
   function invalidate(filePath: string): void {
-    // One file's change can affect any module importing it.
-    if (devHooks) {
-      invalidateAll();
-      return;
-    }
     cache.delete(filePath);
-    // Also invalidate middleware if it matches
+    loadErrors.delete(filePath);
     middlewareCache.delete(filePath);
+    // With dev hooks, modules are cached by Node under their generation URL.
+    // Bump only this file's generation so it's re-imported on next load;
+    // other modules keep their cached modules (goal 119).
+    if (devHooks) bumpDevSsrGenerationFor(filePath);
   }
 
   function invalidateAll(): void {

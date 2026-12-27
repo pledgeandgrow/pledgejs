@@ -328,6 +328,27 @@ export function devImportMapScript(versions?: {
   return importMap + tags.join('');
 }
 
+/**
+ * Generates the production `<script type="importmap">` tag from pledgepack's
+ * manifest v3 `import_map` (CONTRACT-V3 §4, ROADMAP-2 goal 123).
+ *
+ * The import map maps `@pp-chunk/<name>` specifiers to the hashed client
+ * chunk URLs, each with its SRI integrity. Editing one shared module changes
+ * only that chunk's file name and the import map — every importer keeps its
+ * hash. Must be rendered before any module script or modulepreload in the
+ * page's `<head>`.
+ */
+export function prodImportMapScript(
+  importMap: { imports: Record<string, string>; integrity: Record<string, string> } | undefined,
+  cspNonce?: string,
+): string {
+  if (!importMap || Object.keys(importMap.imports).length === 0) return '';
+  const nonceAttr = cspNonce ? ` nonce="${cspNonce}"` : '';
+  // Escape `</` so the JSON can never prematurely close the script tag.
+  const mapJson = JSON.stringify(importMap).replace(/</g, '\\u003c');
+  return `<script type="importmap"${nonceAttr}>${mapJson}</script>`;
+}
+
 /** pledgepack dev tooling injected next to the dev import map (CONTRACT-V3 §6). */
 export interface DevToolsTags {
   /** `dev.fast_refresh`: load pledgepack's React Refresh runtime. */

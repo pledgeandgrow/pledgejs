@@ -175,7 +175,7 @@ export async function load(url, context, next) {
 }
 `;
 
-let state: { generation: number } | null = null;
+let state: { generations: Map<string, number> } | null = null;
 let unavailable = false;
 
 export interface DevSsrLoaderOptions {
@@ -226,7 +226,7 @@ export function installDevSsrLoader(rootDir: string, opts: DevSsrLoaderOptions =
     const root = pathToFileURL(rootDir.endsWith(sep) ? rootDir : rootDir + sep).href;
     const token = process.env.PLEDGEPACK_DEV_TOKEN ?? '';
     register(`data:text/javascript,${encodeURIComponent(DEV_SSR_HOOKS_SOURCE)}`, { data: { root, ssrUrl, token, esbuildUrl, jsxImportSource: opts.jsxImportSource ?? '', aliases: devAliases(rootDir, opts.alias) } });
-    state = { generation: 0 };
+    state = { generations: new Map() };
     return true;
   } catch {
     unavailable = true;
@@ -236,12 +236,24 @@ export function installDevSsrLoader(rootDir: string, opts: DevSsrLoaderOptions =
 
 /** Starts a new module generation: the next import reloads every local module. */
 export function bumpDevSsrGeneration(): void {
-  if (state) state.generation++;
+  if (state) {
+    for (const [path] of state.generations) {
+      state.generations.set(path, (state.generations.get(path) ?? 0) + 1);
+    }
+  }
+}
+
+/** Bumps the generation for one file only: only that module is re-imported on next load. */
+export function bumpDevSsrGenerationFor(filePath: string): void {
+  if (!state) return;
+  const key = filePath;
+  state.generations.set(key, (state.generations.get(key) ?? 0) + 1);
 }
 
 /** The URL to import a project file at under the current generation. */
 export function devSsrModuleUrl(filePath: string): string {
-  return `${pathToFileURL(filePath).href}?v=${state?.generation ?? 0}`;
+  const gen = state?.generations.get(filePath) ?? 0;
+  return `${pathToFileURL(filePath).href}?v=${gen}`;
 }
 
 /** True once the hooks are registered. */

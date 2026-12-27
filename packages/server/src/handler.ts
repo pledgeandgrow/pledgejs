@@ -1889,7 +1889,11 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         // framework script on a zero-JS page.
         if (context.routeAssets) {
           const pageAssets = pageAssetsFor(context.routeAssets, config.rootDir, match.route.filePath);
-          if (pageAssets) finalHtml = injectRouteAssets(finalHtml, pageAssets, isrEligible ? undefined : { nonce: cspNonce });
+          if (pageAssets)
+            finalHtml = injectRouteAssets(finalHtml, pageAssets, {
+              nonce: isrEligible ? undefined : cspNonce,
+              importMap: context.routeAssets.import_map ?? undefined,
+            });
         }
 
         // Stamp CSP nonce + SRI on emitted scripts. ISR-cached HTML is shared
@@ -2111,7 +2115,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     if (!type.startsWith('text/html')) return response;
     const page = pageAssetsFor(assets, config.rootDir, file);
     if (!page) return response;
-    const o = response.cspNonce ? { nonce: response.cspNonce } : undefined;
+    const o = response.cspNonce ? { nonce: response.cspNonce, importMap: assets.import_map ?? undefined } : { importMap: assets.import_map ?? undefined };
     if (typeof response.body === 'string') return { ...response, body: injectRouteAssets(response.body, page, o) };
     if (response.body instanceof ReadableStream) return { ...response, body: injectRouteAssetsStream(response.body, page, o) };
     return response;
@@ -2228,10 +2232,15 @@ export function createRequestHandler(options: RequestHandlerOptions) {
     }
   }
 
-  function invalidate() {
+  function invalidate(onlyFile?: string) {
     if (localCtx) {
-      localCtx.moduleLoader.invalidateAll();
-      localCtx = null;
+      if (onlyFile) {
+        // Goal 119: invalidate just one server entry, keeping other routes cached.
+        localCtx.moduleLoader.invalidate(onlyFile);
+      } else {
+        localCtx.moduleLoader.invalidateAll();
+        localCtx = null;
+      }
     }
   }
 

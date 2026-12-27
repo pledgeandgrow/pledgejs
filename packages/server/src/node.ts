@@ -223,12 +223,23 @@ export function startNodeServer(options: NodeServerOptions) {
   // (not just appDir) so routes importing lib/, components/, or config files
   // outside the app dir also invalidate; createHMRWatcher ignores
   // .pledge-cache writes so transform output doesn't retrigger invalidation.
+  //
+  // Goal 119: fast server rebuilds — editing a server entry (route.ts, page.tsx,
+  // layout.tsx, …) invalidates only that module; editing a shared file
+  // (lib/, components/, config) invalidates everything.
+  const serverEntryRe = /(^|\/)(route|page|layout|loading|error|template|not-found)\.(ts|tsx|js|jsx|mjs|mts)$/;
   let devWatcher: HMRWatcher | null = null;
   if (isDev) {
     try {
       devWatcher = createHMRWatcher({
         watchDir: config.rootDir,
-        onChange: () => invalidate(),
+        onChange: (filePath) => {
+          if (filePath && serverEntryRe.test(filePath)) {
+            invalidate(filePath);
+          } else {
+            invalidate();
+          }
+        },
       });
       devWatcher.start();
     } catch {

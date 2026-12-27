@@ -59,11 +59,25 @@ export function slowTests() {
 }
 
 /** Vitest arguments for the fast run (exclude the slow files) or the slow run (only them). */
-export function vitestArgs({ slow = false, extra = [] } = {}) {
+export function vitestArgs({ slow = false, extra = [], jsonPath } = {}) {
   const files = slowTests();
-  return slow
-    ? ['run', '--maxWorkers=4', ...files, ...extra]
-    : ['run', '--maxWorkers=4', ...files.flatMap((f) => ['--exclude', f]), ...extra];
+  const base = slow
+    ? ['run', ...files, ...extra]
+    : ['run', ...files.flatMap((f) => ['--exclude', f]), ...extra];
+  // Limit concurrency so jsdom environments don't exhaust memory on CI.
+  // Vitest defaults to one worker per CPU; cap at 4 to keep jsdom setup
+  // (~96 s summed across files) from dominating the run.
+  const workers = Math.min(4, Math.max(1, Math.floor(require('node:os').cpus().length / 2)));
+  return [
+    ...base,
+    '--maxWorkers',
+    String(workers),
+    '--no-file-parallelism',
+    '--sequence.shuffle=false',
+    '--reporter=default',
+    '--reporter=json',
+    `--outputFile.json=${jsonPath}`,
+  ];
 }
 
 /** Files of a vitest JSON report that took longer than `limitMs`. */
@@ -87,7 +101,7 @@ function main() {
   const json = join(tmp, 'vitest.json');
   const vitest = join(ROOT, 'node_modules', 'vitest', 'vitest.mjs');
   const started = performance.now();
-  const r = spawnSync(process.execPath, [vitest, ...vitestArgs({ slow, extra: [...extra, '--reporter=default', '--reporter=json', `--outputFile.json=${json}`] })], {
+  const r = spawnSync(process.execPath, [vitest, ...vitestArgs({ slow, extra, jsonPath: json })], {
     cwd: ROOT,
     stdio: 'inherit',
   });

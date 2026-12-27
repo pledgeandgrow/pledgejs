@@ -47,6 +47,11 @@ export interface RouteAssets {
   documents?: Record<string, PageAssets>;
   /** Every URL the server may serve from `client/`, with its integrity (lazy chunks included). */
   integrity: Record<string, string>;
+  /** CONTRACT-V3 §4 / ROADMAP-2 goal 123: import map for stable chunk hashes. */
+  import_map?: {
+    imports: Record<string, string>;
+    integrity: Record<string, string>;
+  };
 }
 
 /** `client/route-orders.3f9a1c.js` → `/__pledge__/client/route-orders.3f9a1c.js`. */
@@ -111,12 +116,12 @@ export function routeAssetsFromManifest(manifest: ManifestV3, plan: Pick<ClientE
       js: route?.js_transfer ?? NO_JS,
     };
   }
-  if (!styles) return { version: 1, pages, integrity };
+  if (!styles) return { version: 1, pages, integrity, import_map: manifest.import_map ?? undefined };
   const documents: Record<string, PageAssets> = {};
   for (const [file, ids] of Object.entries(styles.documents)) {
     documents[file] = { path: '', hydration: 'none', scripts: [], preload: [], styles: cssOf(ids).map(ref), js: NO_JS };
   }
-  return { version: 1, pages, documents, integrity };
+  return { version: 1, pages, documents, integrity, import_map: manifest.import_map ?? undefined };
 }
 
 export function writeRouteAssets(outDirAbs: string, assets: RouteAssets): string {

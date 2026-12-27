@@ -32,6 +32,13 @@ export interface RouteAssets {
   /** Answers that are not one of the pages: not-found, global-error and .mdx files (styles only). */
   documents?: Record<string, PageAssets>;
   integrity: Record<string, string>;
+  /** CONTRACT-V3 §4 / ROADMAP-2 goal 123: import map for stable chunk hashes.
+   * `@pp-chunk/<name>` → client chunk URL + SRI integrity. Injected into
+   * `<head>` before any module script/modulepreload. */
+  import_map?: {
+    imports: Record<string, string>;
+    integrity: Record<string, string>;
+  };
 }
 
 export const CLIENT_CHUNK_PREFIX = '/__pledge__/client/';
@@ -78,13 +85,25 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').repl
 export interface InjectOptions {
   /** Per-request CSP nonce for the injected scripts and modulepreloads. */
   nonce?: string;
+  /** CONTRACT-V3 §4 import map — rendered before any module script/modulepreload. */
+  importMap?: { imports: Record<string, string>; integrity: Record<string, string> };
 }
 
 const nonceAttr = (o?: InjectOptions) => (o?.nonce ? ` nonce="${esc(o.nonce)}"` : '');
 
-/** Head tags for one page: styles, then modulepreloads (dependencies first). */
+/** Head tags for one page: import map, styles, then modulepreloads (dependencies first). */
 export function routeHeadTags(page: PageAssets, o?: InjectOptions): string {
   const out: string[] = [];
+  // Import map first — must precede any module script/modulepreload so the
+  // browser can resolve `@pp-chunk/<name>` specifiers (CONTRACT-V3 §4).
+  if (o?.importMap) {
+    const entries = Object.entries(o.importMap.imports);
+    if (entries.length > 0) {
+      const mapJson = JSON.stringify(o.importMap).replace(/</g, '\\u003c');
+      const nonceAttr = o?.nonce ? ` nonce="${esc(o.nonce)}"` : '';
+      out.push(`<script type="importmap"${nonceAttr}>${mapJson}</script>`);
+    }
+  }
   for (const s of page.styles) out.push(`<link rel="stylesheet" href="${esc(s.url)}" integrity="${esc(s.integrity)}" crossorigin="anonymous" />`);
   for (const p of page.preload) out.push(`<link rel="modulepreload"${nonceAttr(o)} href="${esc(p.url)}" integrity="${esc(p.integrity)}" crossorigin="anonymous" />`);
   return out.join('\n  ');
