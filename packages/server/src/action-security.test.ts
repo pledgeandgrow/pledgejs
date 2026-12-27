@@ -62,9 +62,11 @@ function makeApp(extra: Partial<PledgeConfig> = {}): { root: string; config: Ple
 
 function req(path: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
   return {
-    url: new URL(`http://localhost:3000${path}`),
+    // A plain-HTTP, non-loopback host (dev on a LAN address): the framework's
+    // cookies keep their plain names there. Loopback is covered below.
+    url: new URL(`http://192.168.1.20:3000${path}`),
     method: init.method ?? 'GET',
-    headers: { host: 'localhost:3000', ...(init.headers ?? {}) },
+    headers: { host: '192.168.1.20:3000', ...(init.headers ?? {}) },
     body: init.body ?? null,
   };
 }
@@ -206,6 +208,21 @@ describe('B-11/12: session-bound, timestamped action token', () => {
     const host = await handler(https(actionReq(id, { headers: { cookie: `__Host-pledge_at=${token}` } })));
     expect(host.status).toBe(200);
     expect(ran).toBe(1);
+  });
+
+  it('plain http://localhost uses the production names in Chrome and Firefox, the plain names in Safari', async () => {
+    const { config } = makeApp();
+    const { handler } = createRequestHandler({ config, isDev: true });
+    const local = (ua: string) => ({ ...req('/hello'), url: new URL('http://localhost:3000/hello'), headers: { host: 'localhost:3000', 'user-agent': ua } });
+    const names = async (ua: string) => ((await handler(local(ua))).cookies ?? []).map((c) => c.split('=')[0]).sort();
+    const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+    const firefox = 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0';
+    const safari = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+    const iosChrome = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0 Mobile/15E148 Safari/604.1';
+    expect(await names(chrome)).toEqual(['__Host-pledge_at', '__Host-pledge_ct']);
+    expect(await names(firefox)).toEqual(['__Host-pledge_at', '__Host-pledge_ct']);
+    expect(await names(safari)).toEqual(['pledge_at', 'pledge_ct']);
+    expect(await names(iosChrome)).toEqual(['pledge_at', 'pledge_ct']);
   });
 
   it('uses __Host-pledge_at under NODE_ENV=production even behind a TLS-terminating proxy', async () => {
@@ -433,7 +450,15 @@ describe('SECURITY-100 #36: action content-type gate normalizes variants', () =>
     expect(res.status).toBe(200);
   });
 
-  it.each(['text/plain', 'text/html', ''])(
+  it.each([
+    'text/plain',
+    'text/html',
+    '',
+    // A "simple" type that only *mentions* JSON in a parameter (no preflight).
+    'text/plain;a=application/json',
+    'application/jsonx',
+    'text/plain; application/x-www-form-urlencoded',
+  ])(
     'rejects %s with 415 before parsing',
     async (ct) => {
       const { config } = makeApp();

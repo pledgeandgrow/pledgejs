@@ -1,6 +1,30 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { compareVersions } from './upgrade';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { compareVersions, updatePackageVersion } from './upgrade';
+
+describe('pledge upgrade — react report (bug 34)', () => {
+  const run = async (react: string | undefined) => {
+    const dir = mkdtempSync(join(tmpdir(), 'pledge-upgrade-'));
+    try {
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: { pledgestack: '^0.1.0', ...(react ? { react, 'react-dom': react } : {}) } }));
+      const r = await updatePackageVersion(dir, '1.0.0');
+      return { r, pkg: JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  it('says "updated" when it moved react to v19, "current" when it was already there', async () => {
+    expect((await run('^18.2.0')).r.react).toBe('updated');
+    const old1819 = await run('^18.19.0');
+    expect(old1819.r.react).toBe('updated');
+    expect(old1819.pkg.dependencies.react).toBe('^19.0.0');
+    expect((await run('^19.2.0')).r.react).toBe('current');
+    expect((await run(undefined)).r.react).toBe('absent');
+  });
+});
 
 describe('pledge upgrade — compareVersions', () => {
   it('orders plain versions', () => {

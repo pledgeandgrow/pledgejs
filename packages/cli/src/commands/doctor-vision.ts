@@ -260,7 +260,7 @@ export function checkRateLimitStore(
     level: policy.level === 'error' ? 'error' : 'warning',
     category: CAT_RL,
     message: policy.message ?? 'rate limiting uses the per-process memory store',
-    fix: 'Set rateLimit.store (e.g. redisRateLimitStore) for multi-instance production',
+    fix: 'Set rateLimit.store for multi-instance production: sqlRateLimitStore on the app\'s own Postgres or SQLite, or redisRateLimitStore',
   });
 }
 

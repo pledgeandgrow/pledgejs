@@ -1,5 +1,5 @@
 import { mkdir, writeFile, copyFile, readdir, readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import type { PledgeConfig } from 'pledgestack-shared';
 import { PluginRunner } from 'pledgestack-shared';
 import { resolveBundlerAdapter } from '../bundler-resolver';
@@ -175,6 +175,12 @@ export async function buildCommand(): Promise<void> {
   };
   const { createRouter: createStaticRouter } = await import('pledgestack-core');
   const staticRouter = createStaticRouter(routes, config);
+  // `render: 'html'` pages are pledgestack-html nodes: prerendering and the
+  // static export must render them through the html adapter, not React.
+  if (config.render === 'html') {
+    const { initRenderer } = await import('pledgestack-core');
+    await initRenderer(config);
+  }
 
   if (config.output === 'export') {
     console.log('  → Generating static export...');
@@ -231,6 +237,11 @@ export async function buildCommand(): Promise<void> {
   // 7. Copy public directory
   await copyPublicDir(config);
 
+  // 8. The folder static hosts publish (`pledge deploy` to Cloudflare
+  // Pages, Netlify, Vercel): pages, client assets and public/ only.
+  const staged = await stageStaticSite(outDir);
+  console.log(`  ✓ Static site: ${staged} files in ${relative(config.rootDir, join(outDir, STATIC_SITE_DIR))}`);
+
   if (unprotectedExternalAssets.size > 0) {
     console.warn('\n  ⚠ External subresources without integrity attributes:');
     for (const url of [...unprotectedExternalAssets].slice(0, 10)) {
@@ -265,6 +276,20 @@ export async function buildCommand(): Promise<void> {
     const sha = createHash('sha256').update(readFileSync(sbomPath)).digest('hex');
     writeFileSync(`${sbomPath}.sha256`, `${sha}  ${sbomPath.split(/[\\/]/).pop()}\n`);
     console.log(`  ✓ SBOM written to ${sbomPath} (+ .sha256)`);
+    // VEX: the app's own statements (security/vex.json) about known
+    // vulnerabilities in what the SBOM lists. A bad statement fails the build:
+    // a VEX file that is wrong is worse than none.
+    const { writeVex, VexError } = await import('pledgestack-server');
+    try {
+      const vex = writeVex(config.rootDir, join(config.rootDir, config.outDir), sbomPath);
+      if (vex.path) console.log(`  ✓ VEX written to ${vex.path} (${vex.statements} statement(s))`);
+    } catch (err) {
+      if (err instanceof VexError) {
+        console.error(`\n  ✖ ${err.message}\n`);
+        process.exit(1);
+      }
+      throw err;
+    }
     // ROADMAP goal 55: Ed25519 signature when PLEDGE_SBOM_SIGN_KEY is set.
     const { signSbom, signSbomEd25519 } = await import('pledgestack-server');
     const edSigned = signSbomEd25519(sbomPath);
@@ -369,6 +394,14 @@ export async function buildCommand(): Promise<void> {
     console.warn(`  ⚠ JS budget report skipped: ${err}`);
   }
 
+  // Onion mode: no page may load anything from a clearnet host (docs/onion.md).
+  if (config.onion && config.onion.noClearnet !== false) {
+    const { scanForClearnet, formatClearnetLoads } = await import('./onion');
+    const loads = scanForClearnet(config);
+    for (const line of formatClearnetLoads(loads)) (loads.length ? console.error : console.log)(line);
+    if (loads.length) process.exit(1);
+  }
+
   // ROADMAP-2 goal 153: record every output file for `pledge start --verify`.
   try {
     const { writeBuildIntegrity } = await import('pledgestack-server');
@@ -417,19 +450,89 @@ export function assertProductionBundler(
   process.exit(1);
 }
 
+/** Subfolder of the build output that static hosts publish. */
+export const STATIC_SITE_DIR = 'static';
+
+/** Build-output folders and files that must never reach a static host. */
+const STATIC_SITE_SKIP_DIRS = new Set([STATIC_SITE_DIR, 'server', 'client', 'report', 'public', 'node_modules', 'cache']);
+const STATIC_SITE_SKIP_ASSETS = new Set(['build-integrity.json']);
+
+/**
+ * Writes `<outDir>/static/`: what a static host should serve, and nothing
+ * else. The build output root also holds server bundles, manifests and the
+ * SBOM, so publishing it whole would leak server code; publishing only
+ * `public/` (as the deploy targets used to) shipped no pages at all.
+ *
+ * - every `.html` page under the output root (outside the folders above),
+ * - `__pledge__/` client assets (minus the integrity record and source maps),
+ * - the copied `public/` files on top, as `pledge start` serves them first.
+ *
+ * Returns the number of files written.
+ */
+export async function stageStaticSite(outDir: string): Promise<number> {
+  const { rm } = await import('node:fs/promises');
+  const dest = join(outDir, STATIC_SITE_DIR);
+  await rm(dest, { recursive: true, force: true });
+  let count = 0;
+  const copyInto = async (src: string, to: string) => {
+    await mkdir(join(to, '..'), { recursive: true });
+    await copyFile(src, to);
+    count++;
+  };
+  async function pages(dir: string, rel: string): Promise<void> {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue;
+      const src = join(dir, entry.name);
+      const relPath = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (rel === '' && (STATIC_SITE_SKIP_DIRS.has(entry.name) || entry.name === '__pledge__')) continue;
+        await pages(src, relPath);
+      } else if (entry.isFile() && entry.name.endsWith('.html')) {
+        await copyInto(src, join(dest, relPath));
+      }
+    }
+  }
+  async function tree(dir: string, to: string, filter: (name: string) => boolean): Promise<void> {
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw err;
+    }
+    for (const entry of entries) {
+      const src = join(dir, entry.name);
+      if (entry.isDirectory()) await tree(src, join(to, entry.name), filter);
+      else if (entry.isFile() && filter(entry.name)) await copyInto(src, join(to, entry.name));
+    }
+  }
+  await pages(outDir, '');
+  await tree(join(outDir, '__pledge__'), join(dest, '__pledge__'), (n) => !STATIC_SITE_SKIP_ASSETS.has(n) && !n.endsWith('.map'));
+  // public/ was already filtered for dotfiles by copyPublicDir.
+  await tree(join(outDir, 'public'), dest, () => true);
+  return count;
+}
+
 async function copyPublicDir(config: PledgeConfig): Promise<void> {
   const publicDir = join(config.rootDir, config.publicDir);
   const outPublic = join(config.rootDir, config.outDir, 'public');
 
-  async function copyDir(src: string, dest: string): Promise<number> {
+  async function copyDir(src: string, dest: string, top: boolean): Promise<number> {
     let count = 0;
     const entries = await readdir(src, { withFileTypes: true });
     await mkdir(dest, { recursive: true });
     for (const entry of entries) {
+      // Dotfiles (.env, .git, .DS_Store) land in public/ by accident: never
+      // ship them. A static host serving the output would publish them.
+      // .well-known/ (security.txt, ACME) stays.
+      if (entry.name.startsWith('.') && !(top && entry.name === '.well-known' && entry.isDirectory())) {
+        console.warn(`  ⚠ Skipped ${relative(config.rootDir, join(src, entry.name))}: dotfiles are never published`);
+        continue;
+      }
       const srcPath = join(src, entry.name);
       const destPath = join(dest, entry.name);
       if (entry.isDirectory()) {
-        count += await copyDir(srcPath, destPath);
+        count += await copyDir(srcPath, destPath, false);
       } else {
         await copyFile(srcPath, destPath);
         count++;
@@ -439,7 +542,7 @@ async function copyPublicDir(config: PledgeConfig): Promise<void> {
   }
 
   try {
-    const total = await copyDir(publicDir, outPublic);
+    const total = await copyDir(publicDir, outPublic, true);
     console.log(`  ✓ Copied ${total} public assets`);
   } catch (err) {
     // A missing public directory is fine; anything else (permissions, a failed

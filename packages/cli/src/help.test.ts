@@ -9,6 +9,14 @@ const SUPPORTED = [
   'docker', 'auth', 'codemod', 'clean', 'typecheck', 'typegen', 'audit', 'qualify',
   // ROADMAP-2 goal 190: incident tooling.
   'sessions', 'maintenance',
+  // Zero-downtime releases and egress learning.
+  'release', 'egress',
+  // The generated privacy manifest.
+  'privacy',
+  // The compliance report (docs/design/compliance-report.md).
+  'report',
+  // Onion services and dynamic probing (docs/onion.md, docs/security.md).
+  'onion', 'probe',
 ];
 
 /** Command names in the help's "Commands:" section. */
@@ -37,7 +45,7 @@ describe('pledge --help', () => {
     for (const gone of ['fmt', 'lint', 'bench', 'playground', 'analyze', 'storybook', 'remove', 'list', 'update', 'create', 'test']) {
       expect(helpCommands(text)).not.toContain(gone);
     }
-    expect(text).not.toMatch(/\.psx|Rust|cargo|NAPI/i);
+    expect(text).not.toMatch(/\.psx|\bRust\b|\bcargo\b|\bNAPI\b/i);
   });
 });
 

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { writeBuildIntegrity } from 'pledgestack-server';
-import { startupVerification } from './start';
+import { runsStartupVerification, startupVerification } from './start';
 
 let dirs: string[] = [];
 afterEach(() => {
@@ -40,5 +40,14 @@ describe('pledge start --verify (goal 153)', () => {
     const root = mkdtempSync(join(tmpdir(), 'pledge-sv-'));
     dirs.push(root);
     expect(startupVerification({ rootDir: root, outDir: '.pledge', security: 'standard' }, true, quiet)).toBe(false);
+  });
+});
+
+describe('runsStartupVerification', () => {
+  it('reload workers always verify; the supervisor and a plain sandbox relaunch do not', () => {
+    expect(runsStartupVerification({ sandboxed: true, worker: true, supervisor: false })).toBe(true);
+    expect(runsStartupVerification({ sandboxed: false, worker: false, supervisor: true })).toBe(false);
+    expect(runsStartupVerification({ sandboxed: true, worker: false, supervisor: false })).toBe(false);
+    expect(runsStartupVerification({ sandboxed: false, worker: false, supervisor: false })).toBe(true);
   });
 });

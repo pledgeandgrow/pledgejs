@@ -96,7 +96,7 @@ export function checkHorizontalScaling(
   if (config.rateLimit !== false) {
     const policy = rateLimitStorePolicy(config, {});
     if (policy.level !== 'ok') {
-      fail(`rate limits use the per-process memory store: the effective limit is ${instances}× the configured one`, 'Set rateLimit.store (e.g. redisRateLimitStore) to a store shared by every instance');
+      fail(`rate limits use the per-process memory store: the effective limit is ${instances}× the configured one`, 'Set rateLimit.store to a store shared by every instance: sqlRateLimitStore on the app\'s own Postgres or SQLite, or redisRateLimitStore');
     }
   }
 

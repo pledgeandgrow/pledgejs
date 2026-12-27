@@ -37,6 +37,7 @@ export { routeAssetsFromManifest, writeRouteAssets, clientFileUrl, ROUTE_ASSETS_
 export { devRouteAssetsFromPlan, writeDevRouteAssets, DEV_ROUTE_ASSETS_FILE, type DevRouteAssets, type DevPageAssets } from './route-assets';
 export { securityPanelData, scanRouteSource, collectRouteSecurityFacts, grantedCapabilities, devSecurityPanel, type RouteSecurityFacts, type RouteSecurityPanel, type DevSecurityPanel } from './security-panel';
 import { devSecurityPanel } from './security-panel';
+import { attachCrashHandler } from './dev-restart';
 import { collectRouteCapabilities } from './policy';
 export { jsBudgetReport, jsBudgetReportFromManifest, formatJsBudgetReport, budgetFor, type JsBudgetConfig, type JsBudgetReport, type RouteJsBudget } from './js-budget';
 
@@ -283,7 +284,7 @@ export const pledgepackAdapter: BundlerAdapter = {
 
     let proc = spawnQuiet();
     let stopped = false;
-    let restartCount = 0;
+    const restartState = { restarts: 0 };
     const MAX_RESTARTS = 5;
 
     // Goal 78-79: track a startup-time failure (spawn error or the process
@@ -335,36 +336,14 @@ export const pledgepackAdapter: BundlerAdapter = {
       proc.off('exit', startupHandlers.onEarlyExit);
     }
 
-    // Goal 83: bounded auto-restart if the dev server crashes *after*
-    // successfully starting (not during startup, which is handled above).
-    // Exponential backoff (1s, 2s, 4s, ... capped at 30s), gives up after
-    // MAX_RESTARTS so a persistently-crashing binary doesn't restart
-    // forever and mask the underlying problem.
-    function attachCrashHandler(p: ChildProcess) {
-      p.on('exit', (code, signal) => {
-        if (stopped) return; // Expected exit via stop() below.
-        if (restartCount >= MAX_RESTARTS) {
-          console.error(
-            `[pledgepack] dev server crashed (code=${code ?? 'null'}, signal=${signal ?? 'none'}) ` +
-              `and has exceeded ${MAX_RESTARTS} restart attempts — giving up. Run "pledge dev" ` +
-              `directly to see the underlying error.`,
-          );
-          return;
-        }
-        const delayMs = Math.min(1000 * 2 ** restartCount, 30000);
-        restartCount++;
-        console.error(
-          `[pledgepack] dev server crashed (code=${code ?? 'null'}, signal=${signal ?? 'none'}) — ` +
-            `restarting in ${delayMs}ms (attempt ${restartCount}/${MAX_RESTARTS})`,
-        );
-        setTimeout(() => {
-          if (stopped) return;
-          proc = spawnQuiet();
-          attachCrashHandler(proc);
-        }, delayMs);
-      });
-    }
-    attachCrashHandler(proc);
+    // Goal 83: bounded auto-restart after a post-startup crash; respawned
+    // children get an 'error' listener too (see dev-restart.ts).
+    attachCrashHandler(proc, {
+      stopped: () => stopped,
+      respawn: () => (proc = spawnQuiet()),
+      maxRestarts: MAX_RESTARTS,
+      state: restartState,
+    });
 
     return {
       port,

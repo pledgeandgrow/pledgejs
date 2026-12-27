@@ -18,6 +18,7 @@
 
 import { createElement, type ComponentType, type ReactNode } from 'react';
 import { hydrateRoot } from 'react-dom/client';
+import { installPageData } from 'pledgestack-shared';
 import { reportRecoverableError } from './hydration-report';
 import { RouterProvider, resolveRouteElement, type PledgeRouteData, type RouteMapEntry } from './router';
 
@@ -71,6 +72,7 @@ export function hydrateRouteEntry(routes: Record<string, RouteMapEntry>): void {
   if (typeof document === 'undefined') return;
   const root = document.getElementById('__pledge_root__');
   if (!root) return;
+  installPageData();
   const w = window as unknown as { __PLEDGE_ROUTE__?: PledgeRouteData };
   const routeData = w.__PLEDGE_ROUTE__ ?? { pattern: window.location.pathname, params: {}, searchParams: {} };
   const tree = resolveRouteElement(routes, routeData);

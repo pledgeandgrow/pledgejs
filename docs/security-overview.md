@@ -61,18 +61,26 @@ What is not done yet, without softening:
   ([security-review-scope.md](security-review-scope.md)); no reviewer has
   been engaged and no findings are published (ROADMAP goal 100). Until
   then, treat every claim here as tested by us, not audited by anyone else.
-- **Tenant isolation is `open`.** The kit's repository scopes every query it
+- **Tenant isolation is `partial`.** The kit's repository scopes every query it
   builds to the caller's tenant
   ([`tenancy.test.ts`](../packages/kit/src/tenancy.test.ts),
   [`tenancy.property.test.ts`](../packages/kit/src/tenancy.property.test.ts)),
-  but nothing yet proves that every query path in an app goes through it.
+  and on Postgres `rlsSql(schema)` adds row-level security so the database
+  itself refuses another tenant's rows
+  ([`privacy-features.test.ts`](../packages/kit/src/privacy-features.test.ts)).
+  What is missing: the policies are checked as generated SQL and against a
+  recording fake, not yet against a real Postgres in CI, and SQLite has no
+  row-level security, so a hand-written query there is not scoped.
 - **Four classes are `partial`:** CSRF, unvalidated input, DNS rebinding
   and brute force. The mechanism exists but does not yet reach every sink
   or input.
 - **The Linux sandbox profile is partial** (ROADMAP goal 48). The Landlock
   profile and the `landrun`/bubblewrap commands are tested, but no CI job
-  runs a server under them yet, and the seccomp syscall list is recorded,
-  not compiled or enforced.
+  runs a server under them yet. The seccomp syscall list is compiled to a
+  BPF filter and loaded through bubblewrap
+  ([`seccomp.test.ts`](../packages/server/src/seccomp.test.ts) checks what
+  the program does to every syscall number), but it has not run on a real
+  kernel in CI, and landrun cannot load it.
 - **Node's permission model does not cover `node:sqlite`.** While writing
   the [tutorial](tutorial/admin-dashboard.md) we saw, on Node 24.10, a
   SQLite database file written without a write grant. This was a manual

@@ -119,11 +119,7 @@ export function extractFrontmatter(source: string): { frontmatter: Record<string
     else if (value === 'null') value = null;
     else if (/^\d+$/.test(value as string)) value = Number(value);
     else if ((value as string).startsWith('[') && (value as string).endsWith(']')) {
-      value = (value as string)
-        .slice(1, -1)
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
+      value = splitFrontmatterArray((value as string).slice(1, -1));
     } else {
       // Remove surrounding quotes
       value = (value as string).replace(/^["']|["']$/g, '');
@@ -134,6 +130,36 @@ export function extractFrontmatter(source: string): { frontmatter: Record<string
   }
 
   return { frontmatter, content };
+}
+
+/**
+ * Splits the inside of a `[a, "b, c", 'd']` frontmatter array: commas inside
+ * quotes do not split, and each item's surrounding quotes are removed.
+ */
+function splitFrontmatterArray(inner: string): string[] {
+  const items: string[] = [];
+  let current = '';
+  let quote: string | null = null;
+  for (const ch of inner) {
+    if (quote) {
+      if (ch === quote) quote = null;
+      current += ch;
+    } else if ((ch === '"' || ch === "'") && current.trim() === '') {
+      // Only a quote that opens an item quotes it (`don't` stays as is).
+      quote = ch;
+      current += ch;
+    } else if (ch === ',') {
+      items.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  items.push(current);
+  return items
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) => (s.length >= 2 && (s[0] === '"' || s[0] === "'") && s[s.length - 1] === s[0] ? s.slice(1, -1) : s));
 }
 
 /**

@@ -62,10 +62,15 @@ export class CronScheduler {
       }
     };
 
-    if (isStandardCron(schedule)) {
+    const intervalMs = isStandardCron(schedule) ? null : this.parseSchedule(schedule);
+    if (intervalMs !== null && intervalMs <= MAX_TIMEOUT_MS) {
+      entry.timer = setInterval(runHandler, intervalMs);
+    } else {
       // Standard cron: compute the delay to the next matching time and
       // reschedule after each run (a fixed interval can't represent e.g.
       // "0 2 * * *", which previously threw "Invalid cron schedule").
+      // Intervals longer than setInterval's 2^31-1 ms limit (every-30-days:
+      // Node clamps them to 1 ms, a busy loop) take the same capped-hop path.
       // `token` identifies this start() call: stop() (or stop()+start()) while a
       // handler is mid-flight must not let the old chain re-arm itself.
       const token = {};
@@ -87,12 +92,9 @@ export class CronScheduler {
         }, hop);
       };
       const scheduleNext = () => {
-        arm(Date.now() + cronNextDelay(schedule, new Date(), this.timezone));
+        arm(Date.now() + (intervalMs ?? cronNextDelay(schedule, new Date(), this.timezone)));
       };
       scheduleNext();
-    } else {
-      const intervalMs = this.parseSchedule(schedule);
-      entry.timer = setInterval(runHandler, intervalMs);
     }
   }
 

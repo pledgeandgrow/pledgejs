@@ -691,6 +691,8 @@ interface ResolvedAuth {
         passkeys: boolean;
         passwordReset: boolean;
         lockout: boolean;
+        primary: 'passkeys' | 'oauth' | 'password';
+        passwordless: boolean;
     };
     password: {
         hash: typeof hashPassword;
@@ -1291,7 +1293,7 @@ function isSameSiteRequest(headers: Record<string, string>, options?: {
 function isWebAuthnSupported(): boolean;
 
 // markStepUp
-function markStepUp(session: StepUpSession, method: string, now?: number): StepUpSession;
+function markStepUp(session: StepUpSession, method: string | readonly string[], now?: number): StepUpSession;
 
 // needsRefresh
 function needsRefresh(tokens: OAuthTokens): boolean;
@@ -1406,7 +1408,7 @@ function trustedScript(input: string): string;
 function trustedScriptURL(input: string): string;
 
 // validateCsrfToken
-function validateCsrfToken(cookieToken: string | undefined, headerToken: string | undefined): boolean;
+function validateCsrfToken(cookieToken: string | undefined, submittedToken: string | undefined): boolean;
 
 // validateEnv
 function validateEnv(schema: EnvSchema, source?: Record<string, string | undefined>): EnvValidationResult;

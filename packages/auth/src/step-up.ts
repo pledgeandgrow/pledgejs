@@ -9,6 +9,7 @@
  * TOTP, then re-issues the session with `markStepUp`.
  */
 
+import { recordAccessCheck } from 'pledgestack-shared';
 import type { SessionData } from './index';
 
 /** Strong factors that satisfy a step-up by default. */
@@ -65,6 +66,7 @@ export function checkStepUp(session: StepUpSession | null | undefined, policy: S
 /** Throws `StepUpRequiredError` unless the session passes `checkStepUp`. */
 export function requireStepUp(session: StepUpSession | null | undefined, policy: StepUpPolicy = {}): void {
   const r = checkStepUp(session, policy);
+  recordAccessCheck('step-up', r.ok);
   if (!r.ok) throw new StepUpRequiredError(r);
 }
 
@@ -74,8 +76,15 @@ export function requireStepUp(session: StepUpSession | null | undefined, policy:
  * `sessions.regenerateSessionAsync(oldToken, data)` so the step-up also
  * rotates the session id.
  */
-export function markStepUp(session: StepUpSession, method: string, now: number = Date.now()): StepUpSession {
-  const amr = [...new Set([...(session.amr ?? []), method])];
+export function markStepUp(
+  session: StepUpSession,
+  method: string | readonly string[],
+  now: number = Date.now(),
+): StepUpSession {
+  // Only the methods used in *this* authentication: `amr` means "methods used
+  // at `authAt`", so carrying older ones forward would let a password-only
+  // re-auth satisfy a TOTP/passkey policy with a fresh timestamp.
+  const amr = [...new Set(typeof method === 'string' ? [method] : method)];
   const { jti: _jti, expiresAt: _exp, ...rest } = session;
   return { ...rest, authAt: now, amr };
 }

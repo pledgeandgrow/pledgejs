@@ -104,6 +104,14 @@ export function auditDiff(
 }
 
 const PII_META_KEYS = /(email|phone|password|secret|token|address|name|ssn|iban|card)/i;
+/**
+ * Diff keys redacted by name, whether or not the schema marks them `.pii()`.
+ * A change-password action has no PII flag on `newPassword`, and an entry in
+ * the hash-chained log cannot be removed later without breaking the chain.
+ * Narrower than the meta pattern: a bare `name` (a product's, a project's)
+ * stays readable in the diff.
+ */
+const SENSITIVE_DIFF_KEYS = /(pass(word|wd|phrase)|secret|token|api[-_]?key|private[-_]?key|credential|otp|cvv|ssn|iban|card|email|phone|address|(first|last|full|legal|maiden)[-_]?name)/i;
 
 export interface AuditLog {
   record(event: Omit<AuditEvent, 'seq' | 'at'> & { pii?: readonly string[] }): Promise<AuditEvent>;
@@ -135,7 +143,7 @@ export function createAuditLog(options: AuditLogOptions = {}): AuditLog {
       if (event.diff) {
         for (const k of Object.keys(event.diff)) {
           const d = event.diff[k];
-          if (pii.includes(k) || isPii(d.from) || isPii(d.to)) {
+          if (pii.includes(k) || SENSITIVE_DIFF_KEYS.test(k) || isPii(d.from) || isPii(d.to)) {
             event.diff[k] = { from: d.from === null ? null : REDACTED, to: d.to === null ? null : REDACTED };
           }
         }
@@ -207,6 +215,34 @@ export function actionAuditHook(
       action: `rpc:${event.actionId}`,
       outcome,
       meta: { kind: event.kind, status: event.status, durationMs: event.durationMs },
+    }).catch(() => { /* an audit sink must never break the request it observes */ });
+  };
+}
+
+/** What the framework hands `tripwires.onTrip` (pledgestack-shared `TripwireEvent`). */
+export interface FrameworkTripwireEvent {
+  kind: 'path' | 'form-field';
+  method: string;
+  path: string;
+  clientIdentifier: string;
+  at: string;
+}
+
+/**
+ * Records tripwire hits (decoy paths, the decoy form field) in an audit log,
+ * so they land in the same hash-chained record as everything else:
+ * `defineConfig({ tripwires: { onTrip: tripwireAuditHook(log) } })`. The
+ * client identifier is kept (truncated unless full IP logging is on): who
+ * probed is the point of a tripwire.
+ */
+export function tripwireAuditHook(log: AuditLog = getDefaultAuditLog()): (event: FrameworkTripwireEvent) => void {
+  return (event) => {
+    void log.record({
+      actor: null,
+      action: `tripwire:${event.kind}`,
+      target: event.path,
+      outcome: 'denied',
+      meta: { method: event.method, client: event.clientIdentifier },
     }).catch(() => { /* an audit sink must never break the request it observes */ });
   };
 }

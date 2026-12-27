@@ -140,7 +140,7 @@ interface IslandOptions {
 }
 
 // Link
-function Link<const H extends string>({ href, children, prefetch, scroll, replace, priority, ...props }: {
+function Link<const H extends string>({ href, children, prefetch, scroll, replace, priority, onClick, ...props }: {
     href: H & ValidHref<H>;
     children: ReactNode;
     prefetch?: boolean | 'intent' | 'render' | 'none' | 'visible';
@@ -233,7 +233,7 @@ type RawSearchInput = URLSearchParams | string | Record<string, string | string[
 
 // ReadonlyURLSearchParams
 class ReadonlyURLSearchParams {
-    constructor(params: Record<string, string>);
+    constructor(params: Record<string, string> | URLSearchParams | string);
     get(name: string): string | null;
     getAll(name: string): string[];
     has(name: string): boolean;
@@ -269,6 +269,7 @@ type RouteHref = `/${string}` & {
 interface RouteMapEntry {
     type: string;
     component?: ComponentType<Record<string, unknown>>;
+    dir?: string;
 }
 
 // RouteParams
@@ -628,6 +629,9 @@ function broadcastUpdate(key: string, data: unknown): void;
 // cachePromise
 function cachePromise<T>(promise: Promise<T>): Promise<T>;
 
+// chainPrefixes
+function chainPrefixes(dirOrPattern: string): string[];
+
 // classifyNavigation
 function classifyNavigation(to: string, origin: string): NavigationTarget;
 
@@ -735,6 +739,9 @@ function invalidateCache(pattern: string): number;
 
 // isPrefetched
 function isPrefetched(href: string): boolean;
+
+// isSlotFile
+function isSlotFile(relativePath: string): boolean;
 
 // island
 function island<P extends Record<string, unknown>>(name: string, Component: ComponentType<P>): IslandComponent<P>;
@@ -855,11 +862,17 @@ function revalidatePattern(pattern: string): Promise<Map<string, Promise<Respons
 // revalidateTag
 function revalidateTag(tag: string, options?: RevalidateOptions): Promise<void>;
 
+// rootIsReactOwned
+function rootIsReactOwned(): boolean;
+
 // route
 function route<const P extends PatternArg>(pattern: P, ...args: RouteArgs<P>): RouteHref;
 
 // routeChunksOf
 function routeChunksOf(html: string, origin: string): string[];
+
+// routeDirKey
+function routeDirKey(relativePath: string): string;
 
 // routeMapKey
 function routeMapKey(convention: string, pattern: string): string;
@@ -1086,7 +1099,7 @@ function DocumentLayoutShim({ children }: {
 }): ReactNode;
 
 // Link
-function Link<const H extends string>({ href, children, prefetch, scroll, replace, priority, ...props }: {
+function Link<const H extends string>({ href, children, prefetch, scroll, replace, priority, onClick, ...props }: {
     href: H & ValidHref<H>;
     children: ReactNode;
     prefetch?: boolean | 'intent' | 'render' | 'none' | 'visible';
@@ -1111,7 +1124,7 @@ interface PledgeRouteData {
 
 // ReadonlyURLSearchParams
 class ReadonlyURLSearchParams {
-    constructor(params: Record<string, string>);
+    constructor(params: Record<string, string> | URLSearchParams | string);
     get(name: string): string | null;
     getAll(name: string): string[];
     has(name: string): boolean;
@@ -1130,6 +1143,7 @@ class ReadonlyURLSearchParams {
 interface RouteMapEntry {
     type: string;
     component?: ComponentType<Record<string, unknown>>;
+    dir?: string;
 }
 
 // RouterProvider
@@ -1142,6 +1156,9 @@ function classifyNavigation(to: string, origin: string): NavigationTarget;
 
 // resolveRouteElement
 function resolveRouteElement(routes: Record<string, RouteMapEntry>, routeData: PledgeRouteData): ReactNode;
+
+// rootIsReactOwned
+function rootIsReactOwned(): boolean;
 
 // usePathname
 function usePathname(): string;

@@ -68,21 +68,35 @@ export function getI18nPatterns(pattern: string, config: I18nConfig): string[] {
 
 /**
  * Detects the preferred locale from the Accept-Language header.
+ *
+ * Languages are tried in q-value order (`q=0` means "not acceptable" and is
+ * dropped). For each, an exact case-insensitive match keeps the region
+ * (`pt-BR` → configured `pt-BR`); failing that, the language alone matches
+ * (`pt-BR` → `pt`). Configured locales are returned in their own casing.
  */
 export function detectLocale(acceptLanguage: string, config: I18nConfig): string {
   const parsed = acceptLanguage
     .split(',')
-    .map((part) => {
-      const [lang, q] = part.trim().split(';q=');
-      return { lang: lang.trim(), q: q ? parseFloat(q) : 1 };
+    .map((part, index) => {
+      const [lang, ...params] = part.trim().split(';');
+      let q = 1;
+      for (const param of params) {
+        const m = param.trim().match(/^q\s*=\s*([0-9.]+)$/i);
+        if (m) q = Number(m[1]);
+      }
+      return { lang: lang.trim(), q: Number.isFinite(q) ? q : 0, index };
     })
-    .sort((a, b) => b.q - a.q);
+    .filter((p) => p.lang && p.lang !== '*' && p.q > 0)
+    // Stable: equal q keeps header order.
+    .sort((a, b) => b.q - a.q || a.index - b.index);
 
+  const byLower = new Map(config.locales.map((l) => [l.toLowerCase(), l] as const));
   for (const { lang } of parsed) {
-    const normalized = lang.toLowerCase().split('-')[0];
-    if (config.locales.includes(normalized)) {
-      return normalized;
-    }
+    const lower = lang.toLowerCase();
+    const exact = byLower.get(lower);
+    if (exact) return exact;
+    const base = byLower.get(lower.split('-')[0]);
+    if (base) return base;
   }
 
   return config.defaultLocale;

@@ -66,7 +66,7 @@ describe('DehydrateState', () => {
     });
   });
 
-  it('emits a string literal that cannot close its <script> tag', async () => {
+  it('emits a JSON data block that cannot close its <script> tag', async () => {
     const hostile = '</script><script>alert(1)</script>';
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ v: hostile }))));
     await prefetchQuery(`/api/${hostile}`);
@@ -77,20 +77,19 @@ describe('DehydrateState', () => {
     expect(body).not.toContain('</script');
     expect(body).not.toContain('<!--');
 
-    // The emitted assignment is a JS string literal; decoding it twice
-    // (literal → JSON → entries) reproduces the hostile key/value exactly.
-    const lit = /= ("(?:[^"\\]|\\.)*");/.exec(body)![1];
-    const entries = JSON.parse(JSON.parse(lit)) as Record<string, { data: { v: string } }>;
+    // A data block: parsing it reproduces the hostile key/value exactly.
+    expect(html).toMatch(/^<script type="application\/json" id="__pledge_dehydrated__">/);
+    const entries = JSON.parse(body) as Record<string, { data: { v: string } }>;
     expect(Object.keys(entries)).toContain(`/api/${hostile}`);
     expect(entries[`/api/${hostile}`].data.v).toBe(hostile);
   });
 
-  it('still qualifies for CSP nonce stamping (pure-JSON bootstrap assignment)', async () => {
+  it('is data, not code: it needs no CSP nonce, even in strict mode', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ok: 1 }))));
     await prefetchQuery('/api/nonce-check');
     vi.unstubAllGlobals();
 
     const html = renderToStaticMarkup(createElement(DehydrateState));
-    expect(applyScriptSecurity(html, { cspNonce: 'N0NCE' })).toContain('nonce="N0NCE"');
+    expect(applyScriptSecurity(html, { cspNonce: 'N0NCE', strict: true })).toBe(html);
   });
 });

@@ -1,4 +1,5 @@
 import type { Server, IncomingMessage, ServerResponse } from 'node:http';
+import { Server as NetServer } from 'node:net';
 
 export interface GracefulShutdownOptions {
   /** Timeout before forcing shutdown (default: 10000ms) */
@@ -17,6 +18,15 @@ export interface GracefulShutdownOptions {
   drainDelayMs?: number;
   /** Process exit (default `process.exit`); injectable for tests and embedding. */
   exit?: (code: number) => void;
+  /**
+   * Keep idle keep-alive connections open after the listener closes, until
+   * the keep-alive timeout the server advertises has passed (+1 s), instead
+   * of closing them at once. A client that is about to reuse one would get a
+   * reset; this way it either reuses it (and is answered with
+   * `Connection: close`) or drops it itself. Used by `pledge start --reload`,
+   * where other workers keep serving, so the extra seconds cost nothing.
+   */
+  keepIdleConnections?: boolean;
 }
 
 /**
@@ -84,6 +94,7 @@ export function setupGracefulShutdown(options: GracefulShutdownOptions = {}) {
     servers = [],
     drainDelayMs = 0,
     exit = (code: number) => process.exit(code),
+    keepIdleConnections = false,
   } = options;
 
   let shuttingDown = false;
@@ -112,10 +123,18 @@ export function setupGracefulShutdown(options: GracefulShutdownOptions = {}) {
     // Readiness already answers 503; give the load balancer time to notice.
     if (drainDelayMs > 0) await new Promise((r) => setTimeout(r, drainDelayMs));
 
+    if (keepIdleConnections) {
+      // Stop accepting, but leave idle keep-alive sockets alone: the plain
+      // net close, not http's, which also closes them (Node 19+).
+      for (const server of servers) NetServer.prototype.close.call(server);
+      const graceMs = Math.max(0, ...servers.map((s) => s.keepAliveTimeout || 0)) + 1000;
+      await new Promise((r) => setTimeout(r, graceMs));
+    }
+
     // Stop accepting new connections; idle keep-alive sockets are closed
     // now, busy ones after their response (Connection: close).
     for (const server of servers) {
-      server.close();
+      if (!keepIdleConnections) server.close();
       server.closeIdleConnections?.();
     }
 

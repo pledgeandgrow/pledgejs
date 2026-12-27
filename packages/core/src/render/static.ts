@@ -1,11 +1,12 @@
 import { relative } from 'node:path';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
-import type { PledgeConfig, ResolvedRoute, Viewport } from 'pledgestack-shared';
+import type { PledgeConfig, ResolvedRoute, Viewport, AnyGenericModule } from 'pledgestack-shared';
 import { MANIFEST_SCRIPT_ID, type PledgeManifest, splitDocumentMarkup, pledgeAssetUrl, escapeJsonForScript } from 'pledgestack-shared';
 import type { PageModule, LayoutModule, HeadMetadata } from '../router/types';
 import { renderHeadTags, renderViewportTags } from './head-tags';
 import { createRouter } from '../router/router';
+import { initRenderer, isHtmlRenderer, getRenderer } from './renderer-manager';
 
 export interface SSGContext {
   config: PledgeConfig;
@@ -52,6 +53,24 @@ function firstAppFrame(stack: string | undefined, rootDir: string | undefined): 
 export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, string>> {
   const output = new Map<string, string>();
   const router = createRouter(ctx.routes, ctx.config);
+  // `render: 'html'` pages are pledgestack-html nodes, not React elements:
+  // they prerender through the html adapter, which emits the whole document.
+  if (ctx.config.render === 'html' && !isHtmlRenderer()) await initRenderer(ctx.config);
+  const htmlPages = ctx.config.render === 'html';
+
+  const renderHtmlPage = async (route: ResolvedRoute, params: Record<string, string>, pathname: string): Promise<string> => {
+    const match = router.match(pathname) ?? { pathname, route, params };
+    try {
+      return await getRenderer().renderToString({
+        match: { ...match, params },
+        tree: router.tree,
+        modules: ctx.modules as unknown as Map<string, AnyGenericModule>,
+        searchParams: {},
+      });
+    } catch (err) {
+      throw prerenderError(route, pathname, ctx.config.rootDir, err);
+    }
+  };
 
   /** Renders page + layout chain; splits document-shaped root layouts. */
   const renderRoute = (mod: PageModule, params: Record<string, string>, pathname: string) => {
@@ -117,6 +136,10 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
       }
       for (const params of paramsList) {
         const path = route.pattern.replace(/:(\w+)/g, (_, name) => params[name] ?? '');
+        if (htmlPages) {
+          output.set(path, await renderHtmlPage(route, params, path));
+          continue;
+        }
         const { content, headExtra } = prerender(route, mod, params, path);
         const metadata = await resolvePageMetadata(mod, params);
         const viewport = await resolvePageViewport(mod);
@@ -124,6 +147,10 @@ export async function generateStaticPages(ctx: SSGContext): Promise<Map<string, 
       }
     } else {
       // Static route
+      if (htmlPages) {
+        output.set(route.pattern, await renderHtmlPage(route, {}, route.pattern));
+        continue;
+      }
       const { content, headExtra } = prerender(route, mod, {}, route.pattern);
       const metadata = await resolvePageMetadata(mod, {});
       const viewport = await resolvePageViewport(mod);

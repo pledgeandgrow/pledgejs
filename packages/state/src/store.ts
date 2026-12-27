@@ -49,7 +49,10 @@ export function createStore<T>(options: StoreOptions<T>): Store<T> {
       // don't leak back into the stored initial value. Without this, a
       // second reset() after mutating state restores the mutated copy (#45).
       const initial = options.initialState;
-      state = (initial && typeof initial === 'object' ? { ...initial } : initial) as T;
+      // Arrays stay arrays (spreading one into `{}` made a plain object).
+      state = (Array.isArray(initial)
+        ? [...initial]
+        : initial && typeof initial === 'object' ? { ...initial } : initial) as T;
       notify();
     },
   };

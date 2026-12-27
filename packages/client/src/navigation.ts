@@ -10,6 +10,7 @@
 
 import type { RouteChainData } from './route-chain';
 import { trustedHtml } from './trusted-types';
+import { extractRouteData as extractPageRouteData } from 'pledgestack-shared';
 
 /** Route data emitted by SSR into `window.__PLEDGE_ROUTE__`. */
 export type NavigationRouteData = RouteChainData;
@@ -49,7 +50,13 @@ export function classifyNavigation(to: string, origin: string): NavigationTarget
  * forever.
  */
 const PREFETCH_CACHE_MAX = 100;
-const prefetchedPages = new Map<string, string>();
+/**
+ * How long a prefetched page may be used for a navigation. A prefetch is a
+ * snapshot: kept forever, a later visit to /cart swapped in the HTML from the
+ * first hover, before the user added anything.
+ */
+const PREFETCH_TTL_MS = 30_000;
+const prefetchedPages = new Map<string, { html: string; at: number }>();
 
 /**
  * Clears the SPA page/prefetch cache. Useful after deploys (stale HTML from a
@@ -64,14 +71,32 @@ function rememberPrefetch(path: string, html: string): void {
     const oldest = prefetchedPages.keys().next().value;
     if (oldest !== undefined) prefetchedPages.delete(oldest);
   }
-  prefetchedPages.set(path, html);
+  prefetchedPages.set(path, { html, at: Date.now() });
+}
+
+/** A fresh prefetched copy of `path`, consumed: each prefetch serves one navigation. */
+function takePrefetch(path: string): string | undefined {
+  const hit = prefetchedPages.get(path);
+  if (!hit) return undefined;
+  prefetchedPages.delete(path);
+  return Date.now() - hit.at <= PREFETCH_TTL_MS ? hit.html : undefined;
+}
+
+/**
+ * Only a successful page at the requested path may be swapped in: an error
+ * page (500, 404) or a redirect to a login page is left to a full
+ * navigation, which shows the real response.
+ */
+function isSwappablePage(res: Response): boolean {
+  return res.ok && !res.redirected;
 }
 
 export function prefetchPage(href: string, priority: 'high' | 'low' | 'auto' = 'auto'): void {
   // Only same-origin pages can be prefetched into the SPA page cache.
   if (typeof window !== 'undefined' && classifyNavigation(href, window.location.origin).external) return;
   const path = href.split('#')[0];
-  if (prefetchedPages.has(path)) return;
+  const cached = prefetchedPages.get(path);
+  if (cached && Date.now() - cached.at <= PREFETCH_TTL_MS) return;
 
   const fetchPriority = priority === 'high' ? 'high' : priority === 'low' ? 'low' : 'auto';
 
@@ -80,8 +105,9 @@ export function prefetchPage(href: string, priority: 'high' | 'low' | 'auto' = '
     headers: { 'X-Pledge-Prefetch': '1' },
     priority: fetchPriority as RequestPriority,
   })
-    .then((res) => res.text())
+    .then(async (res) => (isSwappablePage(res) ? res.text() : null))
     .then((html) => {
+      if (html === null) return;
       rememberPrefetch(path, html);
       prefetchRouteChunks(html);
     })
@@ -193,9 +219,13 @@ export interface FetchedPage {
 
 export async function fetchPage(path: string, signal?: AbortSignal): Promise<FetchedPage | null> {
   try {
-    // eslint-disable-next-line pledge/no-unsafe-fetch -- callers only pass paths already classified same-origin
-    const html = prefetchedPages.get(path) ?? (await (await fetch(path, { signal })).text());
-    rememberPrefetch(path, html);
+    let html = takePrefetch(path);
+    if (html === undefined) {
+      // eslint-disable-next-line pledge/no-unsafe-fetch -- callers only pass paths already classified same-origin
+      const res = await fetch(path, { signal });
+      if (!isSwappablePage(res)) return null; // full navigation shows the real response
+      html = await res.text();
+    }
     return { html, content: extractRootContent(html), routeData: extractRouteData(html) };
   } catch (err) {
     // AbortError is expected when a newer navigation supersedes this one.
@@ -292,16 +322,14 @@ function extractRootContent(html: string): string | null {
 }
 
 /**
- * Pulls the `window.__PLEDGE_ROUTE__={...}` payload out of a fetched document.
- * The renderer escapes `<` as < inside the JSON, so the payload can never
- * contain a literal `</script>` — matching up to the closing tag is safe.
+ * Pulls the route data out of a fetched document: the `__pledge_route__`
+ * JSON block, or the legacy `window.__PLEDGE_ROUTE__={...}` script. The
+ * renderer escapes `<` inside the JSON, so matching up to the closing tag is safe.
  */
 function extractRouteData(html: string): NavigationRouteData | null {
-  const m = html.match(/window\.__PLEDGE_ROUTE__\s*=\s*(\{[\s\S]*?\})\s*<\/script>/);
-  if (!m) return null;
   try {
-    const data = JSON.parse(m[1]) as Partial<NavigationRouteData>;
-    if (typeof data.pattern !== 'string') return null;
+    const data = extractPageRouteData(html) as Partial<NavigationRouteData> | null;
+    if (!data || typeof data.pattern !== 'string') return null;
     return {
       pattern: data.pattern,
       params: data.params ?? {},
@@ -415,8 +443,12 @@ export function installSpaNavigation(options: SpaNavigationOptions): SpaNavigati
   let navSeq = 0;
   let abortController: AbortController | null = null;
 
+  // Positions are saved and read under the same key (path + query). On
+  // popstate the location has already changed, so the page being left is
+  // tracked in `currentKey` rather than read back from window.location.
   const scrollKey = () => window.location.pathname + window.location.search;
-  const saveScroll = () => scrollPositions.set(scrollKey(), currentScroll);
+  let currentKey = scrollKey();
+  const saveScroll = () => scrollPositions.set(currentKey, currentScroll);
 
   const onScroll = () => {
     currentScroll = window.scrollY;
@@ -480,10 +512,17 @@ export function installSpaNavigation(options: SpaNavigationOptions): SpaNavigati
       window.history.pushState({}, '', to);
     }
 
-    const saved = scrollPositions.get(url.pathname);
-    requestAnimationFrame(() => {
-      window.scrollTo(0, scroll ? (saved ?? 0) : 0);
-    });
+    currentKey = scrollKey();
+    // A new navigation starts at the top (or at its #hash target);
+    // `scroll: false` keeps the current position. Saved positions are only
+    // restored on back/forward.
+    if (scroll) {
+      requestAnimationFrame(() => {
+        const hashTarget = url.hash ? document.getElementById(decodeURIComponent(url.hash.slice(1))) : null;
+        if (hashTarget) hashTarget.scrollIntoView();
+        else window.scrollTo(0, 0);
+      });
+    }
   }
 
   function isPlainAnchorClick(e: MouseEvent, anchor: HTMLAnchorElement): boolean {
@@ -520,6 +559,9 @@ export function installSpaNavigation(options: SpaNavigationOptions): SpaNavigati
   };
 
   const onPopState = async () => {
+    // Remember where the page being left was scrolled to.
+    saveScroll();
+    currentKey = scrollKey();
     // Participate in the nav sequence: a popstate supersedes any in-flight
     // navigate() and is itself superseded by a newer one.
     abortController?.abort();
@@ -534,7 +576,7 @@ export function installSpaNavigation(options: SpaNavigationOptions): SpaNavigati
       window.location.reload();
       return;
     }
-    const saved = scrollPositions.get(window.location.pathname);
+    const saved = scrollPositions.get(scrollKey());
     requestAnimationFrame(() => {
       window.scrollTo(0, saved ?? 0);
     });

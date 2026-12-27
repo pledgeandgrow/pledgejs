@@ -47,6 +47,8 @@ packages/vscode-extension/out/
 pledgepack-output/
 .pledge/
 .pledge-cache/
+.pledge-releases/
+.pledge-release.json
 
 # Native binaries (built artifacts, not source)
 packages/pledgepack/bin/*.exe

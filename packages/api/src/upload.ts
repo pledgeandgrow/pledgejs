@@ -16,6 +16,48 @@ const MAGIC_BYTES: Record<string, number[]> = {
 };
 
 /**
+ * Extensions a stored file may get for each verified MIME type. The stored
+ * extension decides how the static server labels the file, so it must come
+ * from the checked type, never from the client's file name: `x.html` sent
+ * as `image/png` with PNG magic bytes would otherwise be served as
+ * `text/html` from the site's own origin (stored XSS).
+ */
+const TYPE_EXTENSIONS: Record<string, string[]> = {
+  'image/jpeg': ['jpg', 'jpeg'],
+  'image/png': ['png'],
+  'image/gif': ['gif'],
+  'image/webp': ['webp'],
+  'image/svg+xml': ['svg'],
+  'application/pdf': ['pdf'],
+  'text/plain': ['txt'],
+  'text/csv': ['csv'],
+};
+
+/** Extensions a browser or server may execute or render as active content. */
+const ACTIVE_EXTENSIONS = new Set([
+  'html', 'htm', 'xhtml', 'xht', 'shtml', 'mht', 'mhtml', 'hta', 'svg', 'svgz', 'xml', 'xsl', 'xslt',
+  'js', 'mjs', 'cjs', 'wasm', 'swf', 'php', 'phtml', 'asp', 'aspx', 'jsp', 'cgi', 'pl', 'py', 'sh',
+  'exe', 'bat', 'cmd', 'ps1', 'htaccess', 'appcache', 'manifest', 'webmanifest',
+]);
+
+/**
+ * The extension to store `name` under, given its verified MIME `type`:
+ * the client's extension when it is one of the type's own, else the
+ * type's canonical one. For types with no entry, an active-content
+ * extension is refused.
+ */
+function storedExtension(name: string, type: string): string {
+  const raw = (name.includes('.') ? name.split('.').pop() ?? '' : '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 16);
+  const lower = raw.toLowerCase();
+  const known = TYPE_EXTENSIONS[type];
+  if (known) return known.includes(lower) ? lower : known[0];
+  if (ACTIVE_EXTENSIONS.has(lower)) {
+    throw new Error(`File ${name}: extension .${lower} is not allowed for type ${type || 'unknown'}`);
+  }
+  return raw;
+}
+
+/**
  * Verifies that file content matches the claimed MIME type.
  *
  * WebP is a RIFF container — `RIFF` alone also matches WAV and AVI, so the
@@ -182,20 +224,19 @@ export async function handleUpload(
     }
 
     let filename = file.name;
+    // Alphanumeric only (so it can never escape uploadDir) and tied to the
+    // verified type (so it can't turn an "image" into served HTML).
+    const ext = storedExtension(file.name, file.type);
     if (uniqueNames) {
-      // The extension is derived from the untrusted upload filename, so it can
-      // contain slashes or `..` (e.g. "a.b/../../evil.png" → "b/../../evil.png").
-      // Restrict it to a short alphanumeric token so the generated filename can
-      // never escape uploadDir.
-      const rawExt = file.name.includes('.') ? file.name.split('.').pop() ?? '' : '';
-      const ext = rawExt.replace(/[^a-zA-Z0-9]/g, '').slice(0, 16);
       // Random, not derived from name+timestamp: same-named files in one
       // request (same millisecond) used to collide and overwrite each other.
       const hash = randomBytes(12).toString('hex');
       filename = ext ? `${hash}.${ext}` : hash;
     } else {
       // Sanitize filename to prevent path traversal
-      filename = file.name.replace(/[/\\]/g, '_').replace(/\.\./g, '_');
+      const safe = file.name.replace(/[/\\]/g, '_').replace(/\.\./g, '_');
+      const stem = safe.includes('.') ? safe.slice(0, safe.lastIndexOf('.')) : safe;
+      filename = ext ? `${stem}.${ext}` : stem;
     }
 
     // ROADMAP goal 37: the write target is a SafePath inside uploadDir

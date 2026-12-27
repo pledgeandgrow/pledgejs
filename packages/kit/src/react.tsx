@@ -16,6 +16,7 @@ import {
   type ReactNode,
 } from 'react';
 import { CONFIRM_FIELD, CSRF_FIELD, FORM_FETCH_HEADER, SUBMISSION_FIELD } from './constants';
+import { maskCsrfToken } from 'pledgestack-shared';
 import {
   BULK_FIELD, columnWidths, DEFAULT_PINNED_WIDTH, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH, formatCellAs, groupRows, orderPinned, SELECT_FIELD, visibleColumns,
   type TableColumn, type TableParams, type TableState,
@@ -620,7 +621,7 @@ export function Form(props: FormProps) {
   const formError = errors._;
   return (
     <form method="post" action={props.action} onSubmit={onSubmit} aria-busy={pending || undefined} className={props.className}>
-      <input type="hidden" name={CSRF_FIELD} value={props.csrfToken} />
+      <input type="hidden" name={CSRF_FIELD} value={maskCsrfToken(props.csrfToken)} />
       <input type="hidden" name={SUBMISSION_FIELD} value={submission} suppressHydrationWarning readOnly />
       {formError && <p role="alert" id={`${baseId}-form-error`}>{formError}</p>}
       {fields.map((field) => {
@@ -706,7 +707,7 @@ export function ConfirmAction(props: ConfirmActionProps) {
   const disabled = hydrated && (framed || !matches || !armed);
   return (
     <form method="post" action={props.action} className={props.className} data-confirm-action="">
-      <input type="hidden" name={CSRF_FIELD} value={props.csrfToken} />
+      <input type="hidden" name={CSRF_FIELD} value={maskCsrfToken(props.csrfToken)} />
       <input type="hidden" name={SUBMISSION_FIELD} value={props.submissionToken ?? nonce()} suppressHydrationWarning readOnly />
       {props.children}
       {framed && <p role="alert">This action is disabled because the page is shown inside another page.</p>}
@@ -944,7 +945,7 @@ export function DataTable<R extends Record<string, unknown>>(p: DataTableProps<R
       )}
       {selection ? (
         <form method="post" action={selection.action} data-pledge-selection="">
-          <input type="hidden" name={CSRF_FIELD} value={selection.csrfToken} />
+          <input type="hidden" name={CSRF_FIELD} value={maskCsrfToken(selection.csrfToken)} />
           {scroller}
           <div role="group" aria-label="Actions for selected rows">
             <span data-selected-count="" aria-live="polite" />

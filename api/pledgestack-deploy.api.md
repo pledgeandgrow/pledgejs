@@ -20,6 +20,7 @@ interface DeployOptions {
     project?: string;
     branch?: string;
     verbose?: boolean;
+    afterBuild?: () => void | Promise<void>;
 }
 
 // DeployResult

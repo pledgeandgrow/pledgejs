@@ -62,11 +62,20 @@ export type AuthProviderConfig =
 export interface AuthPresetConfig {
   /** Session options (secret falls back to PLEDGE_SESSION_SECRET). */
   session?: SessionManagerOptions;
-  /** `'password'` and/or OAuth providers (preset names or full endpoint configs). */
+  /**
+   * `'password'` and/or OAuth providers (preset names or full endpoint configs).
+   *
+   * Leave it out for the default: passkeys only. Passkeys cannot be phished
+   * or reused on another site, so they are what you get unless you ask for
+   * something else. Passwords are an opt-in: `providers: ['password']`.
+   */
   providers?: AuthProviderConfig[];
   /** TOTP second factor. `true` uses the app name as issuer. */
   mfa?: boolean | { issuer?: string; required?: boolean; store?: SecurityKeyValueStore };
-  /** WebAuthn passkeys. */
+  /**
+   * WebAuthn passkeys. On by default when `providers` is left out (needs
+   * `origin`). `false` turns them off, which then requires `providers`.
+   */
   passkeys?: boolean | Partial<WebAuthnConfig>;
   /** Password reset links: signed, expiring, single-use (bound to the current password hash). */
   passwordReset?: boolean | { ttlSeconds?: number };
@@ -87,7 +96,13 @@ export interface PasswordResetTokens {
 export interface ResolvedAuth {
   sessions: SessionManager;
   /** Feature summary (for UI and the devtools security panel). */
-  features: { password: boolean; oauth: string[]; mfa: boolean; mfaRequired: boolean; passkeys: boolean; passwordReset: boolean; lockout: boolean };
+  features: {
+    password: boolean; oauth: string[]; mfa: boolean; mfaRequired: boolean; passkeys: boolean; passwordReset: boolean; lockout: boolean;
+    /** The sign-in method to offer first. */
+    primary: 'passkeys' | 'oauth' | 'password';
+    /** True when no password can sign anyone in. */
+    passwordless: boolean;
+  };
   password: { hash: typeof hashPassword; verify: typeof verifyPassword; strength: typeof validatePasswordStrength } | null;
   oauth: OAuthManager | null;
   mfa: {
@@ -170,6 +185,10 @@ function oauthConfig(p: Exclude<AuthProviderConfig, 'password'>): OAuthProviderC
  * Resolves an auth preset config into ready-to-use auth services.
  *
  * ```ts
+ * // Default: passkeys only. No password exists to phish, leak or reuse.
+ * export const auth = await defineAuth({ origin: 'https://app.example.com' });
+ *
+ * // Passwords are an opt-in, next to passkeys and OAuth:
  * export const auth = await defineAuth({
  *   providers: ['password', { id: 'github', clientId, clientSecret, redirectUri }],
  *   mfa: true,
@@ -181,7 +200,22 @@ function oauthConfig(p: Exclude<AuthProviderConfig, 'password'>): OAuthProviderC
 export async function defineAuth(config: AuthPresetConfig, env: NodeJS.ProcessEnv = process.env): Promise<ResolvedAuth> {
   const sessions = await createSessionManager(config.session ?? {}, env);
   const secret = config.session?.secret ?? env.PLEDGE_SESSION_SECRET!;
-  const providers = config.providers ?? ['password'];
+  // Passkeys first: with no `providers`, the app signs people in with
+  // passkeys and has no password at all. Passwords are an explicit opt-in.
+  const passkeysByDefault = config.providers === undefined && config.passkeys !== false;
+  if (config.providers === undefined && config.passkeys === false) {
+    throw new Error("auth: no sign-in method: passkeys are off and no providers are set. Remove `passkeys: false`, or set providers (e.g. ['password'] or an OAuth provider)");
+  }
+  if (passkeysByDefault && !(typeof config.passkeys === 'object' ? config.passkeys.origin ?? config.origin : config.origin)) {
+    throw new Error(
+      "auth: the default sign-in method is passkeys, and passkeys need an origin: set `origin: 'https://app.example.com'`. " +
+        "To use passwords instead, opt in with `providers: ['password']`",
+    );
+  }
+  if (Array.isArray(config.providers) && config.providers.length === 0 && !config.passkeys) {
+    throw new Error('auth: no sign-in method: providers is empty and passkeys are not enabled');
+  }
+  const providers = config.providers ?? [];
   const hasPassword = providers.includes('password');
   const oauthProviders = providers.filter((p): p is Exclude<AuthProviderConfig, 'password'> => p !== 'password');
   const ids = new Set<string>();
@@ -211,8 +245,8 @@ export async function defineAuth(config: AuthPresetConfig, env: NodeJS.ProcessEn
   }
 
   let passkeys: ResolvedAuth['passkeys'] = null;
-  if (config.passkeys) {
-    const p = config.passkeys === true ? {} : config.passkeys;
+  if (config.passkeys || passkeysByDefault) {
+    const p = typeof config.passkeys === 'object' ? config.passkeys : {};
     const origin = p.origin ?? config.origin;
     if (!origin) throw new Error('auth: passkeys need an origin (passkeys.origin or origin)');
     const url = new URL(origin);
@@ -247,6 +281,8 @@ export async function defineAuth(config: AuthPresetConfig, env: NodeJS.ProcessEn
       passkeys: passkeys !== null,
       passwordReset: passwordReset !== null,
       lockout: lockout !== null,
+      primary: passkeys !== null ? 'passkeys' : oauthProviders.length ? 'oauth' : 'password',
+      passwordless: !hasPassword,
     },
     password: hasPassword ? { hash: hashPassword, verify: verifyPassword, strength: validatePasswordStrength } : null,
     oauth,

@@ -74,7 +74,7 @@ export async function measureDevStartup(dir, port, { timeoutMs = 60_000 } = {}) 
       }
       if (process.env.DEV_STARTUP_DEBUG) console.log(Math.round(performance.now() - started), res ? `${res.status} ${res.headers.get("content-type")}` : "no answer");
       if (res) await res.arrayBuffer().catch(() => {});
-      await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 10));
     }
     throw new Error(`pledge dev did not serve / within ${timeoutMs} ms:\n${log.slice(-3000)}`);
   } finally {

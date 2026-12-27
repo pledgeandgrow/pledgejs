@@ -13,6 +13,31 @@ or a proof of concept, and your assessment of impact. We aim to acknowledge
 reports within 72 hours and to ship a fix or publish a mitigation within 30
 days for confirmed vulnerabilities, coordinated with the reporter.
 
+## Safe harbour
+
+We want people to look for security problems in PledgeStack, and we will not
+take legal action against anyone who does so in good faith. Research that
+follows this policy is authorised by us. If someone else brings a claim
+against you for it, we will say that you acted within this policy.
+
+Good faith means:
+
+- you test only your own installation, or systems you have permission to test;
+- you do not read, change or delete data that is not yours, and you stop
+  and tell us if you come across any;
+- you do not degrade a service other people use (no denial of service, no
+  spam);
+- you give us a reasonable time to fix the problem before you publish it.
+  We aim for 90 days at most, and we will agree a date with you.
+
+We will acknowledge your report within 72 hours, keep you informed while we
+work on it, credit you in the advisory unless you ask us not to, and publish
+the advisory with the fix. We do not pay bounties at the moment.
+
+This policy covers the code in this repository and the packages published
+from it. It does not cover apps other people build with it, or their
+servers: for those, follow their own policy.
+
 ## Supported versions
 
 | Version | Supported |
@@ -105,6 +130,11 @@ test file is listed at least once. Add an entry with the fix.
 - **SR-028** `unvalidated-input` — Email header injection through CR/LF in addresses or subjects. Test: `packages/kit/src/email.test.ts` › "refuses header injection and bad addresses"
 
 ## Threat model and cryptographic policy
+
+What the framework itself contacts over the network, and when, is listed in
+[`docs/network.md`](docs/network.md) and checked by a test. How to rebuild a
+release and compare it with what was published is in
+[`docs/verify-a-build.md`](docs/verify-a-build.md).
 
 See [`docs/security.md`](docs/security.md) for the framework threat model,
 the list of primitives implemented in-house (and the policy governing them),

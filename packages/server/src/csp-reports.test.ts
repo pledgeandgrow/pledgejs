@@ -93,4 +93,33 @@ describe('/__pledge__/csp-report endpoint', () => {
     expect(lines.some((l) => l.startsWith('Trusted Types require-trusted-types-for') && l.endsWith('[report-only]'))).toBe(true);
 
   });
+
+  it('reports do not spend the visitor\'s own request budget', async () => {
+    root = mkdtempSync(join(tmpdir(), 'pledge-csp-rl-'));
+    mkdirSync(join(root, 'app'), { recursive: true });
+    writeFileSync(join(root, 'app', 'page.tsx'), 'export default function Page() { return null; }');
+    const config = { rootDir: root, appDir: 'app', publicDir: 'public', outDir: '.pledge', rsc: false, rateLimit: { maxTokens: 5, refillRate: 0.001 } } as unknown as PledgeConfig;
+    const { handler } = createRequestHandler({ config, isDev: false });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const remoteAddress = '203.0.113.77';
+    const visit = () => handler({ url: new URL('http://localhost/'), method: 'GET', headers: { host: 'localhost' }, body: null, remoteAddress });
+    try {
+      // The visit opens the client's bucket at the configured 5 tokens; on a
+      // shared key the reports would drain it (or, sent first, open it at 60).
+      expect((await visit()).status).not.toBe(429);
+      for (let i = 0; i < 10; i++) {
+        await handler({
+          url: new URL('http://localhost/__pledge__/csp-report'),
+          method: 'POST',
+          headers: { host: 'localhost', 'content-type': 'application/csp-report' },
+          body: JSON.stringify(legacy),
+          remoteAddress,
+        });
+      }
+      expect((await visit()).status).not.toBe(429);
+    } finally {
+      warn.mockRestore();
+    }
+
+  });
 });

@@ -3,6 +3,7 @@
  * JS: a `<details>` disclosure, and plain form posts to mark items read.
  */
 
+import { maskCsrfToken } from 'pledgestack-shared';
 import type { Notification } from './notifications';
 
 export interface NotificationBellProps {
@@ -30,7 +31,7 @@ export function NotificationBell({ items, unread, markReadAction, csrfToken }: N
                 {n.body && <p>{n.body}</p>}
                 {n.readAt === null && (
                   <form method="post" action={markReadAction}>
-                    <input type="hidden" name="_csrf" value={csrfToken} />
+                    <input type="hidden" name="_csrf" value={maskCsrfToken(csrfToken)} />
                     <input type="hidden" name="id" value={n.id} />
                     <button type="submit" aria-label={`Mark "${n.title}" as read`}>Mark read</button>
                   </form>
@@ -41,7 +42,7 @@ export function NotificationBell({ items, unread, markReadAction, csrfToken }: N
         )}
         {unread > 0 && (
           <form method="post" action={markReadAction}>
-            <input type="hidden" name="_csrf" value={csrfToken} />
+            <input type="hidden" name="_csrf" value={maskCsrfToken(csrfToken)} />
             <input type="hidden" name="all" value="1" />
             <button type="submit">Mark all read</button>
           </form>

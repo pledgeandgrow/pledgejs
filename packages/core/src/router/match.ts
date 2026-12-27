@@ -176,7 +176,7 @@ function safeDecodeURIComponent(value: string): string {
  */
 export function matchRoute(pathname: string, routes: ResolvedRoute[]): RouteMatch | null {
   let bestMatch: RouteMatch | null = null;
-  let bestScore = -1;
+  let bestScore: number[] | null = null;
 
   for (const route of routes) {
     // Layouts are not independently routable — they wrap pages. Without this
@@ -195,7 +195,7 @@ export function matchRoute(pathname: string, routes: ResolvedRoute[]): RouteMatc
 
     const score = specificityScore(route.pattern);
 
-    if (score > bestScore) {
+    if (bestScore === null || compareSpecificity(score, bestScore) > 0) {
       bestScore = score;
       bestMatch = { pathname, params, route };
     }
@@ -205,19 +205,32 @@ export function matchRoute(pathname: string, routes: ResolvedRoute[]): RouteMatc
 }
 
 /**
- * Specificity score for a route pattern. Each segment contributes by kind so a
- * more specific segment always outranks a less specific one at the same
- * position: static (3) > dynamic `:slug` (2) > catch-all `*rest` (1). This makes
- * `/blog/:slug` beat `/blog/*rest` deterministically, rather than tying on a
- * static-segment-only count and depending on file-scan order.
+ * Specificity of a route pattern, one rank per segment: static (3) >
+ * dynamic `:slug` (2) > catch-all `*rest` (1). Patterns are compared segment
+ * by segment (see compareSpecificity), so a more specific segment always
+ * outranks a less specific one at the same position: `/blog/:slug` beats
+ * `/blog/*rest`, and `/shop/*path` beats `/:a/:b/:c` (static `shop` wins at
+ * the first segment), rather than depending on a sum or on file-scan order.
  */
-function specificityScore(pattern: string): number {
-  const segments = pattern.split('/').filter(Boolean);
-  let score = 0;
-  for (const seg of segments) {
-    if (seg.startsWith('*')) score += 1;
-    else if (seg.startsWith(':')) score += 2;
-    else score += 3;
+function specificityScore(pattern: string): number[] {
+  return pattern.split('/').filter(Boolean).map((seg) => {
+    if (seg.startsWith('*')) return 1;
+    if (seg.startsWith(':')) return 2;
+    return 3;
+  });
+}
+
+/**
+ * > 0 when `a` is more specific: the first differing segment decides. A
+ * missing segment ranks between dynamic and catch-all, so `/docs` beats an
+ * optional `/docs/*rest` on `/docs`, while a longer static/dynamic tail wins.
+ */
+function compareSpecificity(a: number[], b: number[]): number {
+  const n = Math.max(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    const x = a[i] ?? 1.5;
+    const y = b[i] ?? 1.5;
+    if (x !== y) return x - y;
   }
-  return score;
+  return 0;
 }

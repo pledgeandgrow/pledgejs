@@ -1,5 +1,5 @@
 /** @jsxImportSource pledgestack-html */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { sprout } from 'pledgestack-client';
 import type { AnyGenericModule, RenderContext, ResolvedRoute, RouteTree } from 'pledgestack-shared';
@@ -40,6 +40,22 @@ function ctx(pageDefault: (p: { params: Record<string, string>; searchParams: Re
 
 describe('HtmlRendererAdapter', () => {
   const adapter = createHtmlRenderer();
+
+  it('renders the error.tsx of a failing page inside its layouts', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const c = ctx(() => { throw new Error('db down'); }, {
+      'app/orders/[id]/error.tsx': { default: ({ error }: { error: Error }) => <p role="alert">Failed: {error.message}</p> },
+    });
+    c.match = { ...c.match, route: { ...page, errorFilePath: 'app/orders/[id]/error.tsx' } };
+    const out = await adapter.renderToString(c);
+    expect(out).toContain('<section class="root"><div class="orders"><p role="alert">Failed: db down</p></div></section>');
+    expect(quiet).toHaveBeenCalledOnce();
+    quiet.mockRestore();
+  });
+
+  it('without an error.tsx the render error reaches the server', async () => {
+    await expect(adapter.renderToString(ctx(() => { throw new Error('db down'); }))).rejects.toThrow('db down');
+  });
 
   it('renders page, template and layouts (root outermost) with merged metadata', async () => {
     const out = await adapter.renderToString(ctx(async ({ params, searchParams }) => <h1>Order {params.id} ({searchParams.tab})</h1>));

@@ -13,10 +13,11 @@
  *   namespaces shared except the network (the server must accept
  *   connections; outbound hosts stay limited by the egress allowlist).
  *
- * The seccomp part (`syscalls.deny`) is recorded in the profile — it is what
- * `pledge doctor` and operators audit, and what a systemd unit can apply
- * (`SystemCallFilter=~…`, see `systemdProperties`). Neither launcher compiles
- * it into BPF here.
+ * The seccomp part (`syscalls.deny`) is compiled to BPF by ./seccomp.ts and
+ * loaded by bubblewrap (`--seccomp <fd>`). landrun has no seccomp option, so
+ * under landrun the list is not enforced: `pledge start` says so at startup
+ * (see `detectOsSandboxLauncher`), and a systemd unit can apply the
+ * same list (`SystemCallFilter=~…`, see `systemdProperties`).
  *
  * Elsewhere (macOS, Windows, Linux without a launcher) `pledge start
  * --sandbox` refuses with a clear message instead of running unsandboxed.
@@ -184,9 +185,11 @@ export function osSandboxCommand(
   launcher: { launcher: OsSandboxLauncher; path: string },
   program: string,
   args: readonly string[],
+  options: { /** File descriptor holding the compiled seccomp program (bubblewrap only). */ seccompFd?: number } = {},
 ): { command: string; args: string[] } {
   const out: string[] = [];
   if (launcher.launcher === 'landrun') {
+    if (options.seccompFd !== undefined) throw new Error('landrun cannot load a seccomp filter: use bubblewrap for seccomp');
     for (const p of profile.fs.read) out.push('--ro', p);
     for (const p of profile.fs.exec) out.push('--rox', p);
     for (const p of profile.fs.write) out.push('--rw', p);
@@ -197,6 +200,7 @@ export function osSandboxCommand(
     return { command: launcher.path, args: out };
   }
   // bubblewrap: only the profile's paths exist inside the namespace.
+  if (options.seccompFd !== undefined) out.push('--seccomp', String(options.seccompFd));
   out.push('--die-with-parent', '--new-session', '--unshare-all', '--share-net', '--proc', '/proc', '--dev', '/dev');
   for (const p of profile.fs.exec) out.push('--ro-bind-try', p, p);
   for (const p of profile.fs.read) {

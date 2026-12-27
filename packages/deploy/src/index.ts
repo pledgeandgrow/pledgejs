@@ -32,6 +32,12 @@ export interface DeployOptions {
   branch?: string;
   /** Verbose output (default: false) */
   verbose?: boolean;
+  /**
+   * Runs after the deploy build and before the upload, against the output
+   * that will actually ship (e.g. SBOM signature verification). Throwing
+   * aborts the deploy with `success: false`.
+   */
+  afterBuild?: () => void | Promise<void>;
 }
 
 export interface DeployResult {
@@ -69,6 +75,10 @@ function validateDeployArgs(config: PledgeConfig, options: DeployOptions): strin
   if (options.branch !== undefined && !SAFE_ARG.test(options.branch)) {
     return `Invalid branch name "${options.branch}": use letters, digits, ".", "_", "-", "/"`;
   }
+  // outDir reaches the deploy command line too.
+  if (config.outDir !== undefined && !SAFE_ARG.test(config.outDir.replace(/\\/g, '/'))) {
+    return `Invalid outDir "${config.outDir}" for deploy: use a relative path of letters, digits, ".", "_", "-", "/"`;
+  }
   return null;
 }
 
@@ -91,11 +101,11 @@ export const cloudflareAdapter: DeployAdapter = {
     const outDir = config.outDir ?? '.pledge';
     return `name = "${config.rootDir.split(/[\\/]/).pop() ?? 'pledgestack-app'}"
 compatibility_date = "2024-09-23"
-pages_build_output_dir = "${outDir}/public"
+pages_build_output_dir = "${outDir}/static"
 
 [build]
 command = "pledge build"
-output_dir = "${outDir}/public"
+output_dir = "${outDir}/static"
 
 [vars]
 NODE_VERSION = "20"
@@ -106,7 +116,9 @@ NODE_VERSION = "20"
     const start = Date.now();
     const argError = validateDeployArgs(config, options);
     if (argError) return { success: false, target: 'cloudflare', message: argError, durationMs: Date.now() - start };
-    const outDir = join(config.rootDir, config.outDir ?? '.pledge', 'public');
+    // `pledge build` stages the publishable site in <outDir>/static
+    // (pages, client assets, public/); the output root holds server code.
+    const outDir = join(config.rootDir, config.outDir ?? '.pledge', 'static');
     const projectName = options.project ?? config.rootDir.split(/[\\/]/).pop() ?? 'pledgestack-app';
 
     // Ensure wrangler.toml exists
@@ -206,7 +218,7 @@ export const vercelAdapter: DeployAdapter = {
     const outDir = config.outDir ?? '.pledge';
     return JSON.stringify({
       buildCommand: 'pledge build',
-      outputDirectory: `${outDir}/public`,
+      outputDirectory: `${outDir}/static`,
       framework: 'pledgestack',
       redirects: [{ source: '/(.*)', destination: '/api/ssr', permanent: false }],
     }, null, 2);
@@ -279,7 +291,7 @@ export const netlifyAdapter: DeployAdapter = {
     const outDir = config.outDir ?? '.pledge';
     return `[build]
 command = "pledge build"
-publish = "${outDir}/public"
+publish = "${outDir}/static"
 
 [build.environment]
 NODE_VERSION = "20"
@@ -310,7 +322,8 @@ status = 200
       const projectName = options.project ?? config.rootDir.split(/[\\/]/).pop() ?? 'pledgestack-app';
       console.log(`  → Deploying to Netlify (site: ${projectName})...`);
       const siteFlag = `--site="${projectName}"`;
-      const output = execSync(`npx netlify deploy --prod --dir=.pledge/public ${siteFlag}`, {
+      const dir = join(config.outDir ?? '.pledge', 'static').replace(/\\/g, '/');
+      const output = execSync(`npx netlify deploy --prod --dir="${dir}" ${siteFlag}`, {
         cwd: config.rootDir,
         stdio: 'pipe',
         encoding: 'utf-8',
@@ -419,7 +432,21 @@ export async function deploy(
     };
   }
 
-  // Step 2: Deploy
+  // Step 2: verify the freshly built output before anything is uploaded.
+  if (options.afterBuild) {
+    try {
+      await options.afterBuild();
+    } catch (err) {
+      return {
+        success: false,
+        target,
+        message: `Post-build check failed: ${err instanceof Error ? err.message : String(err)}`,
+        durationMs: Date.now() - start,
+      };
+    }
+  }
+
+  // Step 3: Deploy
   console.log(`  → Deploying to ${adapter.name}...`);
   return adapter.deploy(config, options);
 }

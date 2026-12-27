@@ -26,6 +26,16 @@ export const BUILD_TRUSTED_KEYS_ENV = 'PLEDGE_BUILD_TRUSTED_KEYS';
 
 /** Not part of the deployed bundle: rewritten at run time or by tooling. */
 const RUNTIME_FILES = new Set([BUILD_INTEGRITY_FILE, 'csp-reports.json']);
+
+/**
+ * Documents the CLI writes into the out dir after a build (`pledge report`,
+ * `pledge privacy`, `pledge report attest`). The server never loads them
+ * (it serves the attestation only with `publishAttestation`), so they are neither recorded nor refused: exact names and document
+ * extensions only, so a script dropped next to them is still refused.
+ */
+const TOOLING_OUTPUT_RE = /^(?:report\/[\w.-]+\.(?:json|md|html)|privacy-manifest\.(?:json|md)|__pledge__\/(?:attestation|public-files)\.json)$/;
+
+const notRecorded = (rel: string) => RUNTIME_FILES.has(rel) || TOOLING_OUTPUT_RE.test(rel);
 const EXECUTABLE_RE = /\.(m?js|cjs|html?|json)$/i;
 
 export interface BuildIntegrity {
@@ -75,7 +85,7 @@ export function writeBuildIntegrity(outDirAbs: string, env: NodeJS.ProcessEnv = 
   const files: Record<string, string> = {};
   for (const rel of listFiles(outDirAbs)) {
     if (rel.endsWith('\0symlink')) throw new Error(`build output contains a symlink: ${rel.slice(0, -8)}`);
-    if (RUNTIME_FILES.has(rel)) continue;
+    if (notRecorded(rel)) continue;
     files[rel] = createHash('sha256').update(readFileSync(join(outDirAbs, rel))).digest('hex');
   }
   const record: BuildIntegrity = { version: 1, files };
@@ -148,7 +158,7 @@ export function verifyBuildIntegrity(
       report.added.push(rel.slice(0, -8));
       continue;
     }
-    if (RUNTIME_FILES.has(rel)) continue;
+    if (notRecorded(rel)) continue;
     seen.add(rel);
     const want = rec.files[rel];
     if (want === undefined) {

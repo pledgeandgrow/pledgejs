@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode, type ComponentType } from 'react';
 import { createElement, isValidElement, Children, Fragment, Suspense, Component } from 'react';
-import { routeMapKey } from './route-chain';
+import { routeMapKey, chainPrefixes } from './route-chain';
 import type { ValidHref } from 'pledgestack-shared';
 import {
   classifyNavigation,
@@ -24,6 +24,8 @@ export interface PledgeRouteData {
 export interface RouteMapEntry {
   type: string;
   component?: ComponentType<Record<string, unknown>>;
+  /** Pages: source directory key (`routeDirKey`), route groups included. */
+  dir?: string;
 }
 
 /**
@@ -45,13 +47,9 @@ export function resolveRouteElement(
 
   const props = { params: routeData.params, searchParams: routeData.searchParams };
 
-  // Ancestor prefixes of the pattern, root → leaf: '/', '/blog', '/blog/:slug'.
-  const prefixes = ['/'];
-  let acc = '';
-  for (const seg of routeData.pattern.split('/').filter(Boolean)) {
-    acc += `/${seg}`;
-    prefixes.push(acc);
-  }
+  // Ancestor keys root → leaf, by source directory when known ('/',
+  // '/(shop)', '/(shop)/cart'), so a route group gets only its own layouts.
+  const prefixes = chainPrefixes(pageEntry.dir ?? routeData.pattern);
 
   // Per-segment error/loading/template wrappers — the server wraps every page
   // and layout in these boundaries (buildElementTree in renderer-react), and
@@ -78,7 +76,7 @@ export function resolveRouteElement(
   // Page with its own directory's convention wrappers.
   let element: ReactNode = wrapSegment(
     createElement(pageEntry.component, props),
-    (conv) => conventionAt(conv, routeData.pattern),
+    (conv) => conventionAt(conv, prefixes[prefixes.length - 1]),
   );
 
   // Wrap innermost (leaf) layout first so the root layout ends up outermost,
@@ -210,56 +208,72 @@ export function usePathname(): string {
  */
 export function useSearchParams(): ReadonlyURLSearchParams {
   const { query } = useRouter();
+  // The router's `query` record keeps one value per key, so repeated keys
+  // (`?tag=a&tag=b`) need the real search string. Use the location when it
+  // agrees with the router state (it is the same URL, with all values);
+  // otherwise (SSR, or state not yet in sync) fall back to `query`.
+  if (typeof window !== 'undefined' && window.location) {
+    const live = new URLSearchParams(window.location.search);
+    if (sameQuery(Object.fromEntries(live.entries()), query)) {
+      return new ReadonlyURLSearchParams(live);
+    }
+  }
   return new ReadonlyURLSearchParams(query);
+}
+
+function sameQuery(a: Record<string, string>, b: Record<string, string>): boolean {
+  const ak = Object.keys(a);
+  if (ak.length !== Object.keys(b).length) return false;
+  return ak.every((k) => Object.prototype.hasOwnProperty.call(b, k) && a[k] === b[k]);
 }
 
 /**
  * A readonly wrapper around URLSearchParams backed by the router's query object.
  */
 export class ReadonlyURLSearchParams {
-  private readonly params: Record<string, string>;
+  // Backed by a real URLSearchParams so repeated keys keep every value.
+  private readonly params: URLSearchParams;
 
-  constructor(params: Record<string, string>) {
-    this.params = params;
+  constructor(params: Record<string, string> | URLSearchParams | string) {
+    this.params = new URLSearchParams(params);
   }
 
   get(name: string): string | null {
-    return this.params[name] ?? null;
+    return this.params.get(name);
   }
 
   getAll(name: string): string[] {
-    const value = this.params[name];
-    return value ? [value] : [];
+    return this.params.getAll(name);
   }
 
   has(name: string): boolean {
-    return name in this.params;
+    return this.params.has(name);
   }
 
   entries(): IterableIterator<[string, string]> {
-    return Object.entries(this.params)[Symbol.iterator]();
+    return [...this.params.entries()][Symbol.iterator]();
   }
 
   keys(): IterableIterator<string> {
-    return Object.keys(this.params)[Symbol.iterator]();
+    return [...this.params.keys()][Symbol.iterator]();
   }
 
   values(): IterableIterator<string> {
-    return Object.values(this.params)[Symbol.iterator]();
+    return [...this.params.values()][Symbol.iterator]();
   }
 
   forEach(callback: (value: string, key: string, parent: this) => void): void {
-    for (const [key, value] of Object.entries(this.params)) {
+    for (const [key, value] of this.params.entries()) {
       callback(value, key, this);
     }
   }
 
   get size(): number {
-    return Object.keys(this.params).length;
+    return [...this.params.keys()].length;
   }
 
   toString(): string {
-    return new URLSearchParams(this.params).toString();
+    return this.params.toString();
   }
 }
 
@@ -269,6 +283,18 @@ export class ReadonlyURLSearchParams {
  * elements inserted by innerHTML are never hydrated otherwise), and syncs
  * `document.title` with the fetched page.
  */
+/**
+ * Whether React owns `#__pledge_root__` (full-page hydration). Swapping the
+ * root's HTML under a live React root leaves React managing nodes that are
+ * gone: the new page's components never mount and later updates hit
+ * detached DOM. Such pages navigate with a normal page load instead; HTML
+ * pages with sprouts (React only inside each sprout) keep the fast swap.
+ */
+export function rootIsReactOwned(): boolean {
+  const root = document.getElementById('__pledge_root__');
+  return !!root && Object.keys(root).some((k) => k.startsWith('__reactContainer$') || k === '_reactRootContainer');
+}
+
 function applyFetchedPage(page: FetchedPage): void {
   swapRootContent(page.content!);
   if (page.routeData) {
@@ -283,7 +309,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
   const [pathname, setPathname] = useState(window.location.pathname);
   // Seed params from the SSR route data so useRouter().params is correct on the
   // initial render instead of always being empty.
-  const [params] = useState<Record<string, string>>(
+  const [params, setParams] = useState<Record<string, string>>(
     () => (window as { __PLEDGE_ROUTE__?: PledgeRouteData }).__PLEDGE_ROUTE__?.params ?? {},
   );
   const [query, setQuery] = useState<Record<string, string>>(
@@ -330,6 +356,12 @@ export function RouterProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    if (rootIsReactOwned()) {
+      if (replace) window.location.replace(url.href);
+      else window.location.assign(url.href);
+      return;
+    }
+
     saveScrollPosition();
 
     if (replace) {
@@ -353,14 +385,12 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     if (page?.content) {
       applyFetchedPage(page);
       setPathname(url.pathname);
+      setParams(page.routeData?.params ?? {});
       setQuery(Object.fromEntries(url.searchParams.entries()));
 
+      // A new page starts at the top; `scroll: false` keeps the position.
+      // (Saved positions are restored on back/forward, in the popstate handler.)
       if (scroll) {
-        const saved = scrollPositions.current.get(url.pathname);
-        requestAnimationFrame(() => {
-          window.scrollTo(0, saved ?? 0);
-        });
-      } else {
         requestAnimationFrame(() => {
           window.scrollTo(0, 0);
         });
@@ -387,14 +417,28 @@ export function RouterProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const handlePopState = async () => {
+      if (rootIsReactOwned()) {
+        window.location.reload();
+        return;
+      }
       const path = window.location.pathname;
       const savedScroll = scrollPositions.current.get(path);
 
-      const page = await fetchPage(path + window.location.search);
+      // Back/Forward supersedes any navigation still loading, exactly like a
+      // new navigate(): otherwise a slow forward fetch resolved after Back
+      // and swapped its page in under the URL Back had restored.
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      const seq = ++navSeq.current;
+
+      const page = await fetchPage(path + window.location.search, controller.signal);
+      if (seq !== navSeq.current) return;
 
       if (page?.content) {
         applyFetchedPage(page);
         setPathname(path);
+        setParams(page.routeData?.params ?? {});
         setQuery(Object.fromEntries(new URLSearchParams(window.location.search).entries()));
 
         requestAnimationFrame(() => {
@@ -436,6 +480,7 @@ export function Link<const H extends string>({
   scroll = true,
   replace = false,
   priority = 'auto',
+  onClick,
   ...props
 }: {
   href: H & ValidHref<H>;
@@ -479,6 +524,10 @@ export function Link<const H extends string>({
   }, [href, prefetch, priority, doPrefetch]);
 
   const handleClick = (e: MouseEvent) => {
+    // The caller's onClick runs first; it can opt out of the client-side
+    // navigation with preventDefault().
+    if (typeof onClick === 'function') (onClick as (ev: MouseEvent) => void)(e);
+    if (e.defaultPrevented) return;
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     if (e.button !== 0) return;
     const target = (e.currentTarget as HTMLElement).getAttribute('target');

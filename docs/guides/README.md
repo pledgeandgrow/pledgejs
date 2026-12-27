@@ -11,6 +11,8 @@ that is tested in this repository.
 | [Shops](shops.md) | `ecommerce` | `packages/create-pledge-app/src/starter-flows.test.ts` |
 
 Across all starters: [typed routes, search params and loaders](typed-routes.md).
+For personal data: [retention, purposes, erasure and the privacy manifest](privacy.md).
+
 For data fetching: [queries that know what they read, with no cache keys or invalidation lists](data.md).
 
 Before going live, work through the [ops hardening checklist](../ops-hardening.md).

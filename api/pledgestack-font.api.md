@@ -48,7 +48,7 @@ interface SizeAdjustResult {
 }
 
 // calculateSizeAdjust
-function calculateSizeAdjust(webFontMetrics: FallbackFontMetrics, fallbackFontName: string): SizeAdjustResult;
+function calculateSizeAdjust(webFontMetrics: FallbackFontMetrics, fallbackFontName: string, fallbackMetrics?: FallbackFontMetrics): SizeAdjustResult;
 
 // fontVarName
 function fontVarName(family: string): string;

@@ -168,6 +168,24 @@ export class TotpReplayGuard {
     this.store = store ?? new InMemorySecurityStore();
   }
 
+  /**
+   * Serializes the read-check-write per secret, so two concurrent requests
+   * with the same valid code can't both read the old record and both pass.
+   * (In-process only — across instances, use a store with atomic writes.)
+   */
+  private locks = new Map<string, Promise<unknown>>();
+
+  private serialize<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.locks.get(key) ?? Promise.resolve();
+    const run = prev.then(fn, fn);
+    const tail = run.catch(() => undefined);
+    this.locks.set(key, tail);
+    void tail.then(() => {
+      if (this.locks.get(key) === tail) this.locks.delete(key);
+    });
+    return run;
+  }
+
   private key(secret: string): string {
     return `totp:replay:${createHash('sha256').update(secret).digest('hex')}`;
   }
@@ -199,6 +217,10 @@ export class TotpReplayGuard {
       }
     }
     const storeKey = this.key(secret);
+    return this.serialize(storeKey, () => this.consume(storeKey, counter, token, window, step));
+  }
+
+  private async consume(storeKey: string, counter: number, token: string, window: number, step: number): Promise<boolean> {
     const raw = await this.store.get(storeKey);
     let lastUsed: { counter: number; code: string } | null = null;
     if (raw) {
@@ -272,11 +294,16 @@ export function enrollTOTP(issuer: string, account: string): TOTPEnrollment {
 export function generateBackupCodes(count = BACKUP_CODE_COUNT, length = BACKUP_CODE_LENGTH): string[] {
   const codes: string[] = [];
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  // Rejection sampling: 256 is not a multiple of 36, so `byte % 36` made the
+  // first 4 characters more likely. Bytes >= 252 (7 * 36) are discarded.
+  const limit = 256 - (256 % chars.length);
   for (let i = 0; i < count; i++) {
-    const bytes = randomBytes(length);
     let code = '';
-    for (let j = 0; j < length; j++) {
-      code += chars[bytes[j] % chars.length];
+    while (code.length < length) {
+      const bytes = randomBytes(length);
+      for (let j = 0; j < bytes.length && code.length < length; j++) {
+        if (bytes[j] < limit) code += chars[bytes[j] % chars.length];
+      }
     }
     codes.push(code);
   }

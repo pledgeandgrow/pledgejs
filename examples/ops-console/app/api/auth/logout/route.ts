@@ -2,6 +2,7 @@ import { logout } from '../../../lib/auth-flow';
 import { getOps } from '../../../lib/ops';
 import { currentContextFor, sessionToken } from '../../../lib/session';
 
+// PUBLIC: signing out needs no permission; CSRF-checked, and without a session it only clears the cookie.
 /** Sign out: the server-side session record is deleted, not just the cookie. */
 export async function POST(request: Request) {
   const ops = await getOps();

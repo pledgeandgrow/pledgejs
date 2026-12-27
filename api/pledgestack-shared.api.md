@@ -5,8 +5,21 @@
 ## `pledgestack-shared`
 
 ```ts
+// ACCESS_CHECKS_SLOT
+const ACCESS_CHECKS_SLOT = "pledge:access-checks";
+
 // ACTION_ENDPOINT
 const ACTION_ENDPOINT = "/__pledge__/action";
+
+// AccessCheck
+interface AccessCheck {
+    kind: AccessCheckKind;
+    detail?: string;
+    passed: boolean;
+}
+
+// AccessCheckKind
+type AccessCheckKind = 'session' | 'session-read' | 'role' | 'permission' | 'step-up' | 'api-key' | 'jwt' | 'signature';
 
 // ActionAuditEvent
 interface ActionAuditEvent {
@@ -89,6 +102,12 @@ type BundlerType = 'pledgepack' | 'vite';
 
 // CATCH_ALL_PATTERN
 const CATCH_ALL_PATTERN: RegExp;
+
+// CSRF_HEADER
+const CSRF_HEADER = "x-pledge-csrf";
+
+// CSRF_HEADER_COOKIE
+const CSRF_HEADER_COOKIE = "pledge_ct";
 
 // CdnConfig
 interface CdnConfig {
@@ -203,6 +222,9 @@ const FORM_CSRF_COOKIE = "__pledge_csrf";
 
 // FORM_CSRF_FIELD
 const FORM_CSRF_FIELD = "_csrf";
+
+// FORM_DECOY_FIELD
+const FORM_DECOY_FIELD = "pledge_contact_url";
 
 // FORM_REDIRECT_FIELD
 const FORM_REDIRECT_FIELD = "$pledge_redirect";
@@ -396,8 +418,36 @@ interface MiddlewareResult {
 // OPTIONAL_CATCH_ALL_PATTERN
 const OPTIONAL_CATCH_ALL_PATTERN: RegExp;
 
+// OnionConfig
+interface OnionConfig {
+    address: string;
+    listen?: number | string;
+    circuitIds?: boolean;
+    noClearnet?: boolean;
+    pow?: false | {
+        queueRate?: number;
+        queueBurst?: number;
+    };
+}
+
 // OutputMode
 type OutputMode = 'standalone' | 'export';
+
+// PAGE_DATA
+const PAGE_DATA: {
+    readonly route: {
+        readonly id: "__pledge_route__";
+        readonly global: "__PLEDGE_ROUTE__";
+    };
+    readonly env: {
+        readonly id: "__pledge_env__";
+        readonly global: "__PLEDGE_ENV__";
+    };
+    readonly dehydrated: {
+        readonly id: "__pledge_dehydrated__";
+        readonly global: "__PLEDGE_DEHYDRATED__";
+    };
+};
 
 // PARALLEL_ROUTE_PATTERN
 const PARALLEL_ROUTE_PATTERN: RegExp;
@@ -434,6 +484,9 @@ const PLEDGE_THRESHOLD = "data-pledge-threshold";
 
 // PLEDGE_VERSION
 const PLEDGE_VERSION = "0.2.0";
+
+// PageDataKind
+type PageDataKind = keyof typeof PAGE_DATA;
 
 // ParseSchema
 interface ParseSchema<T> {
@@ -537,6 +590,7 @@ interface PledgeConfig {
     egress?: {
         allow?: string[];
         enforce?: boolean;
+        sockets?: boolean;
     };
     ssrf?: {
         allowHosts?: string[];
@@ -544,6 +598,9 @@ interface PledgeConfig {
         allowLoopback?: boolean;
     };
     onionLocation?: string;
+    onion?: OnionConfig;
+    tripwires?: boolean | TripwireConfig;
+    publishAttestation?: boolean;
     logging?: {
         ip?: 'truncate' | 'omit';
     };
@@ -831,6 +888,7 @@ interface RequestInput {
 interface ResolvedRoute {
     filePath: string;
     pattern: string;
+    dir?: string;
     mode: RenderMode;
     runtime: Runtime;
     isLayout: boolean;
@@ -1060,6 +1118,24 @@ interface TransformResult {
     cached?: boolean;
 }
 
+// TripwireConfig
+interface TripwireConfig {
+    paths?: string[];
+    defaults?: boolean;
+    formField?: boolean;
+    block?: number;
+    onTrip?: (event: TripwireEvent) => void;
+}
+
+// TripwireEvent
+interface TripwireEvent {
+    kind: 'path' | 'form-field';
+    method: string;
+    path: string;
+    clientIdentifier: string;
+    at: string;
+}
+
 // UnsafeOptOuts
 interface UnsafeOptOuts {
     trustedTypes?: false;
@@ -1150,6 +1226,15 @@ function containsPii(value: unknown, seen?: Set<object>): boolean;
 // createBundlerAdapter
 function createBundlerAdapter(adapter: BundlerAdapter): BundlerAdapter;
 
+// csrfHeaderToken
+function csrfHeaderToken(cookieString?: string): string | undefined;
+
+// csrfHeaders
+function csrfHeaders(): Record<string, string>;
+
+// currentAccessChecks
+function currentAccessChecks(): AccessCheck[] | null;
+
 // currentTraceparent
 function currentTraceparent(): string | null;
 
@@ -1183,6 +1268,9 @@ function externalOriginKind(fileName: string): ExternalOriginKind | null;
 
 // extractInlineScriptBodies
 function extractInlineScriptBodies(html: string): string[];
+
+// extractRouteData
+function extractRouteData(html: string): unknown;
 
 // fetchFromPledgepack
 function fetchFromPledgepack(sourcePath: string, port: number, rootDir?: string, hostname?: string): Promise<string>;
@@ -1228,6 +1316,9 @@ function html(strings: TemplateStringsArray, ...values: HtmlInterpolation[]): Sa
 // inlineScriptHashes
 function inlineScriptHashes(html: string): Promise<string[]>;
 
+// installPageData
+function installPageData(doc?: Document | undefined): void;
+
 // installRequestScope
 function installRequestScope(hook: RequestScopeHook): void;
 
@@ -1243,6 +1334,9 @@ function ipForLog(ip: string | undefined, config?: {
 
 // isAssetSpecifier
 function isAssetSpecifier(specifier: string): boolean;
+
+// isOnionUrl
+function isOnionUrl(value: string | undefined): boolean;
 
 // isPii
 function isPii(value: unknown): value is Pii<unknown>;
@@ -1268,14 +1362,23 @@ function makeSproutInfo(name: string, component: unknown, options?: SproutOption
 // markPiiFields
 function markPiiFields<T extends Record<string, unknown>>(record: T, fields: readonly string[]): T;
 
+// maskCsrfToken
+function maskCsrfToken(token: string): string;
+
 // mergeHeadMetadata
 function mergeHeadMetadata(base: HeadMetadata, override: HeadMetadata): HeadMetadata;
+
+// pageDataScript
+function pageDataScript(kind: PageDataKind, value: unknown): string;
 
 // parseAuditLogLines
 function parseAuditLogLines(text: string): {
     entries: ChainedEntry[];
     badLine?: number;
 };
+
+// parsePageData
+function parsePageData(text: string | null | undefined): unknown;
 
 // parseTraceparent
 function parseTraceparent(value: string): {
@@ -1298,6 +1401,12 @@ function progressiveDocument(envelope: {
     before: (extraHead: string) => string;
     after: string;
 }): ProgressiveDocument;
+
+// readPageData
+function readPageData<T = unknown>(kind: PageDataKind, doc?: Document | undefined): T | null;
+
+// recordAccessCheck
+function recordAccessCheck(kind: AccessCheckKind, passed: boolean, detail?: string): void;
 
 // redactPii
 function redactPii<T>(value: T, replacement?: unknown, seen?: Set<object>): T;
@@ -1334,6 +1443,9 @@ function route<const P extends PatternArg>(pattern: P, ...args: RouteArgs<P>): R
 
 // routeParamsFor
 function routeParamsFor(pattern: string, raw: Readonly<Record<string, unknown>> | undefined): Record<string, string | string[]>;
+
+// routeTreePath
+function routeTreePath(route: ResolvedRoute): string[];
 
 // runWithTraceparent
 function runWithTraceparent<T>(traceparent: string | null | undefined, fn: () => T): T;
@@ -1417,6 +1529,9 @@ function trySafePath(root: string, userPath: string): SafePath | null;
 // trySafeUrl
 function trySafeUrl(input: string, options: SafeUrlOptions): SafeUrl | null;
 
+// unmaskCsrfToken
+function unmaskCsrfToken(value: string | undefined): string | undefined;
+
 // unsafeHtml
 function unsafeHtml(markup: string, justification: string): SafeHtml;
 
@@ -1443,6 +1558,9 @@ function validateConfig(config: PledgeConfig): string[];
 
 // validateEnv
 function validateEnv(schema: Record<string, EnvVarSchema>, env?: Record<string, string | undefined>): string[];
+
+// validateOnionConfig
+function validateOnionConfig(onion: OnionConfig): OnionConfig;
 
 // validateOnionLocation
 function validateOnionLocation(value: string): string;

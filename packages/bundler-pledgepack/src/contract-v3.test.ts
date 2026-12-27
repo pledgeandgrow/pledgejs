@@ -78,6 +78,27 @@ describe('planClientEntries', () => {
     expect(plan.pages.some((p) => p.pageFile.includes('api'))).toBe(false);
   });
 
+  it('a route-group page imports only its own group\'s layout; slot pages are not routes', () => {
+    const page = 'export default function P() { return null; }\n';
+    const root = app({
+      'app/layout.tsx': page,
+      'app/(shop)/layout.tsx': page,
+      'app/(shop)/cart/page.tsx': page,
+      'app/(marketing)/layout.tsx': page,
+      'app/(marketing)/about/page.tsx': page,
+      'app/dashboard/page.tsx': page,
+      'app/dashboard/@modal/page.tsx': page,
+    });
+    const plan = planClientEntries(root, 'app');
+    const cart = Object.entries(plan.files).find(([f]) => f.endsWith('routes/cart.tsx'))?.[1] ?? '';
+    expect(cart).toContain('"/cart": { type: "page"');
+    expect(cart).toContain('dir: "/(shop)/cart"');
+    expect(cart).toContain('"layout:/"');
+    expect(cart).toContain('"layout:/(shop)"');
+    expect(cart).not.toContain('marketing');
+    expect(plan.pages.some((p) => p.pageFile.includes('@modal'))).toBe(false);
+  });
+
   it('route entries import only their page and its ancestor conventions (goal 102)', () => {
     const root = app(files);
     const plan = planClientEntries(root, 'app');

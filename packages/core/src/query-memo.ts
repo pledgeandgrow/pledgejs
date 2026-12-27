@@ -1,13 +1,13 @@
 /**
- * Query memoization — automatic deduplication of identical data fetches
- * within a single request via React cache().
+ * Query memoization — deduplication of identical data fetches within a
+ * single request.
  *
  * Provides:
- * - Request-scoped cache for deduplicating identical fetches
+ * - Request-scoped cache for deduplicating identical fetches (default)
  * - Cache key generation from function arguments
- * - TTL-based expiration for cached results
- * - Integration with React's cache() API
+ * - Opt-in TTL caching shared across requests
  */
+import { requestScoped } from 'pledgestack-shared';
 
 export interface MemoEntry<T> {
   value: T;
@@ -16,19 +16,26 @@ export interface MemoEntry<T> {
 }
 
 export interface MemoOptions {
-  /** TTL in seconds (default: 0 = request-scoped only) */
+  /**
+   * TTL in seconds. 0 (the default) caches for the current request only;
+   * outside a request nothing is cached. A positive TTL shares results
+   * across every request and visitor of the process: use it only for data
+   * that is the same for everyone.
+   */
   ttl?: number;
   /** Custom cache key generator */
   keyGenerator?: (...args: unknown[]) => string;
 }
 
 const DEFAULT_TTL = 0;
+let memoizeCounter = 0;
 
 /**
  * Request-scoped cache for deduplicating identical data fetches.
  *
- * Uses React's cache() under the hood for request-level memoization,
- * with optional TTL for short-lived cross-request caching.
+ * With the default `ttl: 0` results live in the current request's scope, so
+ * a memoized `getCurrentUserCart()` can never return one visitor's cart to
+ * another. A positive `ttl` opts into a cache shared across requests.
  *
  * Usage:
  * ```typescript
@@ -45,11 +52,15 @@ export function memoize<T extends (...args: never[]) => Promise<unknown>>(
   fn: T,
   options?: MemoOptions,
 ): T {
-  const cache = new Map<string, MemoEntry<Awaited<ReturnType<T>>>>();
+  type Cache = Map<string, MemoEntry<Awaited<ReturnType<T>>>>;
   const ttl = options?.ttl ?? DEFAULT_TTL;
   const keyGen = options?.keyGenerator ?? defaultKeyGenerator;
+  const sharedCache: Cache = new Map();
+  const scopeKey = `core:memoize:${++memoizeCounter}`;
 
   const memoized = async (...args: Parameters<T>): Promise<Awaited<ReturnType<T>>> => {
+    const cache = ttl > 0 ? sharedCache : requestScoped<Cache>(scopeKey, () => new Map());
+    if (!cache) return (await fn(...args)) as Awaited<ReturnType<T>>;
     const key = keyGen(...(args as unknown[]));
 
     const existing = cache.get(key);

@@ -139,6 +139,14 @@ export async function devCommand(options: { port?: number; hostname?: string; ht
     /* an older pledgestack-core without the watcher */
   }
 
+  // Egress learning mode: record the hosts the app reaches that egress.allow
+  // does not cover yet (`pledge egress` proposes them for review).
+  if (config.unsafe?.egress !== false) {
+    const { installEgressLearning, egressDecision } = await import('pledgestack-server');
+    const allow = egressDecision({ capabilities: [], egress: config.egress, unsafe: config.unsafe, selfHosts: [`localhost:${port}`, `127.0.0.1:${port}`] }).allow;
+    installEgressLearning({ rootDir: config.rootDir, allow, log: (line) => console.log(line) });
+  }
+
   const adapter = await resolveBundlerAdapter(bundlerName);
   const devServerStart = adapter.startDevServer(config, {
     port,

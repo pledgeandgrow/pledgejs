@@ -116,6 +116,8 @@ interface ConsentConfig {
     maxAge?: number;
     immutableCategories?: ConsentCategory[];
     secret?: string;
+    honorGpc?: boolean;
+    gpcCategories?: ConsentCategory[];
 }
 
 // ConsentDatabase
@@ -175,6 +177,7 @@ interface ConsentLedgerOptions {
 // ConsentManager
 class ConsentManager {
     constructor(config?: ConsentConfig);
+    gpcApplies(req: PledgeRequest): boolean;
     getConsent(req: PledgeRequest): ConsentState | null;
     hasConsent(req: PledgeRequest, category: ConsentCategory): boolean;
     createConsentState(selections: Partial<Record<ConsentCategory, boolean>>): ConsentState;
@@ -392,6 +395,12 @@ class GDPRManager {
     deletionResponse(userId: string): Promise<PledgeResponse>;
     verifyOwner(req: PledgeRequest, userId: string): boolean;
 }
+
+// GPC_HEADER
+const GPC_HEADER = "sec-gpc";
+
+// GPC_WELL_KNOWN_PATH
+const GPC_WELL_KNOWN_PATH = "/.well-known/gpc.json";
 
 // PIIRedactionConfig
 interface PIIRedactionConfig {
@@ -627,6 +636,11 @@ function assertPiiConsent<T>(payload: T, options: {
     consent?: ConsentCheck;
 }): Promise<T>;
 
+// browserHasGpc
+function browserHasGpc(nav?: {
+    globalPrivacyControl?: unknown;
+} | undefined): boolean;
+
 // consentEventsTableSql
 function consentEventsTableSql(table?: string): string;
 
@@ -729,6 +743,24 @@ function getEnabledFeatures(config: Required<PrivacyConfig>): string[];
 
 // getHSTSHeader
 function getHSTSHeader(config?: TransportSecurityConfig): string;
+
+// gpcWellKnown
+function gpcWellKnown(options?: {
+    lastUpdate?: string | Date;
+}): {
+    gpc: true;
+    lastUpdate: string;
+};
+
+// gpcWellKnownResponse
+function gpcWellKnownResponse(options?: {
+    lastUpdate?: string | Date;
+}): Response;
+
+// hasGpcSignal
+function hasGpcSignal(req: Pick<PledgeRequest, 'headers'> | {
+    headers: Headers | Record<string, string | string[] | undefined>;
+}): boolean;
 
 // isFeatureAllowed
 function isFeatureAllowed(feature: 'analytics' | 'telemetry' | 'errorReporting' | 'performanceMonitoring' | 'thirdPartyScripts' | 'advertising', config: Required<PrivacyConfig>, hasConsent: boolean): boolean;

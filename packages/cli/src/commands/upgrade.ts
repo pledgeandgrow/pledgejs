@@ -18,7 +18,13 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { detectPackageManager, pmCommand } from './init';
+import { detectPackageManager, pmInvocation, type PackageManager } from './init';
+
+/** Runs a package manager synchronously (Windows-safe, see `pmInvocation`). */
+function runPm(pm: PackageManager, args: string[], opts: Parameters<typeof execFileSync>[2]): string {
+  const inv = pmInvocation(pm, args);
+  return String(execFileSync(inv.file, inv.args, opts));
+}
 import { applyUpgradeCodemods } from './codemod';
 
 interface UpgradeOptions {
@@ -59,12 +65,12 @@ async function getCurrentVersion(rootDir: string): Promise<string> {
 export function getLatestVersion(): string | null {
   const opts = { encoding: 'utf-8' as const, timeout: 10000, stdio: ['pipe', 'pipe', 'pipe'] as ['pipe', 'pipe', 'pipe'] };
   try {
-    const output = execFileSync(pmCommand('npm'), ['view', 'pledgestack', 'version'], opts).trim();
+    const output = runPm('npm', ['view', 'pledgestack', 'version'], opts).trim();
     return output || null;
   } catch {
     // npm not available or package not found — check local monorepo
     try {
-      const output = execFileSync(pmCommand('pnpm'), ['view', 'pledgestack', 'version'], opts).trim();
+      const output = runPm('pnpm', ['view', 'pledgestack', 'version'], opts).trim();
       return output || null;
     } catch {
       return null;
@@ -117,9 +123,13 @@ export function compareVersions(a: string, b: string): number {
 /**
  * Updates package.json with new PledgeStack version.
  */
-async function updatePackageVersion(rootDir: string, newVersion: string): Promise<void> {
+/** Whether a version range already targets React 19 (`^19.2.0`, `19`, `~19.0.1`; not `^18.19.0`). */
+const isReact19 = (range: string): boolean => /^[\s^~>=v]*19(?:\.|$)/.test(range);
+
+/** Updates package.json. Returns whether react/react-dom were moved to v19 (vs. already there, or absent). */
+export async function updatePackageVersion(rootDir: string, newVersion: string): Promise<{ react: 'updated' | 'current' | 'absent' }> {
   const pkgPath = join(rootDir, 'package.json');
-  if (!existsSync(pkgPath)) return;
+  if (!existsSync(pkgPath)) return { react: 'absent' };
 
   const pkg = JSON.parse(await readFile(pkgPath, 'utf-8'));
 
@@ -131,16 +141,19 @@ async function updatePackageVersion(rootDir: string, newVersion: string): Promis
   }
 
   // Also update React to latest if it's outdated
-  if (pkg.dependencies?.['react'] && !pkg.dependencies['react'].includes('19')) {
+  let react: 'updated' | 'current' | 'absent' = pkg.dependencies?.['react'] ? 'current' : 'absent';
+  if (pkg.dependencies?.['react'] && !isReact19(pkg.dependencies['react'])) {
     pkg.dependencies['react'] = '^19.0.0';
     pkg.dependencies['react-dom'] = '^19.0.0';
+    react = 'updated';
   }
-  if (pkg.devDependencies?.['@types/react'] && !pkg.devDependencies['@types/react'].includes('19')) {
+  if (pkg.devDependencies?.['@types/react'] && !isReact19(pkg.devDependencies['@types/react'])) {
     pkg.devDependencies['@types/react'] = '^19.0.0';
     pkg.devDependencies['@types/react-dom'] = '^19.0.0';
   }
 
   await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf-8');
+  return { react };
 }
 
 /**
@@ -191,19 +204,12 @@ export async function upgradeCommand(opts: UpgradeOptions = {}): Promise<void> {
 
   // 1. Update package.json
   console.log('  → Updating package.json...');
-  await updatePackageVersion(rootDir, latest);
+  const { react } = await updatePackageVersion(rootDir, latest);
   console.log(`    ✓ pledgestack updated to ^${latest}`);
-
-  // Update React deps if needed
-  const pkgPath = join(rootDir, 'package.json');
-  if (existsSync(pkgPath)) {
-    const pkg = JSON.parse(await readFile(pkgPath, 'utf-8'));
-    if (pkg.dependencies?.['react']?.includes('19')) {
-      console.log('    ✓ react/react-dom already at v19');
-    } else if (pkg.dependencies?.['react']) {
-      console.log('    ✓ react/react-dom updated to v19');
-    }
-  }
+  // Reported from what the update did, not by re-reading the file afterwards
+  // (which always said "already at v19").
+  if (react === 'updated') console.log('    ✓ react/react-dom updated to v19');
+  else if (react === 'current') console.log('    ✓ react/react-dom already at v19');
   console.log();
 
   if (opts.skipCodemods) {
@@ -219,7 +225,7 @@ export async function upgradeCommand(opts: UpgradeOptions = {}): Promise<void> {
     console.log('  → Installing dependencies...');
     try {
       const pm = await detectPackageManager(rootDir);
-      execFileSync(pmCommand(pm), ['install'], { cwd: rootDir, stdio: 'inherit', timeout: 120000 });
+      runPm(pm, ['install'], { cwd: rootDir, stdio: 'inherit', timeout: 120000 });
       console.log('    ✓ Dependencies installed\n');
     } catch {
       console.log('    ⚠ Failed to install dependencies automatically');
@@ -261,7 +267,7 @@ export async function upgradeCommand(opts: UpgradeOptions = {}): Promise<void> {
  */
 export function warnIfUnprovenanced(latest: string): void {
   try {
-    const raw = execFileSync(pmCommand('npm'), ['view', `pledgestack@${latest}`, '--json'], {
+    const raw = runPm('npm', ['view', `pledgestack@${latest}`, '--json'], {
       encoding: 'utf-8',
       timeout: 15000,
     });

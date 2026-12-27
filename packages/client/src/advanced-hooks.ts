@@ -25,7 +25,7 @@ import {
   type ReactNode,
 } from 'react';
 import { responseCache, dedupFetch } from './data-hooks';
-import { requestScoped, scriptSafeStringLiteral } from 'pledgestack-shared';
+import { PAGE_DATA, escapeJsonForScript, requestScoped } from 'pledgestack-shared';
 
 // ─── #246: useInfiniteQuery ──────────────────────────────────────────────
 
@@ -628,12 +628,12 @@ export function DehydrateState(): ReactNode {
   const state = dehydrate();
   if (state === '{}') return null;
 
-  // Assign a JS string literal (not a bare object): `hydrateCache` JSON.parses
-  // it, and the <-escaping means prefetched data can never close the tag.
+  // A JSON data block (never executed, so no CSP nonce or hash): `state` is
+  // already JSON, and escaping `<` means prefetched data can never close the tag.
   return createElement('script', {
-    dangerouslySetInnerHTML: {
-      __html: `window.__PLEDGE_DEHYDRATED__ = ${scriptSafeStringLiteral(state)};`,
-    },
+    type: 'application/json',
+    id: PAGE_DATA.dehydrated.id,
+    dangerouslySetInnerHTML: { __html: escapeJsonForScript(state) },
   });
 }
 
@@ -650,9 +650,16 @@ export function DehydrateState(): ReactNode {
 export function useHydrate(): void {
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const w = window as unknown as { __PLEDGE_DEHYDRATED__?: string };
+    const block = document.getElementById(PAGE_DATA.dehydrated.id);
+    if (block?.textContent) {
+      hydrateCache(block.textContent);
+      block.remove();
+      return;
+    }
+    // A page from an older server: the legacy global.
+    const w = window as unknown as { __PLEDGE_DEHYDRATED__?: string | object };
     if (w.__PLEDGE_DEHYDRATED__) {
-      hydrateCache(w.__PLEDGE_DEHYDRATED__);
+      hydrateCache(typeof w.__PLEDGE_DEHYDRATED__ === 'string' ? w.__PLEDGE_DEHYDRATED__ : JSON.stringify(w.__PLEDGE_DEHYDRATED__));
       delete w.__PLEDGE_DEHYDRATED__;
     }
   }, []);

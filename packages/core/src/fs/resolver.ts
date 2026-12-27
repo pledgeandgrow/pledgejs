@@ -24,8 +24,18 @@ export function resolveRoutes(files: ScannedFile[], config: PledgeConfig): Resol
     byDirectory.get(dir)!.push(file);
   }
 
-  // Collect parallel slot pages: slotName -> filePath
+  // Parallel slot pages (`dashboard/@modal/page.tsx`), keyed
+  // `<parent dir>:<slot name>`. Collected in a first pass: a layout must see
+  // its slots whatever order the directories were scanned in.
   const slotPages = new Map<string, ScannedFile>();
+  for (const [dir, dirFiles] of byDirectory) {
+    const segs = dir.split('/').filter(Boolean);
+    const slotIdx = segs.findIndex((s) => PARALLEL_ROUTE_PATTERN.test(s));
+    const page = dirFiles.find((f) => f.convention === FILE_CONVENTIONS.page);
+    if (slotIdx === -1 || !page) continue;
+    const slotName = segs[slotIdx].match(PARALLEL_ROUTE_PATTERN)?.[1] ?? '';
+    slotPages.set(`${segs.slice(0, slotIdx).join('/')}:${slotName}`, page);
+  }
 
   for (const [dir, dirFiles] of byDirectory) {
     // Find the primary route file (page or route handler) in this directory
@@ -51,8 +61,11 @@ export function resolveRoutes(files: ScannedFile[], config: PledgeConfig): Resol
     const interceptMatch = interceptSegment?.match(INTERCEPT_ROUTE_SEGMENT_PATTERN);
     const interceptLevel = interceptMatch ? (interceptMatch[0].match(/\./g)?.length ?? 1) - 1 : undefined;
 
-    // If this directory has a page or route file, create a route with attached conventions
-    if (pageFile || routeFile) {
+    // If this directory has a page or route file, create a route with attached
+    // conventions. A slot page is not a route of its own: it renders inside
+    // its parent layout's slot, and registering it under the parent's URL
+    // made it replace the parent's page.
+    if ((pageFile || routeFile) && !isSlotPage) {
       const primary = pageFile ?? routeFile!;
       const isRoute = !!routeFile;
       const routeDirSegments = primary.segments.slice(0, -1);
@@ -60,15 +73,10 @@ export function resolveRoutes(files: ScannedFile[], config: PledgeConfig): Resol
       const mode: RenderMode = isRoute ? 'api' : 'ssr';
       const runtime: Runtime = config.defaultRuntime;
 
-      // If this is a slot page, register it in slotPages for the parent to pick up
-      if (isSlotPage) {
-        const slotName = dirSegments[slotIndex].match(PARALLEL_ROUTE_PATTERN)?.[1] ?? '';
-        slotPages.set(`${dirSegments.slice(0, slotIndex).join('/')}:${slotName}`, pageFile!);
-      }
-
       routes.push({
         filePath: primary.absolutePath,
         pattern,
+        dir: routeDirSegments.join('/'),
         mode,
         runtime,
         isLayout: false,
@@ -108,6 +116,7 @@ export function resolveRoutes(files: ScannedFile[], config: PledgeConfig): Resol
       routes.push({
         filePath: layoutFile.absolutePath,
         pattern,
+        dir: layoutDir,
         mode: 'ssr',
         runtime: config.defaultRuntime,
         isLayout: true,

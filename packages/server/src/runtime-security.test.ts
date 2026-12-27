@@ -114,6 +114,26 @@ describe('ROADMAP goal 47: Node permission model for pledge start', () => {
     } finally {
       rmSync(ws, { recursive: true, force: true });
     }
+  });
+
+  it('reaches the same paths through a symlinked app directory (macOS /var -> /private/var)', () => {
+    const ws = mkdtempSync(join(tmpdir(), 'pledge-deps-link-'));
+    const alias = `${ws}-alias`;
+    try {
+      const app = join(ws, 'app');
+      const store = join(ws, 'node_modules', '.pnpm', 'react@1', 'node_modules', 'react');
+      for (const d of [store, join(app, 'node_modules')]) mkdirSync(d, { recursive: true });
+      symlinkSync(store, join(app, 'node_modules', 'react'), 'junction');
+      symlinkSync(ws, alias, 'junction');
+      const direct = dependencyReadPaths(app).filter((p) => p.startsWith(realpathSync(ws)));
+      const viaLink = dependencyReadPaths(join(alias, 'app')).filter((p) => p.startsWith(realpathSync(ws)));
+      // Only the workspace node_modules: the store package inside it is covered.
+      expect(viaLink).toEqual([realpathSync(join(ws, 'node_modules'))]);
+      expect(viaLink).toEqual(direct);
+    } finally {
+      rmSync(alias, { recursive: true, force: true });
+      rmSync(ws, { recursive: true, force: true });
+    }
   });
 
   it('a process grant allows child processes and workers', () => {

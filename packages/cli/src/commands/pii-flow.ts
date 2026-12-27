@@ -68,7 +68,7 @@ const SINK_RULES: SinkRule[] = [
 
 const SOURCE_EXT = /\.(?:tsx?|jsx?|mjs|mts)$/;
 
-function walk(dir: string, out: string[] = []): string[] {
+export function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     if (name === 'node_modules' || name.startsWith('.')) continue;
     const full = join(dir, name);
@@ -79,7 +79,7 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 /** Matching `}` / `)` for the bracket at `open` (strings and comments are not special-cased beyond quotes). */
-function matchBracket(src: string, open: number): number {
+export function matchBracket(src: string, open: number): number {
   const pairs: Record<string, string> = { '{': '}', '(': ')', '[': ']' };
   const stack: string[] = [];
   let quote: string | null = null;
@@ -101,7 +101,7 @@ function matchBracket(src: string, open: number): number {
 }
 
 /** Top-level `key: value` entries of an object literal body. */
-function objectEntries(body: string): Array<[string, string]> {
+export function objectEntries(body: string): Array<[string, string]> {
   const out: Array<[string, string]> = [];
   let depth = 0;
   let quote: string | null = null;

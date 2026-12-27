@@ -14,6 +14,7 @@ import type { AnyGenericModule, RenderContext, ResolvedRoute, RouteTree } from '
 import { resolveConfig, validateConfig } from 'pledgestack-shared';
 import { createHtmlRenderer } from 'pledgestack-html/adapter';
 import { generateTsConfig } from './index';
+import { generateStaticPages } from 'pledgestack-core';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const template = join(here, '..', 'templates', 'blog');
@@ -92,5 +93,21 @@ describe('blog starter on pledgestack-html', () => {
     const html = await adapter.renderNotFound(ctx(route('app/missing/page.tsx', '/missing')));
     expect(html).toContain('This page could not be found.');
     expect(html).toContain('<nav class="nav">');
+  });
+});
+
+describe('pledge build prerenders the blog starter with pledgestack-html', () => {
+  it('static pages render through the html adapter, not React', async () => {
+    const pages = await generateStaticPages({
+      config: resolveConfig({ render: 'html', tailwind: true }),
+      routes: [layout, home, list],
+      modules: modules as never,
+    });
+    expect([...pages.keys()].sort()).toEqual(['/', '/blog']);
+    const homeHtml = pages.get('/')!;
+    expect(homeHtml).toMatch(/^<!DOCTYPE html>/);
+    expect(homeHtml).toContain('<div id="__pledge_root__">');
+    // No React hydration script: these pages have no sprouts.
+    expect(homeHtml).not.toContain('<script type="module"');
   });
 });

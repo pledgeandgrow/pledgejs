@@ -366,6 +366,7 @@ export function tryServeRouterModule(
   const routeEntries: string[] = [];
 
   for (const file of files) {
+    if (isSlotFile(file.relativePath)) continue;
     const importPath = `${appDirUrl}/${file.relativePath}`;
 
     if (file.convention === FILE_CONVENTIONS.route) {
@@ -377,9 +378,13 @@ export function tryServeRouterModule(
       imports.push(`import ${varName} from '${importPath}';`);
       const conventionType = file.convention ?? 'page';
       // Non-page conventions are key-prefixed (e.g. "layout:/") so a layout and
-      // a page at the same pattern don't overwrite each other in the map.
-      const key = routeMapKey(conventionType, file.routePattern);
-      routeEntries.push(`  ${JSON.stringify(key)}: { type: ${JSON.stringify(conventionType)}, component: ${varName} }`);
+      // a page at the same pattern don't overwrite each other in the map, and
+      // keyed by source directory ("layout:/(shop)") so two route groups'
+      // layouts don't either. Pages carry their directory to find their chain.
+      const dir = routeDirKey(file.relativePath);
+      const key = routeMapKey(conventionType, conventionType === 'page' ? file.routePattern : dir);
+      const dirField = conventionType === 'page' ? `, dir: ${JSON.stringify(dir)}` : '';
+      routeEntries.push(`  ${JSON.stringify(key)}: { type: ${JSON.stringify(conventionType)}, component: ${varName}${dirField} }`);
     }
   }
 
@@ -407,6 +412,18 @@ interface RouteFileInfo {
   relativePath: string;
   convention: string | null;
   routePattern: string;
+}
+
+/** Source-directory key, route groups included (mirrors `routeDirKey` in pledgestack-client). */
+function routeDirKey(relativePath: string): string {
+  const parts = relativePath.split('/');
+  parts.pop();
+  return `/${parts.join('/')}`;
+}
+
+/** Parallel-slot files render inside their parent layout on the server; they are not client routes. */
+function isSlotFile(relativePath: string): boolean {
+  return relativePath.split('/').some((s) => s.startsWith('@'));
 }
 
 function scanRouteFiles(appDir: string): RouteFileInfo[] {

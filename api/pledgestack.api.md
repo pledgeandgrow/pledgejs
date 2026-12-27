@@ -5,8 +5,21 @@
 ## `pledgestack`
 
 ```ts
+// ACCESS_CHECKS_SLOT
+const ACCESS_CHECKS_SLOT = "pledge:access-checks";
+
 // ACTION_ENDPOINT
 const ACTION_ENDPOINT = "/__pledge__/action";
+
+// AccessCheck
+interface AccessCheck {
+    kind: AccessCheckKind;
+    detail?: string;
+    passed: boolean;
+}
+
+// AccessCheckKind
+type AccessCheckKind = 'session' | 'session-read' | 'role' | 'permission' | 'step-up' | 'api-key' | 'jwt' | 'signature';
 
 // ActionAuditEvent
 interface ActionAuditEvent {
@@ -128,6 +141,12 @@ type BundlerType = 'pledgepack' | 'vite';
 
 // CATCH_ALL_PATTERN
 const CATCH_ALL_PATTERN: RegExp;
+
+// CSRF_HEADER
+const CSRF_HEADER = "x-pledge-csrf";
+
+// CSRF_HEADER_COOKIE
+const CSRF_HEADER_COOKIE = "pledge_ct";
 
 // CacheConfig
 interface CacheConfig {
@@ -298,6 +317,9 @@ const FORM_CSRF_COOKIE = "__pledge_csrf";
 
 // FORM_CSRF_FIELD
 const FORM_CSRF_FIELD = "_csrf";
+
+// FORM_DECOY_FIELD
+const FORM_DECOY_FIELD = "pledge_contact_url";
 
 // FORM_REDIRECT_FIELD
 const FORM_REDIRECT_FIELD = "$pledge_redirect";
@@ -641,8 +663,36 @@ interface NotFoundModule {
 // OPTIONAL_CATCH_ALL_PATTERN
 const OPTIONAL_CATCH_ALL_PATTERN: RegExp;
 
+// OnionConfig
+interface OnionConfig {
+    address: string;
+    listen?: number | string;
+    circuitIds?: boolean;
+    noClearnet?: boolean;
+    pow?: false | {
+        queueRate?: number;
+        queueBurst?: number;
+    };
+}
+
 // OutputMode
 type OutputMode = 'standalone' | 'export';
+
+// PAGE_DATA
+const PAGE_DATA: {
+    readonly route: {
+        readonly id: "__pledge_route__";
+        readonly global: "__PLEDGE_ROUTE__";
+    };
+    readonly env: {
+        readonly id: "__pledge_env__";
+        readonly global: "__PLEDGE_ENV__";
+    };
+    readonly dehydrated: {
+        readonly id: "__pledge_dehydrated__";
+        readonly global: "__PLEDGE_DEHYDRATED__";
+    };
+};
 
 // PARALLEL_ROUTE_PATTERN
 const PARALLEL_ROUTE_PATTERN: RegExp;
@@ -691,6 +741,9 @@ interface PPRContext {
     isPrerender: boolean;
     security?: RenderSecurity;
 }
+
+// PageDataKind
+type PageDataKind = keyof typeof PAGE_DATA;
 
 // PageModule
 interface PageModule {
@@ -852,6 +905,7 @@ interface PledgeConfig {
     egress?: {
         allow?: string[];
         enforce?: boolean;
+        sockets?: boolean;
     };
     ssrf?: {
         allowHosts?: string[];
@@ -859,6 +913,9 @@ interface PledgeConfig {
         allowLoopback?: boolean;
     };
     onionLocation?: string;
+    onion?: OnionConfig;
+    tripwires?: boolean | TripwireConfig;
+    publishAttestation?: boolean;
     logging?: {
         ip?: 'truncate' | 'omit';
     };
@@ -1235,6 +1292,7 @@ interface RequestInput {
 interface ResolvedRoute {
     filePath: string;
     pattern: string;
+    dir?: string;
     mode: RenderMode;
     runtime: Runtime;
     isLayout: boolean;
@@ -1662,6 +1720,24 @@ interface TransformResult {
     cached?: boolean;
 }
 
+// TripwireConfig
+interface TripwireConfig {
+    paths?: string[];
+    defaults?: boolean;
+    formField?: boolean;
+    block?: number;
+    onTrip?: (event: TripwireEvent) => void;
+}
+
+// TripwireEvent
+interface TripwireEvent {
+    kind: 'path' | 'form-field';
+    method: string;
+    path: string;
+    clientIdentifier: string;
+    at: string;
+}
+
 // UnsafeOptOuts
 interface UnsafeOptOuts {
     trustedTypes?: false;
@@ -1908,6 +1984,15 @@ function createTranslator(messages: Record<string, string>): (key: string, param
 // createWatcherPattern
 function createWatcherPattern(): string;
 
+// csrfHeaderToken
+function csrfHeaderToken(cookieString?: string): string | undefined;
+
+// csrfHeaders
+function csrfHeaders(): Record<string, string>;
+
+// currentAccessChecks
+function currentAccessChecks(): AccessCheck[] | null;
+
 // currentTraceparent
 function currentTraceparent(): string | null;
 
@@ -1971,6 +2056,9 @@ function extractLocale(pathname: string, config: I18nConfig): {
     locale: string;
     pathWithoutLocale: string;
 } | null;
+
+// extractRouteData
+function extractRouteData(html: string): unknown;
 
 // fetchFromPledgepack
 function fetchFromPledgepack(sourcePath: string, port: number, rootDir?: string, hostname?: string): Promise<string>;
@@ -2107,6 +2195,9 @@ function initRenderer(config: PledgeConfig): Promise<RendererAdapter>;
 // inlineScriptHashes
 function inlineScriptHashes(html: string): Promise<string[]>;
 
+// installPageData
+function installPageData(doc?: Document | undefined): void;
+
 // installRequestScope
 function installRequestScope(hook: RequestScopeHook): void;
 
@@ -2128,6 +2219,9 @@ function isAssetSpecifier(specifier: string): boolean;
 
 // isHtmlRenderer
 function isHtmlRenderer(): boolean;
+
+// isOnionUrl
+function isOnionUrl(value: string | undefined): boolean;
 
 // isParallelSlot
 function isParallelSlot(segment: string): boolean;
@@ -2201,6 +2295,9 @@ function markPiiFields<T extends Record<string, unknown>>(record: T, fields: rea
 // markRevalidating
 function markRevalidating(key: string, value: boolean): void;
 
+// maskCsrfToken
+function maskCsrfToken(token: string): string;
+
 // matchRoute
 function matchRoute(pathname: string, routes: ResolvedRoute[]): RouteMatch | null;
 
@@ -2219,6 +2316,9 @@ function mergeMetadata(parent: HeadMetadata, child: HeadMetadata): HeadMetadata;
 // noStoreResponse
 function noStoreResponse(body: string, contentType?: string): PledgeResponse;
 
+// pageDataScript
+function pageDataScript(kind: PageDataKind, value: unknown): string;
+
 // paginate
 function paginate<T>(items: T[], page: number, pageSize: number): T[];
 
@@ -2230,6 +2330,9 @@ function parseAuditLogLines(text: string): {
 
 // parseCacheControl
 function parseCacheControl(header: string): Partial<CacheConfig>;
+
+// parsePageData
+function parsePageData(text: string | null | undefined): unknown;
 
 // parseTraceparent
 function parseTraceparent(value: string): {
@@ -2285,10 +2388,16 @@ function rateLimitGuard(options: {
     keyFn?: (req: PledgeRequest) => string;
 }): RouteGuard;
 
+// readPageData
+function readPageData<T = unknown>(kind: PageDataKind, doc?: Document | undefined): T | null;
+
 // readPageInfo
 function readPageInfo(routes: ResolvedRoute[], outPath: string): Promise<RouteTypesPageInfo & {
     problems: string[];
 }>;
+
+// recordAccessCheck
+function recordAccessCheck(kind: AccessCheckKind, passed: boolean, detail?: string): void;
 
 // redactPii
 function redactPii<T>(value: T, replacement?: unknown, seen?: Set<object>): T;
@@ -2402,6 +2511,9 @@ function route<const P extends PatternArg>(pattern: P, ...args: RouteArgs<P>): R
 
 // routeParamsFor
 function routeParamsFor(pattern: string, raw: Readonly<Record<string, unknown>> | undefined): Record<string, string | string[]>;
+
+// routeTreePath
+function routeTreePath(route: ResolvedRoute): string[];
 
 // runRevalidationWorker
 function runRevalidationWorker(configPath: string): Promise<void>;
@@ -2521,6 +2633,9 @@ function trySafeUrl(input: string, options: SafeUrlOptions): SafeUrl | null;
 // tryStartRevalidation
 function tryStartRevalidation(key: string): boolean;
 
+// unmaskCsrfToken
+function unmaskCsrfToken(value: string | undefined): string | undefined;
+
 // unregisterAllISR
 function unregisterAllISR(): void;
 
@@ -2568,6 +2683,9 @@ function validateConfig(config: PledgeConfig): string[];
 // validateEnv
 function validateEnv(schema: Record<string, EnvVarSchema>, env?: Record<string, string | undefined>): string[];
 
+// validateOnionConfig
+function validateOnionConfig(onion: OnionConfig): OnionConfig;
+
 // validateOnionLocation
 function validateOnionLocation(value: string): string;
 
@@ -2605,6 +2723,15 @@ function writeTransformedCode(sourcePath: string, transformedCode: string, isDev
 ## `pledgestack/server`
 
 ```ts
+// ACCESS_EVIDENCE_FILE
+const ACCESS_EVIDENCE_FILE = ".pledge/access-evidence.json";
+
+// AccessEvidence
+interface AccessEvidence {
+    schema: 'pledge-access-evidence/v1';
+    routes: Record<string, Record<string, MethodEvidence>>;
+}
+
 // AllowlistCheckResult
 interface AllowlistCheckResult {
     passed: boolean;
@@ -2644,6 +2771,14 @@ interface BotDetectionResult {
     confidence: number;
     signals: string[];
     shouldChallenge: boolean;
+}
+
+// BpfInstruction
+interface BpfInstruction {
+    code: number;
+    jt: number;
+    jf: number;
+    k: number;
 }
 
 // BruteForceCheckResult
@@ -2804,6 +2939,9 @@ const DB_PORTS: number[];
 // DEFAULT_CORS_CONFIG
 const DEFAULT_CORS_CONFIG: CorsConfig;
 
+// DEFAULT_DECOY_PATHS
+const DEFAULT_DECOY_PATHS: string[];
+
 // DEFAULT_DENIED_SYSCALLS
 const DEFAULT_DENIED_SYSCALLS: string[];
 
@@ -2824,6 +2962,26 @@ interface DatabaseAdapter<T = unknown> {
     healthCheck(): Promise<boolean>;
     name: string;
     query?<R = Record<string, unknown>>(q: SqlQuery): Promise<R[]>;
+}
+
+// DenoKvLike
+interface DenoKvLike {
+    get(key: unknown[]): Promise<{
+        value: unknown;
+        versionstamp: string | null;
+    }>;
+    atomic(): {
+        check(entry: {
+            key: unknown[];
+            versionstamp: string | null;
+        }): ReturnType<DenoKvLike['atomic']>;
+        set(key: unknown[], value: unknown, options?: {
+            expireIn?: number;
+        }): ReturnType<DenoKvLike['atomic']>;
+        commit(): Promise<{
+            ok: boolean;
+        }>;
+    };
 }
 
 // DevCertificate
@@ -2858,6 +3016,12 @@ interface DrizzleAdapterOptions {
     type?: 'postgres' | 'mysql' | 'sqlite';
 }
 
+// EGRESS_ALLOW_FILE
+const EGRESS_ALLOW_FILE = "pledge.egress.json";
+
+// EGRESS_LEARNED_FILE
+const EGRESS_LEARNED_FILE = ".pledge/egress-learned.json";
+
 // EdgeServerOptions
 interface EdgeServerOptions {
     config: PledgeConfig;
@@ -2883,10 +3047,18 @@ class EgressDeniedError extends Error {
     constructor(host: string, route?: string | undefined);
 }
 
+// EgressLearned
+interface EgressLearned {
+    schema: 'pledge-egress-learned/v1';
+    hosts: LearnedHost[];
+}
+
 // EgressOptions
 interface EgressOptions {
     allow: readonly string[];
+    sockets?: boolean;
     onDeny?: (host: string) => void;
+    learn?: (host: string, port: string | undefined, route: string | undefined) => void;
 }
 
 // ErrorBoundaryTelemetryConfig
@@ -2954,6 +3126,13 @@ interface FetchOptions extends Omit<RequestInit, 'cache'> {
     tags?: string[];
 }
 
+// GenerateVexOptions
+interface GenerateVexOptions {
+    author: string;
+    timestamp?: string;
+    version?: number;
+}
+
 // GracefulShutdownOptions
 interface GracefulShutdownOptions {
     timeout?: number;
@@ -2962,6 +3141,7 @@ interface GracefulShutdownOptions {
     servers?: Server[];
     drainDelayMs?: number;
     exit?: (code: number) => void;
+    keepIdleConnections?: boolean;
 }
 
 // HMRWatcher
@@ -3063,6 +3243,15 @@ const LINUX_SYSTEM_EXEC: string[];
 // LINUX_SYSTEM_READ
 const LINUX_SYSTEM_READ: string[];
 
+// LearnedHost
+interface LearnedHost {
+    host: string;
+    routes: string[];
+    firstSeen: string;
+    lastSeen: string;
+    count: number;
+}
+
 // LicenseCategory
 type LicenseCategory = 'permissive' | 'copyleft' | 'restricted' | 'unknown';
 
@@ -3153,6 +3342,17 @@ type MatcherPattern = string | {
     regex: string;
 };
 
+// MethodEvidence
+interface MethodEvidence {
+    requests: number;
+    statuses: Record<string, number>;
+    checks: Record<string, {
+        passed: number;
+        failed: number;
+    }>;
+    lastSeen: string;
+}
+
 // MetricsCollector
 interface MetricsCollector {
     increment(name: string, tags?: Record<string, string>): void;
@@ -3185,6 +3385,7 @@ interface NetworkGuardsInput {
     egress?: {
         allow?: string[];
         enforce?: boolean;
+        sockets?: boolean;
     };
     ssrf?: SsrfGuardOptions;
     unsafe?: {
@@ -3224,9 +3425,47 @@ class NotFoundError extends Error {
     constructor();
 }
 
+// ONION_PEER_PREFIX
+const ONION_PEER_PREFIX = "onion:";
+
+// OPENVEX_CONTEXT
+const OPENVEX_CONTEXT = "https://openvex.dev/ns/v0.2.0";
+
 // OgRasterizers
 interface OgRasterizers {
     loadSharp?: () => Promise<unknown | null>;
+}
+
+// OnionListenOptions
+interface OnionListenOptions {
+    listen: number | string;
+    circuitIds: boolean;
+}
+
+// OpenVexDocument
+interface OpenVexDocument {
+    '@context': typeof OPENVEX_CONTEXT;
+    '@id': string;
+    author: string;
+    timestamp: string;
+    version: number;
+    tooling: string;
+    statements: OpenVexStatement[];
+}
+
+// OpenVexStatement
+interface OpenVexStatement {
+    vulnerability: {
+        name: string;
+    };
+    products: Array<{
+        '@id': string;
+    }>;
+    status: VexStatus;
+    justification?: VexJustification;
+    impact_statement?: string;
+    action_statement?: string;
+    timestamp: string;
 }
 
 // OsSandboxInput
@@ -3444,6 +3683,12 @@ interface ProvenanceAttestation {
     }>;
 }
 
+// ProxyHeader
+type ProxyHeader = {
+    circuit: string;
+    rest: Buffer;
+} | 'incomplete' | 'invalid';
+
 // RATE_LIMIT_LUA
 const RATE_LIMIT_LUA = "local n = redis.call('INCR', KEYS[1])\nif n == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end\nlocal ttl = redis.call('PTTL', KEYS[1])\nif ttl < 0 then redis.call('PEXPIRE', KEYS[1], ARGV[1]); ttl = tonumber(ARGV[1]) end\nreturn {n, ttl}";
 
@@ -3603,6 +3848,24 @@ interface SBOMDocument {
 // SBOMFormat
 type SBOMFormat = 'cyclonedx' | 'spdx';
 
+// SECCOMP_AUDIT_ARCH
+const SECCOMP_AUDIT_ARCH: Record<SeccompArch, number>;
+
+// SECCOMP_RET_ALLOW
+const SECCOMP_RET_ALLOW = 2147418112;
+
+// SECCOMP_RET_EPERM
+const SECCOMP_RET_EPERM = 327681;
+
+// SECCOMP_RET_KILL_PROCESS
+const SECCOMP_RET_KILL_PROCESS = 2147483648;
+
+// SYSCALL_GROUPS
+const SYSCALL_GROUPS: Readonly<Record<string, readonly string[]>>;
+
+// SYSCALL_NUMBERS
+const SYSCALL_NUMBERS: Readonly<Record<SeccompArch, Readonly<Record<string, number>>>>;
+
 // SafeHtml
 interface SafeHtml {
     readonly [SAFE_HTML]: true;
@@ -3630,6 +3893,21 @@ interface SafeUrlOptions {
 
 // SameOriginPath
 type SameOriginPath = `/${string}`;
+
+// SeccompArch
+type SeccompArch = 'x64' | 'arm64';
+
+// SeccompFilter
+interface SeccompFilter {
+    arch: SeccompArch;
+    denied: Array<{
+        name: string;
+        nr: number;
+    }>;
+    unknown: string[];
+    instructions: BpfInstruction[];
+    bytes: Uint8Array;
+}
 
 // SecretScanFinding
 interface SecretScanFinding {
@@ -3772,6 +4050,15 @@ interface SqlQuery {
     toPostgres(): CompiledSql;
 }
 
+// SqlRateLimitOptions
+interface SqlRateLimitOptions {
+    query: SqlQuery;
+    dialect: 'postgres' | 'sqlite';
+    table?: string;
+    createTable?: boolean;
+    onError?: 'open' | 'closed';
+}
+
 // SsrfBlockedError
 class SsrfBlockedError extends Error {
     readonly url: string;
@@ -3791,6 +4078,12 @@ type Thenable<T> = T & {
     then<R = T>(onfulfilled?: ((value: T) => R | PromiseLike<R>) | null, onrejected?: ((reason: unknown) => R | PromiseLike<R>) | null): Promise<R>;
 };
 
+// TorrcOptions
+interface TorrcOptions {
+    hiddenServiceDir?: string;
+    virtualPort?: number;
+}
+
 // TracingConfig
 interface TracingConfig {
     scrub?: boolean;
@@ -3801,6 +4094,14 @@ interface TracingConfig {
     endpoint?: string;
     sampleRate?: number;
     attributes?: Record<string, string>;
+}
+
+// Tripwires
+interface Tripwires {
+    isDecoy(pathname: string, hasRoute: boolean): boolean;
+    isBlocked(clientId: string): boolean;
+    formField: boolean;
+    trip(event: Omit<TripwireEvent, 'at'>, rawClientId: string): void;
 }
 
 // UnsafeUrlError
@@ -3823,6 +4124,21 @@ type UntrustedRequest = Omit<PledgeRequest, RawRequestInputName | 'input'> & {
     readonly input: RequestInput;
 };
 
+// VEX_JUSTIFICATIONS
+const VEX_JUSTIFICATIONS: readonly [
+    "component_not_present",
+    "vulnerable_code_not_present",
+    "vulnerable_code_not_in_execute_path",
+    "vulnerable_code_cannot_be_controlled_by_adversary",
+    "inline_mitigations_already_exist"
+];
+
+// VEX_OUTPUT_FILE
+const VEX_OUTPUT_FILE = "vex.openvex.json";
+
+// VEX_STATEMENTS_FILE
+const VEX_STATEMENTS_FILE = "security/vex.json";
+
 // ValidHref
 type ValidHref<H> = RoutesRegistered extends false ? H : H extends RouteHref | ExternalHref ? H : H extends string ? HrefMatchesRoute<H> extends true ? H : never : H;
 
@@ -3838,6 +4154,38 @@ type ValidationOutcome<T> = {
 // ValidatorFn
 type ValidatorFn<TInput, TOutput> = (input: TInput) => TOutput;
 
+// VexError
+class VexError extends Error {
+    readonly problems: string[];
+    constructor(problems: string[]);
+}
+
+// VexJustification
+type VexJustification = (typeof VEX_JUSTIFICATIONS)[number];
+
+// VexStatementInput
+interface VexStatementInput {
+    vulnerability: string;
+    package: string;
+    version?: string;
+    status: VexStatus;
+    justification?: VexJustification;
+    note?: string;
+    action?: string;
+}
+
+// VexStatus
+type VexStatus = 'not_affected' | 'affected' | 'fixed' | 'under_investigation';
+
+// WriteVexResult
+interface WriteVexResult {
+    path: string | null;
+    statements: number;
+}
+
+// accessEvidenceEnabled
+function accessEvidenceEnabled(isDev: boolean, env?: Record<string, string | undefined>): boolean;
+
 // actionForm
 function actionForm(action: (...args: never[]) => unknown, options: {
     csrfToken: string;
@@ -3846,7 +4194,11 @@ function actionForm(action: (...args: never[]) => unknown, options: {
     action: string;
     method: 'post';
     fields: Record<string, string>;
+    decoy: string;
 };
+
+// addEvidence
+function addEvidence(doc: AccessEvidence, file: string, method: string, status: number, checks: readonly AccessCheck[], now?: Date): void;
 
 // after
 function after(callback: () => Promise<void> | void): void;
@@ -3963,8 +4315,22 @@ function clearSecurityWarnings(): void;
 // clearTransformCache
 function clearTransformCache(dir: string): Promise<void>;
 
+// cloudflareRateLimitStore
+function cloudflareRateLimitStore(binding: {
+    limit(opts: {
+        key: string;
+    }): Promise<{
+        success: boolean;
+    }>;
+}, options?: {
+    onError?: 'open' | 'closed';
+}): RateLimitStore;
+
 // compileMDX
 function compileMDX(source: string, moduleName: string): string;
+
+// compileSeccompFilter
+function compileSeccompFilter(deny: readonly string[], arch: SeccompArch): SeccompFilter;
 
 // computeAssetIntegrity
 function computeAssetIntegrity(config: PledgeConfig, isDev: boolean, pledgepackPort?: number): Promise<Record<string, string>>;
@@ -3987,11 +4353,20 @@ function cookieCacheKey(baseKey: string, cookieNames: string[], cookies: Record<
 // cookies
 function cookies(setter?: (jar: CookieJar) => void): Thenable<Record<string, string>>;
 
+// cookiesSecureFor
+function cookiesSecureFor(url: URL, headers?: Record<string, string | undefined>): boolean;
+
 // corsMiddleware
 function corsMiddleware(method: string, headers: Record<string, string>, config: CorsConfig): {
     headers: Record<string, string>;
     rejected?: boolean;
 } | null;
+
+// createAccessEvidenceRecorder
+function createAccessEvidenceRecorder(rootDir: string): {
+    record(routeFile: string, method: string, status: number, checks: readonly AccessCheck[]): void;
+    flush(): void;
+};
 
 // createDatabaseAdapter
 function createDatabaseAdapter(url?: string): Promise<DatabaseAdapter<unknown>>;
@@ -4058,6 +4433,15 @@ function createRequestHandler(options: RequestHandlerOptions): {
     handler: (req: TransportRequest) => Promise<PledgeResponse>;
     invalidate: () => void;
     resolveWsRoute: (pathname: string) => Promise<WsRouteHandler | undefined>;
+    checkWsUpgrade: (req: {
+        url: URL;
+        headers: Record<string, string>;
+        remoteAddress?: string;
+    }) => Promise<{
+        status: number;
+        text: string;
+    } | null>;
+    routeLabel: (pathname: string) => Promise<string>;
 };
 
 // createRequestLogger
@@ -4082,6 +4466,12 @@ function createServerFn(options?: {
 
 // cspReportFile
 function cspReportFile(rootDir: string, outDir: string): string;
+
+// denoKvRateLimitStore
+function denoKvRateLimitStore(kv: DenoKvLike, options?: {
+    prefix?: string;
+    onError?: 'open' | 'closed';
+}): RateLimitStore;
 
 // dependencyReadPaths
 function dependencyReadPaths(rootDir: string): string[];
@@ -4151,6 +4541,15 @@ function env(key: string): string | undefined;
 // escapeToSafeHtml
 function escapeToSafeHtml(text: string): SafeHtml;
 
+// evaluateSeccompFilter
+function evaluateSeccompFilter(filter: Pick<SeccompFilter, 'bytes'>, call: {
+    arch: number;
+    nr: number;
+}): number;
+
+// expandSyscalls
+function expandSyscalls(deny: readonly string[]): string[];
+
 // fetchWithRequestId
 function fetchWithRequestId(url: string | URL, init?: RequestInit): Promise<Response>;
 
@@ -4202,6 +4601,9 @@ function generateSigstoreConfig(packageName: string, version: string): {
     verifyCommand: string;
 };
 
+// generateVex
+function generateVex(sbom: Pick<SBOMDocument, 'components' | 'serialNumber'>, statements: readonly VexStatementInput[], options: GenerateVexOptions): OpenVexDocument;
+
 // generateWaterfall
 function generateWaterfall(profile: RouteProfile): string;
 
@@ -4252,7 +4654,7 @@ function getMimeType(filePath: string): string;
 function getPublicEnv(): Record<string, string>;
 
 // getPublicEnvScript
-function getPublicEnvScript(cspNonce?: string): string;
+function getPublicEnvScript(_cspNonce?: string): string;
 
 // getRedirectDestination
 function getRedirectDestination(): {
@@ -4324,6 +4726,13 @@ function injectRouteAssetsStream(body: ReadableStream<Uint8Array>, page: PageAss
 // installEgressAllowlist
 function installEgressAllowlist(opts: EgressOptions): () => void;
 
+// installEgressLearning
+function installEgressLearning(opts: {
+    rootDir: string;
+    allow: readonly string[];
+    log?: (line: string) => void;
+}): () => void;
+
 // installRouteEgressScopes
 function installRouteEgressScopes(input: RouteEgressInput): () => void;
 
@@ -4356,8 +4765,14 @@ function isETagMatch(ifNoneMatch: string | undefined, etag: string): boolean;
 // isIdentifyingHeader
 function isIdentifyingHeader(name: string): boolean;
 
+// isLoopbackHost
+function isLoopbackHost(hostname: string): boolean;
+
 // isMaintenanceExempt
 function isMaintenanceExempt(pathname: string): boolean;
+
+// isOnionOnly
+function isOnionOnly(config: Pick<PledgeConfig, 'onion' | 'siteUrl'>): boolean;
 
 // isPreflightRequest
 function isPreflightRequest(method: string, headers: Record<string, string>): boolean;
@@ -4388,6 +4803,9 @@ function isUntrusted(value: unknown): value is Untrusted<unknown>;
 
 // isolationDefaults
 function isolationDefaults(config: Pick<PledgeConfig, 'isolationHeaders' | 'security'>): Record<string, string>;
+
+// listenOnion
+function listenOnion(http: Server, options: OnionListenOptions, onListening?: () => void): NetServer;
 
 // loadDevRouteAssets
 function loadDevRouteAssets(config: Pick<PledgeConfig, 'rootDir'>): DevRouteAssets | null;
@@ -4431,6 +4849,9 @@ function maintenanceResponse(state: MaintenanceState): {
 // makeThenable
 function makeThenable<T extends Record<string, unknown>>(value: T): Thenable<T>;
 
+// maskCsrfFields
+function maskCsrfFields(html: string): string;
+
 // matchSecretPatterns
 function matchSecretPatterns(text: string): Array<{
     type: string;
@@ -4471,14 +4892,25 @@ function notFound(): never;
 // onShutdown
 function onShutdown(fn: () => Promise<void> | void): () => void;
 
+// onionClientIdentifier
+function onionClientIdentifier(peer: string): string;
+
 // onionLocationHeader
 function onionLocationHeader(onionLocation: string, pathAndQuery: string): string;
+
+// onionPeer
+function onionPeer(socket: Socket): string;
+
+// onionTorrc
+function onionTorrc(onion: OnionConfig, config?: Pick<PledgeConfig, 'rateLimit'>, options?: TorrcOptions): string;
 
 // osSandboxCommand
 function osSandboxCommand(profile: OsSandboxProfile, launcher: {
     launcher: OsSandboxLauncher;
     path: string;
-}, program: string, args: readonly string[]): {
+}, program: string, args: readonly string[], options?: {
+    seccompFd?: number;
+}): {
     command: string;
     args: string[];
 };
@@ -4507,6 +4939,12 @@ function parseMatcher(mod: Record<string, unknown>): ((pathname: string) => bool
 // parseRouteAssets
 function parseRouteAssets(raw: unknown): RouteAssets;
 
+// parseTorProxyHeader
+function parseTorProxyHeader(buf: Buffer): ProxyHeader;
+
+// parseVexStatements
+function parseVexStatements(text: string): VexStatementInput[];
+
 // permissionFlag
 function permissionFlag(version?: string): string | null;
 
@@ -4529,6 +4967,12 @@ function rateLimitMiddleware(options?: RateLimitOptions): PledgePlugin;
 // rateLimitStorePolicy
 function rateLimitStorePolicy(config: Pick<PledgeConfig, 'rateLimit' | 'security'>, env?: Record<string, string | undefined>): RateLimitStorePolicy;
 
+// rateLimitTableSql
+function rateLimitTableSql(dialect: 'postgres' | 'sqlite', table?: string): string;
+
+// readAccessEvidence
+function readAccessEvidence(rootDir: string): AccessEvidence;
+
 // readClientChunk
 function readClientChunk(config: Pick<PledgeConfig, 'rootDir' | 'outDir'>, assets: RouteAssets, urlPath: string, acceptEncoding?: string): Promise<{
     body: Buffer;
@@ -4538,6 +4982,12 @@ function readClientChunk(config: Pick<PledgeConfig, 'rootDir' | 'outDir'>, asset
 // readCspReportSummary
 function readCspReportSummary(file: string): CspReportSummary | null;
 
+// readEgressAllowFile
+function readEgressAllowFile(rootDir: string): string[];
+
+// readEgressLearned
+function readEgressLearned(rootDir: string): EgressLearned;
+
 // readMaintenanceFile
 function readMaintenanceFile(path: string): MaintenanceState | null;
 
@@ -4546,6 +4996,9 @@ function recordError(error: Error): void;
 
 // recordFailedAttempt
 function recordFailedAttempt(identifier: string, config?: Partial<BruteForceConfig>): Promise<BruteForceCheckResult>;
+
+// recordLearned
+function recordLearned(doc: EgressLearned, host: string, port: string | undefined, route: string | undefined, now?: Date): boolean;
 
 // recordRequestDuration
 function recordRequestDuration(method: string, path: string, status: number, durationMs: number, route?: string): void;
@@ -4609,8 +5062,14 @@ function resolveClientIdentifier(headers: Record<string, string>, remoteAddress?
 // resolveRequestId
 function resolveRequestId(headers: Record<string, string>): string;
 
+// resolveTripwires
+function resolveTripwires(config: Pick<PledgeConfig, 'tripwires'>, log?: (e: TripwireEvent) => void): Tripwires | null;
+
 // restoreFromKV
 function restoreFromKV(): Promise<void>;
+
+// restrictCspToOnion
+function restrictCspToOnion<T extends Record<string, unknown>>(headers: T): T;
 
 // revalidatePath
 function revalidatePath(path: string): void;
@@ -4674,6 +5133,9 @@ function scrubForLog(text: string): string;
 
 // searchParams
 function searchParams(): Thenable<Record<string, string>>;
+
+// seccompArch
+function seccompArch(arch?: string): SeccompArch | null;
 
 // serverAction
 function serverAction<TArgs extends unknown[], TReturn>(fn: (...args: TArgs) => Promise<TReturn>, options?: {
@@ -4741,6 +5203,9 @@ function spanTraceparent(span: Span | null | undefined): string | null;
 // sql
 const sql: SqlTag;
 
+// sqlRateLimitStore
+function sqlRateLimitStore(options: SqlRateLimitOptions): RateLimitStore;
+
 // startNodeServer
 function startNodeServer(options: NodeServerOptions): Server<typeof IncomingMessage, typeof ServerResponse>;
 
@@ -4773,6 +5238,9 @@ function stripInternalRequestHeaders(headers: Record<string, string | string[] |
 
 // stripInternalResponseHeaders
 function stripInternalResponseHeaders(headers: Record<string, string>): Record<string, string>;
+
+// stripOnionHeaders
+function stripOnionHeaders<T extends Record<string, unknown>>(headers: T): T;
 
 // systemdProperties
 function systemdProperties(profile: OsSandboxProfile): string[];
@@ -4905,8 +5373,14 @@ function withSpan<T>(name: string, attributes: TraceAttributes, fn: () => T, par
 // writeBuildIntegrity
 function writeBuildIntegrity(outDirAbs: string, env?: NodeJS.ProcessEnv): BuildIntegrity;
 
+// writeEgressLearned
+function writeEgressLearned(rootDir: string, doc: EgressLearned): void;
+
 // writeSBOM
 function writeSBOM(rootDir: string, outDir: string, format?: SBOMFormat): string;
+
+// writeVex
+function writeVex(rootDir: string, outDir: string, sbomPath: string, options?: Partial<GenerateVexOptions>): WriteVexResult;
 
 ```
 
@@ -5048,7 +5522,7 @@ interface IslandOptions {
 }
 
 // Link
-function Link<const H extends string>({ href, children, prefetch, scroll, replace, priority, ...props }: {
+function Link<const H extends string>({ href, children, prefetch, scroll, replace, priority, onClick, ...props }: {
     href: H & ValidHref<H>;
     children: ReactNode;
     prefetch?: boolean | 'intent' | 'render' | 'none' | 'visible';
@@ -5141,7 +5615,7 @@ type RawSearchInput = URLSearchParams | string | Record<string, string | string[
 
 // ReadonlyURLSearchParams
 class ReadonlyURLSearchParams {
-    constructor(params: Record<string, string>);
+    constructor(params: Record<string, string> | URLSearchParams | string);
     get(name: string): string | null;
     getAll(name: string): string[];
     has(name: string): boolean;
@@ -5177,6 +5651,7 @@ type RouteHref = `/${string}` & {
 interface RouteMapEntry {
     type: string;
     component?: ComponentType<Record<string, unknown>>;
+    dir?: string;
 }
 
 // RouteParams
@@ -5536,6 +6011,9 @@ function broadcastUpdate(key: string, data: unknown): void;
 // cachePromise
 function cachePromise<T>(promise: Promise<T>): Promise<T>;
 
+// chainPrefixes
+function chainPrefixes(dirOrPattern: string): string[];
+
 // classifyNavigation
 function classifyNavigation(to: string, origin: string): NavigationTarget;
 
@@ -5643,6 +6121,9 @@ function invalidateCache(pattern: string): number;
 
 // isPrefetched
 function isPrefetched(href: string): boolean;
+
+// isSlotFile
+function isSlotFile(relativePath: string): boolean;
 
 // island
 function island<P extends Record<string, unknown>>(name: string, Component: ComponentType<P>): IslandComponent<P>;
@@ -5763,11 +6244,17 @@ function revalidatePattern(pattern: string): Promise<Map<string, Promise<Respons
 // revalidateTag
 function revalidateTag(tag: string, options?: RevalidateOptions): Promise<void>;
 
+// rootIsReactOwned
+function rootIsReactOwned(): boolean;
+
 // route
 function route<const P extends PatternArg>(pattern: P, ...args: RouteArgs<P>): RouteHref;
 
 // routeChunksOf
 function routeChunksOf(html: string, origin: string): string[];
+
+// routeDirKey
+function routeDirKey(relativePath: string): string;
 
 // routeMapKey
 function routeMapKey(convention: string, pattern: string): string;
@@ -6662,6 +7149,8 @@ interface ResolvedAuth {
         passkeys: boolean;
         passwordReset: boolean;
         lockout: boolean;
+        primary: 'passkeys' | 'oauth' | 'password';
+        passwordless: boolean;
     };
     password: {
         hash: typeof hashPassword;
@@ -7262,7 +7751,7 @@ function isSameSiteRequest(headers: Record<string, string>, options?: {
 function isWebAuthnSupported(): boolean;
 
 // markStepUp
-function markStepUp(session: StepUpSession, method: string, now?: number): StepUpSession;
+function markStepUp(session: StepUpSession, method: string | readonly string[], now?: number): StepUpSession;
 
 // needsRefresh
 function needsRefresh(tokens: OAuthTokens): boolean;
@@ -7377,7 +7866,7 @@ function trustedScript(input: string): string;
 function trustedScriptURL(input: string): string;
 
 // validateCsrfToken
-function validateCsrfToken(cookieToken: string | undefined, headerToken: string | undefined): boolean;
+function validateCsrfToken(cookieToken: string | undefined, submittedToken: string | undefined): boolean;
 
 // validateEnv
 function validateEnv(schema: EnvSchema, source?: Record<string, string | undefined>): EnvValidationResult;
@@ -8711,7 +9200,7 @@ interface SizeAdjustResult {
 }
 
 // calculateSizeAdjust
-function calculateSizeAdjust(webFontMetrics: FallbackFontMetrics, fallbackFontName: string): SizeAdjustResult;
+function calculateSizeAdjust(webFontMetrics: FallbackFontMetrics, fallbackFontName: string, fallbackMetrics?: FallbackFontMetrics): SizeAdjustResult;
 
 // fontVarName
 function fontVarName(family: string): string;
@@ -9246,6 +9735,8 @@ interface ConsentConfig {
     maxAge?: number;
     immutableCategories?: ConsentCategory[];
     secret?: string;
+    honorGpc?: boolean;
+    gpcCategories?: ConsentCategory[];
 }
 
 // ConsentDatabase
@@ -9305,6 +9796,7 @@ interface ConsentLedgerOptions {
 // ConsentManager
 class ConsentManager {
     constructor(config?: ConsentConfig);
+    gpcApplies(req: PledgeRequest): boolean;
     getConsent(req: PledgeRequest): ConsentState | null;
     hasConsent(req: PledgeRequest, category: ConsentCategory): boolean;
     createConsentState(selections: Partial<Record<ConsentCategory, boolean>>): ConsentState;
@@ -9522,6 +10014,12 @@ class GDPRManager {
     deletionResponse(userId: string): Promise<PledgeResponse>;
     verifyOwner(req: PledgeRequest, userId: string): boolean;
 }
+
+// GPC_HEADER
+const GPC_HEADER = "sec-gpc";
+
+// GPC_WELL_KNOWN_PATH
+const GPC_WELL_KNOWN_PATH = "/.well-known/gpc.json";
 
 // PIIRedactionConfig
 interface PIIRedactionConfig {
@@ -9757,6 +10255,11 @@ function assertPiiConsent<T>(payload: T, options: {
     consent?: ConsentCheck;
 }): Promise<T>;
 
+// browserHasGpc
+function browserHasGpc(nav?: {
+    globalPrivacyControl?: unknown;
+} | undefined): boolean;
+
 // consentEventsTableSql
 function consentEventsTableSql(table?: string): string;
 
@@ -9859,6 +10362,24 @@ function getEnabledFeatures(config: Required<PrivacyConfig>): string[];
 
 // getHSTSHeader
 function getHSTSHeader(config?: TransportSecurityConfig): string;
+
+// gpcWellKnown
+function gpcWellKnown(options?: {
+    lastUpdate?: string | Date;
+}): {
+    gpc: true;
+    lastUpdate: string;
+};
+
+// gpcWellKnownResponse
+function gpcWellKnownResponse(options?: {
+    lastUpdate?: string | Date;
+}): Response;
+
+// hasGpcSignal
+function hasGpcSignal(req: Pick<PledgeRequest, 'headers'> | {
+    headers: Headers | Record<string, string | string[] | undefined>;
+}): boolean;
 
 // isFeatureAllowed
 function isFeatureAllowed(feature: 'analytics' | 'telemetry' | 'errorReporting' | 'performanceMonitoring' | 'thirdPartyScripts' | 'advertising', config: Required<PrivacyConfig>, hasConsent: boolean): boolean;
@@ -10022,6 +10543,7 @@ interface PledgeConfig {
     egress?: {
         allow?: string[];
         enforce?: boolean;
+        sockets?: boolean;
     };
     ssrf?: {
         allowHosts?: string[];
@@ -10029,6 +10551,9 @@ interface PledgeConfig {
         allowLoopback?: boolean;
     };
     onionLocation?: string;
+    onion?: OnionConfig;
+    tripwires?: boolean | TripwireConfig;
+    publishAttestation?: boolean;
     logging?: {
         ip?: 'truncate' | 'omit';
     };

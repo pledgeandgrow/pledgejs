@@ -180,6 +180,7 @@ export interface ServerFnCallable<TInput, TOutput> {
 // ---------------------------------------------------------------------------
 
 import { stableRpcId, registerUnique } from './rpc-id';
+import { csrfHeaders } from 'pledgestack-shared';
 
 const serverFnRegistry = new Map<string, ServerFnCallable<unknown, unknown>>();
 
@@ -369,6 +370,7 @@ function createCallable<TInput, TData, TOutput>(
       credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
+        ...csrfHeaders(),
         'X-Pledge-Action-Id': fnId,
         'X-Pledge-Action-Name': fnName,
       },

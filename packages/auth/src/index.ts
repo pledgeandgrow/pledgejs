@@ -1,3 +1,4 @@
+import { recordAccessCheck } from 'pledgestack-shared';
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, scryptSync, timingSafeEqual, scrypt as scryptCb } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { PledgeRequest } from 'pledgestack-shared';
@@ -224,6 +225,14 @@ export class SessionManager {
    * path so revocation is honored.
    */
   verifySession(token: string): SessionData | null {
+    const data = this.verifySessionUnrecorded(token);
+    // Runtime access evidence: this request read the session (not proof it
+    // was enforced, so it never counts as a guard on its own).
+    recordAccessCheck('session-read', data !== null);
+    return data;
+  }
+
+  private verifySessionUnrecorded(token: string): SessionData | null {
     const data = this.decodeToken(token);
     if (!data) return null;
     // Every session this manager issues carries numeric iat/expiresAt; a
@@ -401,7 +410,7 @@ export class SessionManager {
   regenerateSession(oldToken: string | null, data: SessionData): string {
     // Discard the old token entirely — we mint a new one with fresh expiresAt.
     void oldToken;
-    return this.sessionCookie(data);
+    return this.sessionCookie(withoutJti(data));
   }
 
   /**
@@ -412,7 +421,9 @@ export class SessionManager {
    */
   async regenerateSessionAsync(oldToken: string | null, data: SessionData): Promise<string> {
     if (oldToken) await this.revokeSession(oldToken);
-    return this.issueSessionCookie(data);
+    // A fresh jti: reusing the old one (e.g. `data` came from verifySession)
+    // would re-create the record just revoked and revive the old token.
+    return this.issueSessionCookie(withoutJti(data));
   }
 
   private buildCookie(value: string, maxAge: number): string {
@@ -478,8 +489,14 @@ export class SessionManager {
       const [, ivB64, tagB64, ctB64] = parts;
       for (const key of this.encryptionKeys()) {
         try {
-          const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64url'));
-          decipher.setAuthTag(Buffer.from(tagB64, 'base64url'));
+          const tag = Buffer.from(tagB64, 'base64url');
+          // Full 128-bit tags only: GCM would otherwise accept a truncated
+          // (down to 4-byte) tag, making forgery far cheaper.
+          if (tag.length !== 16) return null;
+          const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64url'), {
+            authTagLength: 16,
+          });
+          decipher.setAuthTag(tag);
           const pt = Buffer.concat([decipher.update(Buffer.from(ctB64, 'base64url')), decipher.final()]);
           return JSON.parse(pt.toString('utf8')) as SessionData;
         } catch {
@@ -524,6 +541,11 @@ const SCRYPT_KEYLEN = 64;
 // scrypt needs roughly 128 * N * r bytes; raise maxmem above the 32 MB default.
 const SCRYPT_MAXMEM = 128 * SCRYPT_N * SCRYPT_R * 2;
 
+function withoutJti(data: SessionData): SessionData {
+  const { jti: _jti, ...rest } = data;
+  return rest;
+}
+
 export async function hashPassword(password: string, salt?: string): Promise<string> {
   const saltHex = salt ?? randomBytes(16).toString('hex');
   const derived = await scrypt(password, saltHex, SCRYPT_KEYLEN, {
@@ -546,6 +568,10 @@ export async function verifyPassword(password: string, stored: string): Promise<
   if (!Number.isInteger(N) || !Number.isInteger(r) || !Number.isInteger(p) || !saltHex || !hashHex) {
     return false;
   }
+  // A corrupt or truncated hash must not verify: Buffer.from('z', 'hex') is
+  // empty, scrypt then derives 0 bytes and timingSafeEqual(empty, empty) is
+  // true for any password.
+  if (!/^(?:[0-9a-f]{2}){16,}$/i.test(hashHex) || N < 2 || r < 1 || p < 1) return false;
   const expected = Buffer.from(hashHex, 'hex');
   let derived: Buffer;
   try {
@@ -789,6 +815,7 @@ export function verifyOAuthState(state: string, secret: string, maxAgeSeconds = 
  * Require authentication in a route handler — throws if no valid session.
  */
 export function requireAuth(session: SessionData | null): SessionData {
+  recordAccessCheck('session', !!session);
   if (!session) {
     throw new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401,
@@ -803,6 +830,7 @@ export function requireAuth(session: SessionData | null): SessionData {
  */
 export function requireRole(session: SessionData | null, role: string): SessionData {
   const s = requireAuth(session);
+  recordAccessCheck('role', s.role === role, role);
   if (s.role !== role) {
     throw new Response(JSON.stringify({ error: 'Forbidden' }), {
       status: 403,

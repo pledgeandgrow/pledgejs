@@ -1,7 +1,7 @@
 import { matchRoute, pathToPattern, compilePattern } from './match';
 import type { RouteTree, RouteTreeNode } from './types';
 import type { ResolvedRoute, RouteMatch, PledgeConfig } from 'pledgestack-shared';
-import { ROUTE_GROUP_PATTERN } from 'pledgestack-shared';
+import { ROUTE_GROUP_PATTERN, routeTreePath, getLayoutChain as sharedLayoutChain } from 'pledgestack-shared';
 
 export { matchRoute, pathToPattern, compilePattern };
 
@@ -23,17 +23,16 @@ export function buildRouteTree(routes: ResolvedRoute[]): RouteTree {
   };
 
   for (const route of routes) {
-    const segments = route.pattern.split('/').filter(Boolean);
+    // Nest by source directory: a route group is a node of its own (so its
+    // layout wraps only its pages) that adds nothing to the URL pattern.
     let current = root;
 
-    for (const segment of segments) {
-      // Skip route groups in tree navigation — they don't affect URL
-      if (ROUTE_GROUP_PATTERN.test(segment)) continue;
-
+    for (const segment of routeTreePath(route)) {
       let child = current.children.find((c: RouteTreeNode) => c.segment === segment);
       if (!child) {
+        const isGroup = ROUTE_GROUP_PATTERN.test(segment);
         child = {
-          pattern: current.pattern === '/' ? `/${segment}` : `${current.pattern}/${segment}`,
+          pattern: isGroup ? current.pattern : current.pattern === '/' ? `/${segment}` : `${current.pattern}/${segment}`,
           segment,
           children: [],
           route: undefined,
@@ -96,21 +95,7 @@ export function flattenRouteTree(tree: RouteTree): ResolvedRoute[] {
  * Returns layouts from root to the matched route's parent.
  */
 export function getLayoutChain(match: RouteMatch, tree: RouteTree): ResolvedRoute[] {
-  const segments = match.route.pattern.split('/').filter(Boolean);
-  const layouts: ResolvedRoute[] = [];
-  let current = tree.root;
-
-  // Collect layouts from root down
-  layouts.push(...current.layouts);
-
-  for (const segment of segments) {
-    const child = current.children.find((c: RouteTreeNode) => c.segment === segment);
-    if (!child) break;
-    layouts.push(...child.layouts);
-    current = child;
-  }
-
-  return layouts;
+  return sharedLayoutChain(match, tree);
 }
 
 /**

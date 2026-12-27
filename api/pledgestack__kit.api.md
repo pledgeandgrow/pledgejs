@@ -2916,7 +2916,7 @@ function tableParams<const C extends readonly [
     pageSize?: number;
 }): SearchParamsDef<{
     sort: import("./search-params").SearchParam<C[number]>;
-    dir: import("./search-params").SearchParam<NonNullable<"desc" | "asc">>;
+    dir: import("./search-params").SearchParam<NonNullable<"asc" | "desc">>;
     q: import("./search-params").SearchParam<string>;
     format: import("./search-params").SearchParam<NonNullable<"html" | "csv" | "xlsx">>;
     cols: import("./search-params").SearchParam<string[]>;
@@ -2953,6 +2953,9 @@ function trackData<T>(fn: () => Promise<T> | T): Promise<TrackedData<T>>;
 
 // trackedDatabase
 function trackedDatabase(db: Database): Database;
+
+// tripwireAuditHook
+function tripwireAuditHook(log?: AuditLog): (event: FrameworkTripwireEvent) => void;
 
 // unboundPiiFields
 function unboundPiiFields(schema: AnySchema): string[];

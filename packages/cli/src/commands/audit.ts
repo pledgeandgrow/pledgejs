@@ -224,7 +224,7 @@ export function formatAudit(report: AuditReport): string {
   return out.join('\n');
 }
 
-const CONFIG_FILES = ['pledgestack.config.ts', 'pledgestack.config.js', 'pledge.config.ts', 'pledge.config.js', 'pledge.config.mjs'];
+export const CONFIG_FILES = ['pledgestack.config.ts', 'pledgestack.config.js', 'pledge.config.ts', 'pledge.config.js', 'pledge.config.mjs'];
 
 export interface AuditCommandOptions {
   dir?: string;
@@ -362,15 +362,17 @@ function git(cwd: string, args: string[]): { ok: boolean; out: string; err: stri
 
 /**
  * Writes the files `runAudit` reads (app/, lib/, src/, components/ and the
- * config) as they are at `ref` into `dest`. Paths are relative to `rootDir`,
- * which may be a subdirectory of the repository.
+ * config), plus `extraPaths` (files or folders; `pledge report --diff` adds
+ * package.json, the capability lock and middleware), as they are at `ref`
+ * into `dest`. Paths are relative to `rootDir`, which may be a subdirectory
+ * of the repository.
  */
-export function snapshotRef(rootDir: string, ref: string, dest: string): void {
-  if (!/^[\w./@^~{}-]+$/.test(ref) || ref.startsWith('-')) throw new Error(`audit --diff: not a git ref: ${ref}`);
+export function snapshotRef(rootDir: string, ref: string, dest: string, extraPaths: readonly string[] = []): void {
+  if (!/^[\w./@^~{}-]+$/.test(ref) || ref.startsWith('-')) throw new Error(`--diff: not a git ref: ${ref}`);
   const verify = git(rootDir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
-  if (!verify.ok) throw new Error(`audit --diff: unknown git ref "${ref}" (fetch it first, e.g. git fetch origin ${ref})`);
-  const list = git(rootDir, ['ls-tree', '-r', '--name-only', ref, '--', ...SCAN_DIRS, ...CONFIG_FILES]);
-  if (!list.ok) throw new Error(`audit --diff: git ls-tree failed: ${list.err.trim()}`);
+  if (!verify.ok) throw new Error(`--diff: unknown git ref "${ref}" (fetch it first, e.g. git fetch origin ${ref})`);
+  const list = git(rootDir, ['ls-tree', '-r', '--name-only', ref, '--', ...new Set([...SCAN_DIRS, ...CONFIG_FILES, ...extraPaths])]);
+  if (!list.ok) throw new Error(`--diff: git ls-tree failed: ${list.err.trim()}`);
   for (const rel of list.out.split('\n').map((l) => l.trim()).filter(Boolean)) {
     if (rel.startsWith('..') || rel.includes('\\')) continue;
     const show = spawnSync('git', ['show', `${ref}:./${rel}`], { cwd: rootDir, maxBuffer: 64 * 1024 * 1024 });

@@ -1,3 +1,4 @@
+import { recordAccessCheck } from 'pledgestack-shared';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 /**
@@ -272,6 +273,7 @@ export function verifyApiKey(keySecret: string, storedHash: string, secret: stri
   const computed = hashApiKey(keySecret, secret);
   const compBuf = Buffer.from(computed);
   const hashBuf = Buffer.from(storedHash);
-  if (compBuf.length !== hashBuf.length) return false;
-  return timingSafeEqual(compBuf, hashBuf);
+  const ok = compBuf.length === hashBuf.length && timingSafeEqual(compBuf, hashBuf);
+  recordAccessCheck('api-key', ok);
+  return ok;
 }

@@ -1,5 +1,6 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { pageDataScript } from 'pledgestack-shared';
 
 const loadedEnv = new Map<string, string>();
 let initialized = false;
@@ -81,11 +82,10 @@ export function getPublicEnv(): Record<string, string> {
  * `cspNonce` stamps the request's CSP nonce so the inline script survives
  * a strict script-src policy.
  */
-export function getPublicEnvScript(cspNonce?: string): string {
-  const publicEnv = getPublicEnv();
-  const json = JSON.stringify(publicEnv).replace(/</g, '\\u003c');
-  const nonceAttr = cspNonce ? ` nonce="${cspNonce}"` : '';
-  return `<script${nonceAttr}>window.__PLEDGE_ENV__ = ${json};</script>`;
+export function getPublicEnvScript(_cspNonce?: string): string {
+  // A JSON data block, not an inline script (no nonce or hash needed); the
+  // client runtime copies it onto window.__PLEDGE_ENV__ before app code runs.
+  return pageDataScript('env', getPublicEnv());
 }
 
 /**

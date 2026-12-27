@@ -10,6 +10,7 @@
  */
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { recordAccessCheck } from 'pledgestack-shared';
 
 export interface IdempotencyStore {
   /** Atomically claims `id`; false when it was already claimed/processed. */
@@ -153,7 +154,14 @@ export function webhook<T = unknown>(
       if (Number(request.headers.get('content-length') ?? 0) > maxBytes) throw new WebhookError('payload too large', 413);
       const raw = await request.text();
       if (Buffer.byteLength(raw) > maxBytes) throw new WebhookError('payload too large', 413);
-      const timestamp = scheme.verify(raw, request.headers, options.secret);
+      let timestamp: number;
+      try {
+        timestamp = scheme.verify(raw, request.headers, options.secret);
+        recordAccessCheck('signature', true);
+      } catch (e) {
+        recordAccessCheck('signature', false);
+        throw e;
+      }
       if (Math.abs(Math.floor(now() / 1000) - timestamp) > tolerance) {
         throw new WebhookError('timestamp outside the tolerance window (possible replay)', 401);
       }

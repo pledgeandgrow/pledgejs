@@ -4,6 +4,7 @@
  * CSRF and submission fields. The POST side (urlencoded body → 303 / 403
  * through the request handler) is packages/server/src/forms-without-js.test.ts.
  */
+import { unmaskCsrfToken } from 'pledgestack-shared';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { issueCsrfToken, action, formResponse } from './action';
@@ -19,7 +20,10 @@ describe('goal 63: <Form> without JavaScript', () => {
     const formTag = /<form[^>]*>/.exec(html)?.[0] ?? '';
     expect(formTag).toContain('method="post"');
     expect(formTag).toContain('action="/todos/new"');
-    expect(html).toContain(`name="_csrf" value="${token}"`);
+    // Rendered masked (BREACH): fresh bytes each render, unmasking to the token.
+    const rendered = /name="_csrf" value="([^"]+)"/.exec(html)?.[1];
+    expect(rendered).toMatch(/^m1\./);
+    expect(unmaskCsrfToken(rendered)).toBe(token);
     expect(html).toMatch(/name="_submission" value="[0-9a-f]{32}"/);
     expect(html).toContain('name="title"');
     expect(html).not.toContain('<script');

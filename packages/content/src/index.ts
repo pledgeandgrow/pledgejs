@@ -237,18 +237,33 @@ function safeUrl(url: string): string {
   return escapeHtml(url);
 }
 
+function emphasisMd(s: string): string {
+  // Bold, then italic
+  return s
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+}
+
 function inlineMd(s: string): string {
+  // Code spans, images and link URLs are rendered first and set aside, so
+  // emphasis is never applied inside them (`a*b*c` or a URL with `*`).
+  const slots: string[] = [];
+  const stash = (html: string) => `\u0000IMD${slots.push(html) - 1}\u0000`;
   let result = s;
   // Inline code
-  result = result.replace(/`([^`]+)`/g, (_, code) => `<code>${escapeHtml(code)}</code>`);
-  // Bold
-  result = result.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  // Italic
-  result = result.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  result = result.replace(/`([^`]+)`/g, (_, code: string) => stash(`<code>${escapeHtml(code)}</code>`));
   // Images
-  result = result.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_m, alt: string, url: string) => `<img src="${safeUrl(url)}" alt="${escapeHtml(alt)}"/>`);
-  // Links
-  result = result.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, text: string, url: string) => `<a href="${safeUrl(url)}">${text}</a>`);
+  result = result.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_m, alt: string, url: string) => stash(`<img src="${safeUrl(url)}" alt="${escapeHtml(alt)}"/>`));
+  // Links (the text keeps emphasis; the URL does not)
+  result = result.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, text: string, url: string) => stash(`<a href="${safeUrl(url)}">${emphasisMd(text)}</a>`));
+  result = emphasisMd(result);
+  // Restore (a link's text may itself hold a stashed code span or image).
+  // eslint-disable-next-line no-control-regex -- NUL-delimited placeholders cannot occur in markdown text
+  const slot = /\u0000IMD(\d+)\u0000/g;
+  while (slot.test(result)) {
+    slot.lastIndex = 0;
+    result = result.replace(slot, (_m, i: string) => slots[Number(i)]);
+  }
   return result;
 }
 
@@ -298,8 +313,20 @@ export function registerMdxComponents(components: Record<string, MdxComponentFn>
  * const html = compileMdx('# Hello\n\n<Callout type="info">World</Callout>');
  */
 export function compileMdx(source: string): string {
+  // Set code fences and inline code aside first: imports, exports and JSX
+  // written inside them are example text and must not be stripped or rendered.
+  const codeBlocks: string[] = [];
+  const CODE_PREFIX = '\u0000MDX_CODE_';
+  const restoreCode = (s: string) =>
+    // eslint-disable-next-line no-control-regex -- NUL-delimited placeholders
+    s.replace(/\u0000MDX_CODE_(\d+)\u0000/g, (_m, i: string) => codeBlocks[Number(i)]);
+  const stashCode = (m: string) => `${CODE_PREFIX}${codeBlocks.push(m) - 1}\u0000`;
+  let cleaned = source
+    .replace(/^```[^\n]*(?:\n[\s\S]*?^```[ \t]*\r?$|[\s\S]*$)/gm, stashCode)
+    .replace(/`[^`\n]+`/g, stashCode);
+
   // Strip import/export statements (ES module syntax)
-  let cleaned = source.replace(/^\s*import\s+.*$/gm, '');
+  cleaned = cleaned.replace(/^\s*import\s+.*$/gm, '');
   cleaned = cleaned.replace(/^\s*export\s+.*$/gm, '');
 
   // Extract JSX blocks and replace with placeholders, render markdown,
@@ -313,12 +340,12 @@ export function compileMdx(source: string): string {
   const jsxRegex = /<([A-Z][A-Za-z0-9]*)(\s+[^>]*)?>([\s\S]*?)<\/\1>|<([A-Z][A-Za-z0-9]*)(\s+[^>]*)?\/>/g;
   cleaned = cleaned.replace(jsxRegex, (match) => {
     const idx = jsxBlocks.length;
-    jsxBlocks.push(match);
+    jsxBlocks.push(restoreCode(match));
     return `${PLACEHOLDER_PREFIX}${idx}${PLACEHOLDER_SUFFIX}`;
   });
 
   // Render the markdown parts (with placeholders)
-  let html = renderMarkdown(cleaned);
+  let html = renderMarkdown(restoreCode(cleaned));
 
   // Re-insert rendered JSX components
   for (let i = 0; i < jsxBlocks.length; i++) {
@@ -471,16 +498,57 @@ export function isCacheStale(name: string, rootDir: string): boolean {
     return true; // Directory removed
   }
 
-  for (const [, entry] of cached.entries) {
+  // Re-list the directory: a file added since the load (or a previously
+  // skipped invalid file) is not in `entries`, so checking only the loaded
+  // entries never noticed new content.
+  const config = registryEntry.config;
+  const current = listCollectionFiles(
+    join(rootDir, config.directory),
+    config.extensions ?? ['.md', '.mdx'],
+    config.recursive ?? true,
+  );
+  if (current.length !== cached.fingerprints.size) return true;
+  for (const filePath of current) {
+    const fp = cached.fingerprints.get(filePath);
+    if (!fp) return true; // New file
     try {
-      const stat = statSync(entry.filePath);
-      const fp = cached.fingerprints.get(entry.filePath);
-      if (!fp || stat.mtimeMs !== fp.mtimeMs || stat.size !== fp.size) return true;
+      const stat = statSync(filePath);
+      if (stat.mtimeMs !== fp.mtimeMs || stat.size !== fp.size) return true;
     } catch {
       return true; // File deleted
     }
   }
   return false;
+}
+
+/** Every file a collection load would read (matching extension), as full paths. */
+function listCollectionFiles(dir: string, extensions: string[], recursive: boolean): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    let files: string[];
+    try {
+      files = readdirSync(d);
+    } catch {
+      return;
+    }
+    for (const file of files) {
+      const fullPath = join(d, file);
+      let stat;
+      try {
+        stat = statSync(fullPath);
+      } catch {
+        continue;
+      }
+      if (stat.isDirectory()) {
+        if (recursive) walk(fullPath);
+      } else if (stat.isFile()) {
+        const ext = file.match(/\.[^.]+$/)?.[0] ?? '';
+        if (extensions.includes(ext)) out.push(fullPath);
+      }
+    }
+  };
+  walk(dir);
+  return out;
 }
 
 /**
@@ -665,6 +733,7 @@ export function loadCollection<S extends SchemaDefinition>(
   const collectionDir = join(rootDir, config.directory);
   const extensions = config.extensions ?? ['.md', '.mdx'];
   const recursive = config.recursive ?? true;
+  const fingerprints = new Map<string, { mtimeMs: number; size: number }>();
 
   function scanDir(dir: string) {
     let files: string[];
@@ -683,6 +752,9 @@ export function loadCollection<S extends SchemaDefinition>(
       } else if (stat.isFile()) {
         const ext = file.match(/\.[^.]+$/)?.[0] ?? '';
         if (!extensions.includes(ext)) continue;
+        // Fingerprint every scanned file, including ones skipped as invalid,
+        // so fixing one is noticed by isCacheStale.
+        fingerprints.set(fullPath, { mtimeMs: stat.mtimeMs, size: stat.size });
 
         const raw = readFileSync(fullPath, 'utf-8');
         const { data, body } = parseFrontmatter(raw);
@@ -721,16 +793,8 @@ export function loadCollection<S extends SchemaDefinition>(
     entries: entries as Map<string, ContentEntry>,
   });
 
-  // Populate the cache with a per-file fingerprint (mtime + size)
-  const fingerprints = new Map<string, { mtimeMs: number; size: number }>();
-  for (const e of entries.values()) {
-    try {
-      const stat = statSync(e.filePath);
-      fingerprints.set(e.filePath, { mtimeMs: stat.mtimeMs, size: stat.size });
-    } catch {
-      // File vanished between scan and stat — treat as never-fresh
-    }
-  }
+  // Populate the cache with the per-file fingerprints (mtime + size) taken
+  // during the scan.
   collectionCache.set(name, {
     fingerprints,
     entries: entries as Map<string, ContentEntry>,

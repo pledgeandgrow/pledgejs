@@ -56,7 +56,11 @@ describe('ReactRendererAdapter', () => {
     expect(html).toContain('<!DOCTYPE html>');
     expect(html).toContain('id="__pledge_root__"');
     expect(html).toContain('<h1>Hello React</h1>');
-    expect(html).toContain('window.__PLEDGE_ROUTE__=');
+    expect(html).toContain('<script type="application/json" id="__pledge_route__">');
+    // No executable inline script: every <script> either loads a file or is a JSON data block,
+    // so the page needs no CSP nonce and a cached copy needs no script hashes.
+    const inline = [...html.matchAll(/<script\b([^>]*)>/g)].map((m) => m[1]).filter((a) => !/\bsrc=/.test(a) && !/type="application\/(?:ld\+)?json"/.test(a));
+    expect(inline).toEqual([]);
     expect(html).toContain('src="/__pledge__/client.js"');
   });
 

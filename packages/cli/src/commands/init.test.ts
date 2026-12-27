@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { initCommand, detectPackageManager } from './init';
+import { initCommand, detectPackageManager, updatePackageJson } from './init';
 
 // The alias-sync / route-type steps pull in the whole framework; they are
 // best-effort in init and irrelevant to install behaviour, so stub them.
@@ -38,7 +38,7 @@ describe('pledge init', () => {
     expect(existsSync(join(dir, 'app', 'layout.tsx'))).toBe(true);
     const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf-8'));
     expect(pkg.scripts.dev).toBe('pledge dev');
-    expect(pkg.devDependencies.pledgestack).toBeDefined();
+    expect(pkg.dependencies.pledgestack).toBeDefined();
   });
 
   it('without --skip-install it runs the detected package manager in the project dir', async () => {
@@ -54,6 +54,15 @@ describe('pledge init', () => {
     const installer = vi.fn(async () => 1);
     await expect(initCommand({ rootDir: dir, installer })).resolves.toBeUndefined();
     expect(existsSync(join(dir, 'pledge.config.ts'))).toBe(true);
+  });
+
+  it('puts pledgestack in dependencies so a pruned production image can start (bug 30)', async () => {
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'demo', devDependencies: { pledgestack: '^0.1.0' } }));
+    expect(await updatePackageJson(dir)).toBe(true);
+    const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'));
+    expect(pkg.dependencies.pledgestack).toBeDefined();
+    expect(pkg.devDependencies.pledgestack).toBeUndefined();
+    expect(pkg.devDependencies.pledgepack).toBeDefined();
   });
 
   it('skips installing when there is no package.json', async () => {

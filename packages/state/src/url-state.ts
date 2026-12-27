@@ -1,5 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 
+/** Fired on `window` when a `useUrlState` setter changes the URL. */
+export const URL_STATE_EVENT = 'pledge:urlstate';
+
 export interface UrlStateOptions {
   /** Replace history entry instead of pushing (default: false) */
   replace?: boolean;
@@ -42,13 +45,16 @@ export function useUrlState<T>(
       if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
         params.set(key, JSON.stringify(next));
-        const url = `${window.location.pathname}?${params.toString()}`;
+        const url = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
         if (replace) {
-          window.history.replaceState({}, '', url);
+          window.history.replaceState(window.history.state, '', url);
         } else {
           window.history.pushState({}, '', url);
         }
-        window.dispatchEvent(new PopStateEvent('popstate'));
+        // Tell other useUrlState hooks — not the routers. A synthetic
+        // `popstate` looked like Back/Forward to them: RouterProvider
+        // reloaded the page and SPA navigation refetched it on every set.
+        window.dispatchEvent(new Event(URL_STATE_EVENT));
       }
       setState(next);
     },
@@ -58,7 +64,11 @@ export function useUrlState<T>(
   useEffect(() => {
     const onPop = () => setState(readValue());
     window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
+    window.addEventListener(URL_STATE_EVENT, onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.removeEventListener(URL_STATE_EVENT, onPop);
+    };
   }, [readValue]);
 
   return [state, setValue];

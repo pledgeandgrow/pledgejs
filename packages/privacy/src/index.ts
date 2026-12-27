@@ -14,3 +14,4 @@ export * from './consent-records';
 export * from './dsar';
 export * from './analytics';
 export * from './residency';
+export * from './gpc';

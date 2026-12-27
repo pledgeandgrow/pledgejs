@@ -14,6 +14,14 @@ export interface ResolvedRoute {
   filePath: string;
   /** URL pattern (e.g. '/blog/[slug]') */
   pattern: string;
+  /**
+   * Source directory relative to the app dir, route groups included
+   * (`'(shop)/cart'` for `app/(shop)/cart/page.tsx`, `''` at the root). The
+   * layout tree is built from it, so `(shop)/layout.tsx` wraps only the
+   * pages under `(shop)`; URL matching uses `pattern`. Unset on routes built
+   * by hand, which then nest by `pattern`.
+   */
+  dir?: string;
   /** Render mode for this route */
   mode: RenderMode;
   /** Runtime for this route */
