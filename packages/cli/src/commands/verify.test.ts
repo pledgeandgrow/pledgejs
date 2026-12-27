@@ -21,10 +21,10 @@ describe('ROADMAP goal 96: pledge verify', () => {
     expect(plan.parkedOutDir).toBeNull();
   });
 
-  it('keeps an explicit SOURCE_DATE_EPOCH and ignores junk', () => {
-    expect(ensureSourceDateEpoch(process.cwd(), { SOURCE_DATE_EPOCH: '42' })).toBe('42');
+  it('keeps an explicit SOURCE_DATE_EPOCH and ignores junk', async () => {
+    expect(await ensureSourceDateEpoch(process.cwd(), { SOURCE_DATE_EPOCH: '42' }, Promise.resolve({ time: '7', short: 'abc' }))).toBe('42');
     const env: NodeJS.ProcessEnv = { SOURCE_DATE_EPOCH: 'yesterday' };
-    const v = ensureSourceDateEpoch(process.cwd(), env);
+    const v = await ensureSourceDateEpoch(process.cwd(), env);
     // Inside this git checkout the commit time is used.
     if (v !== undefined) expect(v).toMatch(/^\d+$/);
   });

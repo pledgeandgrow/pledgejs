@@ -55,8 +55,8 @@
       "name": "pledgestack",
       "version": "0.7.0",
       "private": false,
-      "sourceFiles": 95,
-      "testFiles": 63
+      "sourceFiles": 96,
+      "testFiles": 64
     },
     {
       "dir": "client",

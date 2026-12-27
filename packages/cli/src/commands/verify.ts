@@ -8,9 +8,10 @@
  * compare the two trees byte for byte. Exit 0 = identical, 1 = differences
  * (listed), 2 = could not verify.
  */
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, renameSync, rmSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
+import { lastCommit, type LastCommit } from './last-commit';
 
 /** Where the existing build is parked while verify rebuilds in place. */
 export const VERIFY_OUT_DIR = '.pledge-verify';
@@ -20,22 +21,12 @@ export const VERIFY_OUT_DIR = '.pledge-verify';
  * builds of one commit carry the same timestamps. Returns the value used
  * (or undefined outside a git checkout).
  */
-export function ensureSourceDateEpoch(rootDir: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+export async function ensureSourceDateEpoch(rootDir: string, env: NodeJS.ProcessEnv = process.env, commit?: Promise<LastCommit | undefined>): Promise<string | undefined> {
   if (env.SOURCE_DATE_EPOCH && /^\d+$/.test(env.SOURCE_DATE_EPOCH)) return env.SOURCE_DATE_EPOCH;
-  try {
-    const out = execFileSync('git', ['log', '-1', '--format=%ct'], {
-      cwd: rootDir,
-      stdio: ['ignore', 'pipe', 'ignore'],
-      encoding: 'utf-8',
-    }).trim();
-    if (/^\d+$/.test(out)) {
-      env.SOURCE_DATE_EPOCH = out;
-      return out;
-    }
-  } catch {
-    // Not a git checkout — timestamps fall back to "now".
-  }
-  return undefined;
+  const time = (await (commit ?? lastCommit(rootDir)))?.time;
+  // Not a git checkout: timestamps fall back to "now".
+  if (time !== undefined) env.SOURCE_DATE_EPOCH = time;
+  return time;
 }
 
 export interface VerifyPlan {
@@ -105,7 +96,7 @@ export async function verifyCommand(opts: { dist?: string; keep?: boolean } = {}
     dist: opts.dist,
     cliEntry: process.argv[1],
     binary,
-    sourceDateEpoch: ensureSourceDateEpoch(config.rootDir),
+    sourceDateEpoch: await ensureSourceDateEpoch(config.rootDir),
   });
   const existing = plan.parkedOutDir ? plan.freshOutDir : plan.dist;
   if (!existsSync(existing)) {

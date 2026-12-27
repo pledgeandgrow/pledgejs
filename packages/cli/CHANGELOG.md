@@ -20,6 +20,7 @@
 
 ### Patch Changes
 
+- **`pledge build` waits less.** The bundler is no longer started just to ask its version, git is asked in the background, and Node's DNS module loads only when an address is looked up. Stylesheets that did not change are not built again, with a pledgepack that skips unchanged builds.
 - **Documentation.** The documentation was compared with the code and corrected, including the settings and commands pages, `pledge --help` for `clean`, `docker` and `audit`, and the list of add-ons.
 
 ## 0.6.0

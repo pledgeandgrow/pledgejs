@@ -1,4 +1,3 @@
-import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -200,6 +199,9 @@ async function resolveAndCheck(url: string, options: SsrfCheckOptions): Promise<
 
   let addresses: { address: string; family: number }[];
   try {
+    // Loaded here: on Windows, loading it takes a third of a second, and every
+    // command and server start would pay for that.
+    const { lookup } = await import('node:dns/promises');
     addresses = await withTimeout(lookup(hostname, { all: true }), dnsTimeout);
   } catch {
     return { safe: false, reason: 'DNS resolution failed', addresses: [] };

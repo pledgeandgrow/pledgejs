@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -128,5 +128,39 @@ describe('SECURITY-100 #80: npm-resolved pledgepack version floor', () => {
     });
     const { resolveBinary } = await import('./binary-resolver');
     expect(() => resolveBinary()).not.toThrow();
+  });
+});
+
+describe('the version of the binary', () => {
+  const platform = `${process.platform}-${process.arch}`;
+  /** A binary that cannot run: a version can only come from the package. */
+  function installed(pkg: object | null, dir = platform): string {
+    const root = mkdtempSync(join(tmpdir(), 'pledge-binver-'));
+    dirs.push(root);
+    mkdirSync(join(root, 'bin', dir), { recursive: true });
+    if (pkg) writeFileSync(join(root, 'package.json'), JSON.stringify(pkg));
+    const binary = join(root, 'bin', dir, 'pledge.exe');
+    writeFileSync(binary, 'not a program');
+    return binary;
+  }
+
+  it('is read from the package that installed it, without starting it', async () => {
+    const { pledgepackBinaryVersion, usesContractV3 } = await import('./binary-resolver');
+    const binary = installed({ name: 'pledgepack', version: '0.6.2' });
+    expect(pledgepackBinaryVersion(binary)).toBe('0.6.2');
+    expect(usesContractV3(binary)).toBe(true);
+    const old = installed({ name: 'pledgepack', version: '0.4.9' });
+    expect(pledgepackBinaryVersion(old)).toBe('0.4.9');
+    expect(usesContractV3(old)).toBe(false);
+  });
+
+  it('is asked of a binary from anywhere else', async () => {
+    const { pledgepackBinaryVersion } = await import('./binary-resolver');
+    // These files cannot answer, so a version would be a guess.
+    expect(pledgepackBinaryVersion(installed({ name: 'something-else', version: '9.9.9' }))).toBeNull();
+    expect(pledgepackBinaryVersion(installed(null))).toBeNull();
+    expect(pledgepackBinaryVersion(installed({ name: 'pledgepack', version: '0.6.2' }, 'elsewhere'))).toBeNull();
+    // Node answers `--version` too.
+    expect(pledgepackBinaryVersion(process.execPath)).toBe(process.versions.node);
   });
 });

@@ -194,8 +194,9 @@ export const pledgepackAdapter: BundlerAdapter = {
       await removeDevTransformCaches(config.rootDir);
       // CONTRACT-V3: pledgepack >= 0.5.0 builds the client (per-route and
       // island entries) and the server modules from a v2 policy.
-      const version = pledgepackBinaryVersion();
-      if (version && !usesContractV3()) {
+      const binary = resolveBinary();
+      const version = pledgepackBinaryVersion(binary);
+      if (version && !usesContractV3(binary)) {
         throw new Error(
           `pledgepack ${version} is too old: pledgestack builds need pledgepack >= ${CONTRACT_V3_PLEDGEPACK_VERSION} ` +
             '(CONTRACT-V3: policy v2, route manifest v3). Upgrade pledgepack or point PLEDGEPACK_BINARY at a newer binary.',

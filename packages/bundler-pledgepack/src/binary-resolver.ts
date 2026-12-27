@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { DIAGNOSTICS_EXIT_CODE, PledgepackDiagnosticsError, readDiagnostics } from './diagnostics';
 
@@ -188,14 +188,32 @@ export const CONTRACT_V3_PLEDGEPACK_VERSION = '0.5.0';
 
 const versionCache = new Map<string, string | null>();
 
-/** `pledge --version` of the resolved binary (`0.5.0`), or null when unknown. */
+/**
+ * The version of a binary that pledgepack's postinstall put in its package
+ * (`bin/<platform>/pledge`): it downloads the release of that same version.
+ */
+function installedVersion(binary: string): string | null {
+  const platformDir = dirname(binary);
+  if (basename(platformDir) !== `${process.platform}-${process.arch}` || basename(dirname(platformDir)) !== 'bin') return null;
+  try {
+    const pkg = JSON.parse(readFileSync(join(platformDir, '..', '..', 'package.json'), 'utf-8')) as { name?: string; version?: string };
+    return pkg.name === 'pledgepack' ? /^\d+\.\d+\.\d+/.exec(pkg.version ?? '')?.[0] ?? null : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Version of the resolved binary (`0.5.0`), or null when unknown. Read from
+ * its package, else asked with `--version`, which starts it once more.
+ */
 export function pledgepackBinaryVersion(binary: string | null = resolveBinary()): string | null {
   if (!binary) return null;
   if (versionCache.has(binary)) return versionCache.get(binary)!;
-  let v: string | null = null;
+  let v = installedVersion(binary);
   try {
-    const r = spawnSync(binary, ['--version'], { encoding: 'utf-8', timeout: 10_000, windowsHide: true });
-    v = /(\d+\.\d+\.\d+)/.exec(`${r.stdout ?? ''} ${r.stderr ?? ''}`)?.[1] ?? null;
+    const r = v === null ? spawnSync(binary, ['--version'], { encoding: 'utf-8', timeout: 10_000, windowsHide: true }) : null;
+    if (r) v = /(\d+\.\d+\.\d+)/.exec(`${r.stdout ?? ''} ${r.stderr ?? ''}`)?.[1] ?? null;
   } catch {
     v = null;
   }

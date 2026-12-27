@@ -1,7 +1,6 @@
 import { mkdir, writeFile, copyFile, readdir, readFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { join, relative } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { join, relative, resolve } from 'node:path';
 import type { PledgeConfig } from 'pledgestack-shared';
 import { PluginRunner } from 'pledgestack-shared';
 import { resolveBundlerAdapter } from '../bundler-resolver';
@@ -9,6 +8,7 @@ import { scanAppDir, resolveRoutes, generateStaticPages, generateStaticExport, r
 import { createModuleLoader, loadEnv, reportProductionPosture, computeAssetIntegrity, tryServeOgImage, fingerprintPledgeAssets, writeImageVersions } from 'pledgestack-server';
 import { processTailwind, ensureTailwindConfig } from '../tailwind';
 import { precompileStyles } from '../styles';
+import { lastCommit } from './last-commit';
 import { assertEnv, isPlaceholderSecurityTxt, setImageVersions, setPledgeAssetManifest, externalOriginKind, findExternalOrigins, type ExternalOriginRef } from 'pledgestack-shared';
 
 /**
@@ -31,6 +31,9 @@ export function isBrokenModule(err: unknown): boolean {
 }
 
 export async function buildCommand(): Promise<void> {
+  // Asked while the configuration loads.
+  const startDir = process.cwd();
+  let commit = lastCommit(startDir);
   const { loadConfig } = await import('../config-loader');
   let config: PledgeConfig;
   try {
@@ -54,7 +57,8 @@ export async function buildCommand(): Promise<void> {
   // CONTRACT §7: reproducible output. Timestamps come from SOURCE_DATE_EPOCH;
   // default it to the last commit time so two builds of one commit match.
   const { ensureSourceDateEpoch } = await import('./verify');
-  ensureSourceDateEpoch(config.rootDir);
+  if (resolve(config.rootDir) !== startDir) commit = lastCommit(config.rootDir);
+  await ensureSourceDateEpoch(config.rootDir, process.env, commit);
 
   // Fail-loud on production-unsafe config (disabled CSRF/headers, wildcard
   // CORS with credentials, …). Warnings only — never blocks the build.
@@ -483,7 +487,7 @@ export async function buildCommand(): Promise<void> {
   try {
     const { buildReportFromManifest, recordBuildHistory, BUILD_HISTORY_FILE } = await import('./build-report');
     const report = await buildReportFromManifest(join(config.rootDir, config.outDir, '__pledge_ps_manifest.json'), config.jsBudgets);
-    if (report && report.routes.length) recordBuildHistory(join(config.rootDir, BUILD_HISTORY_FILE), report, { commit: gitCommit(config.rootDir) });
+    if (report && report.routes.length) recordBuildHistory(join(config.rootDir, BUILD_HISTORY_FILE), report, { commit: (await commit)?.short });
   } catch (err) {
     console.warn(`  ⚠ Build history not recorded: ${err instanceof Error ? err.message : err}`);
   }
@@ -553,15 +557,6 @@ export function assertProductionBundler(
   console.error('      • Keep bundler: "vite" for `pledge dev` only');
   console.error('      • Force an unsupported build: PLEDGE_ALLOW_VITE_BUILD=1 pledge build\n');
   process.exit(1);
-}
-
-/** The checkout's short commit, or undefined outside git. */
-function gitCommit(cwd: string): string | undefined {
-  try {
-    return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() || undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /** Subfolder of the build output that static hosts publish. */
