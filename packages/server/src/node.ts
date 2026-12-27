@@ -86,6 +86,10 @@ export interface NodeServerOptions {
   onShutdown?: Array<() => Promise<void> | void>;
   /** ms that `/ready` answers 503 before the listener closes (default 0; `PLEDGE_SHUTDOWN_DRAIN_MS`). */
   shutdownDrainMs?: number;
+  /** `false`: no port is opened; the caller hands requests over with `server.emit('request', req, res)` (Vercel). */
+  listen?: boolean;
+  /** Further host names of this deployment and the origin each stands for. Set by the operator, never from a request. */
+  origins?: Record<string, string>;
   /** @internal test hook: replaces `process.exit` at the end of a graceful shutdown. */
   shutdownExit?: (code: number) => void;
 }
@@ -190,7 +194,7 @@ export function shutdownNodeServer(server: Server, reason = 'shutdownNodeServer'
 const HOST_EXEMPT = new Set(['/health', '/ready', '/metrics']);
 
 export function startNodeServer(options: NodeServerOptions) {
-  const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, pledgepackHostname = hostname, adapter, wsRoutes = {}, wsAuthenticate, wsLoader, runtimeCsp = {}, bundlerReady, https: tls, onShutdown = [] } = options;
+  const { config, port = 3000, hostname = 'localhost', isDev = false, pledgepackPort, pledgepackHostname = hostname, adapter, wsRoutes = {}, wsAuthenticate, wsLoader, runtimeCsp = {}, bundlerReady, https: tls, onShutdown = [], listen = true, origins = {} } = options;
   const scheme = tls ? 'https' : 'http';
   // Dev is opened at its own address, not at the site's.
   const siteOrigin = requestOrigin({ scheme, siteUrl: isDev && !isOnionOnly(config) ? undefined : config.siteUrl, bindHostname: hostname, port });
@@ -287,6 +291,8 @@ export function startNodeServer(options: NodeServerOptions) {
     !viaOnion && isRemoteTrusted(req.socket.remoteAddress, config.trustedProxies),
   );
 
+  const originOf = (host: string | undefined, own: string): string => (host !== undefined && Object.hasOwn(origins, host.toLowerCase()) ? origins[host.toLowerCase()] : own);
+
   // `viaOnion`: the request came through Tor (onion.ts): onion origin, per-circuit limits, fewer headers.
   const makeListener = (origin: string, viaOnion: boolean) => async (req: IncomingMessage, res: ServerResponse) => {
     // Track in-flight request for graceful shutdown
@@ -304,10 +310,11 @@ export function startNodeServer(options: NodeServerOptions) {
     }
 
     try {
-      // The origin comes from config.siteUrl or the bind address, never from
-      // the request's Host (SECURITY-100 #35); see request-origin.ts. The
+      // The origin comes from config.siteUrl or the bind address, or is the
+      // one the operator listed for this name (`origins`). It is never made
+      // from the request's Host (SECURITY-100 #35); see request-origin.ts. The
       // onion listener has its own configured origin, chosen by listener.
-      const url = requestUrl(req.url, origin);
+      const url = requestUrl(req.url, viaOnion ? origin : originOf(req.headers['host'], origin));
 
       // Only this app's own names get an answer (DNS rebinding). Probes and the
       // token-guarded metrics are asked for under any name.
@@ -755,7 +762,8 @@ export function startNodeServer(options: NodeServerOptions) {
   if (onionServer && onion) onionServer.on('upgrade', onUpgrade(onion.address, true));
 
   const onListening = async () => {
-    if (onionOnly) console.log(`\n  PledgeJS ${isDev ? 'dev' : 'production'} onion service for ${siteOrigin}, Tor forwards to ${describeOnionListen(onion!.listen!)}\n`);
+    if (!listen) console.log('[pledgestack] PledgeJS server ready');
+    else if (onionOnly) console.log(`\n  PledgeJS ${isDev ? 'dev' : 'production'} onion service for ${siteOrigin}, Tor forwards to ${describeOnionListen(onion!.listen!)}\n`);
     else console.log(`\n  PledgeJS ${isDev ? 'dev' : 'production'} server running at ${scheme}://${hostname}:${port}\n`);
 
     // Restore fetch cache from KV store on startup (production only)
@@ -769,9 +777,10 @@ export function startNodeServer(options: NodeServerOptions) {
       }
     }
   };
-  if (onionOnly) listenOnion(server, { listen: onion!.listen ?? 3080, circuitIds: onion!.circuitIds !== false }, () => void onListening());
+  if (!listen) void onListening();
+  else if (onionOnly) listenOnion(server, { listen: onion!.listen ?? 3080, circuitIds: onion!.circuitIds !== false }, () => void onListening());
   else server.listen(port, hostname, () => void onListening());
-  if (onionServer && onion) {
+  if (listen && onionServer && onion) {
     listenOnion(onionServer, { listen: onion.listen ?? 3080, circuitIds: onion.circuitIds !== false }, () => {
       console.log(`  Onion service ${onion.address}: Tor forwards to ${describeOnionListen(onion.listen ?? 3080)}\n`);
     });

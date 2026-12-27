@@ -81,8 +81,9 @@ What is not done yet, without softening:
   it must not change anything either.
 - **DNS rebinding is `covered` once the app names itself.** Without `siteUrl`
   or `allowedHosts`, `pledge start` cannot tell its own names from others: it
-  answers to all of them and warns. The hosted targets (Vercel, Cloudflare
-  and others) leave this to the platform, which routes by host name.
+  answers to all of them and warns. On Vercel the deployment's own names are
+  known. The edge adapters leave this to the platform, which routes by host
+  name.
 - **Brute force is `covered`, within limits.** Failures are counted exactly
   across servers that share a store with `increment`. The guard per address
   shares `session.store` only when it is a store object: with `store: 'redis'`

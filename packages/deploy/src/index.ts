@@ -1,9 +1,10 @@
 /**
  * Deploy adapters for PledgeJS.
  *
- * One-command deploy of the static site (`<outDir>/static`) to Cloudflare
- * Pages, Vercel, or Netlify. None of them runs the server part of an app:
- * `routesWithoutFile` in the CLI refuses an app that needs one.
+ * One-command deploy to Vercel (with the app's server, when the CLI has put it
+ * into `.vercel/output`), or of the static site (`<outDir>/static`) to
+ * Cloudflare Pages and Netlify. `refuseServerParts` in the CLI refuses an app
+ * that needs a server there.
  * Wraps `pledge build` + platform-specific upload in a single `pledge deploy` call.
  *
  * Usage:
@@ -40,6 +41,11 @@ export interface DeployOptions {
    * aborts the deploy with `success: false`.
    */
   afterBuild?: () => void | Promise<void>;
+  /**
+   * `afterBuild` has written `.vercel/output` itself, with a server function
+   * (`pledge deploy` does). Otherwise the static site is laid out there.
+   */
+  vercelOutputReady?: boolean;
 }
 
 export interface DeployResult {
@@ -229,14 +235,11 @@ export const vercelAdapter: DeployAdapter = {
     );
   },
 
-  generateConfig(config) {
-    const outDir = config.outDir ?? '.pledge';
+  generateConfig() {
     return JSON.stringify({
+      // On Vercel the build writes `.vercel/output` (pages, files, server).
       buildCommand: 'pledge build',
-      outputDirectory: `${outDir}/static`,
       framework: null,
-      // The build writes /about as about.html.
-      cleanUrls: true,
     }, null, 2);
   },
 
@@ -249,7 +252,7 @@ export const vercelAdapter: DeployAdapter = {
       return {
         success: true,
         target: 'vercel',
-        message: 'Dry run: would deploy to Vercel',
+        message: `Dry run: would deploy ${options.vercelOutputReady ? '.vercel/output' : 'the static site'} to Vercel`,
         durationMs: Date.now() - start,
       };
     }
@@ -258,7 +261,7 @@ export const vercelAdapter: DeployAdapter = {
     try {
       const projectName = options.project ?? config.rootDir.split(/[\\/]/).pop() ?? 'pledgestack-app';
       console.log(`  → Deploying to Vercel (project: ${projectName})...`);
-      writeVercelOutput(config);
+      if (!options.vercelOutputReady) writeVercelOutput(config);
       // A folder linked to a project keeps it, unless --project names another.
       const linked = !options.project && existsSync(join(config.rootDir, '.vercel', 'project.json'));
       const projectFlag = linked ? '' : ` --project="${projectName}" --create-if-missing`;

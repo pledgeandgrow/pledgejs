@@ -98,7 +98,7 @@ The binary is `pledge`. `pledge --help` lists these commands:
 | `pledge doctor` | Diagnoses common issues. `--production` adds production checks; `--fix` applies safe fixes; `--json`. |
 | `pledge support` | Writes `pledge-support.json`, a file about the project to attach to a bug report, without values of settings or environment variables. `-o, --output`. |
 | `pledge upgrade` | Checks for a newer version, updates `package.json`, applies config codemods and installs. `--check`, `--skip-codemods`, `--skip-install`, `--force`. `--security` installs fixes for known advisories. |
-| `pledge deploy` | Deploys to an optional managed platform. `--target cloudflare\|vercel\|netlify`, `--dry-run`. `pledge deploy init --target node\|docker\|procfile\|render\|fly\|helm` writes self-hosting templates. |
+| `pledge deploy` | Deploys to an optional managed platform: `--target vercel` (the whole app), `--target cloudflare\|netlify` (static sites), `--dry-run`. `pledge deploy init --target node\|docker\|procfile\|render\|fly\|helm` writes self-hosting templates. |
 | `pledge docker` | Generates a `Dockerfile`. `pledge docker compose` and `pledge docker ignore` generate `docker-compose.yml` and `.dockerignore`; `pledge docker check` runs static hardening checks on them. |
 | `pledge auth rotate-secret` | Generates a new session secret and prints a rotation recipe. `--revoke-all`. |
 | `pledge sessions revoke` | Incident response: revokes sessions in the shared store. `--all` or `--user <id>`. |
@@ -156,7 +156,7 @@ Codemods include `next-to-pledge` and the other Next.js migrations, `react-only-
 
 - `render` selects how pages render on the server: `'react'` (default; React SSR, optionally with Server Components via `rsc`) or `'html'` (PledgeJS's own renderer: pages ship no JavaScript of their own and only sprouts, React or plain DOM code, run in the browser; implies `rsc: false`). `framework` accepts only `'react'`.
 - `bundler` accepts `'pledgepack'` or `'vite'`. PledgePack is the only production bundler. Vite is a dev-only fallback until 2027-06-30: `pledge build` refuses it. Run `pledge codemod retire-vite` to move off it ([guide](https://github.com/pledgeandgrow/pledgejs/blob/main/docs/guides/retire-vite.md)).
-- Node (`pledge start`) and Docker (`pledge docker`) are the first-class deploy targets. Cloudflare, Vercel and Netlify are optional `pledge deploy` targets.
+- Node (`pledge start`) and Docker (`pledge docker`) are the first-class deploy targets. Vercel is an optional `pledge deploy` target for the whole app, Cloudflare and Netlify for static sites.
 - `pledgestack` is the only framework package on npm (with `create-pledge-app` and the `pledgepack` bundler): everything above ships inside it, so there is nothing else to install.
 - Security model: [docs/security.md](https://github.com/pledgeandgrow/pledgejs/blob/main/docs/security.md).
 

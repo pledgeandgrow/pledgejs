@@ -3915,6 +3915,8 @@ interface NodeServerOptions {
     };
     onShutdown?: Array<() => Promise<void> | void>;
     shutdownDrainMs?: number;
+    listen?: boolean;
+    origins?: Record<string, string>;
     shutdownExit?: (code: number) => void;
 }
 
@@ -5576,6 +5578,9 @@ function permissionFlag(version?: string): string | null;
 
 // profileRequest
 function profileRequest<T>(route: string, method: string, fn: () => T): T;
+
+// publicCacheControl
+function publicCacheControl(fileName: string): string;
 
 // purgeCache
 function purgeCache(urls: string[], options: CdnPurgeOptions): Promise<{

@@ -11,6 +11,8 @@ const outDir = join(__dirname, '..', 'dist');
 const entryPoints = [
   { in: join(srcDir, 'bin.ts'), out: 'bin' },
   { in: join(srcDir, 'index.ts'), out: 'index' },
+  // Copied into the function that `pledge deploy --target vercel` makes.
+  { in: join(srcDir, 'vercel-function.ts'), out: 'vercel-function' },
   { in: join(srcDir, 'server.ts'), out: 'server' },
   { in: join(srcDir, 'client.ts'), out: 'client' },
   { in: join(srcDir, 'auth.ts'), out: 'auth' },

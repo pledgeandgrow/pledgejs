@@ -286,7 +286,7 @@ Design and rules: [docs/design/html-renderer-and-sprouts.md](docs/design/html-re
 | `pledge support` | Write a file about the project to attach to a bug report |
 | `pledge typegen` · `typecheck` | Write the typed-routes declaration; run `tsc --noEmit` |
 | `pledge upgrade` · `codemod` | Upgrade, with codemods for breaking changes. `upgrade --security` installs fixes for known advisories |
-| `pledge docker` · `deploy` | Self-host with Node or Docker; Cloudflare, Vercel and Netlify are optional |
+| `pledge docker` · `deploy` | Self-host with Node or Docker; Vercel, or Cloudflare and Netlify for static sites, are optional |
 | `pledge onion` | Set up and check a Tor onion service |
 | `pledge sessions revoke` · `maintenance on\|off` | Incident response: revoke sessions in the shared store, put every instance in maintenance mode |
 | `pledge auth rotate-secret` · `clean` | Maintenance |

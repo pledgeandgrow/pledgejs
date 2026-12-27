@@ -88,7 +88,7 @@ const COMMAND_HELP: Record<string, { args?: string; about: string; examples?: re
     about: 'Check for a newer version, update package.json and install. upgrade --security: install the fixes for advisories (OSV) on installed packages; a fix still inside the one-day release wait gets a dated exception that lapses on its own (--check: report only)',
   },
   deploy: { args: '[init]',
-    about: 'Publish the static site (.pledge/static) on an optional managed platform (cloudflare, vercel, netlify). Stops when a page, API route or middleware needs the server, which these do not run (--force publishes the rest); deploy init --target node|docker|procfile|render|fly|helm writes self-hosting templates',
+    about: 'Publish on an optional managed platform. vercel: the whole app, its server as a Vercel Function (a Git push deploys it too). cloudflare, netlify: the static site (.pledge/static) only, so it stops when a page, API route or middleware needs the server. --force publishes the static pages alone. deploy init --target node|docker|procfile|render|fly|helm writes self-hosting templates',
     examples: ['pledge deploy init --target docker', 'pledge deploy --target vercel --dry-run'],
   },
   docker: { args: '[compose | ignore | check]',

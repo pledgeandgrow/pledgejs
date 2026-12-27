@@ -162,7 +162,9 @@ describe('SECURITY-100 #35: x-forwarded-host / Host discipline', () => {
     // The origin is the operator's siteUrl or the bind address (request-origin.ts).
     // Each listener has a configured origin: siteUrl / the bind address, or
     // (onion mode) the configured onion address. The request never picks it.
-    expect(src).toContain('const url = requestUrl(req.url, origin);');
+    // A deployment with several names (Vercel) lists the origin of each: Host
+    // picks one of those, and the next test checks that it can do no more.
+    expect(src).toContain("const url = requestUrl(req.url, viaOnion ? origin : originOf(req.headers['host'], origin));");
     expect([...src.matchAll(/makeListener\(([^,)]+),/g)].map((m) => m[1]).sort()).toEqual(['onion.address', 'siteOrigin', 'siteOrigin', 'siteOrigin']);
     expect([...src.matchAll(/onUpgrade\(([^,)]+),/g)].map((m) => m[1]).sort()).toEqual(['onion.address', 'siteOrigin']);
     expect(src).toContain('requestOrigin({ scheme, siteUrl: isDev && !isOnionOnly(config) ? undefined : config.siteUrl, bindHostname: hostname, port })');
@@ -170,12 +172,47 @@ describe('SECURITY-100 #35: x-forwarded-host / Host discipline', () => {
     expect(originSrc).not.toMatch(/\bheaders\b/);
     // The scheme comes from the server's own TLS option (`pledge dev --https`), never from the request.
     expect(src).toContain("const scheme = tls ? 'https' : 'http';");
-    // Host is consumed only by the host allowlist (dns-rebinding.ts): once for
-    // requests and once for WebSocket upgrades (which bypass the listener).
+    // The other two reads are the host allowlist's (dns-rebinding.ts): one for
+    // requests, one for WebSocket upgrades (which bypass the listener).
     const hostReads = src.match(/req\.headers\[['"]host['"]\]|req\.headers\.host\b/g) ?? [];
-    expect(hostReads).toHaveLength(2);
+    expect(hostReads).toHaveLength(3);
     expect(src).toContain("if (!answersTo(req.headers['host'], viaOnion) && (isDev || !HOST_EXEMPT.has(canonicalPath(url.pathname)))) {");
     expect(src).toContain("if (!answersTo(req.headers['host'], viaOnion)) {");
+  });
+
+  it('Host picks only among the origins the operator listed', async () => {
+    const config = {
+      ...makeApp("export async function GET(req) { return new Response(new URL(req.url).origin); }"),
+      siteUrl: 'https://main.example',
+      allowedHosts: ['preview.example', 'unlisted.example', 'constructor', '__proto__'],
+    } as PledgeConfig;
+    const server: Server = startNodeServer({ config, port: 0, hostname: '127.0.0.1', origins: { 'preview.example': 'https://preview.example' } });
+    const port = await new Promise<number>((resolve) => {
+      server.on('listening', () => resolve((server.address() as AddressInfo).port));
+    });
+    try {
+      const get = (host: string) =>
+        new Promise<[number, string]>((resolve, reject) => {
+          const r = httpRequest({ host: '127.0.0.1', port, path: '/r', headers: { host } }, (res) => {
+            let text = '';
+            res.setEncoding('utf8').on('data', (c: string) => (text += c)).on('end', () => resolve([res.statusCode ?? 0, text]));
+          });
+          r.on('error', reject);
+          r.end();
+        });
+      expect(await get('preview.example')).toEqual([200, 'https://preview.example']);
+      expect(await get('PREVIEW.example')).toEqual([200, 'https://preview.example']);
+      expect(await get('main.example')).toEqual([200, 'https://main.example']);
+      for (const host of ['unlisted.example', 'constructor', '__proto__', 'evil.example', 'preview.example.evil.example', 'preview.example@evil.example']) {
+        const [status, text] = await get(host);
+        if (status === 200) expect(text, host).toBe('https://main.example');
+        else expect(text, host).not.toContain('evil');
+      }
+      expect((await get('unlisted.example'))[0]).toBe(200);
+      expect((await get('evil.example'))[0]).not.toBe(200);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
 

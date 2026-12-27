@@ -15,8 +15,9 @@ server, or be documented as "Node only"?
 - `createEdgeHandler` (`packages/server/src/edge.ts`) and adapters for
   Cloudflare, Vercel, Netlify, Deno and Lambda (`packages/adapters`) exist,
   with their own tests (`edge-security.test.ts`, `edge-secrets.test.ts`,
-  `edge-timeout.test.ts`, …). `pledge deploy` targets Cloudflare, Vercel and
-  Netlify as optional managed platforms.
+  `edge-timeout.test.ts`, …). `pledge deploy` targets Vercel (with
+  the server, on Node.js), Cloudflare and Netlify (static sites) as optional
+  managed platforms.
 - VISION.md: "Self-hosting first. Node server, Docker image, on-prem
   friendly. Edge and managed hosting are optional targets, never
   requirements."

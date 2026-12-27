@@ -22,20 +22,12 @@ import {
   findOnPath,
   OsSandboxUnavailableError,
   type OsSandboxProfile,
-  type RuntimeCsp,
   startTracingFromEnv,
 } from 'pledgestack-server';
 import { tmpdir } from 'node:os';
 import { resolveBundlerAdapter } from '../bundler-resolver';
+import { readRuntimeSecurity, type RuntimeSecurity } from '../runtime-security';
 import { assertEnv, listSecurityOptOuts, type PledgeConfig } from 'pledgestack-shared';
-
-/** Manifest-derived runtime security inputs (CONTRACT §5–§6). */
-interface RuntimeSecurity {
-  csp: RuntimeCsp;
-  capabilities: string[];
-  /** Manifest routes with their capabilities (per-route egress, ROADMAP-2 goal 146). */
-  routes: Array<{ path: string; file: string; capabilities: string[] }>;
-}
 
 /** The Node permission flags for serving with these capabilities, or null when the sandbox is off or unavailable. */
 function permissionArgs(config: PledgeConfig, capabilities: string[]): string[] | null {
@@ -312,13 +304,13 @@ export async function startCommand(options: { port?: number; hostname?: string; 
   }
 
   const bundlerName = config.bundler ?? 'pledgepack';
-  const runtime: RuntimeSecurity = { csp: {}, capabilities: [], routes: [] };
+  let runtime: RuntimeSecurity = { csp: {}, capabilities: [], routes: [] };
 
   // For pledgepack, try the native Rust production server first — but only
   // when the app has no API routes: `pledge serve` is a static file server
   // and cannot execute route handlers.
   if (bundlerName === 'pledgepack') {
-    const { resolveBinary, runPledgepack, validateManifestFile } = await import('pledgestack-bundler-pledgepack');
+    const { resolveBinary, runPledgepack } = await import('pledgestack-bundler-pledgepack');
     // Only `--static` serves through the binary. Resolving it otherwise would
     // probe files outside the app root, which the Node permission sandbox
     // (rightly) refuses in the relaunched process.
@@ -333,20 +325,15 @@ export async function startCommand(options: { port?: number; hostname?: string; 
     if (supervisor) {
       // Checked per release, by the supervisor's verify and by each worker.
     } else if (existsSync(manifestPath)) {
-      const v = validateManifestFile(manifestPath, { strict: true });
-      if (process.env.PLEDGE_SANDBOXED !== '1') for (const w of v.warnings) console.warn(`  ⚠ manifest: ${w}`);
-      if (!v.ok) {
+      const { security, errors, warnings } = await readRuntimeSecurity(config);
+      if (process.env.PLEDGE_SANDBOXED !== '1') for (const w of warnings) console.warn(`  ⚠ manifest: ${w}`);
+      if (!security) {
         console.error('\n  ✖ PledgePack route manifest failed validation — refusing to serve:\n');
-        for (const e of v.errors) console.error(`    - ${e}`);
+        for (const e of errors) console.error(`    - ${e}`);
         console.error('\n  The build output may be corrupt or tampered with. Re-run "pledge build".\n');
         process.exit(1);
       }
-      const { manifestCspSources, manifestCapabilities } = await import('pledgestack-bundler-pledgepack');
-      const m = v.manifest as unknown as Parameters<typeof manifestCspSources>[0] & Parameters<typeof manifestCapabilities>[0];
-      const sources = manifestCspSources(m);
-      runtime.csp = { scriptHashes: sources.scriptHashes, styleHashes: sources.styleHashes };
-      runtime.capabilities = manifestCapabilities(m);
-      runtime.routes = (m.routes ?? []).map((r) => ({ path: r.path, file: r.file, capabilities: [...(r.capabilities ?? [])] }));
+      runtime = security;
     } else if (config.security === 'strict') {
       console.error('\n  ✖ No __pledge_ps_manifest.json in the build output — security: \'strict\' requires a manifest v2 build.\n');
       process.exit(1);

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26",
+  "generatedAt": "2026-12-27",
   "commit": null,
   "packages": [
     {
@@ -55,8 +55,8 @@
       "name": "pledgestack",
       "version": "0.7.0",
       "private": false,
-      "sourceFiles": 92,
-      "testFiles": 62
+      "sourceFiles": 95,
+      "testFiles": 63
     },
     {
       "dir": "client",

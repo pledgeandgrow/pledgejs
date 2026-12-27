@@ -506,6 +506,17 @@ export async function buildCommand(): Promise<void> {
     process.exit(1);
   }
 
+  // A build on Vercel (a Git push): it deploys `.vercel/output`.
+  if (process.env.VERCEL === '1') {
+    try {
+      const { buildVercelOutput, describeVercelOutput } = await import('./vercel-output');
+      describeVercelOutput(await buildVercelOutput(config));
+    } catch (err) {
+      console.error(`\n  ✗ ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exit(1);
+    }
+  }
+
   console.log('\n  Build complete!\n');
 }
 
@@ -568,6 +579,7 @@ const STATIC_SITE_SKIP_ASSETS = new Set(['build-integrity.json']);
  *
  * - every `.html` page under the output root (outside the folders above),
  * - `__pledge__/` client assets (minus the integrity record and source maps),
+ * - the browser code from `client/`, under `__pledge__/client/`,
  * - the copied `public/` files on top, as `pledge start` serves them first.
  *
  * Returns the number of files written.
@@ -618,6 +630,9 @@ export async function stageStaticSite(outDir: string): Promise<number> {
     }
   }
   await tree(join(outDir, '__pledge__'), join(dest, '__pledge__'), (n) => !STATIC_SITE_SKIP_ASSETS.has(n) && !n.endsWith('.map'));
+  // The pages' own scripts and styles (pledgepack's chunks). The compressed
+  // copies are for `pledge start`: static hosts compress by themselves.
+  await tree(join(outDir, 'client'), join(dest, '__pledge__', 'client'), (n) => /\.(?:js|css)$/.test(n));
   // public/ was already filtered for dotfiles by copyPublicDir.
   await tree(join(outDir, 'public'), dest, () => true);
   return count;

@@ -581,7 +581,8 @@ const STYLES_OUT_DIR = '.pledge-cache/styles';
 async function buildStyles(config: PledgeConfig, styles: StyleEntryPlan): Promise<{ dir: string; files: string[]; css: Record<string, string[]>; integrity: Record<string, string> }> {
   const root = config.rootDir;
   const dir = join(root, STYLES_OUT_DIR);
-  await rm(dir, { recursive: true, force: true });
+  // The last run's output stays: pledgepack replaces it, or keeps it when
+  // nothing changed.
   writeStyleEntries(root, styles);
   const policyPath = writeBuildPolicyV2(root, createBuildPolicyV2(config, { entries: styles.entries }));
   await runPledgepack([...contractArgs(policyPath), ...(await pledgepackAliasArgs(config)), 'build', '--out-dir', STYLES_OUT_DIR], {

@@ -63,6 +63,7 @@ describe('stageStaticSite', () => {
     expect(staged).toEqual([
       '.well-known/security.txt',
       '__pledge__/client.ab12cd34.js',
+      '__pledge__/client/chunk.js',
       'blog/post.html',
       'index.html',
       'logo.png',

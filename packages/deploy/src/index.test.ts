@@ -90,9 +90,10 @@ describe('Deploy Adapters', () => {
       const json = vercelAdapter.generateConfig(makeConfig());
       const parsed = JSON.parse(json);
       expect(parsed.buildCommand).toBe('pledge build');
-      expect(parsed.outputDirectory).toContain('.pledge');
+      // The build writes .vercel/output; an output directory would hide its server.
+      expect(parsed).not.toHaveProperty('outputDirectory');
       // A static site: no framework preset, no redirect to a function nothing creates.
-      expect(parsed).toMatchObject({ framework: null, cleanUrls: true });
+      expect(parsed).toMatchObject({ framework: null });
       expect(json).not.toContain('/api/ssr');
     });
 

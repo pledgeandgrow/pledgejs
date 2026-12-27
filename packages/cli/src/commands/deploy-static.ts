@@ -35,7 +35,7 @@ export async function refuseServerParts(config: PledgeConfig): Promise<void> {
   if (parts.length === 0) return;
   const shown = parts.slice(0, 10).map((p) => `    ${p}`).join('\n');
   throw new Error(
-    `this app needs its server, and Cloudflare Pages, Vercel and Netlify get only the static files:\n${shown}${parts.length > 10 ? `\n    … and ${parts.length - 10} more` : ''}\n` +
-      '  Host it with `pledge deploy init --target docker` (or node, render, fly, helm), or add --force to publish the static pages alone.',
+    `this app needs its server, and Cloudflare Pages and Netlify get only the static files:\n${shown}${parts.length > 10 ? `\n    … and ${parts.length - 10} more` : ''}\n` +
+      '  Use `--target vercel`, or host it with `pledge deploy init --target docker` (or node, render, fly, helm), or add --force to publish the static pages alone.',
   );
 }

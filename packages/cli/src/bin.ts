@@ -222,7 +222,7 @@ async function main() {
         break;
       }
       console.log(deployOptionalNotice());
-      const { deploy } = await import('pledgestack-deploy');
+      const { deploy, detectTarget } = await import('pledgestack-deploy');
       const { loadConfig } = await import('./config-loader');
       const config = await loadConfig();
       const target = values.target as 'cloudflare' | 'vercel' | 'netlify' | 'auto' | undefined;
@@ -233,10 +233,15 @@ async function main() {
       // the check runs as its afterBuild hook: on the output that ships.
       const { strictSbomCheck } = await import('./commands/sbom-verify');
       const { refuseServerParts } = await import('./commands/deploy-static');
+      const vercel = (!target || target === 'auto' ? detectTarget(config) : target) === 'vercel';
       const result = await deploy(config, {
+        vercelOutputReady: vercel,
         afterBuild: async () => {
           if (config.security === 'strict') await strictSbomCheck(config.rootDir, config.outDir);
-          if (!values.force) await refuseServerParts(config);
+          if (vercel) {
+            const { buildVercelOutput, describeVercelOutput } = await import('./commands/vercel-output');
+            describeVercelOutput(await buildVercelOutput(config, { staticOnly: values.force as boolean | undefined }));
+          } else if (!values.force) await refuseServerParts(config);
         },
         target,
         dryRun: values['dry-run'] as boolean | undefined,

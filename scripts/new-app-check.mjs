@@ -376,6 +376,13 @@ try {
     await checkSharing(base);
   });
 
+  console.log('\na build on Vercel');
+  const onVercel = execFileSync('node', [join(app, 'node_modules/pledgestack/dist/bin.js'), 'build'], { cwd: app, shell, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64e6, env: { ...process.env, VERCEL: '1' } });
+  check('it writes a server function', onVercel.includes('a server function and files for the CDN'));
+  const paths = Object.entries({ ...PRODUCTION[template], '/check': 200, '/photo.png': 200 }).map(([path, status]) => `${path}=${status}`);
+  const served = spawnSync('node', [join(ROOT, 'scripts/vercel-output-e2e.mjs'), app, ...paths], { encoding: 'utf8' });
+  check('the function and the files answer as Vercel serves them', served.status === 0, `${served.stdout}${served.stderr}`.split('\n').filter((l) => !l.includes('✓')).join('\n').slice(-1500));
+
   // The blog's pages never run in the browser.
   if (!htmlStarter) {
     console.log('\nserver code in a page that runs in the browser');
